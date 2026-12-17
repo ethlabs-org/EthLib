@@ -18,7 +18,8 @@ Both theorems fail on the library before the port.
   Validator 0 is compounding, with the same address, and registered: the old merge took it.
   After any successful upgrade, validator 1 keeps its balance of 2048 ETH and has no exit.
   `prefix_kept_exists`: such an upgrade exists.
-- `prefix_request_accepted`: on RegisteredExecutionControl's `heze`, a registration is appended.
+- `prefix_request_ignored`: on RegisteredExecutionControl's `heze`, the request is a consolidation
+  naming no validator, so nothing is appended (spec af30c331f).
   Its data is 32 zero bytes, then a key that no validator holds.
   The old handler refused it, since that key named no registered validator.
 
@@ -63,18 +64,20 @@ theorem prefix_kept_exists :
 /-- A request from RegisteredExecutionControl's validator, with prefix data naming no validator. -/
 def prefixRequest : ValidatorPQRegistrationRequest :=
   ⟨RegisteredExecutionControl.address, ⟨Vector.replicate 48 9⟩,
-    Vector.ofFn fun i : Fin 80 => if i.val < 32 then 0 else 77⟩
+    Vector.ofFn fun i : Fin 80 => if i.val < 32 then 0 else 77, 0⟩
 
-/-- Heze appends the registration: the data is a key like any other. -/
-theorem prefix_request_accepted :
+/-- Heze ignores the request: from spec af30c331f its 32 zero bytes make it a consolidation.
+
+Its last 48 bytes name no validator, so it has no target (pq-orbit-swarm task 526). -/
+theorem prefix_request_ignored :
     (match processValidatorPqRegistrationRequest RegisteredExecutionControl.heze
         ⟨Nat.le_refl _, by decide⟩ prefixRequest with
       | .ok after => (after.validatorPqRegistrations (by decide)).data.size
-      | .error _ => 0) = 1 := by
+      | .error _ => 1) = 0 := by
   decide +kernel
 
 #print axioms prefix_kept
 #print axioms prefix_kept_exists
-#print axioms prefix_request_accepted
+#print axioms prefix_request_ignored
 
 end EthLib.Consensus.NoMergeControl
