@@ -16,7 +16,7 @@ pq-orbit-swarm task 505. No existing statement changes.
   - `riseMinAt`, `riseMinAt_le_capRise`, `riseMinAt_le_cap`, `key_rise_min`, `heldKeys_rise_le_min`, `riseChargesMin`, `balanceChargesMin` and `balanceChargesMin_le`: the rise charge per key, the smaller form.
   - `Run.balanceChargesMin_le_perKey`, `Run.creditRises_le_sources` and `conversionExcess_eq_zero_of_max`: the sibling of task 499's headline, with the keys `C` by credits.
   - Rows: `rewardRowMainnet`, `perKeyMinRowMainnet`, `perKeyMinRow_zero`, `depositChurnCap_pq_mainnet`, `perKeyMinRow_noGain_mainnet`, `rewardRowMainnet_values` and `flagRowMainnet_rest_values`; the sensitivity rows `perKeyMinRowSensitivity_mainnet` and `perKeyMinCrossoverSensitivity_mainnet` assume the pools at 0.
-  - Consolidation revisit: `perKeyCreditsRowBookedMainnet`, `perKeyCreditsRowMainnet`, `perKeyCreditsRowBooked_mainnet` (551, not 552) and `perKeyCreditsRow_mainnet` (272, not 273), every recent key by credits with the deposit pool; below task 495's proved row (594). These rows do not discharge the joint rows' assumption that the rises carry no partial price.
+  - Consolidation revisit: `perKeyCreditsRowBookedMainnet`, `perKeyCreditsRowMainnet`, `perKeyCreditsRowBooked_mainnet` and `perKeyCreditsRow_mainnet`: lower bounds on the price with every recent key by credits and the deposit pool, which give no share from 552 (booked churn) and from 273 (entries' cap), nor at W = 860; task 495's proved row (594) stays the ceiling. These rows do not discharge the joint rows' assumption that the rises carry no partial price.
 
 ### The tail balance charges from PQ with the partial withdrawals priced
 

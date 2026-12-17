@@ -533,6 +533,8 @@ That is 256 ETH an epoch, 220,160 ETH over 860 epochs, at the rise weight 3.
 
 Twice that is 1,320,960 ETH, above the room of 809,778 ETH, at any leak and any `c ≥ 1`.
 
+It prices `D` with the full deposit pool; it bounds no key's deposits.
+
 So the per-key rows are task 499's (`perKeyRow_mainnet`, `perKeyCrossover_mainnet`). -/
 theorem perKeyMinRow_noGain_mainnet (U L fall rise c D : Nat) (some : 0 < c)
     (pool : 860 * depositChurnCap Config.mainnet .pq ≤ D) :
@@ -618,6 +620,8 @@ So with `C` empty the row is task 495's proved row, `tailQueuesRowMainnet`, whic
 
 With every recent key by credits the rows below are lower bounds on its price.
 
+Their failures transfer to the price; their fits do not.
+
 They keep the rises' flag price where the credit form pays the higher reward price.
 
 A mixed `C` pays both pools. -/
@@ -636,11 +640,11 @@ def perKeyCreditsRowBookedMainnet (W : Nat) : Nat :=
 def perKeyCreditsRowMainnet (W : Nat) : Nat :=
   tailCreditsRowMainnet W + 3 * (W * depositChurnCap Config.mainnet .pq)
 
-/-- **Every key by credits, consolidations at booked churn: it fits up to 551 epochs.**
+/-- **Every key by credits, consolidations at booked churn: no share from 552 epochs.**
 
-At W = 552 and at W = 860 twice the price exceeds the room.
+This lower bound on the price exceeds the room at W = 552 and at W = 860, so the price does too.
 
-So it stays below task 495's proved row, which fits up to 594 (`tailQueuesWindow_mainnet`). -/
+It fits at 551, which does not show that the price fits there. -/
 theorem perKeyCreditsRowBooked_mainnet :
     10 * (2 * perKeyCreditsRowBookedMainnet 551) ≤
         3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 551 ∧
@@ -654,9 +658,11 @@ theorem perKeyCreditsRowBooked_mainnet :
     Models.Network.pinConsolidationChurn_mainnet, depositChurnCap_pq_mainnet]
   decide +kernel
 
-/-- **Every key by credits, consolidations by the entries' cap: it fits up to 272 epochs.**
+/-- **Every key by credits, consolidations by the entries' cap: no share from 273 epochs.**
 
-At W = 273 and at W = 860 twice the price exceeds the room. -/
+This lower bound on the price exceeds the room at W = 273 and at W = 860, so the price does too.
+
+It fits at 272, which does not show that the price fits there. -/
 theorem perKeyCreditsRow_mainnet :
     10 * (2 * perKeyCreditsRowMainnet 272) ≤
         3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 272 ∧
