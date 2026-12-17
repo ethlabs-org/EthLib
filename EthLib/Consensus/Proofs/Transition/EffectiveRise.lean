@@ -939,8 +939,8 @@ private theorem isActiveAt_eq_of_others {f g : Fork} {a : BeaconState preset f}
   simp only at activation exit
   simp only [Option.getD_some, isActiveValidator, activation, exit]
 
-/-- `rise_epoch`, and the steps up to the pending balances append no validator. -/
-theorem rise_epoch_full {f : Fork} {c t : BeaconState preset f} (altair : .altair ≤ f)
+/-- **`rise_epoch_full`, with the deposit carry the stages after the pending balances keep.** -/
+theorem rise_epoch_full_carry {f : Fork} {c t : BeaconState preset f} (altair : .altair ≤ f)
     (ok : processEpoch config checks c = .ok t) :
     ∃ justified scored rewarded reset before after : BeaconState preset f,
       processJustificationAndFinalization c = .ok justified ∧
@@ -977,6 +977,8 @@ theorem rise_epoch_full {f : Fork} {c t : BeaconState preset f} (altair : .altai
       (.pectra ≤ f → ∀ (i : ℕ) (v w : Validator), c.validators.data[i]? = some v →
         reset.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
         w.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ getCurrentEpoch c) ∧
+      -- The stages after the pending balances keep the deposit carry.
+      t.depositBalanceToConsume = before.depositBalanceToConsume ∧
       -- The steps up to the pending balances append no validator.
       reset.validators.data.size = c.validators.data.size := by
   obtain ⟨run⟩ := (processEpoch_trace ok).through_payments
@@ -1121,7 +1123,7 @@ theorem rise_epoch_full {f : Fork} {c t : BeaconState preset f} (altair : .altai
     fun h => ?_, fun h => ?_, ?_, ?_, ?_,
     fun electra _ _ _ found read unset set => epochTrace_exit_activated altair electra
       (.cons jA (.cons sA (.cons rA (.cons gA (.cons lA (.cons eA .nil)))))) found read unset
-      set, ?_⟩
+      set, ?_, ?_⟩
   · have one : actualBalanceAt ⟨f, reset⟩ i = actualBalanceAt ⟨f, slashed⟩ i := by
       simp only [actualBalanceAt, eRec.2.1]
     have two := slashings_lower lOk i
@@ -1150,8 +1152,56 @@ theorem rise_epoch_full {f : Fork} {c t : BeaconState preset f} (altair : .altai
       (setsKept_epochStage (stage := .registry) nofun gA).trans <|
       (setsKept_epochStage (stage := .slashings) nofun lA).trans
         (setsKept_epochStage (stage := .eth1Reset) nofun eA)
+  · rw [(EpochTrace.records (by decide) rest).2.2.2.1, uE.depositCarry nofun,
+      pE.depositCarry nofun]
   · have same := (sameSizes_processRegistryUpdates gOk).1
     rw [← sizeR, same, rewardedV]
+
+/-- `rise_epoch`, and the steps up to the pending balances append no validator. -/
+theorem rise_epoch_full {f : Fork} {c t : BeaconState preset f} (altair : .altair ≤ f)
+    (ok : processEpoch config checks c = .ok t) :
+    ∃ justified scored rewarded reset before after : BeaconState preset f,
+      processJustificationAndFinalization c = .ok justified ∧
+      processInactivityUpdates config justified altair = .ok scored ∧
+      -- The rewards read the state after the inactivity update, which follows justification.
+      processRewardsAndPenalties config scored = .ok rewarded ∧
+      -- The registry updates, the slashings and the reset after the rewards only lower balances.
+      (∀ i, actualBalanceAt ⟨f, reset⟩ i ≤ actualBalanceAt ⟨f, rewarded⟩ i) ∧
+      processPendingBalances config checks reset = .ok before ∧
+      -- The pending balances lead to the effective-balance update.
+      --
+      -- From Gloas, the builder payments also lead to it.
+      --
+      -- That update gives the registry.
+      (∃ paid, EpochStage.Edge config checks .payments before paid ∧
+        processEffectiveBalanceUpdates paid = .ok after) ∧ t.validators = after.validators ∧
+      reset.slot = c.slot ∧ c.validators.data.size ≤ reset.validators.data.size ∧
+      (∀ epoch ≤ activityFixedEpoch c, ∀ i, isActiveAt reset epoch i = isActiveAt c epoch i) ∧
+      EffectiveKept c reset ∧ RegistryLifecycle c reset ∧
+      WithdrawableKept c reset ∧
+      (∃ total, getTotalActiveBalance reset = .ok total) ∧
+      (∀ (i : ℕ) (v w : Validator), c.validators.data[i]? = some v →
+        reset.validators.data[i]? = some w → v.slashed = true → w.slashed = true) ∧
+      (∀ (i : ℕ) (v : Validator), c.validators.data[i]? = some v → ∃ w,
+        reset.validators.data[i]? = some w ∧
+          w.withdrawalCredentials = v.withdrawalCredentials) ∧
+      (ExitsOrdered c → ExitsOrdered reset) ∧ (BalancesMatch c → BalancesMatch reset) ∧
+      (PendingConsolidationInvariant config c → PendingConsolidationInvariant config reset) ∧
+      reset.pendingConsolidations = c.pendingConsolidations ∧
+      reset.depositBalanceToConsume = c.depositBalanceToConsume ∧
+      -- From PQ the attesting sets stay up to the pending balances.
+      SetsKept c reset ∧
+      -- From Electra the steps up to the pending balances exit only activated validators.
+      (.pectra ≤ f → ∀ (i : ℕ) (v w : Validator), c.validators.data[i]? = some v →
+        reset.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
+        w.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ getCurrentEpoch c) ∧
+      -- The steps up to the pending balances append no validator.
+      reset.validators.data.size = c.validators.data.size := by
+  obtain ⟨justified, scored, rewarded, reset, before, after, h1, h2, h3, h4, h5, h6, h7, h8, h9,
+    h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, -, last⟩ :=
+    rise_epoch_full_carry altair ok
+  exact ⟨justified, scored, rewarded, reset, before, after, h1, h2, h3, h4, h5, h6, h7, h8, h9,
+    h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, last⟩
 
 /-- From Altair, the steps of an epoch transition up to the pending balances.
 
@@ -1369,8 +1419,8 @@ theorem rise_edge_full {z z' : ForkedBeaconState preset}
     omega
   obtain ⟨justified, scored, rewarded, reset, before, after, justifiedOk, scoredOk, rewardedOk,
     lower, pendingOk, ⟨paid, paidEdge, updated⟩, validators, slot, size, active, kept, life, wd,
-    total, persist, cred, exits, matched, holds, queue, carry, sets, exitAct, sizeEq⟩ :=
-    rise_epoch_full altair epochedOk
+    total, persist, cred, exits, matched, holds, queue, carry, sets, exitAct, -, sizeEq⟩ :=
+    rise_epoch_full_carry altair epochedOk
   refine ⟨_, justified, scored, rewarded, reset, before, cachedOk, justifiedOk, scoredOk,
     rewardedOk, lower, pendingOk, slot, size, active, kept,
     RegistryLifecycle.trans (RegistryLifecycle.of_data (by rfl)) life,
