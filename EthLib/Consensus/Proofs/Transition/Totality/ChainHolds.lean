@@ -621,7 +621,7 @@ structure ChainHolds (config : Config) (start : RunStart) (step : BlockStep)
   flagged : FlagsActive state
   /-- From Heze and before PQ, each registered validator has execution credentials and no exit.
   -/
-  registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
+  registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .izar),
     RegisteredValidatorsEligible state ⟨heze, before⟩
   /-- From PQ the attesting sets are well formed:
 
@@ -1388,7 +1388,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
   have exiting := (Internal.CapStep.advanceSlot computed).slashed_exit_assigned run.withdrawable
     holds.exiting
   have queued := holds.queued.advanceSlot computed
-  have registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
+  have registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .izar),
       RegisteredValidatorsEligible advanced ⟨heze, before⟩ := fun heze before =>
     advanceSlot_registeredEligible computed (holds.registrations heze before)
   have sets : AttestingSetsWellFormed advanced := by
@@ -1701,7 +1701,7 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
       computed,
     holds.flagged.of_processUpgrades holds.wellFormed (fun _ _ => quiet first) computed,
     processUpgrades_induction
-      (property := fun z => ∀ (heze : .hegota ≤ z.fork) (before : z.fork < .pq),
+      (property := fun z => ∀ (heze : .hegota ≤ z.fork) (before : z.fork < .izar),
         RegisteredValidatorsEligible z.state ⟨heze, before⟩)
       (fun held stepOk late before => upgradeNext_registeredEligible stepOk held late before)
       holds.registrations computed,

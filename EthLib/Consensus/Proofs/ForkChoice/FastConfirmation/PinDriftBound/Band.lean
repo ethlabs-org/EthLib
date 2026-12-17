@@ -114,7 +114,7 @@ That is the start premise of `Run.newly_slashed_withdrawableEpoch`. -/
 theorem slashedStart {g x : ForkedBeaconState preset} (run : Run config checks g x)
     (genesis : Genesis config checks g) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
-    SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩ :=
   ⟨run.slashedActivated genesis caps delay, run.registeredEligible genesis⟩
 

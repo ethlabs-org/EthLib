@@ -291,6 +291,31 @@ theorem upgradeToIzar_effectiveBalance {config : Config}
       ((pre.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 :=
   (ebAt_balAt_upgradeToPq ok i).1
 
+/-- The upgrade to Izar keeps each validator's activation epoch. -/
+theorem upgradeToIzar_activationEpoch {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) {i : Nat}
+    {v : Validator} (before : pre.validators.data[i]? = some v) :
+    ∃ w, post.validators.data[i]? = some w ∧ w.activationEpoch = v.activationEpoch := by
+  have computed := upgradeToIzar_validators (merged := removeUnfinalizedPqRegistrations pre) ok rfl
+  generalize hm : removeUnfinalizedPqRegistrations pre = merged at computed
+  have same : merged.validators.data[i]? = some v := by
+    subst hm
+    exact before
+  obtain ⟨size, each⟩ := computeValidators_spec computed
+  obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp same
+  have ho : i < post.validators.data.size := size ▸ hi
+  obtain ⟨u, computedOne, eq⟩ := each i hi ho
+  refine ⟨_, Array.getElem?_eq_getElem ho, ?_⟩
+  rw [eq, upgradePqKeys_activationEpoch, upgradePqValidator_activationEpoch computedOne]
+
+/-- The upgrade from Izar to PQ keeps every effective balance: it carries the registry. -/
+theorem upgradeToPq_effectiveBalance {config : Config}
+    {pre : BeaconState preset .izar} {post : BeaconState preset .pq}
+    (ok : upgradeToPq config pre = .ok post) (i : Nat) :
+    ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
+      ((pre.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 := by
+  rw [(upgradeToPq_carry ok).1]
+
 /-- `mergedEffective` as a number. -/
 theorem mergedEffective_toNat (b : Gwei) :
     (mergedEffective preset b).toNat =

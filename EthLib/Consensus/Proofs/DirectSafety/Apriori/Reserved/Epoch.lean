@@ -1814,7 +1814,7 @@ theorem epochPrefix_slashedSpan {x outer : ForkedBeaconState preset}
     {s reset deposited : BeaconState preset outer.fork} (run : Run config checks x outer)
     (caps : CapOrder preset)
     -- At `x` slashed keys are activated, and from Heze before PQ registered keys are eligible.
-    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (cached : processSlot outer.state = .ok s)
     (epoch : EpochPrefix config checks s reset)

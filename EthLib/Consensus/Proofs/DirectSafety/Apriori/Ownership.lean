@@ -1268,7 +1268,7 @@ private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post)
     -- At Heze each registration names an unexited validator, so the filter changes no exited one.
-    (eligible : ∀ (heze : .hegota ≤ pre.fork) (before : pre.fork < .pq),
+    (eligible : ∀ (heze : .hegota ≤ pre.fork) (before : pre.fork < .izar),
       RegisteredValidatorsEligible pre.state ⟨heze, before⟩) :
     ExitsFall pre.state post.val.state := by
   by_cases beforePq : post.val.fork < .pq
@@ -1306,17 +1306,17 @@ private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
 It also keeps each Heze registration naming an unexited validator, before PQ. -/
 private theorem ChainStep.exitsFall {x y : ForkedBeaconState preset}
     (step : ChainStep config checks x y)
-    (eligible : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (eligible : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩) :
     ExitsFall x.state y.state ∧
-      ∀ (heze : .hegota ≤ y.fork) (before : y.fork < .pq), RegisteredValidatorsEligible y.state
+      ∀ (heze : .hegota ≤ y.fork) (before : y.fork < .izar), RegisteredValidatorsEligible y.state
         ⟨heze, before⟩ := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
     have rest := processUpgrades_induction (forked := ⟨_, advanced⟩)
       (property := fun post => ExitsFall advanced post.state ∧
-        ∀ (heze : .hegota ≤ post.fork) (before : post.fork < .pq),
+        ∀ (heze : .hegota ≤ post.fork) (before : post.fork < .izar),
           RegisteredValidatorsEligible post.state ⟨heze, before⟩)
       (fun {_ _} before stepOk => ⟨before.1.trans (upgradeNext_exitsFall stepOk before.2),
         fun heze early => upgradeNext_registeredEligible stepOk before.2 heze early⟩)
@@ -1334,11 +1334,11 @@ Its start must have each Heze registration name an unexited validator, before PQ
 
 `Run.registeredEligible` gives that for a state that a run from genesis reaches. -/
 theorem Run.exitsFall {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (eligible : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (eligible : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩) :
     ExitsFall x.state y.state := by
   suffices both : ExitsFall x.state y.state ∧
-      ∀ (heze : .hegota ≤ y.fork) (before : y.fork < .pq), RegisteredValidatorsEligible y.state
+      ∀ (heze : .hegota ≤ y.fork) (before : y.fork < .izar), RegisteredValidatorsEligible y.state
         ⟨heze, before⟩ from
     both.1
   induction run with
@@ -1369,7 +1369,7 @@ private theorem Stop.selected_prefix_exit_unset {x y m : ForkedBeaconState prese
     {tail : Run config checks x y} (stop : Stop tail i)
     (chosen : stop.charge = some c) (rest : Run config checks m stop.state)
     -- At `m` each Heze registration names an unexited validator, before PQ.
-    (eligible : ∀ (heze : .hegota ≤ m.fork) (before : m.fork < .pq), RegisteredValidatorsEligible
+    (eligible : ∀ (heze : .hegota ≤ m.fork) (before : m.fork < .izar), RegisteredValidatorsEligible
       m.state ⟨heze, before⟩)
     (v : Validator) (found : m.state.validators.data[i]? = some v) :
     v.exitEpoch = FAR_FUTURE_EPOCH := by
@@ -1387,7 +1387,7 @@ theorem Stop.selected_prefix_exit_gt {x y m : ForkedBeaconState preset}
     {tail : Run config checks x y} (stop : Stop tail i)
     (chosen : stop.charge = some c) (rest : Run config checks m stop.state)
     -- At `m` each Heze registration names an unexited validator, before PQ.
-    (eligible : ∀ (heze : .hegota ≤ m.fork) (before : m.fork < .pq), RegisteredValidatorsEligible
+    (eligible : ∀ (heze : .hegota ≤ m.fork) (before : m.fork < .izar), RegisteredValidatorsEligible
       m.state ⟨heze, before⟩)
     (v : Validator) (found : m.state.validators.data[i]? = some v)
     (finite : cutoff < FAR_FUTURE_EPOCH.toNat) : cutoff < v.exitEpoch.toNat := by
@@ -1397,7 +1397,7 @@ theorem prefix_exit_gt_of_endpoint
     {i cutoff : Nat}
     (rest : Run config checks m y)
     -- At `m` each Heze registration names an unexited validator, before PQ.
-    (eligible : ∀ (heze : .hegota ≤ m.fork) (before : m.fork < .pq), RegisteredValidatorsEligible
+    (eligible : ∀ (heze : .hegota ≤ m.fork) (before : m.fork < .izar), RegisteredValidatorsEligible
       m.state ⟨heze, before⟩)
     (v w : Validator)
     (before : m.state.validators.data[i]? = some v)

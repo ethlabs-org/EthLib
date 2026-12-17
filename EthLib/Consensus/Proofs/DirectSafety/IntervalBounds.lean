@@ -926,7 +926,7 @@ private theorem intervalLoss_SiteStep.guard {P : Prop} {a b : ForkedBeaconState 
 
 /-- Each Heze registration of `s` names an exit-free credentialed validator, if `t` is from PQ. -/
 private abbrev intervalLoss_Registered (s t : ForkedBeaconState preset) : Prop :=
-  .pq ≤ t.fork → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
+  .pq ≤ t.fork → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .izar),
     RegisteredValidatorsEligible s.state ⟨heze, before⟩
 
 /-- A framed step whose exact lifecycle holds before PQ.

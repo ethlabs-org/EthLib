@@ -93,7 +93,8 @@ theorem Step.crossing_heldCores_unexited {g m n : ForkedBeaconState preset}
     obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
     have reached := processUpgrades_induction (forked := ⟨m.fork, advanced⟩)
       (property := fun z =>
-        (∀ (h : .hegota ≤ z.fork) (e : z.fork < .pq), RegisteredValidatorsEligible z.state ⟨h, e⟩) ∧
+        (∀ (h : .hegota ≤ z.fork) (e : z.fork < .izar),
+          RegisteredValidatorsEligible z.state ⟨h, e⟩) ∧
         ∀ (p : .pq ≤ z.fork), ∀ v ∈ heldCores p z.state,
           ∃ w, z.state.validators.data[v.toNat]? = some w ∧ w.exitEpoch = FAR_FUTURE_EPOCH)
       (fun {pre post} held stepOk => by

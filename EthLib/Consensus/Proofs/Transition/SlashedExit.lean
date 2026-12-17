@@ -533,7 +533,7 @@ private theorem Step.slashedActivated {a b : ForkedBeaconState preset}
     (step : Step config checks a b) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (held : SlashedActivated a.state)
-    (eligible : ∀ (heze : .hegota ≤ a.fork) (before : a.fork < .pq),
+    (eligible : ∀ (heze : .hegota ≤ a.fork) (before : a.fork < .izar),
       RegisteredValidatorsEligible a.state ⟨heze, before⟩) :
     SlashedActivated b.state := by
   have capped := (CapStep.run (Run.nil.snoc step) caps).1
@@ -566,10 +566,10 @@ The end then has eligible registrations before PQ too. -/
 theorem Run.slashedActivated_of {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩) :
     SlashedActivated y.state ∧
-      ∀ (heze : .hegota ≤ y.fork) (before : y.fork < .pq), RegisteredValidatorsEligible y.state
+      ∀ (heze : .hegota ≤ y.fork) (before : y.fork < .izar), RegisteredValidatorsEligible y.state
         ⟨heze, before⟩ := by
   induction run with
   | nil => exact start
@@ -599,8 +599,8 @@ theorem Run.slashedActivated {g x : ForkedBeaconState preset}
 theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
-    -- From PQ an unseated entrant exits at the current epoch, with this delay.
-    (delay : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From Izar an unseated entrant exits at the current epoch, with this delay.
+    (delay : .izar ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)
@@ -642,7 +642,7 @@ theorem Run.newly_slashed_withdrawableEpoch {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
@@ -728,7 +728,7 @@ theorem Run.slashed_withdrawableEpoch_mono_epoch
     {stages : List EpochStage}
     (run : Run config checks x outer)
     (caps : CapOrder preset)
-    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (cached : processSlot outer.state = .ok s)
     (trace : EpochTrace (EpochStage.action config checks) stages s t)
@@ -766,7 +766,7 @@ Kept for compatibility. -/
 theorem Run.slashed_withdrawable_eq {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
-    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)

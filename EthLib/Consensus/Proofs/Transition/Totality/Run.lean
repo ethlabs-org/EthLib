@@ -55,7 +55,7 @@ structure RunHolds (config : Config) (start : RunStart) (budget startEpoch : Nat
   flagged : FlagsActive state
   /-- From Heze and before PQ, each registered validator has execution credentials and no exit.
   -/
-  registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .pq), RegisteredValidatorsEligible
+  registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .izar), RegisteredValidatorsEligible
     state ⟨heze, before⟩
   /-- From PQ the attesting sets are well formed. -/
   sets : AttestingSetsWellFormed state

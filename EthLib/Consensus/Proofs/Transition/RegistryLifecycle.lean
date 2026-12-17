@@ -1427,10 +1427,12 @@ theorem RegistryLifecycle.chainStep {first last : ForkedBeaconState preset}
       (fun {pre post} before ok late =>
         (before (Nat.lt_trans post.2 late)).trans (registryLifecycle_upgradeNext ok late))
       (fun _ => .refl advanced) upgrades beforePq
-    exact (registryLifecycle_advanceSlot (Nat.lt_trans firstBefore (by decide : Fork.izar < .pq)) slotOk).trans rest
+    exact (registryLifecycle_advanceSlot
+      (Nat.lt_trans firstBefore (by decide : Fork.izar < .pq)) slotOk).trans rest
   | block engine signed validate ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    exact registryLifecycle_processBlock (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) blockRun.processedOk
+    exact registryLifecycle_processBlock (Nat.lt_trans beforePq (by decide : Fork.izar < .pq))
+      blockRun.processedOk
 
 /-- A run that ends before Izar preserves the assigned epochs of every existing registry entry. -/
 theorem Run.registryLifecycle {first last : ForkedBeaconState preset}
@@ -1573,6 +1575,22 @@ private theorem lowered_trans {bound a b c : Epoch} (far : a ≠ FAR_FUTURE_EPOC
     rcases two (lowered ▸ notFar) with kept | ⟨again, -⟩
     · exact .inr ⟨late, kept.trans lowered⟩
     · exact absurd (lowered ▸ again) (UInt64.lt_irrefl _)
+
+/-- A lifecycle to a bound keeps an assigned activation epoch assigned.
+
+The bound that may replace it is below an assigned epoch, so it is not the far future. -/
+theorem ValidatorLifecycleTo.activated {bound : Epoch} {validator later : Validator}
+    (life : ValidatorLifecycleTo bound validator later)
+    (activated : validator.activationEpoch ≠ FAR_FUTURE_EPOCH) :
+    later.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+  rcases life.activationEpoch activated with kept | ⟨late, lowered⟩
+  · rwa [kept]
+  · intro same
+    have := UInt64.lt_iff_toNat_lt.mp late
+    have bounded := validator.activationEpoch.toNat_lt
+    rw [← lowered, same] at this
+    change (2 ^ 64 - 1 : Nat) < _ at this
+    omega
 
 theorem ValidatorLifecycleTo.trans {bound : Epoch} {first second third : Validator}
     (one : ValidatorLifecycleTo bound first second)

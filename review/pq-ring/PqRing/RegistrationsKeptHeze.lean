@@ -48,7 +48,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-- A PQ registration names the index. Before Heze no index is registered. -/
 def RegisteredAt (s : BeaconState preset fork) (i : ValidatorIndex) : Prop :=
-  ∃ during : .hegota ≤ fork ∧ fork < .pq,
+  ∃ during : .hegota ≤ fork ∧ fork < .izar,
     (s.validatorPqRegistrations during).data.any (·.validatorIndex == i) = true
 
 /-- The validator at the index has an assigned exit. -/
@@ -291,7 +291,7 @@ private theorem any_set_of_same {a : Array ValidatorPQRegistration} {j : Nat} (i
   · exact named
 
 /-- A Heze registration request replaces or appends a registration, by index. -/
-private theorem held_registrationRequest {heze : .hegota ≤ fork ∧ fork < .pq}
+private theorem held_registrationRequest {heze : .hegota ≤ fork ∧ fork < .izar}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
@@ -311,7 +311,7 @@ private theorem held_registrationRequest {heze : .hegota ≤ fork ∧ fork < .pq
             simp) any
     · exact .inr exited
 
-private theorem held_parentRegistrations {heze : .hegota ≤ fork ∧ fork < .pq}
+private theorem held_parentRegistrations {heze : .hegota ≤ fork ∧ fork < .izar}
     {requests : ExecutionRequests preset fork}
     (computed : processParentPqRegistrations state requests = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
@@ -382,7 +382,7 @@ theorem processBlock_held {engine : ExecutionEngine preset fork} (heze : .hegota
 /-! ## Epochs and slots -/
 
 /-- Registry updates activate, which keeps exits, or eject, which starts an exit. -/
-private theorem held_registryUpdates (heze : .hegota ≤ fork) (before : fork < .pq)
+private theorem held_registryUpdates (heze : .hegota ≤ fork) (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : Consensus.processRegistryUpdates config state = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
@@ -439,7 +439,7 @@ private theorem held_pendingConsolidations {electra : .pectra ≤ fork} (_before
       exact id)
     (fun _ _ => trivial) passed).2 held
 
-private theorem held_epoch (heze : .hegota ≤ fork) (before : fork < .pq)
+private theorem held_epoch (heze : .hegota ≤ fork) (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processEpoch config checks state = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
@@ -508,7 +508,7 @@ private theorem held_epoch (heze : .hegota ≤ fork) (before : fork < .pq)
     exact h
 
 /-- A Heze slot keeps every index held. -/
-theorem advanceSlot_held (heze : .hegota ≤ fork) (before : fork < .pq)
+theorem advanceSlot_held (heze : .hegota ≤ fork) (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : advanceSlot config checks state = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
@@ -899,7 +899,7 @@ private theorem kept_registryEntry {good : Epoch → Gwei → Prop} {e0 : Gwei} 
 
 Two premises say how `good` meets the registry and the effective-balance update. -/
 private theorem kept_stage {good : Epoch → Gwei → Prop} {e0 : Gwei} {i : Nat}
-    (heze : .hegota ≤ fork) (before : fork < .pq) {stage : EpochStage}
+    (heze : .hegota ≤ fork) (before : fork < .izar) {stage : EpochStage}
     (ejects : stage = .registry →
       ∀ ep e, good ep e → e ≤ config.EJECTION_BALANCE → e0 ≤ config.EJECTION_BALANCE)
     (balances : stage = .effectiveBalances → ∀ ep e e', good ep e → good ep e')
@@ -1003,7 +1003,7 @@ private theorem kept_stage {good : Epoch → Gwei → Prop} {e0 : Gwei} {i : Nat
 The registry tests its effective balance at the start of the epoch against `EJECTION_BALANCE`.
 
 No stage before the registry writes an effective balance, so the tested balance is `v`'s. -/
-private theorem epoch_ejects (heze : .hegota ≤ fork) (before : fork < .pq)
+private theorem epoch_ejects (heze : .hegota ≤ fork) (before : fork < .izar)
     {s t : BeaconState preset fork} (ok : processEpoch config checks s = .ok t) {i : Nat}
     {v w : Validator} (initial : s.validators.data[i]? = some v)
     (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
@@ -1040,7 +1040,7 @@ private theorem epoch_ejects (heze : .hegota ≤ fork) (before : fork < .pq)
 /-- A Heze slot that assigns an exit to a key without one ejects it.
 
 It tests the effective balance at the start of the slot. -/
-theorem advanceSlot_ejects (heze : .hegota ≤ fork) (before : fork < .pq)
+theorem advanceSlot_ejects (heze : .hegota ≤ fork) (before : fork < .izar)
     (ok : advanceSlot config checks state = .ok after) {i : Nat}
     {v w : Validator} (initial : state.validators.data[i]? = some v)
     (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
@@ -1071,7 +1071,7 @@ The slot assigns that exit only by the ejection test (`advanceSlot_ejects`). -/
 theorem _root_.EthLib.Consensus.Run.ejected_exit {g : ForkedBeaconState preset}
     {s pre : BeaconState preset fork}
     (run : Run config checks g ⟨fork, s⟩) (genesis : Genesis config checks g)
-    (heze : .hegota ≤ fork) (before : fork < .pq)
+    (heze : .hegota ≤ fork) (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (slot : advanceSlot config checks s = .ok pre) {i : ValidatorIndex}
     (member : i ∈ ejected s pre) :
@@ -1098,7 +1098,7 @@ The registry tests the effective balance that the key has at `s` (`Run.ejected_e
 theorem _root_.EthLib.Consensus.Run.ejectedStake_le {g : ForkedBeaconState preset}
     {s pre : BeaconState preset fork}
     (run : Run config checks g ⟨fork, s⟩) (genesis : Genesis config checks g)
-    (heze : .hegota ≤ fork) (before : fork < .pq)
+    (heze : .hegota ≤ fork) (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (slot : advanceSlot config checks s = .ok pre) (R : ℕ)
     (rises : ∀ i ∈ ejected s pre, balanceAt pre i.toNat ≤ balanceAt s i.toNat + R) :
@@ -1178,7 +1178,7 @@ theorem ejectedArithmetic :
 
 The run keeps this (`RegisteredValidatorsEligible`), and a removal keeps it. -/
 private def RegsNodup (t : BeaconState preset fork) : Prop :=
-  ∀ during : .hegota ≤ fork ∧ fork < .pq,
+  ∀ during : .hegota ≤ fork ∧ fork < .izar,
     ((t.validatorPqRegistrations during).data.toList.map (·.validatorIndex)).Nodup
 
 /-- A removal keeps the registrations apart. -/

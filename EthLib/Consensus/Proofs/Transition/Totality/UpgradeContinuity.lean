@@ -137,7 +137,7 @@ private theorem UpgradesPass.snoc' {first reached : ForkedBeaconState preset}
 private theorem advanceSlotAcross_liveFrom {first after : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks first = .ok after) (early : first.fork ≠ .pq)
     (pq : after.fork = .pq)
-    (registered : ∀ (heze : .hegota ≤ first.fork) (before : first.fork < .pq),
+    (registered : ∀ (heze : .hegota ≤ first.fork) (before : first.fork < .izar),
       RegisteredValidatorsEligible first.state ⟨heze, before⟩)
     (draws : ∀ advanced, advanceSlot config checks first.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨first.fork, advanced⟩ upgrading →
@@ -149,7 +149,7 @@ private theorem advanceSlotAcross_liveFrom {first after : ForkedBeaconState pres
   have held := processUpgrades_induction_due (forked := ⟨first.fork, advanced⟩)
     (property := fun z =>
       UpgradesPass config checks ⟨first.fork, advanced⟩ z ∧
-      (∀ (heze : .hegota ≤ z.fork) (before : z.fork < .pq),
+      (∀ (heze : .hegota ≤ z.fork) (before : z.fork < .izar),
         RegisteredValidatorsEligible z.state ⟨heze, before⟩) ∧
       (z.fork = .pq → LiveFrom config.PQ_FORK_EPOCH z.state))
     (fun {pre post} due ⟨pass, eligible, _⟩ stepOk => by
@@ -295,12 +295,12 @@ theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
     rw [Nat.le_div_iff_mul_le positive]
     omega
   -- The registrations are eligible at the last Heze slot.
-  have eligible := fun (heze : .hegota ≤ last.fork) (early : last.fork < .pq) =>
+  have eligible := fun (heze : .hegota ≤ last.fork) (early : last.fork < .izar) =>
     (show ∀ {a b : ForkedBeaconState preset},
         Relation.ReflTransGen (ChainStep config checks) a b →
-        (∀ (heze : .hegota ≤ a.fork) (before : a.fork < .pq),
+        (∀ (heze : .hegota ≤ a.fork) (before : a.fork < .izar),
           RegisteredValidatorsEligible a.state ⟨heze, before⟩) →
-        ∀ (heze : .hegota ≤ b.fork) (before : b.fork < .pq),
+        ∀ (heze : .hegota ≤ b.fork) (before : b.fork < .izar),
           RegisteredValidatorsEligible b.state ⟨heze, before⟩ from by
       intro a b chain start
       induction chain with
