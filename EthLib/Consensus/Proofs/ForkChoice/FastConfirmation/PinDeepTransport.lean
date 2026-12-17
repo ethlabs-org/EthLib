@@ -3055,6 +3055,25 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged {g x y : ForkedB
     (preset.upwardBand * (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + (T ⟨.pq, z⟩).card))
   omega
 
+/-- **With two slots per epoch, a state's fixed epoch is below `FAR_FUTURE_EPOCH`.**
+
+An epoch is at most half the largest slot, so it is below `2 ^ 63`.
+
+The seed lookahead is below `2 ^ 63` too, so their sum stays below `2 ^ 64 - 1`. -/
+theorem activityFixedEpoch_lt_farFuture {fork : Fork}
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (seed : preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 63) (z : BeaconState preset fork) :
+    (activityFixedEpoch z).toNat < 2 ^ 64 - 1 := by
+  rw [activityFixedEpoch_toNat]
+  have half : (getCurrentEpoch z).toNat < 2 ^ 63 := by
+    simp only [getCurrentEpoch, computeEpochAtSlot, UInt64.toNat_div]
+    have slotBound := z.slot.toNat_lt
+    have quotient : z.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ z.slot.toNat / 2 :=
+      Nat.div_le_div_left twoSlots (by omega)
+    change z.slot.toNat / preset.SLOTS_PER_EPOCH.toNat < 2 ^ 63
+    omega
+  omega
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
