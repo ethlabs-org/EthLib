@@ -5181,7 +5181,7 @@ The coefficients are decided over admissible memberships at depth 5 (`endsA_dept
 
 **Closed: the interim allowance missed pending and previous-orbit risers, and `12 · pinDueCaps`.**
 The interim form read each end reserve as `quorumReserve` at the call's epoch end, which counts the next epoch's risers at `orbitScaleAt`. It missed pending risers and previous-orbit keys outside the call's cores, which task 324's `pinEndGainLoss` counts.
-[The parts form](#the-deep-allowance-reads-the-pins-reserve-parts) now reads them, and charges `12 · pinDueCaps`.
+[The parts form](#the-deep-allowance-reads-the-pins-reserve-parts) now reads them, and charged `12 · pinDueCaps` until task 350 part 2 replaced it with the per-end due term (the row "The due keys' idle falls are priced per charged end in `pinDeepAllowance`").
 
 **Pricing on mainnet, depth 5.** These are steady rows of the shared `pin_allowance.py`, with cohort, due keys, bridge and separator at 0; they are stress rows, not reached states.
 The 80% margin is `0.4 · C0`.
@@ -5501,7 +5501,7 @@ extras_depth5: drops `pinDeepEnds 5 = 14` and its two inequalities; keeps the fa
 ```
 
 - **The ends.** A crosses `d − 2` ends at `2G + 4L` and B `d − 1` at `3G + 2L`, the shape (a) weights. The bridge adds `pinDeepFalls d` falls and `4d − 10` kept rises (`fallsExtra_eq`, `risesExtra_eq`). As in `pinWeightedEnds` at d ≤ 4, the extras sit inside the `max` with the call's own quorum reserve.
-- **The due keys.** A key with a partial due weighs at most 12 at every depth (`uplift_le`), so the deep allowance charges `12 · pinDueCaps`. Task 333's argument that the bridge pays the due keys covers only d ≤ 4.
+- **The due keys.** A key with a partial due weighs at most 12 at every depth (`uplift_le`), so the deep allowance charged `12 · pinDueCaps`. Task 350 part 2 replaces it with the per-end due term (the row "The due keys' idle falls are priced per charged end in `pinDeepAllowance`"), because the joint bound charges a pending due key at every end. Task 333's argument that the bridge pays the due keys covers only d ≤ 4.
 - **Pricing.** `review/pq-ring-fcr-l8-depth2/deep_pin2.py` now prices the parts column with the extras inside the `max`, and its output does not change. On the steady Threshold row the shape (a) ends exceed the call's reserve, and the rows hold no due key: d40 uses 98.01% of the 80% margin and d41 100.54%. The other steady rows stop at 4 (quiet, 512-compounding, 8,192 ETH orbits) and 5 (free seat).
 - With the parts form in force, the carry table's parts column applies: break-even at a carry of about 11,132 ETH at d40.
 
@@ -6442,10 +6442,11 @@ The ledger bridge `pinLedgerBridge` charges a partial-due key at most its positi
 pinCallAllowance (call side of BridgeFits, d ≤ 4)
 old: … + pinCohortCoeff d · pinCohort + pinDueCoeff d · min (pinDueCaps) (pinDueCallReach config state fin) + pinSeparatorTerm
 new: … + pinCohortCoeff d · pinCohort + pinSeparatorTerm
-pinDeepAllowance (4 < d ≤ pinDeepLimit): unchanged by task 333; since EthLib PR 96 it charges 12 · pinDueCaps
+pinDeepAllowance (4 < d ≤ pinDeepLimit): unchanged by task 333; EthLib PR 96 charged 12 · pinDueCaps,
+  and task 350 part 2 replaces that with the per-end due term
 ```
 
-Since EthLib PR 96 (pq-orbit-swarm task 338) the deep allowance charges `12 · pinDueCaps`, in [the parts form](#the-deep-allowance-reads-the-pins-reserve-parts).
+EthLib PR 96 (pq-orbit-swarm task 338) made the deep allowance charge `12 · pinDueCaps`, in [the parts form](#the-deep-allowance-reads-the-pins-reserve-parts). Task 350 part 2 replaces that with `12 · (pinDueAmounts + (d − 1) · (downwardBand + EFFECTIVE_BALANCE_INCREMENT) · pinDueCount) + 5 · pinDueCaps`, in the row "The due keys' idle falls are priced per charged end in `pinDeepAllowance`".
 
 **Where a due key enters the bridge.** `pinLedgerBridge` prices each set at `pinPrice split pulled fin`.
 A key enters as an admission or a displacement at its price less its input balance, and as a removal at its departure credit less its price.
@@ -6471,7 +6472,7 @@ The allocation reads no landing, and does not assume that the two branches land 
 
 The rises are the ends' kept rises, which the producer pays (step (i)), so no rise is charged twice.
 
-**Scope: d ≤ 4 only.** `pinDeepAllowance` now charges `12 · pinDueCaps` ([the parts form](#the-deep-allowance-reads-the-pins-reserve-parts), pq-orbit-swarm task 338), and this d ≤ 4 argument still does not extend to deep windows. In a window deeper than 5, the last state's epoch can reach epoch(fin) + 1 + `MAX_SEED_LOOKAHEAD`, so an exit assigned after `fin` can land inside the window; pq-orbit-swarm task 338's deep pins need the argument made again.
+**Scope: d ≤ 4 only.** `pinDeepAllowance` charges the due keys separately: `12 · pinDueCaps` from pq-orbit-swarm task 338 ([the parts form](#the-deep-allowance-reads-the-pins-reserve-parts)), now the per-end due term of task 350 (the row "The due keys' idle falls are priced per charged end in `pinDeepAllowance`"). This d ≤ 4 argument still does not extend to deep windows. In a window deeper than 5, the last state's epoch can reach epoch(fin) + 1 + `MAX_SEED_LOOKAHEAD`, so an exit assigned after `fin` can land inside the window; pq-orbit-swarm task 338's deep pins need the argument made again.
 
 **Illustrations** (`PinDueBridge.lean`, by `decide`). They are numeral identities and read neither `pinLedgerBridge`, `pinPrice` nor a run: `pinDue_rise_enters_negative` (a rise from 32 to 2,048 ETH enters at −2,016 ETH, not +2,016), `pinDue_fall_enters_at_fall` (a fall from 2,048 to 32 ETH enters at its fall), and `pinDue_exit_after_window` (at depth 4 the last offset, 3, is below 1 + `MAX_SEED_LOOKAHEAD`; at depth 6 it is not, on `Preset.mainnet` and `Preset.minimal`). `pinDue_lookahead_presets` checks that both presets look ahead 4 epochs. The real fail-without is the lemma's `shallow` hypothesis, `pinDepth pulled fin ≤ 4`.
 
@@ -6922,7 +6923,7 @@ jointDrift_le_ends (PQ, split at or after fin, clean held cores, the branches' c
   For `d ≥ 5` the full tables sum to `6 · d − 19` (`fallsLast_eq`), within `pinDeepFalls` (`fallsLast_le`): 11 at depth 5 against its 12, where B's table is `[3, 3, 1, 0]`, and 4 less than `6 · d − 15` from depth 6.
   The rises extras are `PinDeepGeneric.risesExtra_eq`'s `4 · d − 10`.
 - **The end bounds are the caller's.** `EndsCovered` takes, at each end, the keys a caller-chosen `up` covers: their rises past their inflow are at most `restPart` and their falls past their due at most `fallPart`; a weighed key outside `up` falls there by at most its due.
-  Task 350 discharges it with its fixed and unfixed end lemmas, and charges the uncovered rises to `pinDepartedRise` and the carry, the inflow to `pinConsolidationInflow (3 + 6)` and the due to `12 · pinDueCaps`.
+  Task 350 discharges it with its fixed and unfixed end lemmas, and charges the uncovered rises to `pinDepartedRise` and the carry, the inflow to `pinConsolidationInflow (3 + 6)`, and the due to the per-end due term `12 · (pinDueAmounts + (d − 1) · (downwardBand + EFFECTIVE_BALANCE_INCREMENT) · pinDueCount)` and `(12 + 5) · pinFinIdleFalls` (the row "The due keys' idle falls are priced per charged end in `pinDeepAllowance`").
 - **Still open.** The transport from the branches' weighted ends to the call's parts, the `5 · (d − 1)` repricing of the counted branch's bookings and `EndsCovered` are task 350's.
 
 - **Statement change (tighter conclusion, pq-orbit-swarm task 350): the uncovered rise counts only where the key's rise weight is positive.**
