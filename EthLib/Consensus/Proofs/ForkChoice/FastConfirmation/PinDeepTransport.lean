@@ -1633,4 +1633,74 @@ theorem gatedIdleFall_le_finIdleFall {fin : BeaconState preset .pq} {v : Validat
     simp only [both, true_and, ↓reduceIte, le_refl]
   · exact Nat.zero_le _
 
+/-- **A key gated idle at an end in `fin`'s own epoch is a finalized idle key of `fin`.**
+
+Registry lifecycle keeps its activation, so it was idle at `fin`'s previous epoch too.
+
+Its exit at `fin` is either kept or far in the future, and slashing persists. -/
+theorem pinFinIdleMember_of_gate {fin : BeaconState preset .pq} {z : ForkedBeaconState preset}
+    (fromFin : Run config checks ⟨.pq, fin⟩ z)
+    (same : getCurrentEpoch z.state = getCurrentEpoch fin) {i : ℕ}
+    (idle : isActiveAt z.state (getPreviousEpoch z.state) i = false) {old : Validator}
+    (found : z.state.validators.data[i]? = some old)
+    (exits : getCurrentEpoch z.state < old.exitEpoch) (unslashed : old.slashed = false) :
+    i < fin.validators.data.size ∧ pinFinIdleMember fin fin i = true := by
+  have size := PinBranchDrift.size_of_same_epoch fromFin (Nat.le_refl _) same
+  have lt : i < fin.validators.data.size := by
+    rw [← size]
+    exact (Array.getElem?_eq_some_iff.mp found).1
+  obtain ⟨a, finFound⟩ : ∃ a, fin.validators.data[i]? = some a :=
+    ⟨_, Array.getElem?_eq_getElem lt⟩
+  have kept := Run.registryKept_of_sides fromFin (.inr (Nat.le_refl _))
+  obtain ⟨w, read, life⟩ := kept.life.validators i a finFound
+  rw [found, Option.some.injEq] at read
+  subst read
+  -- Slashing persists along the run, so the key is unslashed at `fin`.
+  have clean : a.slashed = false := by
+    cases flag : a.slashed
+    · rfl
+    · obtain ⟨u, r, marked⟩ := fromFin.slashedPersistence i a finFound flag
+      rw [found, Option.some.injEq] at r
+      subst r
+      simp [unslashed] at marked
+  have prev : getPreviousEpoch z.state = getPreviousEpoch fin := by
+    unfold getPreviousEpoch
+    rw [same]
+  have below : old.exitEpoch ≤ FAR_FUTURE_EPOCH := by
+    rw [UInt64.le_iff_toNat_le]
+    exact Nat.le_of_lt_succ old.exitEpoch.toNat_lt
+  -- An activation at or before `fin`'s previous epoch is kept, so the key was idle at `fin` too.
+  have idleFin : isActiveAt fin (getPreviousEpoch fin) i = false := by
+    cases act : isActiveAt fin (getPreviousEpoch fin) i
+    · rfl
+    · obtain ⟨b, fb, active⟩ := isActiveAt_eq_true_iff.mp act
+      rw [finFound, Option.some.injEq] at fb
+      subst fb
+      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+      have set : a.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+        intro far
+        have top : getPreviousEpoch fin < FAR_FUTURE_EPOCH :=
+          UInt64.lt_of_lt_of_le active.2 (by
+            rw [UInt64.le_iff_toNat_le]
+            exact Nat.le_of_lt_succ a.exitEpoch.toNat_lt)
+        rw [far] at active
+        exact absurd active.1 (UInt64.not_le.mpr top)
+      have sameAct := life.activationEpoch set
+      have now : isActiveAt z.state (getPreviousEpoch z.state) i = true := by
+        refine isActiveAt_eq_true_iff.mpr ⟨old, found, ?_⟩
+        simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
+        rw [sameAct, prev]
+        exact ⟨active.1, UInt64.lt_of_le_of_lt (prev ▸ getPreviousEpoch_le z.state) exits⟩
+      rw [idle] at now
+      exact absurd now (by decide)
+  -- The exit at `fin` is kept from `z`, or far in the future.
+  have exitFin : getCurrentEpoch fin < a.exitEpoch := by
+    by_cases far : a.exitEpoch = FAR_FUTURE_EPOCH
+    · rw [far, ← same]
+      exact UInt64.lt_of_lt_of_le exits below
+    · rw [← life.exitEpoch far, ← same]
+      exact exits
+  refine ⟨lt, ?_⟩
+  simp [pinFinIdleMember, idleFin, finFound, clean, exitFin]
+
 end EthLib.Consensus.Models.Network

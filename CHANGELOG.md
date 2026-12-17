@@ -1328,6 +1328,7 @@ pq-orbit-swarm task 390, stage 3: past depth 4, the per-key path for the produce
 - New: `epochTrace_exit_activated` (`ActiveKept.lean`): from Electra, a trace of epoch stages gives an exit only to a validator activated by its starting epoch.
 - New: `Run.endAmount_eq_crossSum` (`PinDeepTransport.lean`): a run's end amounts of a natural amount equal its crossing sum, since a block step never crosses an epoch.
 - New: `gatedIdleFall_le_finIdleFall` (`PinDeepTransport.lean`): after `fin`'s epoch, a key's gated idle fall at an end is at most the fall that `finIdleFall` gates.
+- New: `pinFinIdleMember_of_gate` (`PinDeepTransport.lean`): a key gated idle, unslashed and exiting later at an end in `fin`'s own epoch is in `fin`'s registry and a `pinFinIdleMember` of `fin`.
 - Changed (statement): `pinDepartedRise`, and so `pinDeepAllowance`, charges every end, `d − 1`, in place of `d − (MAX_SEED_LOOKAHEAD + 1)`. A deep key not activated by an early end's fixed epoch can be funded there, outside the kept rise. On the capped ring it adds 9,936 ETH: d40 goes from 34.09% to 34.26%, and the deepest depth stays 115.
 - Changed: `rise_epoch` and `rise_edge` (`EffectiveRise.lean`) gain a final conjunct: from Electra, the steps up to the pending balances give an exit only to a validator activated by the current epoch. Callers take one more component.
 - New: `scaleOrbitDeltas_reward_getD_zero` (`IneligibleRewardsPq.lean`): scaling the orbit's deltas keeps a zero reward at zero, whatever the penalty. It is the first step to the no-reward-rise bound for slashed keys.
