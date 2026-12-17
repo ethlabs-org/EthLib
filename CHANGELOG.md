@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The capped W = 860 row with the fall partials priced
+
+pq-orbit-swarm task 514. No existing statement changes.
+
+- New in `Proofs/AccountableSafetyPq/DirectShareJoint.lean`:
+  - `balanceChargesCapNoPartials` and `balanceChargesCap_eq_noPartials` (the charges by headroom split into those without the fall partials and twice those partials);
+  - `derivedBalanceChargesCapNoPartials`, `balanceChargesCapNoPartials_le_derived`, `derivedBalanceChargesCapNoPartials_le_snoc` and `derivedBalanceChargesCapNoPartials_le_of_prefixes`;
+  - `Run.balanceChargesCapNoPartials_le_mainnet`: the mainnet row bounds the partial-free charges, with no hypothesis on the fall partials;
+  - `derivedDrift_le_coreDriftJointCap`, `accountableDriftBoundPqJointCap`, `directObservedPqJointCap` and `accountable_share_direct_jointCap`: the direct share with the fall partials in the departure term, read by headroom;
+  - `TailRowLabelsMainnet`, `derivedBalanceChargesCapNoPartials_le_mainnet`, `directObservedPqJointCap_le_row` and `directShareJointCapRow_mainnet`: the capped W = 860 row, 210,031.294546120 ETH, within the room, under the row's labels.
+
 ### The direct share charges the fall partials inside its departure term
 
 pq-orbit-swarm task 510. No existing statement changes.
