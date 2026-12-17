@@ -1077,7 +1077,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         synced.validators = flagged.validators ∧ synced.slot = flagged.slot := by
     by_cases during : .altair ≤ fork ∧ fork < .izar
     · obtain ⟨synced, ok⟩ := processSyncCommitteeUpdates_ok during
-        (by rw [currentEpochFlagged]; omega) lookahead (members during.2)
+        (by rw [currentEpochFlagged]; omega) lookahead (members (Nat.lt_trans during.2 (by decide)))
         (fun boundary => by
           have boundary :
               (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 := by
@@ -1086,13 +1086,15 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
           have fewFlagged : flagged.validators.data.size ≤ 2 ^ 40 := by
             rw [validatorsFlagged]
             omega
-          refine ⟨keys during.2 boundary flagged ran, fewFlagged, ?_⟩
+          refine ⟨keys (Nat.lt_trans during.2 (by decide)) boundary flagged ran, fewFlagged, ?_⟩
           rw [currentEpochFlagged]
-          exact syncEnds during.2 boundary flagged ran (by rw [validatorsFlagged]; exact capped10)
+          exact syncEnds (Nat.lt_trans during.2 (by decide)) boundary flagged ran
+            (by rw [validatorsFlagged]; exact capped10)
             fewFlagged
             (by
               rw [validatorsFlagged]
-              exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10) (syncRoom during.2)))
+              exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10)
+                (syncRoom (Nat.lt_trans during.2 (by decide)))))
       refine ⟨synced,
         action_cases.mpr (by simp only [Edge, during, and_self, ↓reduceDIte]; exact ok), ?_⟩
       unfold processSyncCommitteeUpdates at ok
@@ -1272,13 +1274,13 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
               committeeFits⟩)
       exact ⟨windowed, action_cases.mpr (by simp only [Edge, gloas, ↓reduceDIte]; exact ok)⟩
     · exact ⟨upd, action_cases.mpr (by simp only [Edge, gloas, ↓reduceDIte])⟩
-  -- From PQ the expired preregistrations are dropped; before PQ the stage keeps the state.
+  -- From Izar the expired preregistrations are dropped; before Izar the stage keeps the state.
   obtain ⟨expired, expiredOk⟩ : ∃ expired,
       action config checks .preregistrationExpiry windowed = .ok expired := by
-    by_cases pq : Fork.pq ≤ fork
-    · exact ⟨processPreregistrationExpiry windowed (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq),
-        action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte])⟩
-    · exact ⟨windowed, action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte])⟩
+    by_cases izar : Fork.izar ≤ fork
+    · exact ⟨processPreregistrationExpiry windowed izar,
+        action_cases.mpr (by simp only [Edge, izar, ↓reduceDIte])⟩
+    · exact ⟨windowed, action_cases.mpr (by simp only [Edge, izar, ↓reduceDIte])⟩
   refine ⟨expired, ?_⟩
   have whole : epochStages = readyStages ++
       [.syncCommittees, .proposerLookahead, .attestingSetUpdate, .ptcWindow,

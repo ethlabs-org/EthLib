@@ -894,10 +894,10 @@ private theorem fixed_voluntaryExitRequest {s t : BeaconState preset fork} {pq :
   · exact Fixed.refl _
   · exact fixed_exit exited
 
-/-- From PQ, a preregistration request writes only the preregistrations. -/
-private theorem fixed_preregistration {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+/-- From Izar, a preregistration request writes only the preregistrations. -/
+private theorem fixed_preregistration {s t : BeaconState preset fork} {izar : .izar ≤ fork}
     {request : ValidatorPreregistrationRequest}
-    (ok : processValidatorPreregistrationRequest s (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) request = .ok t) : Fixed s t := by
+    (ok : processValidatorPreregistrationRequest s izar request = .ok t) : Fixed s t := by
   unfold processValidatorPreregistrationRequest at ok
   dsimp only at ok
   repeat' split at ok
@@ -2339,7 +2339,7 @@ private theorem rise_syncAggregate {altair : .altair ≤ fork ∧ fork < .izar}
   rw [Uint64.mulChecked_ok_iff] at scaledOk
   rw [Uint64.divChecked_ok_iff] at proposerRewardOk
   obtain ⟨total, perIncrement, totalOk, perIncrementOk, -, rewardValue⟩ :=
-    syncParticipantReward_ok altair.2 run.rewardOk
+    syncParticipantReward_ok (Nat.lt_trans altair.2 (by decide)) run.rewardOk
   refine ⟨total, perIncrement, totalOk, perIncrementOk, ?_⟩
   have folded := run.nextOk
   rw [← Array.foldlM_toList] at folded
@@ -2448,7 +2448,8 @@ theorem syncStart_same {engine : ExecutionEngine preset fork}
     (synced : processSyncAggregate config checks last altair (block.body.syncAggregate altair) =
       .ok after) :
     getTotalActiveBalance last = getTotalActiveBalance state := by
-  have whole := total_congr_of_lt altair.2 (frame_processBlock computed).slot
+  have whole := total_congr_of_lt (Nat.lt_trans altair.2 (by decide))
+    (frame_processBlock computed).slot
     (activeKept_processBlock computed) (effectiveKept_processBlock computed)
   obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
   exact whole
@@ -2784,7 +2785,7 @@ private theorem processBlock_rise {engine : ExecutionEngine preset fork}
       · rename_i guard
         obtain ⟨total, perIncrement, totalOk, perIncrementOk, syncRise⟩ :=
           rise_syncAggregate synced
-        have totalState := (syncStart_same computed (Nat.lt_trans guard (by decide : Fork.izar < .pq)) synced).symm.trans totalOk
+        have totalState := (syncStart_same computed guard synced).symm.trans totalOk
         have sync : syncRewardCap preset state = preset.SYNC_COMMITTEE_SIZE.toNat *
             (participantReward preset total perIncrement +
               participantReward preset total perIncrement * PROPOSER_WEIGHT.toNat /
@@ -3240,8 +3241,8 @@ private theorem slashed_requestsStart {input last changed : BeaconState preset f
     subst depositedOk
     unfold processBlsToExecutionChanges at changesOk
     have capella : .shapella ≤ fork := Nat.le_trans (by decide) gloas
-    have early : fork < .pq := Nat.lt_trans before (by decide)
-    -- Before PQ the exits and the changes are those that the body holds.
+    have early : fork < .izar := Nat.lt_trans before (by decide)
+    -- Before Izar the exits and the changes are those that the body holds.
     have runExits := run.exitedOk
     have runChanges := run.changedOk
     simp only [BeaconBlockBody.exits, early, ↓reduceDIte] at runExits

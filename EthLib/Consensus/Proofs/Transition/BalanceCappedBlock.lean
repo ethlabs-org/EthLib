@@ -117,21 +117,6 @@ private theorem voterCap_le_sweepMax (validator : Validator) :
   · exact min_withdrawalMax_effective_le_sweepMax validator
   · exact UInt64.le_refl _
 
-/-- From PQ the cap of a voter is at most the sweep's cap of a validator with its balances.
-
-These are the effective and the largest effective balance. -/
-private theorem voterCap_le_sweepMax_of_pq (pq : .pq ≤ fork) {validator now : Validator}
-    (effective : now.effectiveBalance = validator.effectiveBalance)
-    (largest : withdrawalMaxEffectiveBalance preset fork now =
-      withdrawalMaxEffectiveBalance preset fork validator) :
-    voterCap (preset := preset) (fork := fork) validator ≤
-      sweepMaxEffectiveBalance preset fork now := by
-  have bound := min_withdrawalMax_effective_le_sweepMax (preset := preset) (fork := fork) now
-  rw [effective, largest] at bound
-  unfold voterCap
-  simp only [pq, ↓reduceIte]
-  exact bound
-
 /-- The lesser of the largest and the effective balance is at most the cap of a voter. -/
 private theorem min_withdrawalMax_effective_le_voterCap (validator : Validator) :
     min (withdrawalMaxEffectiveBalance preset fork validator) validator.effectiveBalance ≤
@@ -659,13 +644,15 @@ private def Like (validator : Validator) (epoch : Epoch) (now : Validator) : Pro
       sweepMaxEffectiveBalance preset fork now ∧
     epoch < now.withdrawableEpoch
 
-/-- From PQ an exit of a voter keeps what it keeps, when it may still not withdraw. -/
+/-- An exit of a voter keeps what it keeps, when it may still not withdraw.
+
+The cap of the sweep does not read the exit or the withdrawable epoch. -/
 private theorem Like.exit {validator now : Validator} {epoch exitEpoch withdrawableEpoch : Epoch}
-    (pq : .pq ≤ fork) (like : Like (preset := preset) (fork := fork) validator epoch now)
+    (like : Like (preset := preset) (fork := fork) validator epoch now)
     (late : epoch < withdrawableEpoch) :
     Like (preset := preset) (fork := fork) validator epoch
       { now with exitEpoch, withdrawableEpoch } :=
-  ⟨like.1, like.2.1, like.2.2.1, voterCap_le_sweepMax_of_pq pq like.2.1 like.2.2.1, late⟩
+  ⟨like.1, like.2.1, like.2.2.1, like.2.2.2.1, late⟩
 
 /-- A step keeps the balance at a position, and keeps queued partial withdrawals from naming it.
 
@@ -713,7 +700,7 @@ private theorem Moved.setValidator {index : Nat} {validator : Validator} {epoch 
   · exact ⟨now, by simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
       Array.getElem?_set, same, ↓reduceIte]; exact atNow, nowLike⟩
 
-/-- From PQ an exit request by a PQ key keeps what a voter keeps, and the slot.
+/-- From Izar an exit request by a PQ key keeps what a voter keeps, and the slot.
 
 When it exits the voter, the voter still may not withdraw in the epoch. -/
 private theorem moved_processVoluntaryExitRequest {pq : .izar ≤ fork}
@@ -738,7 +725,7 @@ private theorem moved_processVoluntaryExitRequest {pq : .izar ≤ fork}
       have read := getValidator_eq_ok_iff.mp found
       rw [same, atNow, Option.some.injEq] at read
       subst read
-      refine like.exit pq (UInt64.lt_iff_toNat_lt.mpr ?_)
+      refine like.exit (UInt64.lt_iff_toNat_lt.mpr ?_)
       rw [epochEq] at late
       omega
     · obtain ⟨_, rfl⟩ := setValidator_ok set

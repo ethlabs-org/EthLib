@@ -67,7 +67,7 @@ theorem EpochCall.selected_prefix {g a : ForkedBeaconState preset}
 
 The run starts at a genesis built from deposits.
 
-No two keys of the run may derive one legacy key at the upgrade to PQ. -/
+No two keys of the run may derive one legacy key at the upgrade to Izar. -/
 theorem _root_.EthLib.Consensus.Run.pubkeysDistinct_of_keys {g a : ForkedBeaconState preset}
     (run : Run config checks g a) (genesis : Genesis config checks g)
     (keys : NoLegacyKeyCollision run) : PubkeysDistinct a.state :=
@@ -77,9 +77,9 @@ theorem _root_.EthLib.Consensus.Run.pubkeysDistinct_of_keys {g a : ForkedBeaconS
 
 The run starts at a genesis built from deposits.
 
-It must end before PQ, whose upgrade rewrites the key of every validator. -/
+It must end before Izar, whose upgrade rewrites the key of every validator. -/
 theorem _root_.EthLib.Consensus.Run.pubkeysDistinct {g a : ForkedBeaconState preset}
-    (run : Run config checks g a) (genesis : Genesis config checks g) (early : a.fork < .pq) :
+    (run : Run config checks g a) (genesis : Genesis config checks g) (early : a.fork < .izar) :
     PubkeysDistinct a.state :=
   run.pubkeysDistinct_of_keys genesis (.of_lt_pq run early)
 
@@ -87,7 +87,7 @@ theorem _root_.EthLib.Consensus.Run.pubkeysDistinct {g a : ForkedBeaconState pre
 
 The run starts at a genesis built from deposits.
 
-No two keys of the run may derive one legacy key at the upgrade to PQ. -/
+No two keys of the run may derive one legacy key at the upgrade to Izar. -/
 theorem EpochCall.pubkeysDistinct_of_keys {g a : ForkedBeaconState preset}
     {run : Run config checks g a} (genesis : Genesis config checks g) (call : EpochCall run)
     (keys : NoLegacyKeyCollision run) : PubkeysDistinct call.cached := by
@@ -100,10 +100,10 @@ theorem EpochCall.pubkeysDistinct_of_keys {g a : ForkedBeaconState preset}
 
 The run starts at a genesis built from deposits.
 
-It must end before PQ, whose upgrade rewrites the key of every validator. -/
+It must end before Izar, whose upgrade rewrites the key of every validator. -/
 theorem EpochCall.pubkeysDistinct {g a : ForkedBeaconState preset}
     {run : Run config checks g a} (genesis : Genesis config checks g) (call : EpochCall run)
-    (early : a.fork < .pq) : PubkeysDistinct call.cached :=
+    (early : a.fork < .izar) : PubkeysDistinct call.cached :=
   call.pubkeysDistinct_of_keys genesis (.of_lt_pq run early)
 
 /-- Keys whose balance funds the FFG denominator: current core at PQ, current active set before PQ. -/

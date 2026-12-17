@@ -271,17 +271,21 @@ private theorem advanceSlot (ok : Consensus.advanceSlot config checks state = .o
 
 private theorem upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (ok : Consensus.upgradeNext config checks pre = .ok post) (early : post.val.fork < .pq) :
-    SlashedKept pre.state post.val.state :=
-  have frame := upgradeFrame_upgradeNext ok
-  SlashedKept.of_flags (frame.pubkeysPrefix early) frame.slashed
+    (ok : Consensus.upgradeNext config checks pre = .ok post)
+    (within : IzarUncrossed pre.fork post.val.fork) :
+    SlashedKept pre.state post.val.state := by
+  rcases within with early | late
+  · have frame := upgradeFrame_upgradeNext ok
+    exact SlashedKept.of_flags (frame.pubkeysPrefix early) frame.slashed
+  -- From Izar the upgrade to PQ carries the registry.
+  · exact SlashedKept.of_validators (upgradeNext_validators_of_izar_le ok late)
 
 private theorem advanceSlotAcross {pre post : ForkedBeaconState preset}
     (ok : Consensus.advanceSlotAcross config checks pre = .ok post)
     (within : IzarUncrossed pre.fork post.fork) :
     SlashedKept pre.state post.state := by
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
-  have rest := processUpgrades_induction_within (forked := ⟨pre.fork, advanced⟩)
+  have rest := processUpgrades_induction_within_izar (forked := ⟨pre.fork, advanced⟩)
     (property := fun post => SlashedKept advanced post.state)
     (fun before ok early => before.trans (upgradeNext ok early)) (refl advanced) upgrades within
   exact (advanceSlot slotOk).trans rest

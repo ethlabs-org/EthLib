@@ -750,7 +750,7 @@ private theorem Kept.upgradeNext {forked : ForkedBeaconState preset}
   · obtain ⟨_, -, rfl⟩ := computed
     exact absurd early (Nat.lt_irrefl _)
   · obtain ⟨_, -, rfl⟩ := computed
-    exact absurd early (by decide)
+    exact absurd early (by dsimp only; decide)
 
 /-! ## Runs -/
 

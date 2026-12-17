@@ -952,9 +952,9 @@ private theorem listsRise_processConsolidationRequest {config : Config}
   · exact listsKept_queueConsolidation queued
 
 /-- A validator preregistration joins only while there are fewer than `PREREGISTRATIONS_LIMIT`. -/
-private theorem listsRise_processValidatorPreregistrationRequest {pq : .pq ≤ fork}
+private theorem listsRise_processValidatorPreregistrationRequest {izar : .izar ≤ fork}
     {request : ValidatorPreregistrationRequest}
-    (computed : processValidatorPreregistrationRequest state (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) request = .ok after) :
+    (computed : processValidatorPreregistrationRequest state izar request = .ok after) :
     ListsRise 0 0 state after := by
   unfold processValidatorPreregistrationRequest at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
@@ -968,9 +968,9 @@ private theorem listsRise_processValidatorPreregistrationRequest {pq : .pq ≤ f
        simp_all
        omega)
 
-private theorem listsRise_processBuilderPreregistrationRequest {pq : .pq ≤ fork}
+private theorem listsRise_processBuilderPreregistrationRequest {izar : .izar ≤ fork}
     {request : BuilderPreregistrationRequest}
-    (computed : processBuilderPreregistrationRequest state (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) request = .ok after) :
+    (computed : processBuilderPreregistrationRequest state izar request = .ok after) :
     ListsRise 0 0 state after := by
   unfold processBuilderPreregistrationRequest at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed

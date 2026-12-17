@@ -98,7 +98,7 @@ private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨size, -⟩ := computeValidators_spec (upgradeToIzar_validators ok mergedOk)
   have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
   have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH :=
-    upgradeToIzar_epoch_ne_far ok (upgradeToIzar_slot ok)
+    Internal.upgradeToIzar_epoch_ne_far ok (upgradeToIzar_slot ok)
   refine ⟨Nat.le_of_eq (size.trans keeps.1).symm, fun i v found assigned => ?_⟩
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
