@@ -106,11 +106,13 @@ theorem topicBound_eq_pectra (named : preset = .mainnet ∨ preset = .minimal)
     topicBound preset config fork topic =
       (topicDesc preset config .pectra topic).map fun shape =>
         (payloadBounds config.MAX_PAYLOAD_SIZE shape).2 := by
-  -- The pre-PQ topic lists use the same attestation subnets.
+  -- The topic lists before Izar use the same attestation subnets.
   have listed : topic ∈ config.gossipTopics fork ↔ topic ∈ config.gossipTopics .pectra := by
     have prePq : ¬ .pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
-    simp only [Config.gossipTopics, ite_eq_right prePq,
-      ite_eq_right (show ¬ .pq ≤ Base.Fork.pectra by decide)]
+    have preIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+    simp only [Config.gossipTopics, ite_eq_right prePq, ite_eq_right preIzar,
+      ite_eq_right (show ¬ .pq ≤ Base.Fork.pectra by decide),
+      ite_eq_right (show ¬ .izar ≤ Base.Fork.pectra by decide)]
     rcases attesting with rfl | ⟨subnet, rfl⟩ | rfl <;>
       simp [subnetTopics, GossipTopic.gloas]
   -- Their size limits do not read the configuration.

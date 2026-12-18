@@ -386,15 +386,6 @@ def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (se
   -- The checks of the target and of the finalized checkpoint, then of the payload.
   voteOutcome store statuses data
 
-/-- Izar `get_head_state`: the head state, processed to `IZAR_FORK_EPOCH` when it is earlier.
-
-Izar's gossip checks read committees and keys from it (izar p2p-interface.md:97–118).
-
-A head state from before the upgrade holds BLS keys, so it is processed to the upgrade epoch. -/
-def izarHeadState (config : Config) (checks : SignatureChecks) (store : Store preset fork) :
-    Except ForkChoiceError (BeaconState preset fork) := do
-  gossipStateAtEpoch config checks (← gossipHeadState config store) config.IZAR_FORK_EPOCH
-
 /-- Izar: the checks of an XMSS single attestation on a subnet, at a time in milliseconds.
 
 They follow Izar `validate_beacon_attestation_gossip` (izar p2p-interface.md:640–720).
@@ -420,8 +411,8 @@ def validateSingleAttestationIzar (config : Config) (checks : SignatureChecks) (
   -- IGNORE unless the target epoch is the upgrade epoch or later (izar p2p-interface.md:678).
   (ignoreUnless (config.IZAR_FORK_EPOCH ≤ data.target.epoch)
     "attestation epoch is before the izar upgrade").andThenM fun _ => do
-  -- The committees and keys are read from the head state (`get_head_state`).
-  let state ← izarHeadState config checks store
+  -- The head state, processed to `IZAR_FORK_EPOCH` when its head is earlier (izar p2p:683).
+  let state ← store.getHeadState config
   -- REJECT unless the committee index is below the committee count per slot of the target epoch.
   let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
   (rejectUnless (index < committees) "committee index out of range").andThenM fun _ => do
