@@ -2239,10 +2239,10 @@ theorem ChainStep.exitEpoch_late_of_pq {forked after : ForkedBeaconState preset}
     rcases step.exit_assigned_activated_cases electra before later unset set with
       le | ⟨-, -, -, -, -, -, beforePq, -⟩ | ⟨-, unactivated⟩
     · exact le
-    · -- The upgrade to PQ starts before PQ, so it is not a step from PQ.
-      exact absurd pq (Nat.not_le_of_lt beforePq)
+    · -- The upgrade to Izar starts before Izar, so it is not a step from PQ.
+      exact absurd pq (Nat.not_le_of_lt (Nat.lt_of_lt_of_le beforePq (by decide)))
     · exact absurd unactivated far
-  have kept := step.activeKept_of_pq pq
+  have kept := step.activeKept_of_pq (Nat.le_trans (by decide) pq)
   have fixedNat := activityFixedEpoch_toNat forked.state
   have actNat : v.activationEpoch.toNat ≤ (getCurrentEpoch forked.state).toNat :=
     UInt64.le_iff_toNat_le.mp activated
@@ -2313,7 +2313,7 @@ theorem ChainStep.exitEpoch_late_of_pq_appended {forked after : ForkedBeaconStat
   have bounded : w.activationEpoch ≤ activityFixedEpoch forked.state := by
     rw [UInt64.le_iff_toNat_le, fixedNat]
     omega
-  have same := step.activeKept_of_pq pq w.activationEpoch bounded i
+  have same := step.activeKept_of_pq (Nat.le_trans (by decide) pq) w.activationEpoch bounded i
   have nowActive : isActiveAt after.state w.activationEpoch i = true := by
     refine isActiveAt_eq_true_iff.mpr ⟨w, later, ?_⟩
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_refl,

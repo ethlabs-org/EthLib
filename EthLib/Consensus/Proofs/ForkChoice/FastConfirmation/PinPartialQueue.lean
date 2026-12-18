@@ -435,7 +435,7 @@ private theorem gloasBlock_partialPaid {fork : Fork} (pq : .pq ≤ fork)
   -- From PQ the block ends with its attestations.
   split at rest
   · rename_i before
-    exact absurd pq (Nat.not_le.mpr before)
+    exact absurd pq (Nat.not_le.mpr (Nat.lt_of_lt_of_le before (by decide)))
   · simp only [pure, Except.pure, Except.ok.injEq] at rest
     exact rest ▸ attestedSum
 

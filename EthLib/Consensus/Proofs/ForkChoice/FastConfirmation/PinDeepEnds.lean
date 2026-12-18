@@ -84,7 +84,9 @@ theorem withdrawable_gt_of_coreSetAt {g : ForkedBeaconState preset} {x : BeaconS
         w.withdrawableEpoch = FAR_FUTURE_EPOCH) := by
   obtain ⟨w, found, active⟩ :=
     isActiveAt_eq_true_iff.mp (PinBranchDrift.active_of_coreSetAt (Nat.le_refl _) wf member)
-  exact ⟨w, found, run.withdrawable_gt_of_active genesis fits (fun _ => late) _ w found active⟩
+  -- The Izar fork epoch is at most the PQ one, so the epoch is past both.
+  have izarLate := UInt64.le_trans (run.izarForkEpoch_le_pq genesis (Nat.le_refl _)) late
+  exact ⟨w, found, run.withdrawable_gt_of_active genesis fits (fun _ => izarLate) _ w found active⟩
 
 /-- **A withdrawable bound on a key with an assigned exit holds at every later state.**
 

@@ -2027,9 +2027,9 @@ theorem Run.izarForkEpoch_le {first last : ForkedBeaconState preset}
     .izar ≤ last.fork → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch last.state :=
   (run.activationExitDelay genesis).2.2.2.2.2.2
 
-/-- From genesis, an unslashed exit not at the PQ fork epoch waits exactly the withdrawal delay.
+/-- From genesis, an unslashed exit not at the Izar fork epoch waits exactly the withdrawal delay.
 
-A PQ exit outside the queue is at the PQ fork epoch, or comes before the validator entered.
+An exit outside the queue is at the Izar fork epoch, or comes before the validator entered.
 
 An exit before an activation that has not been assigned is pinned to one of those two cases. -/
 theorem Run.withdrawable_eq_exit_delay_of_ne_fork {first last : ForkedBeaconState preset}
@@ -2037,7 +2037,7 @@ theorem Run.withdrawable_eq_exit_delay_of_ne_fork {first last : ForkedBeaconStat
     (genesis : Genesis (config := config) (checks := checks) first)
     (fits : config.UpgradeDelayFits) :
     ∀ (i : Nat) (v : Validator), last.state.validators.data[i]? = some v → v.slashed = false →
-      v.exitEpoch ≠ FAR_FUTURE_EPOCH → v.exitEpoch ≠ config.PQ_FORK_EPOCH →
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH → v.exitEpoch ≠ config.IZAR_FORK_EPOCH →
         v.withdrawableEpoch.toNat =
           v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
   intro i v found unslashed exited off
@@ -2245,24 +2245,24 @@ theorem Run.eligibility_le_finalized {first last : ForkedBeaconState preset}
 
 /-- **From genesis, a validator that exits after an epoch withdraws more than the delay after it.**
 
-The epoch is at or after the PQ fork epoch once the state is at PQ.
+The epoch is at or after the Izar fork epoch once the state is at Izar.
 
 Then the validator's withdrawable epoch waits the delay after its exit, so after the epoch.
 
-Of the PQ exits outside the queue, one at the fork epoch is not after the epoch.
+Of the exits outside the queue, one at the Izar fork epoch is not after the epoch.
 
 One before entry still waits the delay (`ExitBeforeEntry`).
 
 So does a validator with no activation, such as a legacy deposit's refund record.
 
-Its exit comes before its activation, so the exit is the fork epoch or comes before entry.
+Its exit comes before its activation, so the exit is the Izar fork epoch or comes before entry.
 
 Without an assigned exit the withdrawable epoch is `FAR_FUTURE_EPOCH`. -/
 theorem Run.withdrawable_gt_of_exit_after {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first)
     (fits : config.UpgradeDelayFits) {epoch : Epoch}
-    (late : .pq ≤ last.fork → config.PQ_FORK_EPOCH ≤ epoch)
+    (late : .izar ≤ last.fork → config.IZAR_FORK_EPOCH ≤ epoch)
     (i : Nat) (v : Validator) (found : last.state.validators.data[i]? = some v)
     (before : epoch < v.exitEpoch) :
     epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < v.withdrawableEpoch.toNat ∨
@@ -2281,16 +2281,16 @@ theorem Run.withdrawable_gt_of_exit_after {first last : ForkedBeaconState preset
       omega
     · have := slashedLe slashed
       omega
-  -- An exit at the fork epoch is not after the epoch.
-  have atForkFalse : ∀ pq : .pq ≤ last.fork, v.exitEpoch = config.PQ_FORK_EPOCH → False := by
-    intro pq atFork
+  -- An exit at the Izar fork epoch is not after the epoch.
+  have atForkFalse : ∀ izar : .izar ≤ last.fork, v.exitEpoch = config.IZAR_FORK_EPOCH → False := by
+    intro izar atFork
     rw [atFork] at before
-    exact absurd (UInt64.lt_of_lt_of_le before (late pq)) (UInt64.lt_irrefl _)
+    exact absurd (UInt64.lt_of_lt_of_le before (late izar)) (UInt64.lt_irrefl _)
   rcases run.exit_withdrawable_delay genesis fits i v found far with delayed | ⟨pq, unq⟩
   · exact .inl (by omega)
   · refine .inl ?_
     rcases unq with unset | atFork | entry
-    · -- No activation: the exit comes before it, so it is at the fork epoch or before entry.
+    · -- No activation: the exit comes before it, so it is at the Izar fork epoch or before entry.
       have early : v.exitEpoch < v.activationEpoch := by
         rw [unset]
         refine UInt64.lt_iff_toNat_lt.mpr ?_
@@ -2314,7 +2314,7 @@ theorem Run.withdrawable_gt_of_active {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first)
     (fits : config.UpgradeDelayFits) {epoch : Epoch}
-    (late : .pq ≤ last.fork → config.PQ_FORK_EPOCH ≤ epoch)
+    (late : .izar ≤ last.fork → config.IZAR_FORK_EPOCH ≤ epoch)
     (i : Nat) (v : Validator) (found : last.state.validators.data[i]? = some v)
     (active : isActiveValidator v epoch = true) :
     epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < v.withdrawableEpoch.toNat ∨
