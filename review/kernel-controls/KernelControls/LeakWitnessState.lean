@@ -93,8 +93,9 @@ def attestation (state : BeaconState Preset.minimal .pq) (slot : Slot) :
   data := ⟨slot, 0, (getBlockRootAtSlot state slot).toOption.getD (Vector.replicate 32 0),
     state.previousJustifiedCheckpoint,
     ⟨11, (getBlockRoot state 11).toOption.getD (Vector.replicate 32 0)⟩⟩
-  signature := cast (ite_eq_left (by decide)).symm
-    (⟨#[Vector.replicate _ 0], by decide⟩ : XMSSSignatures Preset.minimal)
+  signature := fun _ => (cast (ite_eq_left (by decide)).symm
+    (⟨#[Vector.replicate _ 0], by decide⟩ : XMSSSignatures Preset.minimal) :
+      AttestationSignatureValue Preset.minimal .pq)
   committeeBits := fun _ => ⟨Vector.ofFn fun i => i.val = 0⟩
 
 /-- The bid of the proposer itself, with no value, on the latest block hash. -/
