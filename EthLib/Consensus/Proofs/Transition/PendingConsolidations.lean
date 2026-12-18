@@ -2669,6 +2669,46 @@ theorem upgradeNext_pq_assigned {pre : ForkedBeaconState preset}
   rw [far] at exit
   omega
 
+/-- Assume eligible Heze registrations, and a due upgrade into PQ.
+
+Then the upgrade runs at the PQ fork epoch, and every exit it leaves assigned is at most that epoch.
+
+A registered validator has no exit, and the upgrade lowers each other assigned exit to the epoch. -/
+theorem upgradeNext_pq_exit_le {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (due : upgradeDue config pre = true) (ok : upgradeNext config checks pre = .ok post)
+    (pq : .pq ≤ post.val.fork)
+    (eligible : ∀ (heze : .hegota ≤ pre.fork) (before : pre.fork < .pq),
+      RegisteredValidatorsEligible pre.state ⟨heze, before⟩) :
+    getCurrentEpoch pre.state = config.PQ_FORK_EPOCH ∧
+      ∀ (i : Nat) (w : Validator), post.val.state.validators.data[i]? = some w →
+        w.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch ≤ getCurrentEpoch pre.state := by
+  obtain ⟨state, upgraded, rfl, reached, crossed⟩ := upgradeNext_pq_cases ok pq
+  rw [reached]
+  refine ⟨?_, fun i w found assigned => ?_⟩
+  · simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true,
+      beq_iff_eq] at due
+    exact due.2
+  change upgraded.validators.data[i]? = some w at found
+  change w.exitEpoch ≤ getCurrentEpoch state
+  -- The upgrade keeps the registry's size, so the validator was there before it.
+  have inside : i < state.validators.data.size := by
+    rw [← upgradeToPq_validators_size crossed]
+    exact (Array.getElem?_eq_some_iff.mp found).1
+  have before : state.validators.data[i]? = some state.validators.data[i] :=
+    Array.getElem?_eq_getElem inside
+  by_cases far : state.validators.data[i].exitEpoch = FAR_FUTURE_EPOCH
+  · rcases upgradeToPq_exit_of_far crossed before found far with gone | atEpoch
+    · exact absurd gone assigned
+    · rw [atEpoch]
+      exact UInt64.le_refl _
+  · obtain ⟨w', now, -, -, exit, -, -⟩ := upgradeToPq_exited crossed
+      (eligible (show Fork.hegota ≤ .hegota by decide) (show Fork.hegota < .pq by decide))
+      before far
+    rw [found, Option.some.injEq] at now
+    subst now
+    exact UInt64.le_iff_toNat_le.mpr (by rw [exit]; exact Nat.min_le_right _ _)
+
 namespace PendingConsolidationsSound
 
 /-- The sound queue keeps the invariant of the pending consolidations. -/
