@@ -13,7 +13,7 @@ from consensus.test_epoch_processing import (
 from consensus.test_fork_choice import (
     GLOAS_HANDLERS as GLOAS_FORK_CHOICE,
     HANDLERS as FORK_CHOICE,
-    SPECIFIED as FORK_CHOICE_FORKS,
+    RELEASE as FORK_CHOICE_FORKS,
 )
 from consensus.test_gossip_validation import (
     SPECIFIED as GOSSIP_FORKS,
