@@ -877,12 +877,12 @@ theorem accountable_safety_credited {g x a b : ForkedBeaconState preset}
 
 A tail's drift is the largest over its states up to one epoch past the right finalized epoch.
 
-Both runs end before PQ, so no legacy key is derived. -/
+Both runs end before Izar, so no legacy key is derived. -/
 theorem accountable_safety_of_lt_pq {g x a b : ForkedBeaconState preset}
-    -- The hypotheses are those of direct accountable safety, with both runs before PQ.
+    -- The hypotheses are those of direct accountable safety, with both runs before Izar.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
-    (earlyA : a.fork < .pq) (earlyB : b.fork < .pq)
+    (earlyA : a.fork < .izar) (earlyB : b.fork < .izar)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
@@ -968,12 +968,12 @@ The accountable keys hold at least a third of the unslashed FFG voter stake at `
 
 Otherwise SHA-256 collides in the root of a header of the runs, or a header or state has root zero.
 
-Both runs end before PQ, so no legacy key is derived. -/
+Both runs end before Izar, so no legacy key is derived. -/
 theorem accountable_safety_third_of_lt_pq {g x a b : ForkedBeaconState preset}
-    -- The hypotheses are those of the one-third form, with both runs before PQ.
+    -- The hypotheses are those of the one-third form, with both runs before Izar.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
-    (earlyA : a.fork < .pq) (earlyB : b.fork < .pq)
+    (earlyA : a.fork < .izar) (earlyB : b.fork < .izar)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
