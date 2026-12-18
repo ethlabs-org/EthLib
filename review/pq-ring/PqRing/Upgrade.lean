@@ -12,11 +12,15 @@ Ring lane R2, rows U4 and K1, and the base of K0 and K2.
 
 Spec: consensus-specs `pq-orbit` at ab9d310cc, `specs/_features/pq/fork.md`, `upgrade_to_pq`.
 
-`upgradeToPqRing` is the ring model's form.
+The spec upgrades a Heze state to Izar (`upgrade_to_izar`), then the Izar state to PQ.
 
-From pq-orbit ab9d310cc `upgrade_to_pq` first drops unfinalized registrations (fork.md:353–359).
+`upgradeToIzarRing` and then `upgradeToPqRing` are the ring model's form.
 
-The ring reads `removeUnfinalizedPqRegistrations pre`, as `upgradeToPqFromHeze` does.
+From pq-orbit ab9d310cc the upgrade first drops unfinalized registrations (fork.md:353–359).
+
+That filter is in `upgrade_to_izar` at b73d7584e.
+
+The ring reads `removeUnfinalizedPqRegistrations pre`, as EthLib's `upgradeToIzar` does.
 
 So the statements below read the Heze state through that filter.
 
@@ -36,7 +40,7 @@ So there is no stamp, and every validator the upgrade does not register exits by
 
 Write `pre'` for the filtered state, `removeUnfinalizedPqRegistrations pre`.
 
-The statements, on `upgradeToPqRing config rc pre = .ok r`:
+The statements, on `upgradeToIzarRing config pre = .ok mid` and `upgradeToPqRing config rc mid = .ok r`:
 - U4.2 `upgradeToPqRing_keyOf`: the record key is the one `hezeKeyOf` reads from `pre'`.
 - U4.3 `upgradeToPqRing_eligibilityOf` (no stamp), and U4.4 `upgradeToPqRing_finalized`.
 - U4.5 `carried_keys_agree_ring`: PQ keeps agreement or disagreement of the keys of the Heze tips.
@@ -50,9 +54,10 @@ The statements, on `upgradeToPqRing config rc pre = .ok r`:
 - The K0 and K2 headlines from the upgrade:
   - `upgrade_legacy_not_active` and
   - `upgrade_depositKey`, a created validator keeps the key of its record.
-- The agreement with EthLib's `upgradeToPqFromHeze` on the crossing:
-  - `upgradeToPqRing_agrees`: the ring's state is that of `upgradeToPqFromHeze`, but the lookahead;
-  - `upgradeToPq_keyOf` and `upgradeToPq_exited`: U4.2 and the base of K0 on EthLib's upgrade.
+- The agreement with EthLib's `upgradeToIzar` and `upgradeToPq` on the crossing:
+  - `upgradeToIzarRing_agrees`: the ring's Izar state is that of `upgradeToIzar`;
+  - `upgradeToPqRing_agrees`: the ring's PQ state is that of `upgradeToPq`, but the lookahead;
+  - `upgradeToPq_keyOf` and `upgradeToPq_exited`: U4.2 and the base of K0 on EthLib's upgrades.
 -/
 
 namespace EthLib.Consensus.Ring

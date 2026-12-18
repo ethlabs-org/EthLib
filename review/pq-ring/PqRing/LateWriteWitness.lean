@@ -207,7 +207,9 @@ theorem izar_facts {mid : BeaconState Preset.minimal .izar}
       ∀ {offset : Nat}, offset ≤ 1 →
         PqUpgradeLiveAt mid (getCurrentEpoch mid + offset.toUInt64) := by
   have computed := upgradeToIzar_validators izar rfl
-  obtain ⟨validators, registered, -, -⟩ := of_decide_eq_true filteredFacts_heze
+  have filtered := of_decide_eq_true filteredFacts_heze
+  generalize removeUnfinalizedPqRegistrations heze = m at computed filtered
+  obtain ⟨validators, registered, -, -⟩ := filtered
   obtain ⟨size, -⟩ := computeValidators_spec computed
   have nine : heze.validators.data.size = 9 := by decide +kernel
   have epoch : getCurrentEpoch mid = 10 := by
@@ -218,18 +220,16 @@ theorem izar_facts {mid : BeaconState Preset.minimal .izar}
   refine ⟨epoch, by rw [size, validators, nine]; decide, fun v member => ?_,
     fun {offset} within => ?_⟩
   · obtain ⟨i, ho, rfl⟩ := Array.getElem_of_mem member
-    have hi : i < (removeUnfinalizedPqRegistrations heze).validators.data.size := size ▸ ho
+    have hi : i < m.validators.data.size := size ▸ ho
     rw [(computeValidators_kept computed i hi ho).2.1]
-    have inHeze : (removeUnfinalizedPqRegistrations heze).validators.data[i] ∈
-        heze.validators.data := by
+    have inHeze : m.validators.data[i] ∈ heze.validators.data := by
       rw [← validators]
       exact Array.getElem_mem hi
     exact (heze_validators _ inHeze).2.1
   · refine ⟨List.range 8, List.nodup_range, by decide, fun i inRange => ?_⟩
     have lt := List.mem_range.mp inRange
     have hi : i < heze.validators.data.size := by omega
-    have found : (removeUnfinalizedPqRegistrations heze).validators.data[i]? =
-        some heze.validators.data[i] := by
+    have found : m.validators.data[i]? = some heze.validators.data[i] := by
       rw [validators]
       exact Array.getElem?_eq_getElem hi
     have upgraded := computeValidators_registered computed found (registered i lt)

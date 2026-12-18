@@ -39,7 +39,7 @@ That mirror is R5, on `work/fradamt/pq-ring`.
 - `RingState` wraps `BeaconState preset .pq` with the two new fields of the spec.
   They are `attesting_sets` and `core_entry_balance`.
   The wrapped state now holds its own copies of both fields.
-  No ring reader reads the beacon state's copies after `upgradeToPqMerged`.
+  No ring reader reads the beacon state's copies after EthLib's `upgradeToPq`.
   That call itself reads its sets to redraw the PTC.
 - `getActiveValidatorIndices` is the spec's modified `get_active_validator_indices`.
   Every churn limit and the weak subjectivity period read the attesting set's total through it.
