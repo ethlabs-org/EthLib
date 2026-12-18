@@ -392,10 +392,27 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --f
 - `transition/core`, `transition_stake_totals` (PR 28, `pq/transition/test_stake_totals.py`) and `transition_earlier_forks_at_genesis` (`pq/transition`, the batch's 819da3f6a), and the 22 generic Heze-to-PQ transition cases that PR 14 enables in `altair/transition/` and `deneb/transition/` at `--fork=pq`: these need a multi-block dispatch that reaches PQ, and the per-block fork parser of the exports (`Exports/Transition.lean`, `Exports/Parameters.lean`) stops at Hegotá.
 - `fork_choice/upgrade/fork_choice_ptc_redrawn_at_f_and_f_plus_1` (PR 22, `pq/fork_choice/test_upgrade.py`), and the `config.yaml` that PR 11 adds to the upgrade cases: the PTC case needs a fork-choice store anchored at Heze, with ticks, blocks from both forks and payload votes, and no family builds one.
 - `networking/gossip_beacon_attestation`: all five cases, `committee_from_head_state_not_checkpoint_state` (PR 20), `valid_target_one_epoch_before_head_state` (PR 12), `ignore_target_older_than_head_state_holds`, `valid_two_epochs_after_head_state` and `ignore_two_epochs_back_within_clock_disparity`, each with the prefix `gossip_beacon_attestation__`: no family runs a PQ gossip case.
-- `fast_confirmation` (PR 10): 193 tests of `phase0/fast_confirmation/` run at `--fork=pq`; no family runs a fast-confirmation case. Five of them fail from 5f07d0fe8 until e8d281ddb (task 418), and pass on e8d281ddb.
+- `fast_confirmation` (PR 10): 193 tests of `phase0/fast_confirmation/` run at `--fork=pq`. Six suites of their cases stay under `tests/consensus/fork_choice/minimal/pq/` (pq-orbit-swarm task 313), and the fork-choice bindings family runs them (section below). Five of them fail from 5f07d0fe8 until e8d281ddb (task 418), and pass on e8d281ddb.
 - Mainnet: PR 17 runs seven tests on the mainnet preset and PR 25 fixes five tests at mainnet generation; no stateful PQ family reads mainnet fixtures, since each reads the minimal preset, and the XMSS families take no preset.
 - Unit tests, which write no case: `pq/unittests/test_pq_mutation_gaps.py` (PR 16), the unit tests of PR 17, `test_gossip_head_state_signer.py` (PR 19), `test_attesting_set.py` (PR 23), `test_payload_vote_counts.py` (PR 29), and the churn-limit and validator unit tests of PR 25.
 - Changes to cases already kept: PR 18 gives the invalid signature-limit blocks their state root, PR 23 removes the empty `attesting_set_update` cases, and PRs 24, 26 and 27 run config-dependent fork and epoch cases under their fork's config. The kept PQ cases already come from `3ae1fd487` or later, so they carry these changes.
+
+## The fast confirmation cases at the PR 10 merge
+
+`tests/consensus/fork_choice/minimal/pq/fast_confirmation/` holds the PQ fast confirmation cases (pq-orbit-swarm task 313).
+They come from the inherited fast confirmation tests at ethlabs-org/consensus-specs `5a402b3c53814b8bbcd91d713899fa3d8cf9f45b`, the merge of consensus-specs PR 10.
+It keeps every case of six suites: basic, current_epoch, empty_slots, ffg, is_one_confirmed and previous_epoch.
+`bindings/python/tests/consensus/test_fork_choice.py` runs them through the Lean fork choice, as it runs the fast confirmation cases of every other fork.
+No known-answers family reads them.
+
+The command below generates them, after `make build` at that commit.
+The run writes `reftests/minimal/pq/fast_confirmation/`; copy its six suites under `tests/consensus/fork_choice/minimal/pq/fast_confirmation/`.
+
+```bash
+make test fork=pq preset=minimal k=fast_confirmation reftests=true
+```
+
+No case of that pin covers participation outside the core, or a balance source with no core participants. Upstream, consensus-specs PR 34 adds those cases (pq-orbit-swarm task 537), and their expected values are never derived from EthLib.
 
 ## How the cases were produced
 

@@ -1,6 +1,6 @@
 """The beacon containers that EthLib defines, and the forks that have each."""
 
-# Each fork of the beacon chain up to Heze, as consensus-specs names it, with its name in Lean.
+# Each fork of the beacon chain that the tests run, as consensus-specs names it, with its name in Lean.
 FORKS = {
     "phase0": "phase0",
     "altair": "altair",
@@ -11,6 +11,7 @@ FORKS = {
     "fulu": "fusaka",
     "gloas": "glamsterdam",
     "heze": "hegota",
+    "pq": "pq",
 }
 
 # Each container that EthLib defines, with the first fork at which EthLib holds it.
