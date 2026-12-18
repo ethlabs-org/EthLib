@@ -92,16 +92,24 @@ private def Delayed (config : Config) (v : Validator) : Prop :=
 private def ExitDelay (config : Config) (s : BeaconState preset fork) : Prop :=
   ∀ v ∈ s.validators.data, Delayed config v ∨ Unq config fork v
 
+/-- From Izar, a PQ exit outside the queue whose withdrawable epoch the Izar rewrite's cap bounds.
+
+The cap is the unregistered delay after the Izar fork epoch. -/
+private abbrev UnqCapped (config : Config) (f : Base.Fork) (v : Validator) : Prop :=
+  Unq config f v ∧ v.withdrawableEpoch.toNat ≤
+    config.IZAR_FORK_EPOCH.toNat + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
+
 /-- A validator has no withdrawable epoch before its exit is assigned.
 
 After that, if it is not slashed, it can withdraw at most the withdrawal delay after its exit.
 
-The PQ exits outside the queue are the exception. -/
+The PQ exits outside the queue are the exception, and the Izar rewrite's cap bounds them. -/
 private def Upper (config : Config) (f : Base.Fork) (v : Validator) : Prop :=
   (v.exitEpoch = FAR_FUTURE_EPOCH → v.withdrawableEpoch = FAR_FUTURE_EPOCH) ∧
     (v.slashed = false → v.exitEpoch ≠ FAR_FUTURE_EPOCH →
       v.withdrawableEpoch.toNat ≤
-        v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∨ Unq config f v)
+        v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∨
+          UnqCapped config f v)
 
 /-- Every validator has no withdrawable epoch before its exit is assigned.
 
@@ -261,7 +269,7 @@ private theorem of_data_le {g : Fork} {t : BeaconState preset g}
     fun _ h v member assigned => UInt64.le_trans (h v (same ▸ member) assigned) finalized,
     fun _ h v member => ⟨(h v (same ▸ member)).1,
       fun unslashed assigned => ((h v (same ▸ member)).2 unslashed assigned).imp id
-        (unq_mono forkLe)⟩,
+        fun capped => ⟨unq_mono forkLe capped.1, capped.2⟩⟩,
     fun _ h v member => ⟨(h v (same ▸ member)).1.imp
       (fun held assigned => UInt64.le_trans (held assigned) epoch) (unq_mono forkLe),
       fun pq => ((h v (same ▸ member)).2 (reach pq)).mono epoch⟩⟩
@@ -480,8 +488,8 @@ private theorem setValidatorAt_epochs {i : Nat} {old v : Validator}
   · rw [w]; exact far (x ▸ exit)
   · rcases bound (s ▸ unslashed) (x ▸ assigned) with le | exception
     · exact .inl (by rw [w, x]; exact le)
-    · rcases plain exception with exception | ⟨-, exact⟩
-      · exact .inr exception
+    · rcases plain exception.1 with unq | ⟨-, exact⟩
+      · exact .inr ⟨unq, by rw [w]; exact exception.2⟩
       · exact .inl (Nat.le_of_eq (exact unslashed))
 
 /-- A write that keeps every epoch and the slashing keeps each property. -/
@@ -825,7 +833,8 @@ private theorem applyPendingDeposit {deposit : PendingDeposit}
       apply UInt64.toNat_inj.mp
       dsimp only at exitNat ⊢
       omega
-    · exact fun _ _ => .inr unq
+    · -- Its withdrawable epoch is exactly the delay after its exit, so no cap is needed.
+      exact fun _ _ => .inl (Nat.le_of_eq (Uint64.addChecked_ok_iff.mp sum).2)
 
 private theorem applyDeposit {pubkey : BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     {signature : BLSSignature}
@@ -1145,7 +1154,7 @@ private theorem updateRegistryEntryElectra {epoch : Epoch} {index : Nat}
         (fun w => .inl (w.resolve_right none))
         (fun w => .inl fun assigned => absurd (gap_far (w.resolve_right none) far) assigned)
         eligibles
-        (fun ⟨one, two⟩ => ⟨one, fun u a => .inl ((two u a).resolve_right none)⟩)
+        (fun ⟨one, two⟩ => ⟨one, fun u a => .inl ((two u a).resolve_right fun c => none c.1)⟩)
         (fun g _ => ⟨.inl fun assigned => absurd (gap_far (g.resolve_right none) far) assigned,
           fun pq => absurd pq (Nat.not_le_of_lt early)⟩)
       change epoch ≤ v.exitEpoch
@@ -1161,7 +1170,8 @@ private theorem updateRegistryEntryElectra {epoch : Epoch} {index : Nat}
       rw [exit]; exact far_max _)
     refine setValidatorAtPinned found (liftAccessor_ok.mp ok)
       (fun pin _ => ?_) (fun pin _ => ?_) (fun pin _ => ?_) eligibles
-      (fun pin ⟨empty, bound⟩ => ⟨empty, fun _ assigned => .inr ((step (pin pq)).2 assigned pq)⟩)
+      (fun pin ⟨empty, bound⟩ => ⟨empty, fun unslashed assigned =>
+        (bound unslashed assigned).imp id fun capped => ⟨(step (pin pq)).2 assigned pq, capped.2⟩⟩)
       (fun _ ⟨_, pin⟩ => ⟨?_, fun _ => (step (pin pq)).1⟩)
     · by_cases exit : v.exitEpoch = FAR_FUTURE_EPOCH
       · exact unassigned exit
@@ -1274,7 +1284,7 @@ private theorem queuePreActivation {electra : .pectra ≤ fork} {index : Validat
       (fun o => o.imp id (unq far)) (fun d => d.imp id (unq far)) (fun g => g.imp id (unq far))
       (fun _ assigned => absurd far assigned)
       (fun ⟨empty, bound⟩ => ⟨empty, fun unslashed assigned =>
-        (bound unslashed assigned).imp id (unq far)⟩)
+        (bound unslashed assigned).imp id fun capped => ⟨unq far capped.1, capped.2⟩⟩)
       (fun _ ⟨reach, pin⟩ => ⟨reach.imp id (unq far), fun pq assigned before => by
         obtain ⟨le, fork | ⟨-, -, unslashed, slashed⟩⟩ := pin pq assigned before
         · exact ⟨le, .inl fork⟩
@@ -1348,7 +1358,7 @@ private theorem upgradePqOne {epoch : Epoch} {registered : Bool} {v w : Validato
     subst eq
     exact ⟨fun h => .inl (h.resolve_right off), fun _ h => .inl (h.resolve_right off),
       fun h => .inl (h.resolve_right off), fun _ => id,
-      fun ⟨a, b⟩ => ⟨a, fun u e => .inl ((b u e).resolve_right off)⟩,
+      fun ⟨a, b⟩ => ⟨a, fun u e => .inl ((b u e).resolve_right fun c => off c.1)⟩,
       fun h => .inl (h.resolve_right off)⟩
   simp only [Bool.false_eq_true, ↓reduceIte] at eq
   subst eq
@@ -1369,21 +1379,28 @@ private theorem upgradePqOne {epoch : Epoch} {registered : Bool} {v w : Validato
         Unq config .izar u := ⟨pq, .inr (.inl (exit.trans (lowered.trans due)))⟩
     refine ⟨fun _ => .inr (unq rfl), fun _ _ => .inr (unq rfl), fun _ => .inr (unq rfl),
       fun _ => id,
-      fun ⟨first, _⟩ => ⟨fun exited => ?_, fun _ _ => .inr (unq rfl)⟩,
+      fun ⟨first, _⟩ => ⟨fun exited => ?_, fun unslashed _ => .inr ⟨unq rfl, ?_⟩⟩,
       fun _ => .inr (unq rfl)⟩
-    have exitedNat := congrArg UInt64.toNat exited
-    simp only [minNat, farNat] at exitedNat
-    have oldFar : v.exitEpoch = FAR_FUTURE_EPOCH := UInt64.toNat_inj.mp (by
-      have := v.exitEpoch.toNat_lt; rw [farNat]; omega)
-    have wdFar := first oldFar
-    show (if v.slashed = true then _ else _) = _
-    split
-    · exact wdFar
-    · rename_i unslashed
-      have sum := wdLe (by simpa using unslashed)
-      exact UInt64.toNat_inj.mp (by
-        have := epoch.toNat_lt
-        rw [sum, wdFar, farNat]; omega)
+    · have exitedNat := congrArg UInt64.toNat exited
+      simp only [minNat, farNat] at exitedNat
+      have oldFar : v.exitEpoch = FAR_FUTURE_EPOCH := UInt64.toNat_inj.mp (by
+        have := v.exitEpoch.toNat_lt; rw [farNat]; omega)
+      have wdFar := first oldFar
+      show (if v.slashed = true then _ else _) = _
+      split
+      · exact wdFar
+      · rename_i unslashed
+        have sum := wdLe (by simpa using unslashed)
+        exact UInt64.toNat_inj.mp (by
+          have := epoch.toNat_lt
+          rw [sum, wdFar, farNat]; omega)
+    · -- The cap bounds the withdrawable epoch of the unslashed validator it lowered.
+      show (if v.slashed = true then _ else _ : Epoch).toNat ≤ _
+      split
+      · rename_i slashed
+        exact absurd (slashed.symm.trans unslashed) (by decide)
+      · rw [wdLe unslashed, ← due]
+        omega
   · -- The exit stays, and an unslashed validator can withdraw no later than before.
     have kept : min v.exitEpoch epoch = v.exitEpoch := by
       rw [UInt64.min_def] at lowered ⊢
@@ -1417,7 +1434,7 @@ private theorem upgradePqOne {epoch : Epoch} {registered : Bool} {v w : Validato
           have exitedNat := congrArg UInt64.toNat exited
           dsimp only at exitedNat
           rw [sum, wdFar, farNat]; rw [farNat] at exitedNat; omega)
-    · have old := (second unslashed assigned).resolve_right off
+    · have old := (second unslashed assigned).resolve_right fun c => off c.1
       refine .inl ?_
       dsimp only
       show (if v.slashed = true then _ else _ : Epoch).toNat ≤ _
@@ -2014,11 +2031,34 @@ theorem Run.withdrawable_eq_exit_delay {first last : ForkedBeaconState preset}
   have member := Array.mem_of_getElem? found
   by_cases exited : v.exitEpoch = FAR_FUTURE_EPOCH
   · exact .inl ⟨exited, (held.2.2.2.2.1 v member).1 exited⟩
-  · rcases (held.2.2.2.2.1 v member).2 unslashed exited with upper | unq
+  · rcases (held.2.2.2.2.1 v member).2 unslashed exited with upper | ⟨unq, -⟩
     · rcases held.2.2.1 (.inl fits) v member with lower | unq
       · exact .inr (.inl (by have := lower exited; omega))
       · exact .inr (.inr unq)
     · exact .inr (.inr unq)
+
+-- The Izar rewrite lowers an exit outside the queue and caps its withdrawable epoch there.
+--
+-- The refund record of a legacy deposit exits at once and waits the usual delay.
+-- Every later step keeps an assigned exit and, unless it slashes, the withdrawable epoch.
+/-- **From genesis, an unslashed validator withdraws by the delay after its exit, or by the cap.**
+
+The cap is `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` after the Izar fork epoch.
+
+It applies only from Izar, to an exit outside the exit queue (`PqUnqueuedExit`). -/
+theorem Run.withdrawable_le_of_exit {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first) :
+    ∀ (i : Nat) (v : Validator), last.state.validators.data[i]? = some v → v.slashed = false →
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+        v.withdrawableEpoch.toNat ≤
+            v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∨
+          (.izar ≤ last.fork ∧ PqUnqueuedExit config v ∧
+            v.withdrawableEpoch.toNat ≤ config.IZAR_FORK_EPOCH.toNat +
+              config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) := by
+  intro i v found unslashed exited
+  exact (((run.activationExitDelay genesis).2.2.2.2.1 v (Array.mem_of_getElem? found)).2
+    unslashed exited).imp id fun ⟨⟨izar, unqueued⟩, capped⟩ => ⟨izar, unqueued, capped⟩
 
 /-- From Izar, the current epoch of a state reached from genesis has reached the Izar fork epoch. -/
 theorem Run.izarForkEpoch_le {first last : ForkedBeaconState preset}
@@ -2353,7 +2393,8 @@ theorem Run.withdrawable_eq_exit_delay_of_lt_pq {first last : ForkedBeaconState 
   have upper := (run.activationExitDelay genesis).2.2.2.2.1 v (Array.mem_of_getElem? found)
   by_cases exited : v.exitEpoch = FAR_FUTURE_EPOCH
   · exact .inl ⟨exited, upper.1 exited⟩
-  · have above := (upper.2 unslashed exited).resolve_right (ActivationExitOrder.noUnq beforePq)
+  · have above := (upper.2 unslashed exited).resolve_right fun capped =>
+      ActivationExitOrder.noUnq beforePq capped.1
     have below := run.exit_withdrawable_delay_of_lt_pq genesis beforePq i v found exited
     exact .inr (by omega)
 
