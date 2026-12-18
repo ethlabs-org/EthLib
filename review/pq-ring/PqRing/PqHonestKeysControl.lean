@@ -61,7 +61,9 @@ theorem old_registered_false {preset : Preset} {config : Config} {checks : Signa
   have listed : validator ∈ state.validators.data :=
     Array.mem_of_getElem? (getValidator_eq_ok_iff.mp found)
   have keys := run.validators_keysAt genesis pq validator listed
-  simp only [Validator.KeysAt, pq, ↓reduceIte] at keys
+  -- The keys are rewritten at the upgrade to Izar, which is at or before PQ.
+  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  simp only [Validator.KeysAt, izar, ↓reduceIte] at keys
   exact skToPk_ne_requestPubkey _ _ (pubkey.symm.trans keys)
 
 #print axioms old_registered_false
