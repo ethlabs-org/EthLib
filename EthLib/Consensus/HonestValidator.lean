@@ -503,7 +503,9 @@ The signature is BLS.
 
 From Izar the preferences need a leanXMSS signature, which a BLS key does not make.
 
-So from Izar the duty fails with `noXmssSigner`; `getSignedProposerPreferencesXmss` is the Izar duty. -/
+So from Izar the duty fails with `noXmssSigner`.
+
+`getSignedProposerPreferencesXmss` is the Izar duty. -/
 def getSignedProposerPreferences (config : Config) (store : Store preset fork)
     (state : BeaconState preset fork) (headRoot : Root) (proposalSlot : Slot)
     (validatorIndex : ValidatorIndex) (feeRecipient : ExecutionAddress) (targetGasLimit : UInt64)

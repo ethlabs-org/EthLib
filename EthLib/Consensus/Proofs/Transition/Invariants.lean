@@ -954,7 +954,8 @@ structure EpochStepLaws (R : BeaconState preset fork → BeaconState preset fork
   randaoMixes : ∀ state randaoMixes, R state { state with randaoMixes }
   proposerLookahead : ∀ state lookahead, R state { state with proposerLookahead := lookahead }
   -- PQ expiry only removes registrations due at the parent bid epoch.
-  preregistrationExpiry : ∀ state (pq : .izar ≤ fork), R state (processPreregistrationExpiry state pq)
+  preregistrationExpiry :
+    ∀ state (pq : .izar ≤ fork), R state (processPreregistrationExpiry state pq)
 
 /-- The base laws of the epoch steps, with new validators and the queue of pending deposits.
 

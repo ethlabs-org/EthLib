@@ -159,7 +159,7 @@ def getExecutionPayloadBidXmssSignature {stateFork : Base.Fork} (config : Config
   -- The leanXMSS signature of that root, with four trailing zero bytes, at the leaf.
   (xmssSign leaves privkey leafIndex (pqSigningMessage root)).mapError .xmss
 
-/-- From Izar: `get_execution_payload_envelope_signature`, the signature of an envelope by a builder.
+/-- From Izar: `get_execution_payload_envelope_signature`, a builder's signature of an envelope.
 
 Source: builder.md:98–109 at `196f71028`.
 

@@ -93,7 +93,8 @@ instance : LawfulSszType (ExecutionRequests preset fork) :=
           by simp [activeFields, SszFields.descs, gloas, heze, pq]⟩)
     ⟨by
       by_cases gloas : Fork.glamsterdam ≤ fork <;> by_cases heze : Fork.hegota ≤ fork <;>
-        by_cases pq : Fork.izar ≤ fork <;> simp [names, sinceNames, SszFields.descs, gloas, heze, pq],
+        by_cases pq : Fork.izar ≤ fork <;>
+          simp [names, sinceNames, SszFields.descs, gloas, heze, pq],
      by simp [names],
      names_nodup⟩
     (fun _ => rfl) (fun _ => rfl)

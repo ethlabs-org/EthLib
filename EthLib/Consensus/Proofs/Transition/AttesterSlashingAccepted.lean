@@ -109,7 +109,8 @@ The conditions are these:
 
 - Each attestation names the validator alone, and the two data are a double or surround vote.
 - Each signature verifies in the attester domain that the state reads at its target epoch.
-  Before Izar it is by the validator's key, at Izar there is none, and from PQ it is by the XMSS key registered for its index.
+  Before Izar it is by the validator's key, and at Izar there is none.
+  From PQ it is by the XMSS key registered for its index.
 - The validator is slashable at the epoch of the state.
   It is active, not slashed and not yet withdrawable.
 - From Gloas, the limit of attesters of an indexed attestation is at least one.

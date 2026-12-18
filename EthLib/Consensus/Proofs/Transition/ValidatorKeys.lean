@@ -71,7 +71,9 @@ theorem getValidatorXmssPubkey_eq_of_keyFields_prefix {state after : BeaconState
 The check reads only the keys of the signers, the fork versions and the genesis validators root.
 
 Before Izar both registries must be prefixes of the keys of a common state.
+
 At Izar the check reads only the size of the registry.
+
 From PQ the registered XMSS keys must agree at the indices of the signers.
 
 The signers must be in the other registry.
@@ -202,8 +204,9 @@ theorem keys_chainStep {forked after : ForkedBeaconState preset}
     (step : ChainStep config checks forked after) (within : IzarUncrossed forked.fork after.fork) :
     validatorKeys forked.state <+: validatorKeys after.state ∧
       (PubkeysDistinct forked.state → PubkeysDistinct after.state) := by
-  -- The prefix and the distinct keys hold for slots, epochs, blocks and upgrades that do not
-  -- cross into Izar.
+  -- The prefix and the distinct keys hold for slots, epochs, blocks and upgrades.
+  --
+  -- Each of them must not cross into Izar.
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed

@@ -565,7 +565,8 @@ private theorem pqEpochSupplyOpen_of_lt_pq {config : Config} {checks : Signature
     (before : x.fork < .izar) : PqEpochSupplyOpen config checks budget extra x count := by
   intro steps below reached reachedOk _ _ _ pq
   have rest := advanceSlotsAcross_prefix (Nat.le_of_lt below) reachedOk advancedOk
-  exact absurd (Nat.le_trans pq (fork_le_of_chainSteps rest)) (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))
+  exact absurd (Nat.le_trans pq (fork_le_of_chainSteps rest))
+    (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))
 
 /-- At the turn of its slashing, a validator of `x` keeps its key.
 

@@ -854,7 +854,8 @@ private theorem charges_le_window_of_cohorts {x y : ForkedBeaconState preset}
     by_cases empty : tail.departureCharges.countP (fun charge => charge.epoch == epoch) = 0
     · rw [empty]; exact Nat.zero_le _
     obtain ⟨charge, member, same⟩ := List.countP_pos_iff.mp (Nat.pos_of_ne_zero empty)
-    obtain ⟨v, found, finite, exit⟩ := departure_charge_exit_of_beforeIzar tail beforeIzar charge member
+    obtain ⟨v, found, finite, exit⟩ :=
+      departure_charge_exit_of_beforeIzar tail beforeIzar charge member
     have exit : v.exitEpoch.toNat = epoch := exit.trans (beq_iff_eq.mp same)
     have predicates : (fun w : Validator => w.exitEpoch.toNat == epoch) =
         (fun w => w.exitEpoch == v.exitEpoch) := by

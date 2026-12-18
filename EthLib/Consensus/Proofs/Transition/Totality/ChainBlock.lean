@@ -190,7 +190,7 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
       (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
       SignersAtEnds config checks forked count →
       PqEpochSupplyOpen config checks budget step.epochOrbit forked count →
-      -- An upgrade to Izar on the way needs the delays to fit, so only a run that reaches Izar does.
+      -- An upgrade to Izar on the way needs the delays to fit, so only a run reaching Izar does.
       (.izar ≤ next.fork → config.UpgradeDelayFits) →
       advanceSlotsAcross config checks count forked = .ok next →
       ChainHolds config start step budget startEpoch blocks next.state

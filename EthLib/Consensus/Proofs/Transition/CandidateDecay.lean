@@ -434,7 +434,8 @@ theorem Run.candidates_kept_lookahead {x y : ForkedBeaconState preset}
     refine isActiveAt_eq_true_iff.mpr ⟨v, found, ?_⟩
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, unset]
     exact ⟨UInt64.le_trans candidate.1.1 late, finite⟩
-  have stays := activeKept_of_chainSteps_of_pq tail.chainSteps (Nat.le_trans (by decide) pq) high soon i
+  have stays :=
+    activeKept_of_chainSteps_of_pq tail.chainSteps (Nat.le_trans (by decide) pq) high soon i
   rw [activeX] at stays
   -- So it is no longer a candidate only because it is slashed.
   have flagged : slashedFlagAt y.state i = some true := by

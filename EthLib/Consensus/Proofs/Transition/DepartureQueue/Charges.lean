@@ -558,7 +558,9 @@ private theorem pqKeep_processBlock {f : Fork} {s t : BeaconState preset f}
           eth1 := fun {_ _ before} _ =>
             absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) pq)) } started)
       (fun ok => (pqKeepBlockLaws pq).processOperations ok) .refl
-      (fun {_ _ during} _ => absurd during.2 (Nat.not_lt_of_le (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq))) computed
+      (fun {_ _ during} _ =>
+        absurd during.2 (Nat.not_lt_of_le (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)))
+      computed
   exact first.trans (middle.trans last)
 
 /-- A later state of a run keeps each assigned exit assigned.
@@ -844,7 +846,8 @@ theorem _root_.EthLib.Consensus.Run.departure_charge_exit
       (v.exitEpoch.toNat = charge.epoch ∨ (.izar ≤ y.fork ∧ PqUnqueuedExit config v)) := by
   suffices strong : ∃ v, y.state.validators.data[charge.index]? = some v ∧
       v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-      (v.exitEpoch.toNat = charge.epoch ∨ (.izar ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH)) by
+      (v.exitEpoch.toNat = charge.epoch ∨
+        (.izar ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH)) by
     obtain ⟨v, found, assigned, epoch⟩ := strong
     exact ⟨v, found, assigned, epoch.imp_right pqUnqueuedExit_of_lowered⟩
   induction tail with

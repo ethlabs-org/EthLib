@@ -2021,13 +2021,11 @@ def EpochsBeforePq (config : Config) (checks : SignatureChecks)
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
     (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → reached.fork < .pq
 
-/-- The upgrades to Izar and to PQ, when due at the slot after a state, succeed in the context of a
-run.
+/-- The upgrades to Izar and to PQ, when due at the slot after a state, succeed within a run.
 
 This is the success of each upgrade itself, R1's law, read only where a run can reach it.
 
-The upgrade to Izar reads the facts that the advance has at the due Heze state
-(`IzarUpgradeContext`).
+The upgrade to Izar reads the facts the advance has at the due Heze state (`IzarUpgradeContext`).
 
 The upgrade to PQ reads them at the due Izar state (`PqUpgradeContext`). -/
 def PqUpgradeOkAt (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset) :
@@ -2099,15 +2097,17 @@ theorem PqUpgradesOk.mainnet (checks : SignatureChecks)
 
 This is the one open premise of each upgrade on a run.
 
-At the upgrade to Izar, the filtered state has `SLOTS_PER_EPOCH` registered, unslashed, active
-validators in each epoch that the upgrade draws for (196f71028, `IzarUpgradeDrawsEnd`).
+Take each epoch that the upgrade to Izar draws for (196f71028, `IzarUpgradeDrawsEnd`).
+
+The filtered state has `SLOTS_PER_EPOCH` registered, unslashed, active validators in that epoch.
 
 Without any such validator the upgrade fails (`upgradeToIzar_ne_ok_of_no_candidate`).
 
 Registration is voluntary, so no run fact gives them.
 
-At the upgrade to PQ, the Izar state has `SLOTS_PER_EPOCH` active, unslashed validators in each
-such epoch (`PqUpgradeDrawsEnd`). -/
+Take each epoch that the upgrade to PQ draws for (`PqUpgradeDrawsEnd`).
+
+The Izar state has `SLOTS_PER_EPOCH` active, unslashed validators in that epoch. -/
 def PqUpgradesDrawEnd (config : Config) (checks : SignatureChecks)
     (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →

@@ -83,7 +83,8 @@ structure DepositsWitnessed (config : Config) (checks : SignatureChecks)
   -- At PQ `apply_pending_deposit` checks the credential prefix instead (spec 2f7a0fe35).
   keys : ∀ key ∈ validatorKeys state, ∃ data, inputs data ∧ data.pubkey = key ∧
     (isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
-      data.signature = .ok true ∨ (.izar ≤ fork ∧ data.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]))
+      data.signature = .ok true ∨
+      (.izar ≤ fork ∧ data.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]))
   -- From Electra each queued deposit is a deposit among the inputs, or for a key of the registry.
   queued : ∀ (electra : .pectra ≤ fork), ∀ deposit ∈ (state.pendingDeposits electra).data,
     inputs deposit.depositData ∨ deposit.pubkey ∈ validatorKeys state
@@ -252,7 +253,7 @@ private theorem pendingDeposit_tail {state added after : BeaconState preset fork
 
 With its data among the inputs or its key in the registry, it also keeps the relation.
 
-Before Izar a deposit to a new key needs a valid signature, and its key is the key of the deposit. -/
+Before Izar a deposit to a new key needs a valid signature, and its key is the deposit's key. -/
 private theorem Kept.applyPendingDeposit {state after : BeaconState preset fork}
     {deposit : PendingDeposit}
     (computed : Consensus.applyPendingDeposit config checks state deposit = .ok after) :

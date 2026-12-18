@@ -95,8 +95,7 @@ private theorem computeAttestingSet_core {s : BeaconState preset .pq} {epoch : E
   subst computed
   exact toAttestingSetIndices_ok coreOk
 
-/-- The upgrade's writes of the attesting sets, from a ring of default sets, keep the cores
-unexited. -/
+/-- Writing the attesting sets from a ring of default sets, the upgrade keeps the cores unexited. -/
 private theorem upgradeAttestingSets_coresUnexited {p q : BeaconState preset .pq}
     (ok : upgradeAttestingSets config p = .ok q)
     (empty : p.attestingSets (Nat.le_refl _) = Vector.replicate _ default) : CoresUnexited q := by
@@ -135,8 +134,9 @@ private theorem upgradeAttestingSets_coresUnexited {p q : BeaconState preset .pq
 
 The upgrade writes an empty set for the epoch before it.
 
-The sets of the upgrade epoch and the next take their cores from the upgrade core, which holds
-only candidates that are not exiting. -/
+The sets of the upgrade epoch and the next take their cores from the upgrade core.
+
+That core holds only candidates that are not exiting. -/
 theorem upgradeToPq_heldCores_unexited {pre : BeaconState preset .izar}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {v : ValidatorIndex}
     (member : v ∈ heldCores (Nat.le_refl _) post) :

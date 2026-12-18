@@ -517,8 +517,11 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
       have sized : attestation.aggregationBits.bits.size = committee.size := by simp [bits]
       -- The count and the committee are replaced by their values before any step is unfolded.
       rw [getCommitteeCountPerSlotChecked_of_within holds.within
-        (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)))) (AttestingSetsInRange.of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) state)
-        (AttestingSetHeld.of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) state _), committeeOk]
+        (fun pq => absurd pq
+          (Nat.not_le_of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq))))
+        (AttestingSetsInRange.of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) state)
+        (AttestingSetHeld.of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) state _),
+        committeeOk]
       by_cases gloas : .glamsterdam ≤ fork
       · -- From Gloas the index is the payload vote, below 2.
         have indexBelow : data.index < 2 := by
@@ -537,7 +540,8 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
     obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_lt altair
       (Nat.lt_trans beforePq (by decide : Fork.izar < .pq))
       parentSlot roots gloasRoots slotRoom increment scaled holds participation room
-      (fun pq => absurd (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) (Nat.not_lt_of_le pq)) recent slotEpoch past early
+      (fun pq => absurd (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) (Nat.not_lt_of_le pq))
+      recent slotEpoch past early
       deadline committees source payloadIndex paid valid proposer
     refine ⟨after, processed, fun rooted index member honestMember =>
       flags indices computed rooted index ?_⟩
@@ -575,14 +579,18 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
       rw [dite_eq_right electra, sameData]
       -- The count and the committee are replaced by their values before any step is unfolded.
       rw [getCommitteeCountPerSlotChecked_of_within holds.within
-        (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)))) (AttestingSetsInRange.of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) state)
-        (AttestingSetHeld.of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) state _), indexEq, committeeOk]
+        (fun pq => absurd pq
+          (Nat.not_le_of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq))))
+        (AttestingSetsInRange.of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) state)
+        (AttestingSetHeld.of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) state _),
+        indexEq, committeeOk]
       simp only [liftAccessor, mapError_ok_bind, ensure, below, ↓reduceIte, ok_bind, sized]
     subst sameData
     obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_lt altair
       (Nat.lt_trans beforePq (by decide : Fork.izar < .pq))
       parentSlot roots gloasRoots slotRoom increment scaled holds participation room
-      (fun pq => absurd (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) (Nat.not_lt_of_le pq)) recent slotEpoch past early
+      (fun pq => absurd (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) (Nat.not_lt_of_le pq))
+      recent slotEpoch past early
       deadline committees source payloadIndex paid valid proposer
     refine ⟨after, processed, fun rooted index member honestMember =>
       flags indices computed rooted index ?_⟩

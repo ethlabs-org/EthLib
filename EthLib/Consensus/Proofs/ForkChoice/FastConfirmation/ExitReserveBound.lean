@@ -835,8 +835,9 @@ private theorem applyPendingDeposit_exits {f : Fork} {s t : BeaconState preset f
       exact .inr ⟨by omega, .inl (by simp [getValidatorFromDeposit])⟩
     · exact .inl ⟨w, read, rfl⟩
 
-/-- From Izar the pending deposits of an epoch keep every exit and append validators with no exit
-or with the exit at the current epoch. -/
+/-- From Izar the pending deposits of an epoch keep every exit.
+
+Each validator that they append has no exit, or has the exit at the current epoch. -/
 private theorem pendingDepositsPq_exits {f : Fork} {s t : BeaconState preset f}
     (pq : .izar ≤ f)
     (ok : processPendingDeposits config checks s (Nat.le_trans (by decide) pq) = .ok t)

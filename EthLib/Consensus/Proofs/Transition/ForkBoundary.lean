@@ -667,7 +667,8 @@ theorem IzarUncrossed.prefix {first middle last : Fork} (within : IzarUncrossed 
 
 /-- Two forks in order split a span that does not cross into Izar into two such spans. -/
 theorem within_izar_split {first middle last : Fork} (one : first ≤ middle) (two : middle ≤ last)
-    (within : IzarUncrossed first last) : IzarUncrossed first middle ∧ IzarUncrossed middle last := by
+    (within : IzarUncrossed first last) :
+    IzarUncrossed first middle ∧ IzarUncrossed middle last := by
   rcases within with early | late
   · exact ⟨.inl (Nat.lt_of_le_of_lt two early), .inl early⟩
   · exact ⟨.inr late, .inr (Nat.le_trans late one)⟩

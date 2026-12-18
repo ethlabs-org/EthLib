@@ -228,7 +228,8 @@ private theorem view_pair_reference_bound_credited {g x a b : ForkedBeaconState 
         obtain ⟨_, _, _, _, validators, _⟩ := c.toEpochCall.selected_prefix
         refine (pre.slashed_evidence v
           (by simpa only [ViewQuorum.state, validators] using found) flag
-          (((Run.nil.snoc (.slot c.advanced)).append post).izarUncrossed_prefix uncrossed)).imp_right
+          (((Run.nil.snoc (.slot c.advanced)).append post).izarUncrossed_prefix
+            uncrossed)).imp_right
           ?_
         rintro ⟨u, w, step, inside, evidence⟩
         refine ⟨u, w, step, ?_, evidence⟩
@@ -889,7 +890,8 @@ theorem accountable_safety_of_lt_pq {g x a b : ForkedBeaconState preset}
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint) :
     AccountableOrHashEvidence shared left right b.state.finalizedCheckpoint.epoch.toNat :=
-  (accountable_safety shared left right parameters genesis (pqInSharedPrefix_of_lt_izar earlyA earlyB)
+  (accountable_safety shared left right parameters genesis
+    (pqInSharedPrefix_of_lt_izar earlyA earlyB)
     enoughA enoughB ordered conflict).resolve_right (NoLegacyKeyCollision.of_lt_pq shared
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) earlyA))
 
@@ -1359,7 +1361,8 @@ private theorem view_pair_voting {g x a b : ForkedBeaconState preset}
         obtain ⟨_, _, _, _, validators, _⟩ := c.toEpochCall.selected_prefix
         refine (pre.slashed_evidence v
           (by simpa only [ViewQuorum.state, validators] using found) flag
-          (((Run.nil.snoc (.slot c.advanced)).append post).izarUncrossed_prefix uncrossed)).imp_right
+          (((Run.nil.snoc (.slot c.advanced)).append post).izarUncrossed_prefix
+            uncrossed)).imp_right
           ?_
         rintro ⟨u, w, step, inside, evidence⟩
         refine ⟨u, w, step, ?_, evidence⟩

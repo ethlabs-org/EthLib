@@ -317,8 +317,9 @@ structure ExecutionRequests (preset : Preset) (fork : Fork) where
   voluntaryExits : Since .izar fork (LimitedProgressiveList VoluntaryExitRequest
     preset.MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD.toNat)
   /-- From Izar: bindings of validator keys for later deposits. -/
-  validatorPreregistrations : Since .izar fork (LimitedProgressiveList ValidatorPreregistrationRequest
-    preset.MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
+  validatorPreregistrations : Since .izar fork
+    (LimitedProgressiveList ValidatorPreregistrationRequest
+      preset.MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
   /-- From Izar: bindings of builder keys for later deposits. -/
   builderPreregistrations : Since .izar fork (LimitedProgressiveList BuilderPreregistrationRequest
     preset.MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
@@ -343,7 +344,8 @@ def names (fork : Fork) : List String :=
   ["deposits", "withdrawals", "consolidations"] ++
   sinceNames .glamsterdam fork ["builder_deposits", "builder_exits"] ++
   sinceNames .hegota fork ["validator_pq_registrations", "builder_pq_registrations"] ++
-  sinceNames .izar fork ["validator_preregistrations", "builder_preregistrations", "voluntary_exits"]
+  sinceNames .izar fork
+    ["validator_preregistrations", "builder_preregistrations", "voluntary_exits"]
 
 /-- From Gloas: the layout of the requests, their five fields in their order.
 

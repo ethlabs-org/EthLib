@@ -1065,7 +1065,8 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
     rw [balances]
   have effectiveEq : effectiveBalanceSum post = effectiveBalanceSum pre :=
     effectiveBalanceSum_eq_of_validators validators
-  refine ⟨by rw [balanceEq, pendingSum]; exact holds.supply, by rw [effectiveEq]; exact holds.effective,
+  refine ⟨by rw [balanceEq, pendingSum]; exact holds.supply,
+    by rw [effectiveEq]; exact holds.effective,
     load, fun _ score member => ?_, fun v member => holds.exits v (validators ▸ member),
     fun _ => by rw [earliest]; exact holds.queue (by decide),
     fun _ => by rw [consolidations]; exact holds.consolidations (by decide),
@@ -1292,7 +1293,8 @@ theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
       exact Nat.le_refl _
     refine ⟨?_, slashedBalanceSum_eq_of_slashings slashings⟩
     dsimp only
-    rw [balanceSum_eq_of_data balances, pendingDepositSum_of_electra (fork := Fork.izar) (by decide),
+    rw [balanceSum_eq_of_data balances,
+      pendingDepositSum_of_electra (fork := Fork.izar) (by decide),
       pendingDepositSum_of_electra (fork := Fork.hegota) (by decide)]
     omega
   -- The upgrade to PQ carries the balances, the pending deposits and the slashings.
@@ -1300,7 +1302,8 @@ theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨-, balances, -, -, -, pending, -⟩ := upgradeToPq_carry upgraded
-    refine ⟨?_, slashedBalanceSum_eq_of_slashings (upgradeToPq_carry upgraded).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
+    refine ⟨?_, slashedBalanceSum_eq_of_slashings
+      (upgradeToPq_carry upgraded).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
     dsimp only
     rw [balanceSum_eq_of_data balances, pendingDepositSum_of_electra (fork := Fork.pq) (by decide),
       pendingDepositSum_of_electra (fork := Fork.izar) (by decide), pending]

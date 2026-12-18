@@ -221,7 +221,7 @@ theorem processRandao_eq {config : Config} {checks : SignatureChecks}
   exact ⟨⟨index, proposer, mix, randaoMixes, indexOk, found, validOk, mixOk, written⟩,
     stored.symm⟩
 
-/-- Before Izar the reveal is the proposer's signature of the current epoch, under the RANDAO domain.
+/-- Before Izar the reveal is the proposer's signature of the current epoch in the RANDAO domain.
 -/
 theorem randaoRevealValid_of_lt_pq {config : Config} {checks : SignatureChecks}
     (before : fork < .izar) (state : BeaconState preset fork) (body : BeaconBlockBody preset fork)
@@ -244,7 +244,8 @@ theorem randaoRevealValid_of_pq_le {config : Config} {checks : SignatureChecks}
 
 /-- From Izar the new mix is the SHA-256 hash of the mix, the revealed secret and the RANDAO domain.
 -/
-theorem mixReveal_of_pq_le (pq : .izar ≤ fork) (body : BeaconBlockBody preset fork) (mix : Bytes32) :
+theorem mixReveal_of_pq_le (pq : .izar ≤ fork) (body : BeaconBlockBody preset fork)
+    (mix : Bytes32) :
     body.mixReveal mix = Cryptography.Hash.Sha256.hash32
       (packBytes mix ++ packBytes (body.vrfReveal pq)[0] ++ packBytes DOMAIN_RANDAO) := by
   have notBefore : ¬fork < .izar := Nat.not_lt.mpr pq

@@ -1541,7 +1541,8 @@ private theorem parentPayload_sites {fork : Fork} (electra : .pectra ≤ fork)
   obtain ⟨sites, replayed⟩ := consolidationRequestsSites_result consolidatedOk
   obtain ⟨exits, cons, covered, exitTrace, consTrace, appended, entries, consSites, prefixed,
     exitSites⟩ :=
-    executionRequests_sites electra (Nat.lt_trans early (by decide : Fork.izar < .pq)) settledIndexable depositedOk withdrawnOk consolidatedOk
+    executionRequests_sites electra (Nat.lt_trans early (by decide : Fork.izar < .pq))
+      settledIndexable depositedOk withdrawnOk consolidatedOk
       replayed
   obtain ⟨depositedFrame, withdrawnFrame, consolidatedEpoch, consolidatedBalance⟩ :=
     executionRequests_queueFrames electra depositedOk withdrawnOk consolidatedOk
@@ -1787,7 +1788,9 @@ private theorem block_departure_sites_gloas {fork : Fork} (electra : .pectra ≤
       (.of_data (congrArg (·.data) tailData))
   have combined := parentCoverage.append_of_effectiveKept
     (opCoverage.of_eq_data (congrArg (·.data) headData.symm) (congrArg (·.data) tailData))
-    (registryLifecycle_processParentExecutionPayload (Nat.lt_trans early (by decide : Fork.izar < .pq)) parentedOk) opLife parentPrefix.effective
+    (registryLifecycle_processParentExecutionPayload
+      (Nat.lt_trans early (by decide : Fork.izar < .pq)) parentedOk)
+    opLife parentPrefix.effective
   refine ⟨sites, parentExits ++ opExits, cons, ⟨?_, ?_, ?_, ?_, consSites, consEntries, ?_, ?_,
     consPrefixes, ?_⟩⟩
   · rw [blockConsolidationSites, dite_eq_right notEarly, dite_eq_left gloas]
@@ -1997,7 +2000,8 @@ private theorem block_indexedTrace_sites {fork : Fork} (electra : .pectra ≤ fo
   obtain ⟨sites, exits, consolidations, witnessed⟩ :=
     block_departure_sites electra early indexable ok
   obtain ⟨exitFrom, exitRates⟩ :=
-    exit_sites_bounds (Nat.lt_trans early (by decide : Fork.izar < .pq)) exitCap below witnessed.exitSources
+    exit_sites_bounds (Nat.lt_trans early (by decide : Fork.izar < .pq)) exitCap below
+      witnessed.exitSources
   have consolidationFrom := callsFrom_of_sites (s := s) (calls := consolidations) fun called mem =>
     let ⟨site, _, slot, _, first⟩ := witnessed.consolidationSources called mem
     ⟨site, slot, first⟩
@@ -2190,7 +2194,8 @@ theorem advanceSlotAcross_consolidationQueue {u v : ForkedBeaconState preset}
     electra upgraded target early
   have both := (congrArg (fun q => q.2.2) frame).trans
     (slot_consolidationFrame electra
-      (Nat.lt_of_le_of_lt (processUpgrades_fork_le (forked := ⟨u.fork, advanced⟩) upgraded) (Nat.lt_trans early (by decide : Fork.izar < .pq)))
+      (Nat.lt_of_le_of_lt (processUpgrades_fork_le (forked := ⟨u.fork, advanced⟩) upgraded)
+        (Nat.lt_trans early (by decide : Fork.izar < .pq)))
       advancedOk)
   exact ⟨congrArg Prod.fst both, congrArg (fun q => q.2.1) both⟩
 
@@ -2284,8 +2289,10 @@ private theorem step_indexedTrace_sites_cap {x y : ForkedBeaconState preset}
       Nat.lt_of_le_of_lt (processUpgrades_fork_le (forked := ⟨x.fork, advanced⟩) upgraded)
         targetEarly
     obtain ⟨calls, firsts, trace, covered, exitRates, appended⟩ :=
-      slot_indexedTrace electra (Nat.lt_trans early (by decide : Fork.izar < .pq)) indexable exitCap below advancedOk
-    have consolidationFrame := slot_consolidationFrame electra (Nat.lt_trans early (by decide : Fork.izar < .pq)) advancedOk
+      slot_indexedTrace electra (Nat.lt_trans early (by decide : Fork.izar < .pq)) indexable
+        exitCap below advancedOk
+    have consolidationFrame :=
+      slot_consolidationFrame electra (Nat.lt_trans early (by decide : Fork.izar < .pq)) advancedOk
     have first := congrArg Prod.fst frame
     have left := congrArg (fun q => q.2.1) frame
     change y.state.earliestExitEpoch targetElectra = advanced.earliestExitEpoch electra at first

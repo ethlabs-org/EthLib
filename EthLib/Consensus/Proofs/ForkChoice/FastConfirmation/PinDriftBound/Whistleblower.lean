@@ -932,10 +932,12 @@ private theorem slashedC_retained (h : Setting config checks g split fin pulled 
       have start := Run.departureCharges_epoch_ge_start tailC electra h.early c mem
       simp only at start
       omega
-    · obtain ⟨wL, foundL, kept⟩ := (tailC.registryLifecycle h.beforeIzar).validators i.toNat vS foundS
+    · obtain ⟨wL, foundL, kept⟩ :=
+        (tailC.registryLifecycle h.beforeIzar).validators i.toNat vS foundS
       obtain rfl : wL = wC := Option.some.inj (foundL.symm.trans foundC)
       have exitC := congrArg UInt64.toNat (kept.exitEpoch unset)
-      obtain ⟨wR, foundR, keptR⟩ := (tail.registryLifecycle h.beforeIzar).validators i.toNat vS foundS
+      obtain ⟨wR, foundR, keptR⟩ :=
+        (tail.registryLifecycle h.beforeIzar).validators i.toNat vS foundS
       have exitR := congrArg UInt64.toNat (keptR.exitEpoch unset)
       by_cases far : (getCurrentEpoch pulled).toNat + 1 < wR.exitEpoch.toNat
       · omega

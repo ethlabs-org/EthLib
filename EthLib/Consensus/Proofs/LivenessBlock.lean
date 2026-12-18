@@ -587,13 +587,14 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
           committeeOk, List.ne_nil_of_mem (mem_honestSigners.mpr ⟨seated, honestIndex⟩)⟩
         (fun committee committeeListed signer domain root domained rooted => ?_)
         (fun domain root domained rooted =>
-          conditions.slotKeys electra (Nat.lt_trans beforeIzar (by decide)) slot committees sameEpoch before within listedOk
+          conditions.slotKeys electra (Nat.lt_trans beforeIzar (by decide)) slot committees
+            sameEpoch before within listedOk
             someSigner root (voteRoot slot member 0 0 domain root (fun _ => rfl) domained rooted))
       swap
       · -- Each committee of the slot is read at a position below the count.
         obtain ⟨position, positionListed, read⟩ := mapM_ok_mem listedOk committee committeeListed
-        exact conditions.committeeKeys (Nat.lt_trans beforeIzar (by decide)) slot position.toUInt64 committee
-          sameEpoch before within
+        exact conditions.committeeKeys (Nat.lt_trans beforeIzar (by decide)) slot position.toUInt64
+          committee sameEpoch before within
           (Uint64.toUInt64_lt_of_lt (List.mem_range.mp positionListed)) read signer root
           (voteRoot slot member 0 _ domain root (fun later => absurd electra later) domained
             rooted)
@@ -679,7 +680,8 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
         -- Signatures that do not cancel come from keys that do not sum to zero.
         obtain ⟨domain, root, domained, rooted⟩ := rootOfVote slot 0
         exact Signatures.sum_ne_zero_of_apart (by simpa using someSigner)
-          (conditions.slotKeys electra (Nat.lt_trans beforeIzar (by decide)) slot committees sameEpoch before within listedOk
+          (conditions.slotKeys electra (Nat.lt_trans beforeIzar (by decide)) slot committees
+            sameEpoch before within listedOk
             someSigner root (voteRoot slot member 0 0 domain root (fun _ => rfl) domained rooted)))
       (by rw [carried]; exact made)
     refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer)

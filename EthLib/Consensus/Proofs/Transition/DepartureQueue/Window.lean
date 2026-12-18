@@ -121,8 +121,9 @@ private theorem partials_entries_sum (calls : List (IndexedDepartureCall preset 
 
 /-- The departure calls in the window fit the queue budget with exit churn at most `exitCap`.
 
-The run ends before Izar, whose upgrade exits validators outside the queues, as PQ's deposits and
-reserve exits do. -/
+The run ends before Izar, whose upgrade exits validators outside the queues.
+
+PQ's deposits and reserve exits do so too. -/
 private theorem exit_calls_le_window_electra_cap {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (targetEarly : y.fork < .izar)
     (high cap exitCap : Nat)
@@ -259,8 +260,7 @@ The exit churn limit at the input of each step of the run is at most `exitCap`.
 
 The exit queue then adds at most `exitCap` for each epoch of the window.
 
-It holds at every fork from Electra before Izar when each step starts with 64-bit registry
-positions.
+It holds at each fork from Electra before Izar when each step starts with 64-bit registry positions.
 
 From PQ the upgrade and the reserve exits assign exits outside the queue. -/
 theorem departure_charges_le_window_electra_cap {x y : ForkedBeaconState preset}
@@ -777,8 +777,7 @@ theorem reachable_electra_epoch {g y : ForkedBeaconState preset}
       have slot := (frame_processBlock blockRun.processedOk).slot
       simpa only [getCurrentEpoch, slot] using previous
 
-/-- At every fork before Izar, the queues carry bounded capacity at the end `y` of a run from
-Electra.
+/-- At each fork before Izar the queues carry bounded capacity at the end `y` of a run from Electra.
 
 The exit capacity at `y` is at most the larger of its capacity at `x` and `exitCap`.
 

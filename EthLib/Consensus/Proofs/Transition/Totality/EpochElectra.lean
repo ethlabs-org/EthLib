@@ -503,7 +503,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- When the next epoch starts a sync committee period, take the state reached before that draw.
     --
     -- Every key of that state must pass validation.
-    (keys : fork < .izar → (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
+    (keys : fork < .izar →
+      (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       ∀ ready, run (action config checks) readyStages state = .ok ready →
         ∀ validator ∈ ready.validators.data,
           ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point)
@@ -1417,7 +1418,8 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     -- When the next epoch starts a sync committee period, take the state reached before that draw.
     --
     -- Every key of that state must pass validation.
-    (keys : fork < .izar → (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
+    (keys : fork < .izar →
+      (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       ∀ ready, run (action config checks) readyStages state = .ok ready →
         ∀ validator ∈ ready.validators.data,
           ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point)

@@ -155,7 +155,7 @@ theorem upgradeToIzar_epochs {pre : BeaconState preset .hegota} {post : BeaconSt
       · exact .inl same
       · exact .inr ⟨lowered, UInt64.le_of_lt late⟩
 
-/-- The upgrade to Izar keeps activity in every epoch, or ends it by an exit at the upgrade epoch. -/
+/-- The upgrade to Izar keeps activity in each epoch, or ends it by an exit at the upgrade epoch. -/
 theorem activeKeptTo_upgradeToIzar {pre : BeaconState preset .hegota}
     {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
     (bound : Epoch) :
@@ -207,7 +207,8 @@ Or it ends that activity by an exit that falls to the Izar fork epoch.
 Only the upgrade to Izar lowers an exit, and it is due at the Izar fork epoch. -/
 theorem ChainStep.activeKeptTo {first last : ForkedBeaconState preset}
     (step : ChainStep config checks first last) :
-    ActiveKeptTo config.IZAR_FORK_EPOCH (activityFixedEpoch first.state) first.state last.state := by
+    ActiveKeptTo config.IZAR_FORK_EPOCH (activityFixedEpoch first.state) first.state
+      last.state := by
   by_cases pq : .izar ≤ first.fork
   · exact (step.activeKept_of_pq pq).activeKeptTo _
   by_cases early : last.fork < .izar
@@ -231,8 +232,9 @@ theorem ChainStep.activeKeptTo {first last : ForkedBeaconState preset}
           have same := ActiveKept.of_validators (upgradeNext_validators_of_izar_le stepOk started)
             (activityFixedEpoch advanced)
           exact ⟨fun beforeIzar => absurd (Nat.lt_trans post.2 beforeIzar)
-              (Nat.not_lt_of_le started), upTo'.trans (same.activeKeptTo _) ((RegistryLifecycle.of_data
-              (upgradeNext_validators_of_izar_le stepOk started)).lifecycleTo _),
+              (Nat.not_lt_of_le started), upTo'.trans (same.activeKeptTo _)
+              ((RegistryLifecycle.of_data
+                (upgradeNext_validators_of_izar_le stepOk started)).lifecycleTo _),
             frame.slot.trans sameSlot⟩
         -- Before Izar, activity up to the upgrade is kept exactly.
         have upTo := exact (Nat.lt_of_not_le started)
@@ -265,7 +267,8 @@ So no validator becomes active in an epoch up to that bound.
 Activity in an epoch before the Izar fork epoch is kept exactly. -/
 theorem activeKept_of_chainSteps {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last) :
-    ActiveKeptTo config.IZAR_FORK_EPOCH (activityFixedEpoch first.state) first.state last.state := by
+    ActiveKeptTo config.IZAR_FORK_EPOCH (activityFixedEpoch first.state) first.state
+      last.state := by
   suffices both : ActiveKeptTo config.IZAR_FORK_EPOCH (activityFixedEpoch first.state) first.state
       last.state ∧ RegistryLifecycleTo config.IZAR_FORK_EPOCH first.state last.state from both.1
   induction steps using Relation.ReflTransGen.head_induction_on with

@@ -3673,7 +3673,7 @@ Every effective balance is within the downward band.
 
 This covers the slot that crosses into PQ.
 
-There `upgradeToIzar` and `upgradeToPq` keep the effective balances, the balances and the credentials.
+There `upgradeToIzar` and `upgradeToPq` keep the effective balances, the balances and credentials.
 
 PQ keeps Electra's caps, so no cap rises there. -/
 theorem updateHysteresisAt_of_run_slot {g middle last : ForkedBeaconState preset}

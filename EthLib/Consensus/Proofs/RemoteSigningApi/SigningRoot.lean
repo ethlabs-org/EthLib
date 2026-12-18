@@ -87,7 +87,8 @@ theorem getAttestationSignature_eq_of_requestSigningRoot {body : AttestationData
     (rooted : requestSigningRoot (preset := preset) config (.attestation signing body) = .ok root) :
     getAttestationSignature config state body key =
       (Signatures.sign key (packBytes root)).mapError .bls := by
-  simp only [getAttestationSignature, show ¬Fork.izar ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
+  simp only [getAttestationSignature, show ¬Fork.izar ≤ fork from Nat.not_le_of_lt before,
+    ↓reduceIte]
   exact signAtEpoch_eq_of_forkInfoDomain forked rooted
 
 /-- The root of a Phase 0 block is the root of its block signature. -/

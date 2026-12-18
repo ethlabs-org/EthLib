@@ -368,8 +368,7 @@ theorem upgradeAttestingSets_frame {config : Config} {p q : BeaconState preset .
       rfl
   rw [foldlM_writeUpgradeAttestingSet_frame folded, first]
 
-/-- The upgrade of an Izar state to PQ carries the registry, the balances, the queues and the
-checkpoints.
+/-- The upgrade of an Izar state to PQ carries the registry, balances, queues and checkpoints.
 
 Only the fork versions, the attesting sets, the lookahead and the window change.
 

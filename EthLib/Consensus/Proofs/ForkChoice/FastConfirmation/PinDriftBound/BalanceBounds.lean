@@ -3322,7 +3322,8 @@ private theorem floorC_stay (h : Setting config checks g split fin pulled anc co
     have wSame := Internal.fork_eq_of_run pre post (Nat.le_refl _)
     obtain ⟨wF, wS⟩ := w
     obtain rfl : fork = wF := wSame.symm
-    obtain ⟨valW, initialW, -⟩ := (pre.registryLifecycle h.beforeIzar).validators i.toNat val initial
+    obtain ⟨valW, initialW, -⟩ :=
+      (pre.registryLifecycle h.beforeIzar).validators i.toNat val initial
     have hwhole : (pre.append (post.snoc step)).append (after.append rest) =
         fromFin.append tailC := by
       show ((pre.append post).snoc step).append (after.append rest) = _

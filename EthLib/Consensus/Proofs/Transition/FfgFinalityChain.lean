@@ -189,8 +189,9 @@ theorem slackFinalized_activeSetAt_of_chainSteps
     (beforePq : last.fork < .pq)
     -- The forks start in order, and after genesis.
     --
-    -- So a state before Izar reads an epoch before the Izar fork epoch, whose exits the upgrade
-    -- to Izar keeps.
+    -- So a state before Izar reads an epoch before the Izar fork epoch.
+    --
+    -- The upgrade to Izar keeps the exits of that epoch.
     (ordered : config.ForkEpochsOrdered) (altair : 0 < config.ALTAIR_FORK_EPOCH)
     -- Each step on any run between them must meet the bounds on the stake and the blocks.
     (meets : ∀ forked after,
@@ -243,8 +244,9 @@ theorem slackFinalized_chainRoot_of_chainSteps
     (beforePq : last.fork < .pq)
     -- The forks start in order, and after genesis.
     --
-    -- So a state before Izar reads an epoch before the Izar fork epoch, whose exits the upgrade
-    -- to Izar keeps.
+    -- So a state before Izar reads an epoch before the Izar fork epoch.
+    --
+    -- The upgrade to Izar keeps the exits of that epoch.
     (ordered : config.ForkEpochsOrdered) (altair : 0 < config.ALTAIR_FORK_EPOCH)
     -- Each step on any run between them must meet the bound on the stake.
     (large : ∀ forked after,

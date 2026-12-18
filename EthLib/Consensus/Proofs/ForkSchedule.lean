@@ -458,8 +458,7 @@ theorem forkAtEpoch_eq_pq_iff (epoch : Epoch) :
   repeat' split
   all_goals simp_all
 
-/-- On an ordered schedule, the fork at an epoch is Izar or later exactly from the first epoch of
-Izar. -/
+/-- On an ordered schedule, an epoch's fork is Izar or later exactly from Izar's first epoch. -/
 theorem izar_le_forkAtEpoch_iff (ordered : config.ForkEpochsOrdered) (epoch : Epoch) :
     .izar ≤ config.forkAtEpoch epoch ↔ config.IZAR_FORK_EPOCH ≤ epoch := by
   have izarPq := ordered.2.2.2.2.2.2.2.2

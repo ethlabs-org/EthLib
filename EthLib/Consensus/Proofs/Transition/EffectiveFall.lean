@@ -599,8 +599,11 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
 
 It is the read after the slot's own transition, less the read after the upgrades (always 0).
 
-The upgrade to Izar rewrites the registry. It is always 0 (`Run.mergeLoss_eq_zero_always`): the
-rewrite keeps every effective balance, and the upgrade to PQ carries them.
+The upgrade to Izar rewrites the registry.
+
+It is always 0 (`Run.mergeLoss_eq_zero_always`).
+
+The rewrite keeps every effective balance, and the upgrade to PQ carries them.
 
 It reads the slot's actual `advanceSlot` output, and is 0 at every other step. -/
 noncomputable def Step.mergeLoss {u w : ForkedBeaconState preset}
@@ -629,7 +632,8 @@ theorem Run.mergeLoss_append {x m y : ForkedBeaconState preset} (pre : Run confi
     change (_ : Run config checks _ _).mergeLoss i + step.mergeLoss i = _
     rw [ih, Run.mergeLoss, Nat.add_assoc]
 
-/-- The upgrade to Izar succeeds only with a nonzero `SLOTS_PER_EPOCH`: it divides the slot by it. -/
+/-- The upgrade to Izar succeeds only with a nonzero `SLOTS_PER_EPOCH`: it divides the slot by it.
+-/
 private theorem slots_of_upgradeToIzar {pre : BeaconState preset .hegota}
     {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
     preset.SLOTS_PER_EPOCH ≠ 0 := by
@@ -747,8 +751,7 @@ theorem Step.hegota_le_of_pq {u w : ForkedBeaconState preset} (step : Step confi
   · exact Nat.le_trans (by decide) izar
   · exact step.hegota_le_of_izar (Nat.lt_of_not_le izar) (Nat.le_trans (by decide) pq)
 
-/-- From Izar, the upgrades of a slot keep every effective balance: the upgrade to PQ carries
-them. -/
+/-- From Izar the upgrades of a slot keep each effective balance: the upgrade to PQ carries them. -/
 theorem processUpgrades_effectiveAt_of_izar {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) (izar : s.fork = .izar) (i : Nat) :
     effectiveAt t i = effectiveAt s i := by
@@ -3154,7 +3157,8 @@ theorem effectiveFall_le_of_scales_risers
   have readsAt : ∀ {w : ForkedBeaconState preset} (run : Run config checks R w),
       getCurrentEpoch w.state = getCurrentEpoch R.state →
       (w.fork = R.fork ∧ validatorKeys R.state <+: validatorKeys w.state ∧
-        ∀ (altair : .altair ≤ w.fork ∧ w.fork < .izar) (altair' : .altair ≤ R.fork ∧ R.fork < .izar),
+        ∀ (altair : .altair ≤ w.fork ∧ w.fork < .izar)
+          (altair' : .altair ≤ R.fork ∧ R.fork < .izar),
           (w.state.currentSyncCommittee altair).value.pubkeys.toList =
             (R.state.currentSyncCommittee altair').value.pubkeys.toList) ∧
       EffectiveKept R.state w.state ∧

@@ -1805,7 +1805,8 @@ private theorem intervalLoss_sites_block {fork : Fork} {s : BeaconState preset f
           _ (by simpa only [← Array.foldlM_toList] using ok)) changedSites depositRequestOk
       have withdrawalsSites := intervalLoss_block_carry (fun _ _ ok =>
         intervalLoss_sites_fold _ (fun _ _ _ ok => ⟨.of_frame_pre
-          (fun early => registryLifecycle_processWithdrawalRequest (Nat.lt_trans early (by decide)) ok)
+          (fun early =>
+            registryLifecycle_processWithdrawalRequest (Nat.lt_trans early (by decide)) ok)
           ((registryLifecycle_processWithdrawalRequest_atFork ok).lifecycleTo _)
           (frame_processWithdrawalRequest ok).toFrame,
           effectiveKept_withdrawalRequest ok,
@@ -1869,7 +1870,9 @@ private theorem intervalLoss_parent_step {fork : Fork} {s t : BeaconState preset
       two.2.trans one.2⟩)
     (fun frame same => ⟨⟨.of_frame (.of_data (congrArg (·.data) same)) frame.toFrame,
       .of_data (congrArg (·.data) same)⟩, congrArg (·.data.size) same⟩)
-    (fun ok => ⟨⟨.of_frame_pre (fun early => registryLifecycle_processWithdrawalRequest (Nat.lt_trans early (by decide)) ok)
+    (fun ok => ⟨⟨.of_frame_pre
+      (fun early =>
+        registryLifecycle_processWithdrawalRequest (Nat.lt_trans early (by decide)) ok)
       ((registryLifecycle_processWithdrawalRequest_atFork ok).lifecycleTo _)
       (frame_processWithdrawalRequest ok).toFrame, effectiveKept_withdrawalRequest ok,
       fun _ => processWithdrawalRequest_validatorCap_mono ok⟩,
@@ -1918,7 +1921,8 @@ private theorem intervalLoss_sites_parent {fork : Fork} {start : BeaconState pre
         keep (frame_processDepositRequest ok) (processDepositRequest_registry_balances ok).1) _
         depositsOk
       have three := intervalLoss_sites_fold (config := config) _ (fun _ _ _ ok => ⟨.of_frame_pre
-          (fun early => registryLifecycle_processWithdrawalRequest (Nat.lt_trans early (by decide)) ok)
+          (fun early =>
+            registryLifecycle_processWithdrawalRequest (Nat.lt_trans early (by decide)) ok)
           ((registryLifecycle_processWithdrawalRequest_atFork ok).lifecycleTo _)
           (frame_processWithdrawalRequest ok).toFrame,
           effectiveKept_withdrawalRequest ok,
@@ -3073,7 +3077,8 @@ private theorem intervalLoss_sum_departures {g x y : ForkedBeaconState preset}
   rw [List.sum_map_add] at bounded
   have initial := intervalLoss_scheduled_sum x indexable before high
   have added := intervalLoss_charge_active_sum x indexable
-    (AttestingSetsWellFormed.of_lt (Nat.lt_trans before (by decide)) x.state).nodup tail.departureCharges high
+    (AttestingSetsWellFormed.of_lt (Nat.lt_trans before (by decide)) x.state).nodup
+    tail.departureCharges high
   change _ = scheduledExitCarry x high at initial
   change ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map charged).sum ≤ _
     at added
@@ -5628,7 +5633,8 @@ private theorem intervalGain_crossing_of_interfaces {g x y : ForkedBeaconState p
         replayed)
 
 private theorem intervalGain_joining_split {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (within : IzarUncrossed x.fork y.fork) (newBound carryBound : Nat)
+    (tail : Run config checks x y) (within : IzarUncrossed x.fork y.fork)
+    (newBound carryBound : Nat)
     (newKeys : Models.stake (effectiveWeight y.state)
       (recentKeys y.state \ recentKeys x.state) ≤ newBound)
     (oldKeys : Models.stake (effectiveWeight y.state)

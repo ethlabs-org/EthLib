@@ -57,8 +57,11 @@ private theorem UpgradeLinks.fork_le {s t : ForkedBeaconState preset}
 
 The slot advances its input, and its upgrade chain reaches `pre`, whose upgrade to Izar is due.
 
-The rest of the chain reaches the output of the slot. It is the upgrade to PQ, when it is due at
-the same slot, which carries the registry and both queues. -/
+The rest of the chain reaches the output of the slot.
+
+When the upgrade to PQ is due at the same slot, the rest is that upgrade.
+
+The upgrade to PQ carries the registry and both queues. -/
 def _root_.EthLib.Consensus.Run.IzarUpgrade {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     (pre : BeaconState preset .hegota) (post : BeaconState preset .izar) : Prop :=
@@ -176,8 +179,9 @@ The upgrades fall into one of two cases.
 
 Either they do not reach Izar from before it, and carry the exit queue.
 
-Or their chain reaches a Heze state `pre` with the exit queue of `s`, upgrades it to the Izar
-state `post`, and carries the exit queue of `post` to `t`. -/
+Or their chain reaches a Heze state `pre` with the exit queue of `s`.
+
+Then it upgrades `pre` to the Izar state `post`, and carries the exit queue of `post` to `t`. -/
 private def UpgradesForm (config : Config) (checks : SignatureChecks)
     (s t : ForkedBeaconState preset) (electra : .pectra ≤ s.fork) : Prop :=
   ∃ targetElectra : .pectra ≤ t.fork,
@@ -282,7 +286,8 @@ private theorem upgrades_crossing {s t : ForkedBeaconState preset}
       exact ExitsLowered.of_data _ validators
     · -- From Izar the only upgrade is the one to PQ, which carries the registry and the queues.
       obtain ⟨-, targetElectra, validators, slot, te, tb, tce, tcb⟩ :=
-        upgrades_keep_of_izar (config := config) (checks := checks) (a := state) (Nat.le_refl _) electra
+        upgrades_keep_of_izar (config := config) (checks := checks) (a := state) (Nat.le_refl _)
+          electra
           (by rw [processUpgrades]; simp only [due, ↓reduceIte]; exact ok)
       exact ⟨targetElectra, tce, tcb, ExitsLowered.of_data _ validators,
         .inl ⟨fun crossing => absurd crossing.1 (by dsimp only; decide), te, tb⟩⟩
@@ -525,7 +530,8 @@ private theorem seatStep_slot_pq {x y : ForkedBeaconState preset}
   obtain ⟨writes, cachedEq⟩ := processSlot_ok run.cachedOk
   have epochs : (getCurrentEpoch x.state).toNat ≤
       (getCurrentEpoch (run.result (config := config) (checks := checks))).toNat :=
-    UInt64.le_iff_toNat_le.mp (epochY ▸ currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
+    UInt64.le_iff_toNat_le.mp
+      (epochY ▸ currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
   obtain ⟨_, epoched⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
   · rw [cachedEq] at epoched
     have cachedIndexable : (writes.apply x.state).RegistryIndexable := indexable
@@ -778,11 +784,9 @@ That epoch is at most the current epoch of `y`.
 
 A created-exited deposit from Izar adds a validator, and charges no departure.
 
-If the run stays on one side of the Izar upgrade, the exit calls trace the exit queue from `x` to
-`y`.
+If the run does not cross the Izar upgrade, the exit calls trace the exit queue from `x` to `y`.
 
-If the run crosses it, the run upgrades a Heze state `pre` to an Izar state `post`
-(`Run.IzarUpgrade`).
+If the run crosses it, it upgrades a Heze state `pre` to an Izar state `post` (`Run.IzarUpgrade`).
 
 The exit calls before the upgrade, those of the crossing slot included, trace the queue to `pre`.
 
@@ -846,14 +850,13 @@ theorem Run.departureCallTraces_seatsLowered {x y : ForkedBeaconState preset}
 
 A departure is matched to its call, or its exit is at most the current epoch of `y`.
 
-`Run.departureCallTraces_seatsLowered` names that exit: the upgrade lowered it to the Izar fork
-epoch.
+`Run.departureCallTraces_seatsLowered` names that exit.
 
-If the run stays on one side of the Izar upgrade, the exit calls trace the exit queue from `x` to
-`y`.
+The upgrade lowered it to the Izar fork epoch.
 
-If the run crosses it, the run upgrades a Heze state `pre` to an Izar state `post`
-(`Run.IzarUpgrade`).
+If the run does not cross the Izar upgrade, the exit calls trace the exit queue from `x` to `y`.
+
+If the run crosses it, it upgrades a Heze state `pre` to an Izar state `post` (`Run.IzarUpgrade`).
 
 The exit calls before the upgrade, those of the crossing slot included, trace the queue to `pre`.
 

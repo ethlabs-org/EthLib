@@ -2047,7 +2047,8 @@ theorem syncCommitteeRewards_reward_lt {altair : .altair ≤ fork ∧ fork < .iz
   omega
 
 /-- When the sync committee rewards of a state from Altair compute, the answer is their JSON. -/
-theorem syncCommitteeRewardsResponse_of_syncCommitteeRewards {altair : .altair ≤ fork ∧ fork < .izar}
+theorem syncCommitteeRewardsResponse_of_syncCommitteeRewards
+    {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset} {ids : List ValidatorId}
     {entries : List SyncCommitteeReward}
     (computed : syncCommitteeRewards state altair aggregate ids = .ok entries) :
