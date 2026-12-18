@@ -165,7 +165,7 @@ It also needs `RingWindow` and no position newly slashed, so the whistleblower p
 
 It does not need task 459's four-orbit coverage.
 
-At 512 ETH of carry the core needs 97.4%, and at the carry bound the bound gives no share.
+At 512 ETH of carry the core needs 97.4%. At the carry bound the bound gives no share: 101.5%.
 
 A capped core needs 70.7%, and 70.8% at the carry bound. -/
 theorem proposer_price_492 :
@@ -178,6 +178,8 @@ theorem proposer_price_492 :
       meets 974 (c * w) (priced (512 * 10 ^ 9) (slotMembers c * w)) = true ∧
       meets 973 (c * w) (priced (512 * 10 ^ 9) (slotMembers c * w)) = false ∧
       meets 1000 (c * w) (priced carryBound (slotMembers c * w)) = false ∧
+      meets 1015 (c * w) (priced carryBound (slotMembers c * w)) = true ∧
+      meets 1014 (c * w) (priced carryBound (slotMembers c * w)) = false ∧
       meets 707 (c * cap) (priced 0 (slotMembers c * cap)) = true ∧
       meets 706 (c * cap) (priced 0 (slotMembers c * cap)) = false ∧
       meets 708 (c * cap) (priced carryBound (slotMembers c * cap)) = true ∧
