@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The Izar rewrite's cap discharges `drained`
+
+pq-orbit-swarm task 407. No public statement changes. The private `Upper` invariant of `ActivationExitOrder.lean` records the Izar cap on the exits outside the queue.
+
+- New: `Run.withdrawable_le_of_exit` (`Proofs/Transition/ActivationExitOrder.lean`): from genesis, an unslashed validator with an exit withdraws by its exit plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, or, from Izar, by `IZAR_FORK_EPOCH + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` for an exit outside the queue.
+- New module `Proofs/ForkChoice/FastConfirmation/PinInflowClamp.lean`: `Run.pinInflowCharged_withdrawable`, `Run.pinInflowCharged_exit_gt_of_clamp`, `Run.pinInflowDrained_of_clamp` (the `drained` hypothesis of `Run.pinConsolidationInflow_le_bookings`, from `IZAR_FORK_EPOCH + 2^14`), `Run.pqSplit_exits_le_of_eq` and `Run.pinInflowPost_eq_of_clamp` (with equal fork epochs, the priced sources are all those in the first PQ state's registry).
+
 ### The task 350 chain reads the Izar rewrite
 
 pq-orbit-swarm task 536. Breaking: part 2a's crossing statements move to the Izar rewrite, and the price lemma of the deep inflow prices fewer sources. PQ-FORK lists the old and new statements.
