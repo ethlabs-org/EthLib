@@ -179,16 +179,15 @@ def consensusForkUpTo (last : Fork) (name : ByteArray) : Result Fork := do
 
 /-- The consensus fork in force at the fork of a name, for the forks from Phase 0 to Izar.
 
-Izar runs the rules of Heze, so each export that reads its fork with `forkOf` holds Izar.
+Each export that reads its fork with `forkOf` holds Izar, and runs the rules of Izar.
 
-The gossip message exports (`Gossip.lean`) and the req/resp exports read their fork with
-`forkUpTo .hegota`, and stop at Heze.
+The gossip message exports (`Gossip.lean`) and the req/resp exports (`ReqResp.lean`) reach Izar too.
 
-They stay there until stage 2 of pq-orbit-swarm task 525 moves the signature gates to Izar.
+They read their fork with `forkUpTo .izar`.
 
-Gossip validation (`gossipValidationOf`) is the exception: it reads its fork with `forkOf`.
+From Izar the gossip messages carry XMSS signatures, as in stage 2 of pq-orbit-swarm task 525.
 
-So it reaches Izar, which runs the gossip rules of Heze. -/
+Gossip validation (`gossipValidationOf`) reads its fork with `forkOf`. -/
 def forkOf (name : ByteArray) : Result Fork :=
   consensusForkUpTo .izar name
 
