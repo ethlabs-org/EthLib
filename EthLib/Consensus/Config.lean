@@ -94,6 +94,10 @@ structure Config extends Networking.Gossip.SubnetParameters where
   HEZE_FORK_VERSION : Version
   /-- The first epoch of Heze. -/
   HEZE_FORK_EPOCH : Epoch
+  /-- The version of Izar. -/
+  IZAR_FORK_VERSION : Version
+  /-- The first epoch of Izar. -/
+  IZAR_FORK_EPOCH : Epoch
   /-- The version of PQ. -/
   PQ_FORK_VERSION : Version
   /-- The first epoch of PQ. -/
@@ -269,6 +273,8 @@ def mainnet : Config where
   GLOAS_FORK_EPOCH := FAR_FUTURE_EPOCH
   HEZE_FORK_VERSION := #v[0x08, 0x00, 0x00, 0x00]
   HEZE_FORK_EPOCH := FAR_FUTURE_EPOCH
+  IZAR_FORK_VERSION := #v[0x09, 0x00, 0x00, 0x00]
+  IZAR_FORK_EPOCH := FAR_FUTURE_EPOCH
   PQ_FORK_VERSION := #v[0xef, 0x00, 0x00, 0x00]
   PQ_FORK_EPOCH := FAR_FUTURE_EPOCH
   UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY := 2 ^ 14
@@ -364,6 +370,7 @@ def minimal : Config :=
     FULU_FORK_EPOCH := FAR_FUTURE_EPOCH
     GLOAS_FORK_VERSION := #v[0x07, 0x00, 0x00, 0x01]
     HEZE_FORK_VERSION := #v[0x08, 0x00, 0x00, 0x01]
+    IZAR_FORK_VERSION := #v[0x09, 0x00, 0x00, 0x01]
     PQ_FORK_VERSION := #v[0xef, 0x00, 0x00, 0x01]
     SLOT_DURATION_MS := 6000
     MIN_BUILDER_WITHDRAWABILITY_DELAY := 2

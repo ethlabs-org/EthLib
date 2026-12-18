@@ -30,11 +30,11 @@ One export runs a block operation on a state, and another one step of the epoch 
 
 Two more advance a state by some slots, and run the whole transition of a signed block.
 
-They take and return states as SSZ bytes, and accept forks up to Heze.
+They take and return states as SSZ bytes, and accept forks up to Izar.
 
 From Gloas, only the steps whose Gloas rule EthLib holds run.
 
-Another export upgrades a state to the next consensus fork, from Altair to Heze.
+Another export upgrades a state to the next consensus fork, from Altair to PQ.
 
 Another runs a signed block from a state of an earlier fork, across the fork epochs between.
 
@@ -95,7 +95,7 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
       toResult none (processDeposit config checks before state (← decodeInput Deposit operation))
     else rejectArgument none s!"no operation deposit at {fork.name}"
   | "sync_aggregate" =>
-    if altair : .altair ≤ fork ∧ fork < .pq then do
+    if altair : .altair ≤ fork ∧ fork < .izar then do
       toResult none (processSyncAggregate config checks state altair
         (← decodeInput (SyncAggregate preset) operation))
     else rejectArgument none s!"no operation sync_aggregate at {fork.name}"
@@ -118,8 +118,8 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
         toResult none (processWithdrawals state capella fun _ => payload)
     else rejectArgument none s!"no operation withdrawals at {fork.name}"
   | "bls_to_execution_change" =>
-    -- From PQ a block holds no change of credentials.
-    if .shapella ≤ fork ∧ fork < .pq then do
+    -- From Izar a block holds no change of credentials.
+    if .shapella ≤ fork ∧ fork < .izar then do
       toResult none (processBlsToExecutionChange config checks state
         (← decodeInput SignedBLSToExecutionChange operation))
     else rejectArgument none s!"no operation bls_to_execution_change at {fork.name}"
@@ -138,8 +138,8 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
         (← decodeInput ConsolidationRequest operation))
     else rejectArgument none s!"no operation consolidation_request at {fork.name}"
   | "payload_attestation" =>
-    -- From PQ a block holds no payload vote.
-    if gloas : .glamsterdam ≤ fork ∧ fork < .pq then do
+    -- From Izar a block holds no payload vote.
+    if gloas : .glamsterdam ≤ fork ∧ fork < .izar then do
       toResult none (processPayloadAttestation config checks state gloas.1
         (← decodeInput (PayloadAttestation preset) operation))
     else rejectArgument none s!"no operation payload_attestation at {fork.name}"
@@ -159,18 +159,18 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
         (← decodeInput BuilderExitRequest operation))
     else rejectArgument none s!"no operation builder_exit_request at {fork.name}"
   | "validator_pq_registration_request" =>
-    if heze : .hegota ≤ fork ∧ fork < .pq then do
+    if heze : .hegota ≤ fork ∧ fork < .izar then do
       toResult none (processValidatorPqRegistrationRequest state heze
         (← decodeInput ValidatorPQRegistrationRequest operation))
     else rejectArgument none s!"no operation validator_pq_registration_request at {fork.name}"
   | "builder_pq_registration_request" =>
-    if heze : .hegota ≤ fork ∧ fork < .pq then do
+    if heze : .hegota ≤ fork ∧ fork < .izar then do
       toResult none (processBuilderPqRegistrationRequest state heze
         (← decodeInput BuilderPQRegistrationRequest operation))
     else rejectArgument none s!"no operation builder_pq_registration_request at {fork.name}"
   | "builder_preregistration_request" =>
-    if pq : .pq ≤ fork then do
-      toResult none (processBuilderPreregistrationRequest state pq
+    if izar : .izar ≤ fork then do
+      toResult none (processBuilderPreregistrationRequest state izar
         (← decodeInput BuilderPreregistrationRequest operation))
     else rejectArgument none s!"no operation builder_preregistration_request at {fork.name}"
   | "parent_execution_payload" =>
@@ -193,7 +193,7 @@ def gloasOperations : List String :=
     "bls_to_execution_change", "validator_pq_registration_request",
     "builder_pq_registration_request"]
 
-/-- The preset and the fork that UTF-8 names name, at a fork up to Heze. -/
+/-- The preset and the fork that UTF-8 names name, at a fork up to Izar. -/
 def transitionPresetAndFork (name fork : ByteArray) : Result (Preset × Fork) := do
   return (← presetOf (← nameOf name), ← forkOf fork)
 
@@ -232,7 +232,7 @@ def runEpochStep {preset : Preset} {fork : Fork} (config : Config) (handler : St
     if altair : .altair ≤ fork then pure (processParticipationFlagUpdates state altair)
     else rejectArgument none s!"no epoch step participation_flag_updates at {fork.name}"
   | "sync_committee_updates" =>
-    if altair : .altair ≤ fork ∧ fork < .pq then
+    if altair : .altair ≤ fork ∧ fork < .izar then
       toResult none (processSyncCommitteeUpdates state altair)
     else rejectArgument none s!"no epoch step sync_committee_updates at {fork.name}"
   | "ptc_window" =>
@@ -355,7 +355,7 @@ The execution layer accepts every payload, as in the vectors, which fix no answe
 @[export eth_consensus_state_transition]
 def stateTransitionExport (args : PyValue) : Result PyValue := pyExport stateTransitionOf args
 
-/-- The consensus fork before a fork, from Altair to Heze. -/
+/-- The consensus fork before a fork, from Altair to PQ. -/
 def forkBefore : Fork → Result Fork
   | .altair => pure .phase0
   | .bellatrix => pure .altair
@@ -365,7 +365,8 @@ def forkBefore : Fork → Result Fork
   | .fusaka => pure .pectra
   | .glamsterdam => pure .fusaka
   | .hegota => pure .glamsterdam
-  | .pq => pure .hegota
+  | .izar => pure .hegota
+  | .pq => pure .izar
   | fork => rejectArgument none s!"no upgrade to {fork.name}"
 
 /-- The state that the upgrade to a fork makes of a state of the fork before, as SSZ bytes. -/
@@ -418,7 +419,7 @@ The fork epochs are those of the configuration, with its replacements.
 
 The block must be of the fork that the state then has.
 
-The preset, the configuration and both forks are named by `str`, each fork up to Heze.
+The preset, the configuration and both forks are named by `str`, each fork up to Izar.
 
 The signature checks run unless the last argument is false.
 
@@ -481,7 +482,7 @@ Before each block, the state advances to the slot of the block and upgrades at e
 
 Each block names its fork, which must be the fork that the state then has.
 
-The preset, the configuration and every fork are named by `str`, each fork up to Heze.
+The preset, the configuration and every fork are named by `str`, each fork up to Izar.
 
 The first block that fails stops the call with its error, as does a count of forks that differs.
 

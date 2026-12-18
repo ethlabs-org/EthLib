@@ -84,6 +84,8 @@ def syncAggregateVerify (checks : SignatureChecks) (pubkeys : Array BLSPubkey)
 /-- From Altair: the reward of each member of the sync committee that signs, for one slot. -/
 def syncParticipantReward (state : BeaconState preset fork) : Except TransitionError Gwei :=
   -- PQ removed sync committees and their reward weight (`cf229747e`).
+  --
+  -- The weight stays until PQ: which fork moves it is pin-dependent (pq-orbit-swarm task 525).
   if .pq ≤ fork then .ok 0 else do
     let total ← liftAccessor (getTotalActiveBalance state)
     let perIncrement ← liftAccessor (getBaseRewardPerIncrement preset total)
@@ -135,7 +137,7 @@ At slot 0 there is no earlier block root to read, so the step fails.
 
 A member key that no validator holds is an error. -/
 def processSyncAggregate (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (during : .altair ≤ fork ∧ fork < .pq)
+    (state : BeaconState preset fork) (during : .altair ≤ fork ∧ fork < .izar)
     (aggregate : SyncAggregate preset) : Except TransitionError (BeaconState preset fork) := do
   -- The members of the current sync committee whose bit is set are the participants.
   let committee := (state.currentSyncCommittee during).value

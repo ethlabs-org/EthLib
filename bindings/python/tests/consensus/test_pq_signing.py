@@ -74,7 +74,7 @@ def _block_case() -> tuple[bytes, bytes]:
 
 def test_pq_needs_a_leaf_index():
     pre, block = _block_case()
-    with raises(consensus.ValidatorDutyError, "from PQ a duty signs at a leaf index") as info:
+    with raises(consensus.ValidatorDutyError, "from Izar a duty signs at a leaf index") as info:
         consensus.get_validator_signature("minimal", "pq", pre, "block", block, bytes(32), SCHEDULE)
     assert info.value.code == 0
 

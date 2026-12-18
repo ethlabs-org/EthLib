@@ -9,6 +9,405 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The task 350 chain reads the Izar rewrite (pq-orbit-swarm task 536)
+
+**Status: proved on the merge of the task 350 chain (9f610be81) into the Izar port (c3ab84b74). Only one pricing change: the price lemma of the deep inflow drops the sources queued during Izar from its priced part. The crossing bound `Step.pqCrossing_exits_le` also narrows: it bounds the exits only when its step crosses into Izar too.**
+
+Part 2a of task 350 read the exits of unregistered validators at the PQ upgrade, at `PQ_FORK_EPOCH`. In the Izar port the upgrade to Izar lowers them to `IZAR_FORK_EPOCH`, and the upgrade to PQ copies the validators. The statements below follow that. The run still splits at its first PQ state, and `drained` stays a hypothesis: tasks 407 and 408 discharge it, and no premise is added here.
+
+| Statement | Old | New | Narrows? Span dropped |
+|---|---|---|---|
+| `upgradeNext_pq_exit_le` (Transition/PendingConsolidations) | a due upgrade into PQ runs at `PQ_FORK_EPOCH` and leaves every assigned exit at most it | removed. `upgradeNext_izar_exit_le`: a due upgrade into Izar runs at `IZAR_FORK_EPOCH` and leaves every assigned exit at most it. `upgradeNext_pq_validators_eq`: a due upgrade into PQ runs at `PQ_FORK_EPOCH` and keeps the validators | No: the old fact moved to the upgrade that lowers exits. The upgrade to PQ bounds no exit |
+| `Step.pqCrossing_exits_le` (FastConfirmation/PinInflowBooking) | the step into PQ ends at `PQ_FORK_EPOCH`, with every assigned exit at most it | ends at `PQ_FORK_EPOCH`; if the same step also crosses into Izar (`x.fork < .izar`), every assigned exit is at most `IZAR_FORK_EPOCH` | Yes: the exit bound drops the steps into PQ from an Izar state, whose exits booked from F_I to before F are not bounded |
+| `Run.withdrawable_eq_exit_delay_of_ne_fork` (Transition/ActivationExitOrder) | `v.exitEpoch ≠ PQ_FORK_EPOCH` | `v.exitEpoch ≠ IZAR_FORK_EPOCH` | No: the exits outside the queue now sit at the Izar fork epoch (`PqUnqueuedExit`) |
+| `Run.withdrawable_gt_of_exit_after`, `Run.withdrawable_gt_of_active` (Transition/ActivationExitOrder) | `late : .pq ≤ last.fork → PQ_FORK_EPOCH ≤ epoch` | `late : .izar ≤ last.fork → IZAR_FORK_EPOCH ≤ epoch` | No for runs that reach PQ, since `IZAR_FORK_EPOCH ≤ PQ_FORK_EPOCH` there (`Run.izarForkEpoch_le_pq`; `withdrawable_gt_of_coreSetAt` keeps its statement). An Izar state now needs the epoch from F_I |
+| `Run.pinConsolidationInflow_le_bookings` (FastConfirmation/PinInflowBooking) | `drained`: no charged source has exit `PQ_FORK_EPOCH`. `post`: the sources in the registry of the first PQ state | `drained`: no charged source has exit `IZAR_FORK_EPOCH`. `post`: the sources with no exit at the first PQ state | Yes: the span [F_I, F) loses pricing. The sources whose exits were booked in it leave `post`, and their mass goes to the remainder `∑ v ∈ sources \ post, pinInflowMass fin v`, at their whole measure at `fin`. Under `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` the span is empty for runs from genesis: no reached state is at Izar (`Run.fork_ne_izar`), so `post` is unchanged. The follow-ups restore the pricing under different conditions. Task 407's clamp discharges `drained` from F_I + 16,384 on mainnet, and restores the old registry coverage under equal epochs only. With distinct epochs, the sources queued in [F_I, F) still need task 408's wait premise |
+
+## The fork-choice and gossip gates read Izar (pq-orbit-swarm task 530)
+
+**Status: specified and proved at pq-orbit 9950691c4, on task 525 stage 1 (EthLib PR 291). The changed statements are listed below; no headline changes. The backfill skip (`ReqResp/Serving.lean`) waits for task 525 stage 2, and the signature gates belong to it.**
+
+The gates listed below move from PQ to Izar, as the specification gives them; the gates held for stage 2 are listed at the end. `getCheckpointState` and `validateOnAttestation` stay at PQ with `PQ_FORK_EPOCH`, since only PQ modifies them ([pq fork-choice.md:39–68](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/_features/pq/fork-choice.md#L39-L68)), and so does the PQ attestation gossip.
+
+- **Head state** (`Store.getHeadState`, `Gossip/Seen.lean`). At Izar, a head state from before `IZAR_FORK_EPOCH` is read at the checkpoint `(IZAR_FORK_EPOCH, head root)`, stored first ([izar p2p-interface.md:107–118](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/p2p-interface.md#L107-L118); `Store.getHeadState_of_izar`). The store that the read puts the state in is discarded, since the gossip checks return no store: nothing is proved about a persistent cache of checkpoint states, or about the store as it moves across the fork. The PQ arm is unchanged ([pq p2p-interface.md:146–158](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/_features/pq/p2p-interface.md#L146-L158)). Block, proposer-slashing, attester-slashing and payload-attestation gossip read it, so their checks at the upgrade follow.
+- **Payload attestation floor** (`payloadAttestationEpochFloor`, `payloadAttestationEpochReason`, `Gossip/Payload.lean`). From Izar the floor is `IZAR_FORK_EPOCH` and the reason "payload attestation's slot is pre-izar" ([izar p2p-interface.md:358–360](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/p2p-interface.md#L358-L360)). PQ does not modify the check, so **the PQ floor moves from `PQ_FORK_EPOCH` to `IZAR_FORK_EPOCH`**; with equal epochs it is the same. Witness: `payloadAttestationEpochFloor_mainnet` (with `IZAR_FORK_EPOCH = 1`, `PQ_FORK_EPOCH = 2`, the floor is 1 at both forks).
+- **Gossip topics** (`Config.gossipTopics`, `Gossip/Topics.lean`). Izar drops the aggregate, voluntary exit, sync committee contribution, sync committee subnet and BLS change topics ([izar p2p-interface.md:139–149](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/p2p-interface.md#L139-L149)), and the two light client topics with the light client protocol ([izar p2p-interface.md:51–52 at b73d7584e](https://github.com/ethlabs-org/consensus-specs/blob/b73d7584ea95e67838d12441c898216855480293/specs/izar/p2p-interface.md#L51-L52)). It keeps the attestation subnets. PQ's list is unchanged. Witness: `gossipTopics_izar_mainnet` (Heze lists the light client topics; Izar and PQ do not).
+- **Light client req/resp** (`ReqRespProtocol.versions`, `lightClientProtocols`, `ReqResp/Messages.lean`). The four v1 light client methods end at Izar, and Heze keeps them (same spec line). Witness: `lightClientBootstrap_izar` (`light_client_bootstrap/1` is an ID at Heze, and not at Izar or PQ).
+- **Metadata and ENR** (`ReqRespProtocol.versions`, `MetaData`, `metadataFork`, `ReqResp/Messages.lean`; `ConsensusKey.atFork`, `Networking/Enr/Consensus.lean`). Izar removes `syncnets` from the metadata and the ENR, and adds `GetMetaData` v4 ([izar p2p-interface.md:121–133, 880, 904–909](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/p2p-interface.md#L880)). So from Izar the versions are 1 to 4, version 4 carries Izar's metadata, and the metadata and the ENR hold `syncnets` from Altair until Izar.
+- **Attestation subnet gossip** (`GossipMessage.validate`, `Gossip/Message.lean`; new `validateSingleAttestationIzar`, `Gossip/Attestation.lean`). At Izar a single attestation is ignored when its target is before `IZAR_FORK_EPOCH`, once its block is known and valid, and its committees then come from `Store.getHeadState`, not from the voted block's state advanced to the target epoch ([izar p2p-interface.md:678–683](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/p2p-interface.md#L678-L683)). The committee and subnet checks come before the clock checks, in the specification's order. Before Izar the Gloas checks are unchanged, and PQ's XMSS path is unchanged. Witnesses: `GossipMessage.validate_singleAttestation_izar` (the dispatch at Izar) and `validateSingleAttestationIzar_of_before` (the IGNORE). **Held for task 525 stage 2:** the signature is still checked with BLS against the head state; Izar's `xmss_verify` needs stage 2's attestation layout.
+- **Preferences at the upgrade epoch** (`preferencesUpgradeEpoch`, `proposalAtUpgrade`, `Gossip/ProposerPreferences.lean`). Gossip IGNOREs preferences whose proposal epoch is the upgrade epoch, unless that is `GENESIS_EPOCH`: `IZAR_FORK_EPOCH` at Izar ([izar p2p-interface.md:577–580](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/p2p-interface.md#L577-L580)), `PQ_FORK_EPOCH` from PQ, which replaces it ([pq p2p-interface.md:402–405](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/_features/pq/p2p-interface.md#L402-L405)). EthLib had neither. The check follows the pre-Gloas IGNORE, as in the specification. Witness: `proposalAtUpgrade_mainnet`. The PQ signature known answers for `proposer_preferences` test the signature alone and do not change.
+
+- **Wire decoding of Izar digests** (`forkOfScheduledDigest`, `ReqResp/Bounds.lean`). Its `forkNotSpecified` throw stays at PQ: Izar runs the rules of Heze until task 525 stage 2, so its wire types are known and its digests are accepted. `forkOfScheduledDigest_izar` and `forkOfScheduledDigest_pq` check the two cases apart: a digest first scheduled at Izar names Izar, and one at PQ is refused as not specified unless PQ is allowed. `responseChunkFork_digest`, `decodeChunkAtFork_response`, `decodeGossipAtTopic_message`, `forkOfScheduledDigest_of_found` and `forkOfScheduledDigest_computed` keep their statements; their premise `¬ .pq ≤ forkAtEpoch _` already admits Izar. They are revisited when stage 2 changes Izar's wire types.
+- **Checked, unchanged at PQ:** `getCheckpointState_of_lt_pq`, `shouldExtendPayload_of_votes` and `shouldExtendPayload_of_votes_or_no_boost`, since only PQ modifies `get_checkpoint_state` and the payload vote margin ([pq fork-choice.md:39–54, 105–156](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/_features/pq/fork-choice.md#L39-L54)).
+- **Held for task 525 stage 2:** `onPayloadAttestationMessage_from_block` and the `notifyPtcMessages` gate. At Izar a vote is checked with `xmss_verify` and blocks carry no payload attestations ([izar fork-choice.md:103–140](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/fork-choice.md#L103-L140)), which needs stage 2's signatures and block body at Izar; so does the backfill skip.
+
+No statement here takes `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`.
+
+| statement | old | new | reason |
+|---|---|---|---|
+| `validateProposerPreferences_eq_accept` (`Proofs/Gossip/ProposerPreferences.lean`) | accept ↔ unseen ∧ `GLOAS_FORK_EPOCH ≤ e` ∧ `past = false` ∧ … | accept ↔ unseen ∧ `GLOAS_FORK_EPOCH ≤ e` ∧ `proposalAtUpgrade config fork e = false` ∧ `past = false` ∧ … | the new IGNORE; the old right side accepts preferences the specification ignores (`proposalAtUpgrade_mainnet`: slot 32 with `PQ_FORK_EPOCH = 1`) |
+| `gossipTopics_gloas` (`Proofs/Gossip/Topics.lean`) | `fork < .pq` | `fork < .izar` | Izar's topics are not Fulu's and Gloas's (`gossipTopics_izar_mainnet`) |
+| `topicBound_eq_pectra` (`Proofs/Gossip/Bounds.lean`) | `fork < .pq` | `fork < .izar` | Izar drops the aggregate topic, so its list differs from Electra's |
+| `mem_protocolIds_of_le` (`Proofs/ReqResp/Messages.lean`) | `fork ≤ later → id ∈ protocolIds fork → id ∈ protocolIds later` | adds `(kept : id.protocol ∉ lightClientProtocols ∨ later < .izar)` | Izar removes the light client methods: `light_client_bootstrap/1` is an ID at Heze and not at Izar (`lightClientBootstrap_izar`) |
+| payload attestation floor at PQ (`payloadAttestationEpochFloor config .pq`) | `PQ_FORK_EPOCH` | `IZAR_FORK_EPOCH` | PQ does not modify Izar's check (izar p2p-interface:358–360); equal when the epochs are equal (`payloadAttestationEpochFloor_mainnet`: 1 at both forks with `IZAR_FORK_EPOCH = 1`, `PQ_FORK_EPOCH = 2`) |
+| `keysAt_mono` (`Networking/Proofs/Enr/Consensus.lean`) | `k ≠ .syncnets ∨ g < .pq` | `k ≠ .syncnets ∨ g < .izar` | Izar drops `syncnets` from the ENR (`keysAt .izar` has no `syncnets`, by the definition of `atFork`) |
+| `MetaData.names_nodup` (`Proofs/ReqResp/Messages.lean`) | `duringNames .altair .pq fork ["syncnets"]` | `duringNames .altair .izar fork ["syncnets"]` | it states the field names of `MetaData`, whose `syncnets` ends at Izar |
+| subnet attestation gossip at Izar (`GossipMessage.validate` on `.singleAttestation`, `izar ≤ fork < pq`) | the Gloas `validateSingleAttestation`: no epoch gate, committees from the voted block's state at the target epoch | `validateSingleAttestationIzar`: IGNORE when `target < IZAR_FORK_EPOCH`, committees from `Store.getHeadState` | izar p2p-interface:678–683; the old checks accept a target before the upgrade that the specification ignores (`validateSingleAttestationIzar_of_before`); before Izar and at PQ unchanged |
+| `Store.getHeadState`, `payloadAttestationEpochFloor`, `payloadAttestationEpochReason`, `Config.gossipTopics`, `ReqRespProtocol.versions`, `MetaData`, `metadataFork`, `ConsensusKey.atFork` (definitions; new `lightClientProtocols`) | gated at `.pq`, or no Izar arm | gated at `.izar`, with the Izar arm above | the specification at 9950691c4; the theorems that read them by name keep their text and now hold for the Izar arm |
+
+## Izar takes the gates and the registry rewrite from PQ (pq-orbit-swarm task 525, stage 2)
+
+**Status: proved. Three signed headlines change, and an owners' decision on them is pending. Under `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` each keeps its old statement through a new corollary.**
+The rules follow `pq-orbit` at b73d7584e (`specs/izar/fork.md`, `specs/izar/beacon-chain.md`, `specs/_features/pq/fork.md`).
+Stage 1 gave Izar the rules of Heze. Stage 2 moves to Izar the rules that the spec puts there.
+Rows that read the flag weights, the base reward or `syncParticipantReward` stay at PQ until the owners choose the target of the port.
+Nine rows that the classification deferred belong to task 530.
+
+**The plain MOVE rows are summarised, not listed.** The MOVE rows of the accepted statement list of pq-orbit-swarm task 525 (orbit-122's list of 2026-12-17, 18:29 UTC, on that task) change only `fork < .pq` to `fork < .izar` (or `During x .pq` to `During x .izar`), together with the matching `.pq ≤ fork` to `.izar ≤ fork`. Their names are unchanged. The tables below list the statements that change more than that, and the statements outside that list.
+
+Wherever a statement below moves from "before PQ" to "before Izar", the span it gives up runs from Izar to before PQ.
+When `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`, no state that a successful run from genesis reaches is at Izar (`Run.fork_ne_izar`), so such runs lose nothing.
+That says nothing about an arbitrary input state given to one of these lemmas: an Izar state given directly, not reached from genesis, is still excluded.
+
+### Behaviour that changes
+
+- **The upgrade is split.** `upgradeToIzar` takes the Heze state. It drops the unfinalized registrations, runs `compute_validators`, computes the builders and their payments, cuts the PTC window to `PTC_SIZE_PQ` and draws the proposer lookahead and the PTC window again on the Izar state. `upgradeToPq` takes the Izar state. It carries every field, writes the attesting sets and draws the proposers and the PTC window again on the PQ state. The stage 1 Heze reading of an Izar state (`izarAsHeze`, `upgradeIzarFields`, `upgradeToPqFromHeze`) and the module `Totality/IzarPremises.lean` are removed.
+- **The gates move to Izar.** From Izar the attestation in a block carries no signature, and the single gossip attestation is XMSS-signed. The block header is XMSS-signed. Sync committees, the sync aggregate and its rewards end. Preregistrations, voluntary exit requests and the deposit key form start. The PQ registration lists end. The attesting sets, the block signature counts, the core and orbit and their weights stay at PQ.
+- **The registry rewrite is at Izar.** The upgrade to Izar gives each validator its XMSS key and VRF root and exits each unregistered one at its epoch. So exits that the upgrade lowers fall at `IZAR_FORK_EPOCH`, and the derived keys appear at the Izar crossing.
+- **The upgrade to Izar can fail on its draws.** The Heze arm of `UpgradeReady` stops being `True` (see the run premises below).
+- **The known answers keep their vectors.** The PQ fork vectors come from pq-orbit eda0e51e7, which upgrades Heze to PQ in one step and has no Izar version. The runner now decodes their Heze pre-state, sets the Izar version to Heze's, and runs the upgrade to Izar, then the upgrade to PQ. All 74 PQ known answers agree, and no vector changes.
+
+### Gossip, req/resp and their exports at Izar
+
+| Statement | Old | New |
+|---|---|---|
+| `validateSingleAttestationIzar` (task 530's Izar check of a subnet attestation) | the BLS `SingleAttestation`, its signature checked with BLS | the XMSS `SingleAttestationPq` with `izar : .izar ≤ fork`, its signature checked with the attester's XMSS key. The epoch gate and the head state read are task 530's, unchanged |
+| `GossipMessage.validate` on `.singleAttestation` | at Izar, task 530's checks | rejected from Izar, unchecked: from Izar a subnet vote carries an XMSS signature (izar beacon-chain.md:716–727). The XMSS form `.singleAttestationPq` runs the Izar checks at Izar and the PQ checks from PQ |
+| `GossipMessage.validate_singleAttestation_izar`, `validateSingleAttestationIzar_of_before` | on the BLS form | on the XMSS form |
+| The gossip message exports (`Exports/Gossip.lean`) and the req/resp exports (`Exports/ReqResp.lean`) | `forkUpTo .hegota`: they stop at Heze | `forkUpTo .izar`: they reach Izar, whose signature gates this stage moves. PQ is still not specified there |
+| `Store.onPayloadAttestationMessage` and `isValidPtcMessageXmssSignature` (task 530 held them for this stage) | the signature of a vote from a block is skipped before PQ; XMSS from PQ | skipped before Izar; XMSS from Izar, where blocks stop carrying payload attestations (izar fork-choice.md:103–140) |
+| `Store.notifyPtcMessages` | not specified from PQ | not specified from Izar, since Izar blocks carry no payload attestations |
+| The backfill checks in `ReqResp/Serving.lean` (task 530 held the skip for this stage) | BLS before PQ, XMSS from PQ; the envelope skip at `PQ_FORK_EPOCH` | BLS before Izar, XMSS from Izar; the skip at `IZAR_FORK_EPOCH` |
+
+### The signed headlines and their equal-epoch corollaries
+
+An Izar attestation in a block verifies no signature.
+So a run with Izar before PQ can accept an unsigned vote, even in the shared prefix, and the signed-evidence chain has no signature to give for it.
+The general forms below state what then remains. The owners decide among this general form, a premise `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` on the headlines, and a condition at the vote sites.
+The corollaries are proved for the equal-epoch choice.
+
+```text
+accountable_safety_signed, accountable_safety_signed_third (DirectSafety/Signatures.lean)
+  old: (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
+  new: (upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x)
+       (votes : VoteChecksSigned shared)
+  VoteChecksSigned run := ∀ key (c : AttestationCheck run key), c.fork < .izar ∨ .pq ≤ c.fork
+
+Execution.confirmedRoot_covers_of_lt_pq (ForkChoice/FastConfirmation)
+  new: (delays : .izar ≤ fork → config.UpgradeDelayFits)
+       (keys : .izar ≤ fork → NoLegacyKeyCollision pre)
+```
+
+- The new antecedent restricts what the two accountable-safety headlines claim: a run that reaches Izar needs PQ in its shared prefix.
+- `votes` asks only about the shared prefix. With `upgraded`, a tail that reaches Izar starts at PQ or later, so every check of a tail is before Izar or at PQ, and any unsigned Izar vote lies in the shared prefix (`VoteChecksSigned.append`, through `Run.contains_append`). One premise on the prefix therefore covers both runs, and it is weaker than a premise on each run.
+- `VoteChecksSigned` holds on any run that ends before Izar (`VoteChecksSigned.of_lt_izar`).
+- In `confirmedRoot_covers_of_lt_pq`, an anchor from Izar to before PQ has crossed the key rewrite, so `keys` is a premise there. Before Izar, `NoLegacyKeyCollision.of_lt_pq` still gives it.
+- `signedConflict_of_accountable` and `accountableKeys_subset_signedConflictKeys` take no `upgraded` antecedent, so they take `votesA : VoteChecksSigned (shared.append left)` and `votesB : VoteChecksSigned (shared.append right)`, one for each run.
+- The two `_or_keySplit` signed forms take `votes : VoteChecksSigned shared`, as the headlines do. They read it only where `upgraded` holds and they call a headline; otherwise their key-split alternative holds.
+- **`aggregateCalls` and `verifyCalls` cover checks before Izar, not before PQ.** That narrows the BLS assumptions to the checks that verify a BLS signature.
+- **`xmssHeaderCalls` covers headers from Izar, not from PQ.** That widens the XMSS header assumption to the headers the spec signs with XMSS.
+- `IzarUncrossed` (the span ends before Izar or starts at Izar) replaces `PqUncrossed` wherever the premise guards keys, in these headlines and in `cachedAbsence_of_lookahead`, `ScheduledAllocation.ofReads`, `stake_le_add_referenceLoss` and `slashed_waits`.
+
+The corollaries take the schedule premise in place of the new premises, and keep the old antecedent:
+
+```text
+accountable_safety_signed_of_izar_eq_pq, accountable_safety_signed_third_of_izar_eq_pq
+  + (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
+  (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)   -- the old antecedent
+  − votes
+
+Execution.confirmedRoot_covers_of_lt_pq_of_izar_eq_pq
+  + (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
+  − delays, − keys
+```
+
+They rest on new run lemmas (Transition/ActivationExitOrder and DirectSafety/Signatures):
+`processUpgrades_fork_ne_izar`, `Run.fork_ne_izar` and `Run.pq_le_of_izar_le`, which say that with equal epochs no reached state is at Izar, because the upgrade to PQ is due at the state that the upgrade to Izar makes; and `VoteChecksSigned.of_izar_eq_pq`.
+
+### Statements that give up the span from Izar to before PQ
+
+Under equal epochs, no successful run from genesis reaches a state in any span below. A lemma given an arbitrary Izar state as input still excludes it.
+
+| Statement | Old | New | Why, and what covers the span |
+|---|---|---|---|
+| DepartureQueue/Window: `departure_charges_le_window_electra_cap`, `Run.departureCallTraces`, `Run.departureCallTraces_ofStepRates`, `crossing_queueCarry`, `queueCarry_le_of_tail` | run ends before PQ | run ends before Izar | The upgrade to Izar now lowers exits outside the queues. A run that crosses Izar is covered by `Run.departureCallTraces_seats` and `_seatsLowered` (Seats), which cross at Izar. They cover a run that crosses Izar and ends before PQ, and a run that crosses both upgrades |
+| `exists_honestBlock_gathersVotes` (LivenessBlock) | block before PQ | block before Izar | **No honest-block liveness theorem covers states from Izar to before PQ**, because honest aggregates exist only before Izar. Under equal epochs no successful run from genesis reaches that span |
+| `accountable_safety_of_lt_pq`, `_third_of_lt_pq`, the signed `_of_beforePq` forms, `keySplitKeys_eq_empty_of_lt_pq`, `xmssHeaderCalls_before` | before PQ | before Izar | BLS attestation and header signatures end at Izar. The names are kept |
+| `applySignedBlock_of_processBlock`, the single attester slashing forms in Includable | before PQ | before Izar | The block signature and the attestation signature are BLS only before Izar |
+| `depositRecordPubkey_of_lt_pq`, `validatorDepositRecordPubkey_of_lt_pq`, `depositTargetPosition_of_lt_pq`, `depositRecordKeys_of_lt_pq`, `applyPendingDeposit_new_cases_of_lt_pq`, `applyPendingDeposit_cases_of_lt_pq` (Transition/Operations) | `fork < .pq` | `fork < .izar` | From Izar a deposit names its validator by the request key form, under Izar's deposit identity rule (izar beacon-chain.md:1018ff). The names are kept. Their twins `depositRecordPubkey_of_pq` and `applyPendingDeposit_new_pq` widen from `.pq ≤ fork` to `.izar ≤ fork` |
+| `syncCommitteeOf_ok` (BeaconApi/Committees), **an existential conclusion** | concludes `∃ before : fork < .pq, …` | concludes `∃ before : fork < .izar, …`: a stronger conclusion. `epochSyncCommittees_ok_of_keys` and `syncCommitteesResponse_error_code_of_keys` read their sync committee premise before Izar | Sync committees end at Izar |
+| `Run.registryKept_of_sides`, `Run.registryKept` | `y.fork < .pq ∨ .pq ≤ x.fork` | `y.fork < .izar ∨ .izar ≤ x.fork` | The sides move with the upgrade that lowers exits |
+| `Run.pubkeysDistinct`, `EpochCall.pubkeysDistinct`, `processUpgrades_validators_of_electra`, `processUpgrades_retained_data`, `advanceSlotAcross_consolidationQueue`, `Run.departureCharge_endpoint`, the `chargesExact_*` lemmas, `Run.depositsWitnessed` and `_of_before`, `Run.exitCohorts_le_beforeElectra`, the slot arm of `Step.new_validators_unassigned_any_fork` | before PQ | before Izar | The upgrade to Izar rewrites the keys, puts exits on one epoch, and exits new legacy validators |
+| `floor_le_ceiling` and `ceiling_unit_of_guard` (their `_of_lookahead` forms still cover every fork), `first_floor_of_guard`, `deposit_prefix_facts`, `reservedReplay_epochPrefixDeposits_facts`, `reservedReplay_epochNext(_lowered)`, `reservedReplay_upgrades` (`v.fork < .izar` in place of `PqUncrossed`), the `CachedAbsenceProducer` and `ReducedTransferProducer` contracts, `ExitFarFrom.of_chainStep`, `ExitFarFrom.of_epoch`, `Run.charge_of_exit`, `charge_activated` (BalanceBounds) | before PQ | before Izar | The upgrade to Izar moves keys or exits. Each caller is before Gloas |
+| `PlausibleLivenessSteps.active_of_run` | `noCrossing : w.fork < .pq ∨ .pq ≤ x.fork` | `w.fork < .izar ∨ .pq ≤ x.fork` | Its callers are before Gloas |
+| `RegisteredValidatorsEligible`, `OwnersDistinct`, `PqKeysDistinct` and their run lemmas | `fork < .pq` | `fork < .izar` | The registrations exist only at Heze |
+| ProposerLookahead, AssignedProposersRun, LookaheadActive run lemmas | the run does not cross into PQ | the run ends before Izar or keeps its fork | Both upgrades draw the proposer lookahead again |
+
+### The run premises cover both upgrades
+
+| Statement | Old | New |
+|---|---|---|
+| `UpgradeReady`, Heze arm | `True` | `UpgradeReadyIzar pre`: the stage 1 PQ conditions, with the proposers drawn on the Izar state. The spec's upgrade to Izar draws again on the Izar state, as the Pectra and Fusaka arms already assume. Its two preset conjuncts have `decide` lemmas for mainnet and minimal |
+| `UpgradeReady`, Izar arm | `UpgradeReadyPq (izarAsHeze pre)` | the PQ draw conditions on the Izar state itself |
+| `PqUpgradeTotal` and `pqTotal` of `upgradeNext_exists_ok` | the whole upgrade, at `izarAsHeze pre` | `IzarUpgradeTotal` on the Heze state, with `delayRoom`; `pqTotal` on the Izar state keeps `AttestingSetFits`, the ring length and the PQ draws |
+| `UpgradeDraws`, `UpgradeDrawsEnd`, `PqUpgradeDrawsEnd` | one Heze body | split into `UpgradeDrawsIzar`/`UpgradeDrawsEndIzar`/`IzarUpgradeDrawsEnd` on the Heze state, and `UpgradeDrawsPq`/`UpgradeDrawsEndPq`/`PqUpgradeDrawsEnd` on the Izar state |
+| `PqUpgradeLiveAt` | on the filtered Heze state | renamed `IzarUpgradeLiveAt`; a new `PqUpgradeLiveAt` on the Izar state asks for `SLOTS_PER_EPOCH` active, unslashed validators with no exit |
+| `PqUpgradeContext`, `PqUpgradeObligations`, `upgradeToPq_exists_ok_of_run(_draws)` | Heze input | `IzarUpgradeContext`, `IzarUpgradeObligations`, `upgradeToIzar_exists_ok_of_run(_draws)` on the Heze state; a new `PqUpgradeContext` on the Izar state |
+| `PqUpgradeOkAt`, `PqUpgradesTotal`, `PqUpgradesDrawEnd` | the upgrade to PQ | each a conjunction of an Izar arm on the Heze state and a PQ arm on the Izar state |
+| `DrawsEnd` and its siblings, side condition | `upgrading.fork ≠ .izar` | `upgrading.fork ≠ .hegota → upgrading.fork ≠ .izar`: both upgrades read their success from the run premises |
+| `PqUpgradesDrawEnd`, PQ liveness part | | **stays a premise.** Under equal epochs `PqUpgradeLiveAt.of_upgradeToIzar` derives it from the Izar liveness for one state. Dropping it from the run premise needs the Izar step of the same slot; that is pq-orbit-swarm task 535. The proposer and PTC parts stay premises, as at every upgrade |
+| `CandidatesFillAtEnds.of_upgradeToPq` | registration premise | dropped: the liveness premise now states that the validators have no exit |
+| `RunBounded` | builder withdrawal and preregistration bounds from PQ | from Izar, where `upgrade_to_izar` writes them |
+| `EpochElectra`, premises `keys` and `syncEnds` | `fork < .pq →` | `fork < .izar →`: a weaker premise, since sync committees end at Izar |
+| `FlagsActive.of_upgradeNext`, `FlagsActive.of_processUpgrades` | `fresh` at the crossing into PQ | at the crossing into Izar |
+
+### Upgrade delays and the withdrawal delay are asked from Izar
+
+The upgrade to Izar exits validators, so the conditions on the delays apply from Izar. Each row asks more of the caller where Izar comes before PQ, and nothing more under equal epochs.
+
+| Statement | Old | New |
+|---|---|---|
+| `ChainHolds.of_chainReaches`, `ChainHolds.of_processUpgrades`, `ChainHolds.advanceSlotAcross`, ChainBlock, `Run.chainHolds_of_inputs`, `Store.Reachable.chainHolds_of_blockState`, `Run.pqBlocksCharged_of_floored`, the EffectiveRise, EffectiveFall and EffectiveRiseCredits theorems that take `delays`, `funding_step_of_run`, `funding_le_ceiling` | `UpgradeDelayFits` from `.pq ≤` | from `.izar ≤` |
+| `quorumDrift_le_quorumReserve`, `Execution.quorumDriftWithin`, `Execution.callInvariant_of_run`, `Execution.confirmedRoot_covers`, `Run.effectiveBalanceSum_le_of_depositBudget`, `ReachedWithinDepositBudget`, `effectiveRise_le` | | keep `fork < .pq` and gain `delays : .izar ≤ fork → UpgradeDelayFits`. The fast-confirmation safety headlines already take `UpgradeDelayFits` and are unchanged |
+| `funding_deposit_run_rate`, `funding_deposit_capacity_rate` | `.pq ≤ fork → 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY` | from `.izar ≤`: Izar entrants of a legacy deposit exit at once |
+| `newly_slashed_unwithdrawable` | delay premise from `.pq ≤` | from `.izar ≤` |
+| `processPendingBalances_total`, `processPendingBalances_total_of_beforePq`, `processPendingDeposits_total` and its helpers | `exitRoom` from `.pq ≤` | from `.izar ≤`, the same body, moved with the legacy-deposit exit. `EpochElectra` discharges it from the existing epoch room law, as it does PQ's, so no new open premise reaches a run |
+
+### `ForkEpochsSeparated` asks for Electra before Izar
+
+`ForkEpochsSeparated` now says that Electra starts before Izar, where it said before PQ.
+The premise is stronger only when Izar comes before PQ; mainnet and minimal still pass by `decide`.
+The reason: the upgrade to Izar lowers exits and keeps the carried queues, so it lowers the churn they are measured against. If the Electra upgrade ran at the same slot, nothing would bound the carry.
+`Run.upgradeCarries_le`, `Run.upgradeCarryExcess_le` and their `_of_run` forms take `ELECTRA_FORK_EPOCH < IZAR_FORK_EPOCH`, and the `_of_separated` forms derive it.
+
+### Exits and keys move to the Izar crossing
+
+| Statement | Old | New |
+|---|---|---|
+| `RegistryLifecycleTo.chainStep`, `Run.registryLifecycleTo`, `ChainStep.activeKeptTo`, `activeKept_of_chainSteps`, `PqUnqueuedExit`, `ChainStep.exit_assigned_activated`, `not_held_of_exit_fork`, the lifecycle bound in TailChargesPricing | exits lowered to `PQ_FORK_EPOCH` | to `IZAR_FORK_EPOCH` |
+| `VoteHeldToDelay`, `withdrawable_of_active` | exception exit at the PQ epoch, `fell` from `.pq ≤` | at the Izar epoch, from `.izar ≤` |
+| `Run.departure_charge_of_assigned`, `Run.departure_charge_exit` | lowered-exit disjunct from `.pq ≤ y.fork` | from `.izar ≤ y.fork`, at `IZAR_FORK_EPOCH` |
+| `Run.departureCallTraces_seats`, `_seatsLowered`, `Run.PqUpgrade` | crossing at PQ, unmatched exit at the PQ epoch | crossing at Izar (`x < .izar ∧ .izar ≤ y`), named by `Run.IzarUpgrade`; unmatched exit at the Izar epoch |
+| CandidateDecay theorems | `PQ_FORK_EPOCH ≤ epoch x` | `IZAR_FORK_EPOCH ≤ epoch x` |
+| `RegistryLifecycle.chainStep_of_pq`, `Run.registryLifecycle_of_pq`, `ChainStep.activeKept_of_pq`, `activeKept_of_chainSteps_of_pq` | from PQ | widened to from Izar, since the upgrade to PQ carries the registry |
+| `Run.legacyKeys_eq_nil_of_pq`, `noLegacyKeyCollision_append_of_pq` | a tail from PQ | widened to a tail from Izar, as ruled |
+| `Step.legacyKeys`, `Run.legacyKeys_eq_nil`, `NoLegacyKeyCollision.of_lt_pq`, `upgradeNext_pubkeysDistinct_of_pq`, `UpgradeFrame.pubkeysPrefix`, `UpgradeFrame.pubkeysDistinct` | derived keys at the crossing into PQ | at the crossing into Izar |
+| BoundKeyProvenance: `Run.carriedLegacyDeposit_cases_of_contains`, `Run.carriedLegacyDeposit_refund_of_genesis` and their structures | anchored at the first PQ state | anchored at the first Izar state (`upgradeToIzar config pre = .ok p`), with the upgrade to PQ as a step; endpoints at Izar or PQ. `processUpgrades_reaches_pq` and `Step.upgradeToPq_of_lt_pq` become `processUpgrades_reaches_izar` and `Step.upgradeToIzar_of_lt_izar` |
+| BoundKeySteps deposit and block lemmas, `applySignedBlock_of_processBlock_pq`, `activeStep_processVoluntaryExitRequest`, `activatedLifecycle_processVoluntaryExitRequest` | from PQ | widened to from Izar |
+| The honest-block theorems in HonestBlock | proposer key premise before PQ, `inTree` from PQ | proposer key premise before Izar, `inTree` from Izar (the VRF reveal starts at Izar) |
+| `BlockCredits.block_balances` | no sync share from PQ | from Izar |
+| `upgradeToPq_heldCores_unexited` | from a Heze state | from an Izar state, with a new proof: the upgrade core takes only candidates that are not exiting |
+| `Step.crossing_heldCores_unexited`, `Run.heldCores_unexited_at` | | drop `genesis`, `twoSlots` and `toM`, which they no longer use |
+| `Run.start_state` (PinDriftBound) | `noCrossing` premise | none: the upgrade to Izar keeps each activation and only lowers exits |
+| `BuilderDebtCovered.exitedClearBeforePq`, its `BuilderDebtSettled` twin, the exact-withdrawal clause of `PendingConsolidationsOrdered` | gated at PQ | gated at Izar |
+| Task 526's Heze registration statements: `writeValidatorPqRegistration` (definition), `validatorPqKeys`, `processValidatorPqRegistrationRequest_cases`, `mem_writeValidatorPqRegistration`, `writeValidatorPqRegistration_keys_nodup`, `writeValidatorPqRegistration_indices_nodup` | `heze : .hegota ≤ fork ∧ fork < .pq` | `fork < .izar`: the registration lists end at Izar. A plain MOVE, recorded here because the accepted statement list predates task 526 |
+| Task 526's key selection at the upgrade: `getValidatorPqRegistrations` keys only self-registrations; `upgradeToPqMerged_pubkeysDistinct` takes `keys : (validatorPqKeys pre _).Nodup`; the wrapper `upgradeToPq_pubkeysDistinct` takes `keys : PqKeysDistinct pre _`, with `post : BeaconState preset .pq` and success of `upgradeToPq` from Heze | read by the upgrade to PQ from Heze | read by the upgrade to Izar (izar fork.md:164-179 at b73d7584e). The helper is `upgradeToIzarMerged_pubkeysDistinct`, with the same `keys` premise. The wrapper is `upgradeToIzar_pubkeysDistinct`, with `post : BeaconState preset .izar`, success of `upgradeToIzar` and the same `keys : PqKeysDistinct pre _`; the upgrade to PQ carries the registry, so it adds no key. H3 keeps task 526's cause `consolidationRegistered` beside the two upgrades |
+| `stateForkAtSlot_gindices`, `bootstrapFor_ok_of_reachable`, `bootstrapFor_error_iff_of_reachable` | `(before : fork < .pq)` and `(hezeIzar : HEZE_FORK_EPOCH ≤ IZAR_FORK_EPOCH)` | `(before : fork < .izar)`, and `hezeIzar` dropped. The store is now before Izar, where the states still hold the sync committees, so the schedule premise on Izar is no longer read. The theorems cover fewer stores and need one premise less |
+| `Run.registryLifecycle_cases` (Transition/ActiveKeptPq) | `RegistryLifecycleTo PQ_FORK_EPOCH` ∧ (`last.fork < .pq ∨ .pq ≤ first.fork` → `RegistryLifecycle`) | `RegistryLifecycleTo IZAR_FORK_EPOCH` ∧ (`last.fork < .izar ∨ .izar ≤ first.fork` → `RegistryLifecycle`). Both conjuncts move to the Izar rewrite. A run that starts at Izar now keeps each assigned epoch exactly; a run that crosses into Izar no longer does just by ending before PQ |
+| `upgradeNext_pq_assigned` (Transition/PendingConsolidations) | `(pq : .pq ≤ post.val.fork)`, `eligible` before PQ | `(early : pre.fork < .izar) (late : .izar ≤ post.val.fork)`, `eligible` before Izar: it covers the upgrade into Izar only. The upgrade to PQ carries the registry, so the assigned-exit fact is needed only at the Izar rewrite |
+| `processUpgrades_epoch_of_crossing`, `advanceSlotAcross_epoch_of_crossing` (Transition/UpgradeActiveExit) | a crossing into PQ happens at `PQ_FORK_EPOCH` | a crossing into Izar happens at `IZAR_FORK_EPOCH`. Reclassified from STAY to MOVE: the exit-lowering rewrite they locate moved to Izar, and the PQ form is gone |
+| `Setting.beforePq` (PinDriftBound/Setting) | | unchanged, though the list classified it MOVE, beside a new `Setting.beforeIzar`. This is intended: a `Setting` is before Gloas (`Setting.early`), so both hold, and its callers that read `fork < .pq` keep it |
+| `Run.pq_or_pqForkEpoch_le`, `PqSettledFrom.of_lt_pq` | | renamed `Run.izar_or_izarForkEpoch_le`, `PqSettledFrom.of_lt_izar` |
+| `upgradeNext_toPq`, `upgradeNext_toIzar`, `upgradeNext_validators_of_pq` | read through the Heze reading of an Izar state | read `upgradeToPq` on the Izar state and `upgradeToIzar` on the Heze state |
+| `BuilderDebtCovered`, `PaymentFacts` and the other `.upgradeToPqFromHeze` lemmas, `upgradeToPq_{carried,exitBalanceToConsume,hashAndDeposits,lists}`, `FlagsActive.previous_of_upgradeToPq`, `FlagsActive.of_upgradeToPq` | on the upgrade from Heze | renamed `.upgradeToIzar` and `upgradeToIzar_*`; new `.upgradeToPq` carries on the Izar state, and `upgradeToPq_carry` |
+| `FlagsAttesting.of_upgradeToPq` | from a Heze state | from an Izar state |
+| The slack-finality genesis forms (FfgFinalityChain, FfgFinalityMonotonicity) | | keep `last.fork < .pq` and gain `ForkEpochsOrdered` and `0 < ALTAIR_FORK_EPOCH`, which the sibling genesis headlines already take. `SlackStepHypotheses.of_activeSetAt` takes a side condition per step in place of one run-wide `PqUncrossed` |
+
+### Rows that hold only while the Izar upgrade transfers nothing (`529-sensitive`)
+
+EthLib's `upgradeToIzar` does not transfer consolidations yet; that rule is task 529's. Each statement below keeps its scope for that rewrite, and task 529 must move or split it, with an upgrade-transfer case, when it adds the transfer.
+
+- the two private preservation lemmas behind `step_decrease_of_regime` (DirectSafety/Apriori/Contracts/FirstDrop);
+- `Run.mergeLoss_eq_zero` and `Run.mergeGain_eq_zero`. The merge ghosts `Step.mergeLoss` and `Step.mergeGain` now sit on the Izar crossing;
+- `intervalGain_existing_funding`, through `effective_gain_from_balance_of_lt`, which counts the upgrade edge: the upgrade to Izar keeps every effective balance.
+
+EthLib's upgrade also keeps an older rule for the withdrawable epoch (U3); that rule is task 529's too.
+Let `F` be the fork epoch and `D` be `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`.
+EthLib gives an unslashed validator without a valid self-registration the withdrawable epoch `min(W, F + D)`, as spec 0272625d3 did (pq/fork.md:253).
+The current spec sets it to exactly `F + D`, even for a validator that is already withdrawable but not yet swept ([pq-orbit 707e09e5f izar/fork.md:266](https://github.com/ethlabs-org/consensus-specs/blob/707e09e5f081b6c12173a15c9b326fd4863a524f/specs/izar/fork.md?plain=1#L266)).
+So the statements below describe the `min` rule, and task 529 must restate them when it ports the exact date:
+
+- `upgradedValidator` and `upgradeToIzar_source_withdrawable`, which state `min W (F + D)`.
+- `Run.withdrawable_eq_exit_delay` and `Run.withdrawable_eq_exit_delay_of_ne_fork` (ActivationExitOrder).
+  Under the exact date it fails for an unregistered, unslashed validator that exited before `F` with `W = exit + MIN_VALIDATOR_WITHDRAWABILITY_DELAY < F + D`.
+  The spec gives that validator `F + D`, which is not `exit + delay`.
+  An activated validator whose exit is below `F` meets no case of `PqUnqueuedExit` either.
+- The upgrade line under "New lemmas" below, which says the upgrade lowers the withdrawable epoch.
+
+`intervalGain_carry_cases` keeps `< .pq` through the new `Run.registryActivationsKept` with `Run.registryLifecycleTo`: along any run an assigned activation stays, and an assigned exit never rises.
+
+### New lemmas
+
+`upgradeToPq_carry`, `upgradeToIzar_exists_ok`, `upgradeToPq_exists_ok`, `IzarUncrossed`, `within_izar_split`, `processUpgrades_induction_within_izar`, `upgradeNext_validators_of_izar_le`, `upgradeNext_eq_izar_of_crossing`, `Run.izarForkEpoch_le_pq`, `RegistryActivationsKept` with its step and run lemmas, `PqUpgradeLiveAt.of_upgradeToIzar`, `izarSide_of_onSchedule`, `SlackStepHypotheses.of_activeSetAt_of_chainSteps_onSchedule`, `Internal.upgradeToIzar_epoch_ne_far`, `upgradeToIzar_activationEpoch`, `upgradeToPq_effectiveBalance`, `ValidatorLifecycleTo.activated`, `Setting.beforeIzar`, `AttestationSignature.ofXmss`, `VoteChecksSigned`, and the equal-epoch lemmas and corollaries above.
+
+### The PqRing review controls run both upgrades
+
+The ring mirror follows the spec: `upgradeToIzarRing` mirrors `upgrade_to_izar` on the Heze state, and `upgradeToPqRing` mirrors `upgrade_to_pq` on the Izar state. No merged step remains.
+`upgradeToIzarRing_agrees` shows that the ring's Izar state is EthLib's `upgradeToIzar` result. `upgradeToPqRing_agrees` shows that its PQ state is EthLib's `upgradeToPq` result, apart from the lookahead.
+Every ring statement on the upgrade (U4, K0, K1, K2, the accountable safety from the upgrade) takes both steps.
+Every control is ported, and none is deleted.
+The controls that pin the crossing pin it at both upgrades, which run at slot 80 because the two fork epochs are equal there (`BoundaryControl.upgradeDue_izar`, `slot_post`).
+No pinned value changes.
+`CrossingReplayControl` no longer sets the previous version of the PQ state, because `upgrade_to_pq` writes it from the Izar state.
+In `RegistrationsKeptHeze` the Heze arm (`Run.held`, H1 `Run.lostRegistration_exit`, H2 `Run.lostStake_le` and their companions) ends before Izar, where it ended before PQ. The upgrade to Izar drops the registration lists, so no registration is held across it, and H3 (`registration_crossing`) takes both upgrades.
+
+## Izar is a fork between Heze and PQ, under the rules of Heze (pq-orbit-swarm task 525, stage 1)
+
+**Status: proved. No headline statement changes. The run premises of the upgrade to PQ now name its Izar input, and an equivalence lemma for each shows that they mean what they meant.**
+`Fork.izar` sits between `hegota` and `pq`, and `pq` stays last. `Config` gains `IZAR_FORK_VERSION`, which is `0x09000000` on mainnet and `0x09000001` on minimal, and `IZAR_FORK_EPOCH`, at the far future on both.
+In this stage an Izar state has the layout of a Heze state and runs the rules of Heze: every gate stays at `.pq`.
+`upgradeToIzar` carries every field and moves the fork version.
+`upgradeToPq` takes the Izar state and reads it as a Heze state (`izarAsHeze`), for the upgrade that EthLib did from Heze, now named `upgradeToPqFromHeze`.
+Stage 2 moves the gates and the registry rewrite to Izar.
+
+### Behaviour that changes
+
+- **`fork.previous_version` of the first PQ state** is now `IZAR_FORK_VERSION`, where it was `HEZE_FORK_VERSION`. This is the specification's behaviour: the upgrade to PQ writes the current version of its input as the previous one.
+  `getDomain` reads the previous version for an epoch before the fork epoch of the state. So at the first PQ state, the domain of a message from before the PQ fork epoch is computed with `IZAR_FORK_VERSION`.
+  The state root of that state changes with it.
+  No re-keyed premise body reads the previous version of a PQ state, as the equivalence lemmas below check.
+  Other proofs may read it: `forkVersions_ofConfig_of_genesis_chainSteps` (`Proofs/Transition/ForkVersions.lean`) proves that every state of a chain holds versions of the config, which it still does with Izar's.
+- **The fork schedule** of the Beacon API lists Izar (`forksBeforePq`). The digest epochs and the ENR fork lists include `IZAR_FORK_EPOCH`.
+- **A finite PQ fork epoch now needs an Izar epoch.** A configuration that sets `PQ_FORK_EPOCH` to a finite epoch must also set `IZAR_FORK_EPOCH`, at most that epoch. Set equal to it, the configuration keeps its old meaning.
+  If Izar is left at `FAR_FUTURE_EPOCH`, the schedule is not ordered (`ForkEpochsOrdered` fails). `forkAtEpoch` then names PQ from the PQ epoch, while `upgradeDue` at a Heze state waits for the Izar epoch, so no state upgrades past Heze.
+  The Python bindings read the configuration as given and do not fill in the Izar epoch.
+- **Izar-only epochs** exist only when `IZAR_FORK_EPOCH < PQ_FORK_EPOCH`, and they run Heze's rules. With the two epochs equal, no state of a run from genesis is at Izar (`Run.fork_ne_izar`).
+- **The known answers** keep their vectors. The PQ fork runner reads the Heze pre-state of each vector as an Izar state and calls `upgradeNext`. The Izar state's current version is the vector's Heze version, so the expected `previous_version` holds.
+
+### The run premises of the upgrade to PQ name its Izar input
+
+Each definition below singled out the PQ upgrade by its Heze input, `⟨.hegota, pre⟩`.
+It now names the Izar input `⟨.izar, pre⟩`, and states the same conditions, word for word, on `izarAsHeze pre`.
+Its Heze arm is `True`, because the upgrade to Izar succeeds and only carries the fields (`upgradeNext_hegota`).
+The text of every headline that reads these premises is unchanged.
+
+Let `h` be the Heze state at which the upgrade to Izar is due, and `upgradeIzarFields h` the Izar state it makes.
+The Heze reading of that state differs from `h` only in `forkVersions` (`izarAsHeze_upgradeIzarFields`): Heze's version becomes the previous one, Izar's the current one, and the current epoch the fork epoch.
+No premise body reads the fork versions:
+
+- every function that the bodies reach is unchanged under a change of them, by `rfl`;
+- the upgrade to PQ reads the current version only to write the previous version of the PQ state (`upgradeToPqFromHeze_withVersions`);
+- the conditions on the PQ state read through no previous version (`PtcDrawable.withPreviousVersion_iff`).
+
+These proofs unfold the definitions as written. A later port that makes a body call `getDomain` or read the versions breaks them.
+The schedule hypothesis `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` is used only in the equivalences of the run-level premises, through `upgradeDue_izar_of_hegota`, `UpgradesPass.izar_of` and `advanceSlotsAcross_fork_ne_izar`.
+With it, the upgrades of a slot reach Izar only from the due Heze state of that slot, and the upgrade to PQ is due at the Izar state they reach.
+
+| Definition | Before | Now | Equivalence lemma |
+|---|---|---|---|
+| `UpgradeReady` (`Totality/UpgradeNext.lean`) | arm `⟨.hegota, pre⟩` with the PQ conditions | arm `⟨.izar, pre⟩`, `UpgradeReadyPq (izarAsHeze pre)`; Heze arm `True` | `UpgradeReady.izar_iff` |
+| `PqUpgradeTotal`, read by `upgradeNext_exists_ok` | `pqTotal` and `delayRoom` at `⟨.hegota, pre⟩` | at `⟨.izar, pre⟩`, with `PqUpgradeTotal config (izarAsHeze pre)` | `PqUpgradeTotal.izar_iff` |
+| `UpgradeDraws`, read by `DrawsAtCap` | arm `⟨.hegota, pre⟩` | arm `⟨.izar, pre⟩`, `UpgradeDrawsPq (izarAsHeze pre)` | `UpgradeDraws.izar_iff`, `DrawsAtCap.iff_heze` |
+| `UpgradeDrawsEnd` | arm `⟨.hegota, pre⟩` | arm `⟨.izar, pre⟩`, `UpgradeDrawsEndPq (izarAsHeze pre)` | `UpgradeDrawsEnd.izar_iff` |
+| `DrawsEnd`, side condition | `upgrading.fork ≠ .hegota` | `upgrading.fork ≠ .izar` | `DrawsEnd.iff_heze`, at every schedule |
+| `DrawsEndOfCandidates` (`Totality/CandidateDraws.lean`), side condition | `upgrading.fork ≠ .hegota` | `upgrading.fork ≠ .izar` | as `DrawsEnd`: the excluded input is the input of the upgrade to PQ, and a Heze input now upgrades by the carry to Izar, which draws nothing (`upgradeNext_hegota`) |
+| `RunHolds.advanceSlotAcross_exists_ok` (`Totality/Run.lean`), premise `upgradeDraws` | `upgrading.fork ≠ .hegota` | `upgrading.fork ≠ .izar` | as `DrawsEnd`; the upgrade to PQ is still covered by `pqOk` |
+| `ChainHolds.advanceSlotAcross_exists_ok` (`Totality/ChainHolds.lean`), premise `upgradeDraws` | `upgrading.fork ≠ .hegota` | `upgrading.fork ≠ .izar` | as `DrawsEnd`; the upgrade to PQ is still covered by `pqOk` |
+| `PqUpgradeOkAt` and `PqUpgradesOk` | `upgrading = ⟨.hegota, pre⟩`, context and success at `pre` | `upgrading = ⟨.izar, pre⟩`, at `izarAsHeze pre` | `PqUpgradeOkAt.iff_heze`, `PqUpgradesOk.iff_heze` |
+| `PqUpgradesTotal` | success at `⟨.hegota, pre⟩` | success at `izarAsHeze pre`, `⟨.izar, pre⟩` | `PqUpgradesTotal.iff_heze` |
+| `PqUpgradesDrawEnd` | `PqUpgradeDrawsEnd config pre` at `⟨.hegota, pre⟩` | `PqUpgradeDrawsEnd config (izarAsHeze pre)` at `⟨.izar, pre⟩` | `PqUpgradesDrawEnd.iff_heze` |
+
+The per-state lemmas take any Heze state. The run-level ones take `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` and a run that starts outside Izar, which a run from genesis does.
+All of them are in `Proofs/Transition/Totality/IzarPremises.lean`.
+
+### Other statement changes
+
+None of these changes the text of a headline. The `ScheduledFrom` row states the scope of the headline forms that take it.
+
+| Statement | Old | New |
+|---|---|---|
+| `Fork` timeline (`pairwise_lt_timeline`, `mem_timeline`), `consensus_eq_self_iff` | no Izar | lists Izar |
+| `ForkEpochsOrdered` | `HEZE ≤ PQ` | `HEZE ≤ IZAR ∧ IZAR ≤ PQ` |
+| `withForkEpochs` | sets no Izar epoch | sets `IZAR_FORK_EPOCH := PQ_FORK_EPOCH`, so each family keeps its meaning |
+| `ScheduledFrom`, and the headline forms that take it: `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet`, `_minimal` and their `_of_windowsRead` forms (`FastConfirmationSafety.lean`), `Run.admits_mainnet` and `Run.admits_minimal` (`CoreEntryProgress.lean`), `voterLossIn_le_capacity_mainnet` (`SourceWindowMargin.lean`) | a schedule of nine fork epochs, with no Izar epoch | the same nine, through `withForkEpochs`, so they fix `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`. This is the schedule hypothesis that the owners have yet to decide for distinct epochs, kept as an explicit scope. Coverage is unchanged against the base, which had no Izar epoch. Schedules with Izar before PQ wait for that decision |
+| `forkAtEpoch_eq_glamsterdam_iff`, `forkAtEpoch_eq_hegota_iff` | bounded by the next epoch | also `epoch < IZAR_FORK_EPOCH`; new `forkAtEpoch_eq_izar_iff` |
+| `stateForkAtSlot_gindices` (light client) | | gains `HEZE ≤ IZAR`. With Izar before Gloas, the slot would read Gloas indices while the epoch reads an older fork |
+| `forkAtEpoch_started`, `blockToLightClientHeader_valid`, `bootstrapFor_valid` and their reachable forms | `ordered` up to `HEZE ≤ PQ` | `ordered` gains `HEZE ≤ IZAR ∧ IZAR ≤ PQ`; the reachable forms gain `HEZE ≤ IZAR` |
+| `forkEpochs_mem_digestEpochs`, `length_digestEpochs_le` | no Izar; at most 10 | lists Izar; at most 11 |
+| `forkAtEpoch_nextDigestEpoch`, `nextForkVersion_of_nextDigestEpoch` | excluded fork epochs | also exclude `IZAR_FORK_EPOCH` |
+| `upgradeToPq` | Heze input | Izar input, `upgradeToPqFromHeze config (izarAsHeze pre)`; the Heze form is renamed `upgradeToPqFromHeze` |
+| `BuilderDebtCovered`, `GenesisFirstHalfEmpty`, `PaymentFacts`, `ValuedBidAtLatestBlock`, `WeightedPaymentsFunded` `.upgradeToPq` | | renamed `.upgradeToPqFromHeze`, same statements |
+| `upgradeNext_toPq`, `upgradeNext_validators_of_pq`, `upgradeDue_pq_epoch` | Heze input | Izar input, read through `izarAsHeze` |
+| `upgradeNext_registeredEligible`, `upgradeNext_ownersDistinct`, `upgradeNext_pqKeysDistinct` | no premise | the property at the state before the upgrade, which the carry to Izar keeps |
+| `Run.PqUpgrade` | the Heze state the run upgrades | the Izar state, with `upgradeToPq` |
+| `upgradeBalanceReplay` and `upgradeBalanceReplay_electra_crossing` | crossing event from Heze | from Izar |
+| `forksBeforePq` | up to Heze | up to Izar |
+| `forkOf` (consensus exports), `forkOf_of_forkUpTo`, `forkOf_of_fusaka` | names up to Heze, `forkUpTo .hegota` | names up to Izar, `forkUpTo .izar`; the transition exports run at an Izar state |
+| Kernel control `QuorumWitness` (`cfg`, `q80` to `q103`) | PQ at epoch 10, upgraded from the Heze state | `IZAR_FORK_EPOCH := 10` with `PQ_FORK_EPOCH := 10`; `q80`'s previous version is `IZAR_FORK_VERSION`, and the state roots of `q81` to `q103` follow. No other field changes |
+| PqRing review controls: `BoundaryControl.config`, `CrossingReplayControl.upgrades_crossing`, `HonestKeysWitness.upgradeNext_of_upgradeToPq` | the PQ upgrade due at a Heze state | `IZAR_FORK_EPOCH := 10` with `PQ_FORK_EPOCH := 10`; the crossing passes through the carry to Izar, from the Izar state, to `post.withPreviousVersion IZAR_FORK_VERSION`; the step from an Izar input |
+
+`runCharged_crossing`, `processUpgrades_effectiveAt_of_heze`, `processUpgrades_not_pq_of_lt` and `Step.hegota_le_of_pq` keep their statements. A slot from Heze to PQ now passes through the carry to Izar.
+
+## Heze consolidation registrations, and only self-registrations keyed at the upgrade (pq-orbit-swarm task 526)
+
+**Status: ported from pq-orbit 9950691c4 (consensus-specs PR 5987), with Izar's key selection at the upgrade, as the integrator ruled. Checked against pq-orbit b73d7584e, whose later commits touch no Heze file.**
+
+At 9950691c4 the Heze validator PQ registration request has 150 bytes and adds `sweep_threshold: Uint16` (heze:136-151).
+`ValidatorPQRegistration` adds `target_index` and `sweep_threshold` (heze:153-170).
+A request whose first 32 bytes of PQ data are zero registers a consolidation into the validator whose key is its last 48 bytes (heze:649-689).
+The target must be another validator, active and registered for itself, and the threshold must be zero.
+The stored registration then holds zero PQ data and the target's index (heze:690-707).
+`processValidatorPqRegistrationRequest` (`Transition/PqRegistrations.lean`) now does the same; a self-registration stores its own index and the request's threshold.
+
+**Why the upgrade changes too.** With zero data stored for each consolidation, EthLib's upgrade to PQ would give two consolidating validators the same key.
+Counterexample, checked: the pin's case `process_validator_pq_registration_request__consolidation_shared_target` (`tests/consensus/pq/minimal/heze/`) ends with validators 0 and 1 both registered into validator 2 with 80 zero bytes, and EthLib's handler reproduces that post-state byte for byte (`pq-reftests`).
+Finalized and upgraded by the old `getValidatorPqRegistrations`, both would take the key `pqKey 0`, contradicting `Run.pubkeysDistinct_or_legacyKeyCollision`.
+Izar keys only self-registrations (`get_validator_pq_registrations`, izar/fork.md:164-179 at b73d7584e), and so does EthLib now.
+Applying consolidations at the upgrade (U1) stays with pq-orbit-swarm task 529; until then the upgrade treats a consolidating validator as unregistered, as Izar does when it skips one.
+
+**`Run.pubkeysDistinct_or_legacyKeyCollision` and `upgradeToPq_pubkeysDistinct` keep their statements in this task.** Task 525 stage 2 later moves the wrapper to the upgrade to Izar, as `upgradeToIzar_pubkeysDistinct`; its PQ-FORK section has the row.
+
+- **Changed (container):** `ValidatorPQRegistrationRequest` (`Containers/Requests.lean`).
+  - Old: `(source_address, validator_pubkey, pq_data)`, 148 bytes.
+  - New: `(source_address, validator_pubkey, pq_data, sweep_threshold)`, 150 bytes.
+  - Reason: heze:145-151 at 9950691c4.
+- **Changed (container):** `ValidatorPQRegistration`.
+  - Old: `(validator_index, pq_data, slot)`.
+  - New: `(validator_index, pq_data, target_index, sweep_threshold, slot)`.
+  - Reason: heze:163-170. The Heze state root changes wherever a registration is held.
+- **Changed (behaviour):** `processValidatorPqRegistrationRequest`.
+  - Old: every accepted request stores its data, with no target or threshold.
+  - New: a request with 32 leading zero bytes is a consolidation, checked and stored as above; any other stores its own index and threshold. The write is `writeValidatorPqRegistration`.
+  - Reason: heze:628-709. The 52 Heze cases of the pin agree (`pq-reftests`).
+- **Changed (definition):** `validatorPqKeys` (`Proofs/Transition/PqRegistrations.lean`), and through it `PqKeysDistinct` (`RegistrationKeys.lean`), `PqRegistrationsDistinct`, `processValidatorPqRegistrationRequest_keys_nodup` and `removeValidatorPqRegistration_keys_nodup`.
+  - Old: the keys of all registrations are distinct.
+  - New: the keys of the self-registrations (`targetIndex = validatorIndex`) are distinct.
+  - Reason: the counterexample above; the old statement is false after `consolidation_shared_target`. The restriction is the integrator's ruling.
+- **Changed (behaviour):** `getValidatorPqRegistrations` (`Transition/UpgradePq.lean`), and `getValidatorPqRegistrations_eq_filter` (`Proofs/Transition/UpgradePq.lean`).
+  - Old: the finalized registrations without a derived key.
+  - New: the finalized self-registrations without a derived key.
+  - Reason: izar/fork.md:164-179; the counterexample above. The sixteen fork cases still agree.
+- **Changed:** `upgradePqData_eq_some` (`Proofs/Transition/ValidatorKeysPq.lean`) also concludes `r.targetIndex = r.validatorIndex`; `upgradeToPqMerged_pubkeysDistinct` takes `keys : (validatorPqKeys pre _).Nodup`.
+  - Reason: the upgrade reads only self-registrations, so only their keys need to be distinct. Proof: both build, and `upgradeToPq_pubkeysDistinct` keeps its statement in this task (task 525 stage 2 later moves both to the upgrade to Izar).
+- **New:** `pqTargetPubkey`, `pqConsolidation`, `writeValidatorPqRegistration`; `processValidatorPqRegistrationRequest_cases`, `writeValidatorPqRegistration_keys_nodup`, `writeValidatorPqRegistration_indices_nodup` and `mem_writeValidatorPqRegistration`.
+
+### Ring
+
+- **Changed:** `lateWrite_or_derived_of_upgradeLegacy` and H3, `registration_crossing` (`PqRing.RegistrationsKeptHeze`).
+  - Old: the fourth arm's cause is `lateWrite pre i ∨ derivedKeyRegistered pre i`.
+  - New: `lateWrite pre i ∨ derivedKeyRegistered pre i ∨ consolidationRegistered pre i`.
+  - Reason: a finalized consolidation registration with no derived key is now dropped by the upgrade, so the old two causes do not cover it (`consolidationRegistered` is new).
+- **Changed:** `hezePqData_eq_regsNaming` (`PqRing.HezeKeys`) filters on `r.targetIndex == r.validatorIndex` as well.
+- **Renamed and restated:** `NoMergeControl.prefix_request_accepted` → `prefix_request_ignored`.
+  - Old: Heze appends a registration whose data is 32 zero bytes then a key that no validator holds.
+  - New: Heze ignores it: the request is a consolidation naming no validator (heze:661-664); `decide +kernel` checks it.
+- The controls' constructed registrations name their own validator with a zero threshold.
+
+### Known answers
+
+The pin's 52 `validator_pq_registration_request` Heze cases are new; the three builder cases are byte-identical at the pin.
+The sixteen PQ fork cases re-encode only the registrations of their Heze `pre.ssz_snappy` at the new record; every `post.ssz_snappy` is unchanged and agrees (`tests/consensus/pq/README.md`, which gives the pin's citations for the mapping). Task 529 replaces them once the upgrade runs through Izar.
+
 ## `notify_ptc_messages` drops its unreachable slot 0 check (pq-orbit b157da784, pq-orbit-swarm task 523)
 
 **Status: ported, with the old behaviour shown unreachable. One public theorem is removed.**
@@ -1054,6 +1453,7 @@ The full period P is not covered, as the limits below say. No figure here is pre
 - `withdrawable_of_accepted`: the target of an accepted vote is the epoch of its slot and is the previous or current epoch of the state before its block (`processBlock_attestation_checked`, an existing lemma). The voting position is active at that target there (`isActiveAt_of_getAttestingIndices`), and the run keeps that activity to its end (`Run.activeKeptTo`), unless the exit is the fork epoch.
 - `withdrawable_of_active`: a validator active in epoch e at the end of a run from genesis has its withdrawable epoch at least e + 1 + the delay, or the far future. An active validator with a far-future exit has a far-future withdrawable epoch; an activation at the far future or an exit before entry cannot be active.
 - **The upgrade.** It never raises an exit: it lowers an unregistered validator's exit to `min(exit, fork epoch)` and its withdrawable epoch to `min(withdrawable, fork epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)`, which `UpgradeDelayFits` keeps at least the delay past any vote before the fork.
+  That is the rule of spec 0272625d3. The current spec sets the withdrawable epoch to exactly `fork epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` (izar/fork.md:266 at pq-orbit 707e09e5f), which task 529 ports (see "Rows that hold only while the Izar upgrade transfers nothing").
 
 ### Limits of the proof
 
@@ -1533,7 +1933,9 @@ The witness of task 465 starts from a constructed state upgraded to PQ, not a ru
 
 ### A consistency witness on a two-constant change of minimal
 
-`review/kernel-controls/KernelControls/QuorumWitness*.lean` runs on `cfg`, `Config.minimal` with `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` at one increment and `CHURN_LIMIT_QUOTIENT_GLOAS = 256`, so that the core churn read at 8 validators of 32 ETH is 1 ETH; the PQ fork is at epoch 10.
+`review/kernel-controls/KernelControls/QuorumWitness*.lean` runs on `cfg`, `Config.minimal` with `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` at one increment and `CHURN_LIMIT_QUOTIENT_GLOAS = 256`, so that the core churn read at 8 validators of 32 ETH is 1 ETH; the Izar and PQ forks are both at epoch 10.
+Since Izar (pq-orbit-swarm task 525), the slot that reaches epoch 10 upgrades Heze to Izar, then to PQ, so `q80` records `IZAR_FORK_VERSION` as its previous fork version, where it recorded the Heze state's.
+Every other field of `q80` is as before. The state roots of `q81` to `q103` change with it, since each holds the root of the state before; every other field of those states is as before.
 It is not a member of the minimal family, and it is a constructed state, not a run from genesis: task 354's constructed Heze state at slot 80, with eight registered validators at 32 ETH, upgraded by `processUpgrades cfg .bls` to the PQ state `x` (`q80`), then advanced by 23 empty slots to slot 103, crossing into epochs 11 and 12.
 
 - `QuorumWitnessStates`: the 24 states, `q80` to `q103`, written out with the shared `StatePrinter`.
@@ -2193,7 +2595,7 @@ Each of these entries is a staker's balance. In plain words:
    - Finality and the per-pass limit of `MAX_PENDING_DEPOSITS_PER_EPOCH` can defer it further.
    - Once applied, the deposit is credited to the balance; payable if the validator has a withdrawal address and a later sweep selects its positive balance. A credited, unregistered legacy validator can keep `0x00` BLS credentials (fork.md:160), which name no withdrawal address. The credit need not follow a sweep of the balance.
 3. **A pending consolidation whose source the upgrade exits still moves to its target.**
-   - The source's exit falls to `F`. Unless it is slashed, its withdrawable epoch becomes `min(W, F + 16,384)` (`upgradeToPq_source_withdrawable`). It stays at the booked `W` when `W ≤ F + 16,384` (`upgradeToPq_source_below_threshold`).
+   - The source's exit falls to `F`. Unless it is slashed, its withdrawable epoch becomes `min(W, F + 16,384)` (`upgradeToIzar_source_withdrawable`). It stays at the booked `W` when `W ≤ F + 16,384` (`upgradeToIzar_source_below_threshold`). This is the `min` rule that task 529 replaces with exactly `F + 16,384`.
    - When the source is an unslashed, ready head of the queue, the pass moves `min(balance, effective_balance)` on entering its withdrawable epoch (`passPendingConsolidations_moves`). A slashed source is skipped.
    - The churn booked for the exit is not returned. `upgradeToPq_exits` states that `consolidation_balance_to_consume` and `earliest_consolidation_epoch` after the upgrade equal their values before it, so no later consolidation speeds up.
    - **Compared with Heze, a source with `W > F + 16,384` becomes eligible earlier, at `F + 16,384`, and, if it remains unslashed, moves then.** The stake is not redirected.
@@ -5220,7 +5622,7 @@ The coefficients are decided over admissible memberships at depth 5 (`endsA_dept
 
 **Closed: the interim allowance missed pending and previous-orbit risers, and `12 · pinDueCaps`.**
 The interim form read each end reserve as `quorumReserve` at the call's epoch end, which counts the next epoch's risers at `orbitScaleAt`. It missed pending risers and previous-orbit keys outside the call's cores, which task 324's `pinEndGainLoss` counts.
-[The parts form](#the-deep-allowance-reads-the-pins-reserve-parts) now reads them, and charges `12 · pinDueCaps`.
+[The parts form](#the-deep-allowance-reads-the-pins-reserve-parts) now reads them, and charged `12 · pinDueCaps`; task 350 part 2 replaces it with the per-end due term (the row "The due keys' idle falls are priced per charged end in `pinDeepAllowance`").
 
 **Pricing on mainnet, depth 5.** These are steady rows of the shared `pin_allowance.py`, with cohort, due keys, bridge and separator at 0; they are stress rows, not reached states.
 The 80% margin is `0.4 · C0`.
@@ -5341,8 +5743,8 @@ pq-orbit-swarm task 374's restated budget moves it to 2, and the drift bound's w
 
 **The deep guard at the crossing.** On mainnet's capped Threshold row (`review/pq-ring-fcr-l8-depth2/deep_pin2_electra.md`, the 2,048 ETH cap table) the 80% margin is 0.4 × 7,168 × 2,048 = 5,872,025.6 ETH.
 At the crossing, with T = 34.8M ETH, the deep charge adds at most 5 × 825 = 4,125 ETH, 0.07025 percentage points of that margin.
-At depth 40 the parts reserve rises from 2,001,892.299 to 2,006,017.299 ETH (34.09% to 34.16%), leaving 3,866,008.301 ETH.
-The row grows by 51,385.171083264 ETH per depth, so depth 115 still has 12,120.469 ETH spare and 116 falls short by 39,264.702 ETH: the priced cutoff stays 115, and the guard stays 40.
+At depth 40 the parts reserve rises from 2,011,828.299 to 2,015,953.299 ETH (34.26% to 34.33%), leaving 3,856,072.301 ETH.
+The row grows by 51,385.171083264 ETH per depth, so depth 115 still has 2,184.469 ETH spare and 116 falls short by 49,200.702 ETH: the priced cutoff stays 115, and the guard stays 40.
 Past the queue epochs the term is 0 and the row is unchanged.
 These figures are arithmetic on the table at 7,168 / 1,024, not a rerun of `deep_pin2.py`; the 8,192 ETH cap rows of `deep_pin2.md` are historical.
 
@@ -5540,7 +5942,7 @@ extras_depth5: drops `pinDeepEnds 5 = 14` and its two inequalities; keeps the fa
 ```
 
 - **The ends.** A crosses `d − 2` ends at `2G + 4L` and B `d − 1` at `3G + 2L`, the shape (a) weights. The bridge adds `pinDeepFalls d` falls and `4d − 10` kept rises (`fallsExtra_eq`, `risesExtra_eq`). As in `pinWeightedEnds` at d ≤ 4, the extras sit inside the `max` with the call's own quorum reserve.
-- **The due keys.** A key with a partial due weighs at most 12 at every depth (`uplift_le`), so the deep allowance charges `12 · pinDueCaps`. Task 333's argument that the bridge pays the due keys covers only d ≤ 4.
+- **The due keys.** A key with a partial due weighs at most 12 at every depth (`uplift_le`), so the deep allowance charged `12 · pinDueCaps`. Task 350 part 2 replaces it with the per-end due term (the row "The due keys' idle falls are priced per charged end in `pinDeepAllowance`"), because the joint bound charges a pending due key at every end. Task 333's argument that the bridge pays the due keys covers only d ≤ 4.
 - **Pricing.** `review/pq-ring-fcr-l8-depth2/deep_pin2.py` now prices the parts column with the extras inside the `max`, and its output does not change. On the steady Threshold row the shape (a) ends exceed the call's reserve, and the rows hold no due key: d40 uses 98.01% of the 80% margin and d41 100.54%. The other steady rows stop at 4 (quiet, 512-compounding, 8,192 ETH orbits) and 5 (free seat).
 - With the parts form in force, the carry table's parts column applies: break-even at a carry of about 11,132 ETH at d40.
 
@@ -5617,6 +6019,128 @@ The producer, part 2, proves `PinDeepBalanceDriftWithin`'s inequality from the r
   B's rises (3 against 3), the falls from depth 6 (no cancellation in the joint fall bounds) and the uplift (5 on the branch side plus at most 6 in the bridge, the joint 11) have none. At d5 the enumerated 12 falls fall short of the bridge's 15 by `3 · F`; F is 0 on the steady rows.
 - **The separated form's gap, priced.** `(2d − 5) · R`, and `3 · F` more at d5, is a formal end-weight gap of a separated certificate, not a proved lower bound on the allowance. Charging it would cost 885,152.726 ETH at d40 on the Threshold row (R = 11,802.036 ETH per end), 115.72% of the margin, and would lower the last confirming depth from 40 to 34 (97.71%; d35 is 100.71%). So a separated deep fallback is not acceptable without a new ruling: the joint producer has to close, or task 350 stops and reports before any fallback.
 - **What the joint proof must supply** (the other-family review on task 349): the depth-5 fall table (12), not the generic 15; the booked repricing at weight 5, separately; for `keyBridge_le`, the actual event price bounds, a single credit and the classification; for `riseA_at` and `fallA_at`, the placement and membership facts. The per-key price path is the shared `Run.effectiveAt_sub_eq_keyEnd` with `Run.keyEndRise` and `Run.keyEndFall` (`PinKeyPath.lean`, task 349).
+
+### The deep allowance charges consolidations that land before the call's epoch end
+
+**Status: statement change, part 2 of pq-orbit-swarm task 350; cross-family review pending.**
+`pinDeepAllowance` adds `pinConsolidationInflow (3 + 6) state fin`. This replaces the charge for inactive targets ruled first on task 350, which never landed. The definition is shared with task 349 (`PinConsolidationInflow.lean`).
+
+```text
+pinDeepAllowance (QuorumReserve.lean)
+old: max (quorumReserve …) (pinDeepWeightedEnds …) + … + (3 + 6) * pinDepositCarry finalizedState
+new: max (quorumReserve …) (pinDeepWeightedEnds …) + … + (3 + 6) * pinDepositCarry finalizedState +
+       pinConsolidationInflow (3 + 6) state finalizedState
+```
+
+- **The gap.** A branch end at epoch `e` processes every queued consolidation whose source is withdrawable by `e + 1` (`Requests.lean`:224). The call's parts read the call's own queue, so a source processed at an end before the call's epoch end is not in them. The target's rise is then in the deep drift, whether or not the target is active, and the call's parts do not pay it. Task 349 found it at depth 4. The deep transport has it at every end before the call's.
+- **The term.** It charges the unslashed sources in `fin`'s queue that are withdrawable by the call's epoch, each at `pinInflowMass fin i = min(max(effective, balance), cap)` at `fin` (ruled on task 349). An exited chained intermediate's balance can exceed its effective balance, so the effective balance alone would undercount a chain. The window is k = d − 2 epochs (fin + 1 … call), as ruled on task 349.
+  - Every such consolidation is already in `fin`'s queue: `Run.consolidationsDue_subset_of_pq`, with cutoff the call's epoch, below `fin`'s epoch plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` at depth ≤ 40.
+  - It charges every due source, not only the queue's due prefix.
+- **The coefficient.** Both branches process a consolidation at the same end, so its target's rise weighs A's rise coefficient and B's together. `PinDeepGeneric.riseShared_le` bounds the sum by 3 + 6. That is a proved upper bound: a joint reach of 9 is not shown to be attained. Since 9 sums the per-branch maxima, it also covers rises that differ between the branches.
+- **No offset.** A due source has `withdrawable = exit + 256`, so it left the active set before any end in the window, and its fall carries coefficient 0. A source merged at the upgrade moves 0, since the merge zeroes its balance. A slashed source is skipped.
+
+**Price.** These figures are conditional on the booking and chained-inflow invariant, which is in progress. The headline is unconditional in the wait W. The price bound `9 · (k·C + 8,192 + excess)` also needs the reward rise of each source between its request and its exit, bounded by `min(cap − booked, 1 increment + W · creditBound)`. `creditBound` is the reserve's proved per-epoch credit, `reserveCredit` at `pinOrbitScaleAt` (257,355 gwei per ETH per epoch on the Threshold row), and the proposer and sync proposer shares of every epoch of the wait (7.204 ETH per epoch) are charged to the due sources in full. A queued source stays an orbit candidate while it waits (`getAttestingCandidates`). `review/pq-ring-fcr-l8-depth2/deep_pin2.py` prints the tables below, without that rise.
+
+- **The price does not cover windows that still hold a source queued before the upgrade (`drained`).** The price lemma takes `drained`: no due source at `fin` has the Izar fork epoch F_I as its exit. It is a hypothesis of the price lemma only. The headline term reads `fin` exactly and needs neither `drained` nor W.
+  - **Why the price needs it.** The upgrade to Izar sets the exit of every unregistered validator to min(exit, F_I) (`upgradePqValidator`, run by `upgradeToIzar`), and the upgrade to PQ copies the validators. A source queued before F_I then keeps no record of its booked exit in the state. Its booking was also made at a Heze churn, read at a Heze total that nothing from PQ bounds, the same gap as `PinUpgradeCarries`. So no PQ churn trace prices it.
+  - **What holds without it.** Every source queued from PQ on is linked to its booking through its withdrawable epoch. `Run.withdrawable_eq_exit_delay_of_ne_fork` (`ActivationExitOrder.lean`) proves that, from genesis, an unslashed validator whose exit is set and is not F_I withdraws exactly `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` after its exit. It needs no W.
+  - **When `drained` holds.** There are two discharges, neither proved yet. Each is its own task, which starts after this one lands: (a) is pq-orbit-swarm task 407 and (b) is task 408.
+    - (a) the clamp: every unslashed validator with exit F_I withdraws by F_I + `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`, so `drained` holds once epoch(fin) ≥ F_I + 2^14. That is at most 2^14 epochs, about 73 days, after the Izar fork.
+    - (b) the wait W: a source queued before F is due by F + 1 + `MAX_SEED_LOOKAHEAD` + W + 256. With today's W of 1,845 epochs that is F + 2,106 epochs, about 9 days after the fork. This also makes the clamp the identity (W + 256 ≤ 2^14).
+- **Sources created after the upgrade, or queued during Izar, stay exact, but they are not priced.** `Run.pinConsolidationInflow_le_bookings` (`PinInflowBooking.lean`) splits the run from genesis at its first PQ state `p`, which is at epoch F (`Step.pqCrossing_exits_le`). The Izar crossing leaves every assigned exit at or before F_I (`upgradeNext_izar_exit_le`), and the upgrade to PQ copies the validators (`upgradeNext_pq_validators_eq`). A source queued during Izar, from F_I to before F, can still have an exit at `p` that lies in the window, booked before `p`. So the priced sources, `post`, are the due sources with no exit at `p`, and their bookings lie on the run from `p`: its bookings fit `2 · 2,048 ETH + k · (exit churn + consolidation churn)` over the k = epoch(call) − epoch(fin) epochs of the window, plus what `p`'s queues carry above the PQ churns (`pinCarryExcess p`, at most one epoch of the largest Heze churn read), and each such source adds its rise from its booking to `fin`. A due source whose validator was created after the upgrade, or whose exit was booked during Izar, is not in `post`, so the theorem counts it at `pinInflowMass` at `fin` with no booking. Under `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` no reached state is at Izar (`Run.fork_ne_izar`), so only the first kind remains. The headline charge is unchanged and stays exact; only this part of the price is not proved.
+  - **How large it can be on mainnet.** The proved bound for this part is per source: `pinInflowMass` ≤ its cap, 2,048 ETH, with no limit per window on the number of sources. Under the spec rules every queued source is booked through the same consolidation churn, so all due sources together stay within one consolidation churn per epoch: k · 256 ETH plus one 2,048 ETH overshoot on the ring's largest total. That is what the table's `C` rows price. That holds by the spec, not yet by Lean. Today the part is 0 ETH, since no validator can have been created after a fork that has not happened. It grows only as new validators deposit, activate and consolidate after F, or as sources queue during Izar.
+  - **pq-orbit-swarm task 416 closes it.** It extends the charge lemma to validators created after a split. It also proves that a validator appended from PQ has no activation and an exit that is either unset or the current epoch, and that no pending source is an exit-before-entry validator.
+
+- **Basis.** The headline basis is the pq-orbit line's capped ring with a full core: `CORE_SIZE` = 7,168 keys at the 2,048 ETH cap, with `ORBIT_SIZE` = 1,024 (pq-orbit eda0e51e7). Its core holds 14,680,064 ETH, so its 80% margin is 5,872,025.6 ETH. The 8,192 ETH rows below are the former basis, kept and labelled: rows of the shared calculator `pin_allowance.py` in its default environment, a 6,144-key core of 12,582,912 ETH and the 80% margin 5,033,164.8 ETH. The capped-ring figures are from `deep_pin2_electra.md`, the published capped environment `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024`. From PQ the maximum effective balance is Electra's 2,048 ETH (pq-orbit-swarm task 392). The ring row reads the 2,048 ETH cap in either environment, and on it neither the per-block whistleblower bound nor the mask binds; its sizes follow the environment, so `deep_pin2.md` keeps the 6,144-key ring of the former sizes.
+
+These figures use the core entry rule of pq-orbit 5f07d0fe8 (pq-orbit-swarm task 396): the opening bank is three caps and the core churn is the exit churn at the largest PQ total, so 6,144 and 512 ETH on the capped ring. `CORE_SIZE + ORBIT_SIZE` is still 8,192, so the largest PQ total and both churns are unchanged. That rule adds 116,736 ETH at d40 to every capped-ring row (1.99% of the margin) and 466,944 ETH to every 8,192 ETH row (9.28%). The tables give the conditional price without the reward rise of a queued source during its wait. That rise was a hand-computed column at `ORBIT_SIZE` 2,048. It reads `creditBound` at `pinOrbitScaleAt`, which grows as `ORBIT_SIZE` falls to 1,024, and `deep_pin2.py` does not compute it, so the column is removed rather than shown stale. Pricing the rise again needs `creditBound` at the new orbit scale in the control; until then the figures with a queue are a lower bound on the conditional price.
+
+| Capped ring, full core (headline, 2,048 ETH cap) | Term at d40 | d40 used | Deepest depth that fits |
+|---|---:|---:|---:|
+| Steady (no queued consolidation) | 0 | 34.26% | 115 |
+| C = 224 ETH (row total / 2^16) | 102,210.75 ETH | 36.00% | 110 |
+| C = 256 ETH (largest consolidation churn at the ring's largest total) | 113,964.75 ETH | 36.20% | 109 |
+| Observed: 9 × (19,171.301 ETH + 537 × 1.25 ETH), the largest 41-epoch window | 178,582.957 ETH | 37.30% | 111 |
+
+On the capped ring every deep depth up to `pinDeepLimit` fits on every reading without the rise, so the queue costs no depth there.
+
+**The queue rows include the band per charged entry**, at `3 + 6` and 1.25 ETH each (the row "The deep allowance charges consolidation targets' hysteresis slack, one band per entry"). **The churn rows' entry counts, and so their depths, are conditional on cheap(p) = 0:** they count a window's booked churn at 17 ETH per entry, plus the spilled one (501 entries at C = 224 and d40), and no invariant gives that minimum, since a source can be booked down to 0 (task 495). Task 520 replaces the count with `Run.consolidationEntries_le_pq`. The observed rows need no such condition: their window is the 41-epoch window of the mainnet queue at head slot 15,889,396 that maximizes its measure plus its bands, 19,171.301 ETH in 537 of 38,722 unslashed entries (`deep_pin2.py`). It replaces the window at slot 15,866,634, whose state the public node no longer serves. The steady rows, with an empty queue, do not change. **The headline rows keep their deepest depths.** In the former-basis table priced in the capped environment (`deep_pin2_electra.md`, the last queue table), two depths fall by one: 111 → 110 at C = 192 and 97 → 96 at C = 1,024.
+
+| Former 8,192 ETH basis: the Threshold row (80% margin 5,033,164.8 ETH) | Term at d40 | d40 used | Deepest depth that fits |
+|---|---:|---:|---:|
+| Steady rows (no queued consolidation) | 0 | 107.61% | 37 |
+| C = 192 ETH (row total / 2^16) | 145,764 ETH | 110.51% | 36 |
+| C = 1,024 ETH (largest PQ consolidation churn) | 451,221.75 ETH | 116.57% | 34 |
+| Observed: 9 × (19,171.301 ETH + 537 × 1.25 ETH), the largest 41-epoch window | 178,582.957 ETH | 111.16% | 35 |
+
+- **Depths on the former 8,192 ETH basis.** From 5f07d0fe8 the steady row already stops at depth 37, and a queue costs at most three more depths there: 36 at C = 192, 35 on today's queue, and 34 at C = 1,024. They affect liveness only.
+- **`pinDeepLimit` stays 40.** On the capped ring every depth up to 40 fits on every row. On the former 8,192 ETH basis the steady row already stops at depth 37, so d40 does not fit there even with no queue. The loss on queue-heavy windows is a range of liveness: the theorem holds at every depth, and the reserve is larger while the queue drains.
+- **The excess of the measure over the effective balance is measured, not derived.** The effective-balance update caps the effective balance, not the balance, so no hysteresis band bounds the excess. The measure is capped at the source's cap, which is the ceiling from PQ. At mainnet slot 15,862,059 (epoch 495,689), the queue's 23,957 unslashed sources held 803,146 ETH effective and 170.5 ETH above it in total, at most 1.224 ETH per source (measured on task 349). The churn columns add that total.
+- The other mainnet figures are from the beacon API at slot 15,866,634:
+  - 26,192 queued consolidations, holding 881,471 ETH of effective balance;
+  - withdrawable epochs from 495833 to 497933;
+  - a median of 416 ETH moved per epoch.
+
+### The deep allowance charges consolidation targets' hysteresis slack, one band per entry
+
+**Status: statement change, part 2 of pq-orbit-swarm task 350 (the design lead's ruling (a)); the integrator gates it with task 350's other allowance changes.**
+
+```text
+pinDeepAllowance (QuorumReserve.lean)
+old: … + pinConsolidationInflow (3 + 6) state fin + (12 + 5) * pinFinIdleFalls state fin
+new: … + pinConsolidationInflow (3 + 6) state fin
+       + (3 + 6) * preset.upwardBand * pinInflowEntryCount state fin
+       + (12 + 5) * pinFinIdleFalls state fin
+```
+
+- **The gap.** `process_pending_consolidations` skips an entry only when its source is slashed, never for its target (`passPendingConsolidations`, `Requests.lean`). A target slashed after its request was accepted is a missed key at the end, so its rise counts in the outside rise. Its effective balance moves by the gain plus its own slack below the upward band. `pinConsolidationInflow` charges only the gain, at the source's mass. For example, by local arithmetic and not as a full-run witness: a slashed target at `eff + 1.2 ETH` that receives 32 ETH has its effective balance rise by 33 ETH, against a 32 ETH charge.
+- **The term.** `pinInflowEntryCount` counts the entries that `pinConsolidationInflow` charges, chosen by the same `pinInflowEntries` (`PinConsolidationInflow.lean`). Each entry has one target, so it adds at most one band of slack, and no new count bound is needed. Option (b), raising `pinDepartedRise`'s count by the same entries, would route the same charge through a second statement and was not ruled.
+- **Cost.** `9 × 1.25 = 11.25 ETH` per charged entry on mainnet. **On the capped ring (the headline basis) it is 0**, because the capped ring holds no pending consolidation at `fin`, as in the other allowance rows. It is also 0 on the steady rows, which charge no entries.
+
+### Part 2b's hypothesis `PinDeepOutsideRiseWithin`: both obligations fixed
+
+**Status: new definition in part 2a of pq-orbit-swarm task 350; task 517 takes it. C2 proves it from named per-end premises (`pinDeepOutsideRiseWithin_of_ends`), listed below. The cross-family review of PR 147 raised points (a) and (b). The statement below is the form after the B-cutoff commit; PR 147's form charged all nine consolidation shares at `pulled` (the table in the next section).**
+
+```text
+PinDeepOutsideRiseWithin pq g b split pulled counted fin voters updatesA updatesB toSplit runA runB :=
+  PinEpochStart g b → getCurrentEpoch b = getCurrentEpoch split →
+  3 * runA.endAmount (Σ v ∈ deepKeys …, if 0 < riseWeightA … then outsideRise deepUp v z w else 0)
+    + 6 * runB.endAmount (Σ v ∈ deepKeys …, if 0 < riseWeightB … then outsideRise deepUp v z w else 0)
+  ≤ pinDepartedRise config preset (pinDepth pulled fin) + (3 + 6) * pinDepositCarry fin
+    + 3 * (pinConsolidationInflow 1 pulled fin
+        + preset.upwardBand * pinInflowEntryCount pulled fin)
+    + 6 * (pinConsolidationInflowAt (getCurrentEpoch counted) 1 fin
+        + preset.upwardBand * pinInflowEntryCountAt (getCurrentEpoch counted) fin)
+    + (3 + 6) * ((toSplit.append runA).slashedProposerCharge
+        + (toSplit.append runB).slashedProposerCharge)
+```
+
+- **(b) A mid-epoch split: fixed.** The charge reads the run from `b`, the start of the split's epoch, prepended to each branch run (`toSplit`). `b` carries its boundary facts, `PinEpochStart`: it is the output of the slot step into the split's epoch, from a state a run from genesis reaches, so it comes before every block of that epoch. It is at the epoch's first slot, keeps its bands (`Hysteresis`), and has a run from genesis. So every block of that epoch before the split counts, and the quiet-key band lemma starts at `b`. `PinDeepBalanceDriftWithinCharged` names the same witnessed `b`, and `PinDeepOutsideRiseWithin` takes it as a premise. The producer gets it from `boundary_crossing_of_run` on the run from genesis to the split.
+- **(a) B's last end: fixed by the last commit of the C2 PR, for the owners.** When the counted state is at the call's epoch plus one, B's last end, at the call's epoch, processes every source withdrawable by the call's epoch plus one. `pinInflowCutoff` is the call's epoch, for both the mass and the count, and the left side has no exception for that end. A target of such a source can have a positive B weight, because the end's epoch is before the counted state's. No term on the right pays its gain and band.
+  - **The amended right side**, which task 517 builds against: B's share reads the cutoff at `counted`, one epoch later. It replaces the two consolidation terms with `3 * (pinConsolidationInflow 1 pulled fin + preset.upwardBand * pinInflowEntryCount pulled fin) + 6 * (pinConsolidationInflow 1 counted fin + preset.upwardBand * pinInflowEntryCount counted fin)`.
+  - **Its cost.** The allowance would charge B's six at the cutoff one epoch later, which is a statement change of `pinDeepAllowance` for the owners. Observed at head slot 15,889,401, the one-epoch slice that maximizes its measure plus its bands holds 2,398.573 ETH in 13 entries, so the extra charge there is 6 × (2,398.573 + 13 × 1.25) = 14,488.94 ETH. That is one snapshot, not a mainnet bound. It is 0 on the capped ring, which holds no queued consolidation.
+  - **Branch A needs no move.** A ends at the call, so its last crossing leaves the call's epoch minus one, and processes sources withdrawable by the call's epoch, which is A's cutoff. B's run ends at `counted`, at most the call's epoch plus one, so its crossings never leave that epoch, and the one extra slice is the call's epoch plus one.
+  - C2 proves the amended form, under task 350.
+- **C2's proof and its open premises.** `pinDeepOutsideRiseWithin_of_ends` (`PinDeepTransport.lean`) proves the definition from named per-end premises. `pinDeepOutsideRiseWithin_of_clip` (`PinDeepOutsideRiseProof.lean`) uses `pinEndTargets` on both branches. Only the clip premises remain open.
+  - **`PinSwitchClip`, per end: open, owned by task 532 (A2).** A key whose cap changes within the end's epoch, by a switch to compounding credentials, or that is absent from the epoch's first state, has at most the upward band and its own blocks' gains as slack at the end. The switch clips the balance to the activation balance, its old cap. The follow-up moves `actualBalanceAt_le_of_converted` and its conversion-excess helpers out of `HonestCoreQuorumRiseFall`, which `ForkChoice` cannot import, and discharges it. Keys below their cap at the epoch's start need no premise, and a key at its kept cap does not rise (`effectiveAt_end_le_of_atCap`).
+  - **Each branch's inflow mass (`massA`, `massB`): open → proved, 0 ETH added to the allowance** (pq-orbit-swarm task 533). A charged source exited before `fin`'s epoch. A key with positive rise weight is active at the branch's last state in an epoch at or after the crossing's input epoch, so it cannot be a charged source. `endAmount_pinInflowRead_le_share` bounds all reads for that key across the run by one share. `pinInflowShare_sum_le` bounds their sum at the branch's cutoff.
+  - **Per-end inflow `I` in `pinDeepOutsideRiseWithin_of_clip`: caller input → internal sum.** Callers used to supply `IA`, `IB`, the two per-end gain bounds and both mass bounds. The proof now sums `PinJointRun.pinInflowRead` over `deepKeys` at `pulled` on A and `counted` on B. Neither the withdrawal wait for pricing nor a clamp enters the proof.
+  - **B's target count: closed by the B-cutoff commit.** `Run.crossSum_pinEndTargets_le_of_split` bounds it at `counted`, which B's share now reads. B's inflow is read at `counted`'s epoch too.
+
+### B's consolidation share reads one epoch later: `PinDeepOutsideRiseWithin` and `pinDeepAllowance`
+
+**Status: statement change in pq-orbit-swarm task 350 (C2 PR, last commit), for the owners. It lands only on their go. It fixes obligation (a) of `PinDeepOutsideRiseWithin`.**
+
+B's run ends at `counted`, at most one epoch after the call (`near`). So B's last end can process a source withdrawable at the call's epoch plus one, which the call's cutoff does not charge. A's run ends at the call, so A's cutoff stays.
+
+| Statement | Old | New |
+| --- | --- | --- |
+| `PinDeepOutsideRiseWithin`, right side | `pinConsolidationInflow (3 + 6) pulled fin + (3 + 6) * band * pinInflowEntryCount pulled fin` | `3 * (pinConsolidationInflow 1 pulled fin + band * pinInflowEntryCount pulled fin) + 6 * (pinConsolidationInflowAt (getCurrentEpoch counted) 1 fin + band * pinInflowEntryCountAt (getCurrentEpoch counted) fin)` |
+| `pinDeepAllowance` | `pinConsolidationInflow (3 + 6) state fin + (3 + 6) * band * pinInflowEntryCount state fin` | `3 * (pinConsolidationInflow 1 state fin + band * pinInflowEntryCount state fin) + 6 * (pinConsolidationInflowAt (getCurrentEpoch state + 1) 1 fin + band * pinInflowEntryCountAt (getCurrentEpoch state + 1) fin)` |
+
+- **New definitions.** `pinConsolidationInflowAt` and `pinInflowEntryCountAt` (`PinConsolidationInflow.lean`) are the charge and count at an explicit cutoff epoch. The old definitions equal them at the call's epoch (`pinConsolidationInflow_eq_at`, `pinInflowEntryCount_eq_at`, both `rfl`).
+- **The bridge.** Both are monotone in the cutoff (`pinConsolidationInflowAt_mono`, `pinInflowEntryCountAt_mono`). With `epoch(counted) ≤ epoch(call) + 1` from the producer's `near`, C2's B share is at most the allowance's. The producer's final match in `pinDeepBalanceDriftWithinCharged_of_transport` (PR 287) reads both forms this way.
+- **Cost.** It is 0 on the capped ring, the headline basis, which holds no queued consolidation at `fin`. On mainnet, in one observed snapshot at head slot 15,889,401, the one-epoch slice that maximizes its mass plus 1.25 ETH per entry holds 2,398.573 ETH in 13 entries. The extra charge there is 6 × (2,398.573 + 13 × 1.25) = 14,488.94 ETH. That is one snapshot, not a mainnet bound. `review/pq-ring-fcr-l8-depth2/deep_pin2.py` still models both shares at the call's cutoff, so its observed row does not include this charge.
 
 ### OPEN: the PQ pin confirms nothing past depth 40
 
@@ -6381,10 +6905,11 @@ The ledger bridge `pinLedgerBridge` charges a partial-due key at most its positi
 pinCallAllowance (call side of BridgeFits, d ≤ 4)
 old: … + pinCohortCoeff d · pinCohort + pinDueCoeff d · min (pinDueCaps) (pinDueCallReach config state fin) + pinSeparatorTerm
 new: … + pinCohortCoeff d · pinCohort + pinSeparatorTerm
-pinDeepAllowance (4 < d ≤ pinDeepLimit): unchanged by task 333; since EthLib PR 96 it charges 12 · pinDueCaps
+pinDeepAllowance (4 < d ≤ pinDeepLimit): unchanged by task 333; EthLib PR 96 charged 12 · pinDueCaps,
+  and task 350 part 2 replaces that with the per-end due term
 ```
 
-Since EthLib PR 96 (pq-orbit-swarm task 338) the deep allowance charges `12 · pinDueCaps`, in [the parts form](#the-deep-allowance-reads-the-pins-reserve-parts).
+EthLib PR 96 (pq-orbit-swarm task 338) made the deep allowance charge `12 · pinDueCaps`, in [the parts form](#the-deep-allowance-reads-the-pins-reserve-parts). Task 350 part 2 replaces that with `12 · (pinDueAmounts + (d − 1) · (downwardBand + EFFECTIVE_BALANCE_INCREMENT) · pinDueCount) + 5 · pinDueCaps`, in the row "The due keys' idle falls are priced per charged end in `pinDeepAllowance`".
 
 **Where a due key enters the bridge.** `pinLedgerBridge` prices each set at `pinPrice split pulled fin`.
 A key enters as an admission or a displacement at its price less its input balance, and as a removal at its departure credit less its price.
@@ -6410,7 +6935,7 @@ The allocation reads no landing, and does not assume that the two branches land 
 
 The rises are the ends' kept rises, which the producer pays (step (i)), so no rise is charged twice.
 
-**Scope: d ≤ 4 only.** `pinDeepAllowance` now charges `12 · pinDueCaps` ([the parts form](#the-deep-allowance-reads-the-pins-reserve-parts), pq-orbit-swarm task 338), and this d ≤ 4 argument still does not extend to deep windows. In a window deeper than 5, the last state's epoch can reach epoch(fin) + 1 + `MAX_SEED_LOOKAHEAD`, so an exit assigned after `fin` can land inside the window; pq-orbit-swarm task 338's deep pins need the argument made again.
+**Scope: d ≤ 4 only.** `pinDeepAllowance` charges the due keys separately: `12 · pinDueCaps` from pq-orbit-swarm task 338 ([the parts form](#the-deep-allowance-reads-the-pins-reserve-parts)), now the per-end due term of task 350 (the row "The due keys' idle falls are priced per charged end in `pinDeepAllowance`"). This d ≤ 4 argument still does not extend to deep windows. In a window deeper than 5, the last state's epoch can reach epoch(fin) + 1 + `MAX_SEED_LOOKAHEAD`, so an exit assigned after `fin` can land inside the window; pq-orbit-swarm task 338's deep pins need the argument made again.
 
 **Illustrations** (`PinDueBridge.lean`, by `decide`). They are numeral identities and read neither `pinLedgerBridge`, `pinPrice` nor a run: `pinDue_rise_enters_negative` (a rise from 32 to 2,048 ETH enters at −2,016 ETH, not +2,016), `pinDue_fall_enters_at_fall` (a fall from 2,048 to 32 ETH enters at its fall), and `pinDue_exit_after_window` (at depth 4 the last offset, 3, is below 1 + `MAX_SEED_LOOKAHEAD`; at depth 6 it is not, on `Preset.mainnet` and `Preset.minimal`). `pinDue_lookahead_presets` checks that both presets look ahead 4 epochs. The real fail-without is the lemma's `shallow` hypothesis, `pinDepth pulled fin ≤ 4`.
 
@@ -6833,6 +7358,26 @@ jointDrift_le_ends (PQ, split at or after fin, clean held cores, the branches' c
       + 7 · (A's due) + 5 · (B's due)
 ```
 
+- **Statement change (weaker premise, pq-orbit-swarm task 350): `deepEnds_le` reads only the keys with a positive weight.** It selects them with `Run.endAmount_keys_le`'s risers and fallers, as `PinJointRun.branchEnds_le` does within depth 4. A key with a weight of `0` or below adds nothing to the left side, so it needs no end bound. A selected faller outside `up` may fall by its already-priced `due`.
+
+  ```text
+  deepEnds_le, per key of U at each end z → w
+  old: up z v = false → balanceAt z v ≤ effectiveAt w v
+  new: 0 < φ v (epoch z) → up z v = false → balanceAt z v ≤ effectiveAt w v + due v z w
+  ```
+
+  The case behind it: a key that exits at epoch e is not upcoming at the end of e, yet it was active at e − 1. So it can still pay a penalty there and cross the downward band. The old premise forbade that fall for every key of `U`, whatever its weight.
+
+  `EndsCovered` takes the same selector, and `jointDrift_le_ends` passes it the keys with a positive fall weight, `fallWeightA` on A and `fallWeightB` on B (new, `PinDeepJoint.lean`). These are the weights the proof already used.
+
+  ```text
+  EndsCovered … inflow due run, third conjunct per key of U at each end z → w
+  old: up z v = false → balanceAt z v ≤ effectiveAt w v
+  new: EndsCovered … inflow due sel run;
+       sel v (epoch z) → up z v = false → balanceAt z v ≤ effectiveAt w v + due v z w
+  ```
+
+  Task 350 next proves that a key with a positive weight is upcoming at that end, or still pending.
 - **The memberships are proved for reached runs.** A key credited at an update is in its read core and in no later core, and a branch credits it at most once (`credited_once`).
   A key credited at A's last update is in the call's previous core (`creditedA_facts`), and a cohort key is outside A's next core.
   The voter fact comes from the call's voters, as in `PinBranchDriftWithin`.
@@ -6840,9 +7385,168 @@ jointDrift_le_ends (PQ, split at or after fin, clean held cores, the branches' c
   The tables are indexed by the depth: `fallLastA d` charges `1` at offset `d − 4` and `fallLastB d` at `d − 3`, and `3` before; a shorter branch has no event there, so its last update's end falls under the `3`.
   For `d ≥ 5` the full tables sum to `6 · d − 19` (`fallsLast_eq`), within `pinDeepFalls` (`fallsLast_le`): 11 at depth 5 against its 12, where B's table is `[3, 3, 1, 0]`, and 4 less than `6 · d − 15` from depth 6.
   The rises extras are `PinDeepGeneric.risesExtra_eq`'s `4 · d − 10`.
-- **The end bounds are the caller's.** `EndsCovered` takes, at each end, the keys a caller-chosen `up` covers: their rises past their inflow are at most `restPart` and their falls past their due at most `fallPart`; a weighed key outside `up` does not fall there.
-  Task 350 discharges it with its fixed and unfixed end lemmas, and charges the uncovered rises to `pinDepartedRise` and the carry, the inflow to `pinConsolidationInflow (3 + 6)` and the due to `12 · pinDueCaps`.
+- **The end bounds are the caller's.** `EndsCovered` takes, at each end, the keys a caller-chosen `up` covers: their rises past their inflow are at most `restPart` and their falls past their due at most `fallPart`; a weighed key outside `up` falls there by at most its due.
+  Task 350 discharges it with its fixed and unfixed end lemmas, and charges the uncovered rises to `pinDepartedRise` and the carry, the inflow to `pinConsolidationInflow (3 + 6)`, and the due to the per-end due term `12 · (pinDueAmounts + (d − 1) · (downwardBand + EFFECTIVE_BALANCE_INCREMENT) · pinDueCount)` and `(12 + 5) · pinFinIdleFalls` (the row "The due keys' idle falls are priced per charged end in `pinDeepAllowance`").
 - **Still open.** The transport from the branches' weighted ends to the call's parts, the `5 · (d − 1)` repricing of the counted branch's bookings and `EndsCovered` are task 350's.
+
+- **Statement change (tighter conclusion, pq-orbit-swarm task 350): the uncovered rise counts only where the key's rise weight is positive.**
+  `jointDrift_le_ends` charged each deep key's uncovered rise at `3` on A and `6` on B at every end, whatever its rise weight there.
+  It now charges it only at ends where the key's rise weight on that branch, `riseWeightA` or `riseWeightB` (new), is positive, as the falls side already does through `sel`.
+
+  ```text
+  old: 3 * runA.endAmount (Σ v ∈ deepKeys, inflow v z w + outsideRise up v z w) + 6 * runB.endAmount (…)
+  new: 3 * runA.endAmount (Σ v ∈ deepKeys, inflow v z w +
+         if 0 < riseWeightA pq pulled voters updatesA v (epoch z) then outsideRise up v z w else 0) +
+       6 * runB.endAmount (… riseWeightB pq counted voters updatesB …)
+  ```
+
+  The proof already multiplied the term by the weight's positive part, so nothing else changes. The case behind it: an unslashed key that exits at an end still earns its rewards there and is not upcoming, so the producer's `deepUp` misses it. With no positive rise weight, it no longer needs pricing. Every key with a positive rise weight that `deepUp` misses is slashed or idle (`active_or_idle_of_riseWeightA_pos`, `_B_pos`, `slashed_or_idle_of_missed`), and `crossing_rise_sum_of_missed` prices that class. The lemma had no callers yet.
+
+### `pinDepartedRise` charges every end, for deep keys funded before they activate
+
+**Status: statement change of `pinDeepAllowance`, pq-orbit-swarm task 350, by the integrator's ruling (b) on task 350; cross-family review pending with the PR.**
+
+```text
+pinDepartedRise config preset d
+old: (3 + 6) * (MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS + MAX_PENDING_DEPOSITS_PER_EPOCH * upwardBand)
+       * (d - (MAX_SEED_LOOKAHEAD + 1))
+new: (3 + 6) * (MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS + MAX_PENDING_DEPOSITS_PER_EPOCH * upwardBand)
+       * (d - 1)
+```
+
+`pinDeepAllowance` reads `pinDepartedRise`, so it changes with it; no other term moves.
+
+- **The class it prices.** A deep key with no activation by an early end's own fixed epoch can be funded by a deposit at that end. An example is a pending validator topped up before it joins a core later in the window. `deepUp` misses it, since it is not upcoming at that end's window. The old charge covered such a funded key only at the `d − (MAX_SEED_LOOKAHEAD + 1)` ends past the fixed epochs, not at the first `MAX_SEED_LOOKAHEAD + 1`.
+- **Why the kept rise cannot absorb it.** At an early end the deposit credit is inside `pinEndRise_sub_inflow_le`'s kept rise, for its risers only. Its riser premise is a key active at some epoch up to the end's fixed epoch, which excludes these keys, so their credit is a second one at that end.
+- **Price, from `deep_pin2.py`.** On the capped ring (`deep_pin2_electra.md`, the published environment `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024`), the charge per end is 9 × 276 = 2,484 ETH. Four more ends add 9,936 ETH at every deep depth: 96,876 ETH at d40, against 86,940 before. The steady row's d40 goes from 34.09% to 34.26% of the 80% margin, and the deepest depth that fits stays 115. With a queue, the deepest depths are 110 at C = 224, 109 at C = 256 and 111 on the observed window. On the former 8,192 ETH basis (`deep_pin2.md`) the Threshold row's d40 goes from 107.41% to 107.61%, and its deepest depth stays 37.
+- **The tightening that recovers it.** A joint form of `pinEndRise_sub_inflow_le` over its risers and the missed keys that are not withdrawn would let both share one credit at an early end, and give back the 9,936 ETH. It is not a task now.
+
+### The due keys weigh `12 + 5` in `pinDeepAllowance`, for post-split joiners' repricing
+
+**Status: statement change of `pinDeepAllowance`, pq-orbit-swarm task 350, by the integrator's ruling on task 350 (second route); cross-family review pending with the PR.**
+
+```text
+pinDeepAllowance config state ancestor finalizedState, the due keys' term
+old: 12 * pinDueCaps state finalizedState
+new: (12 + 5) * pinDueCaps state finalizedState
+```
+
+No other term moves.
+
+- **The class it prices.** `PinDeepBalanceDriftWithin` charges five times the repricing of the counted branch's bookings after the split. A booking reads the key's effective balance at its step's input (`Run.departureCharge_amount_ge_open`), so the repricing is at most the key's end falls before its exit is assigned (`repricing_le_keyEndFallOpen`). A key active at such an end falls inside that end's `deepFallPart`, which `5·(d−1)·falls` pays. A key that joined the core after the split can be pending at an earlier end. `deepUp` misses it there, and only its idle due bounds its fall (`balanceAt_le_of_not_upcoming_on_branch`). No base invariant rules out a queued partial withdrawal for such a key, so that due need not be 0. The due weights 7 and 5 already spend `12 * pinDueCaps`, so five more caps pay that repricing. A due key's repricing is at most its cap at the call (`repricing_due_le_pinDueCaps`).
+- **Price, decided in Lean.** The capped ring's rows hold no due key, so the term adds 0 ETH there (`pinDueRepricing_ring_mainnet`). The d40 reserve stays 2,011,828.299382784 ETH, 34.26% of the 5,872,025.6 ETH margin, and the deepest depth that fits stays 115. Each due key at the 2,048 ETH cap would add 10,240 ETH, 0.17% of the margin. One due key would move the deepest depth from 115 to 114 (`pinDueRepricing_one_key_mainnet`). The figures are `deep_pin2.py`'s, which regenerates both outputs byte for byte.
+- **The tightening that removes it.** A run invariant would make the term unnecessary: every queued partial withdrawal names a validator activated by the current epoch. With it, a pending key has no queued partial, `charged` is 0 for it, and `effectiveAt_le_at_crossing_of_idle_uncharged` gives it no fall. Its repricing is then 0. Carrying that invariant through every epoch and block step, each upgrade's queue carry and the PQ registration filter is larger than task 350. It can be filed as its own task.
+
+### `pinDeepAllowance` adds `(12 + 5) * pinFinIdleFalls`, for idle keys paid early in `fin`'s epoch
+
+**Status: statement change of `pinDeepAllowance`, pq-orbit-swarm task 350, by the integrator's rulings on task 350 (option 2, then the coefficient `12 + 5`); cross-family review pending with the PR.**
+
+```text
+pinDeepAllowance config state ancestor finalizedState
+old: … + pinConsolidationInflow (3 + 6) state finalizedState
+new: … + pinConsolidationInflow (3 + 6) state finalizedState
+       + (12 + 5) * pinFinIdleFalls state finalizedState
+
+pinFinIdleMember state fin i :=
+  !isActiveAt fin (getPreviousEpoch fin) i &&
+    (fin.validators.data[i]?).any (fun v => !v.slashed && getCurrentEpoch fin < v.exitEpoch)
+pinFinIdleFalls state fin :=
+  ∑ i ∈ range fin.validators.data.size with pinFinIdleMember state fin i, balanceAt fin i
+```
+
+No other term moves.
+
+- **The class it prices.** The repricing of a post-split key that is not due is at most its falls at the ends before its booking. At an end where it is upcoming, `deepFallPart` covers its fall (`endFall_le_deepFallPart`). At an end where it is not upcoming it was idle the epoch before (`isActiveAt_previous_eq_false_of_not_upcoming`). It then keeps its effective balance when the end's epoch starts at or after `fin`: the epoch charges it no penalty (`Run.charged_eq_zero_of_same_epoch`), and the queue pays it nothing from `fin` on (`Run.pinPartialPaid_eq_zero_of_not_dueMember`). The end of `fin`'s own epoch is the exception. There the epoch starts before `fin`, and a queued partial paid to the key between that start and `fin` is gone from `fin`'s queue, so `pinDueMember` misses it. The key's fall at that end is at most its effective balance there, which is its effective balance at `fin`, since both are in one epoch (`endFall_le_balanceAt_fin`). The same fall is also the key's `idleFall` there, which the joint bound charges at `7` on the call's branch and `5` on the counted one, as for a due key. Its `idleDue` is 0 at every later end. With the repricing weight `5`, that is `(12 + 5) * pinFinIdleFalls`.
+- **Price, decided in Lean.** The capped ring's rows hold no idle key at `fin`, so the term adds 0 ETH there. d40 stays 34.26% of the 5,872,025.6 ETH margin, and depth 115 still fits (`pinFinIdle_ring_mainnet`). One idle key at the 2,048 ETH cap adds 34,816 ETH, 0.59% of the margin, and depth 115 then no longer fits (`pinFinIdle_one_key_mainnet`).
+- **The tightening that removes it.** pq-orbit-swarm task 496: each queued partial withdrawal names a validator active at its request. A withdrawal request needs an active validator (`canRequest`). A key active at its request whose exit is still unassigned stays active, so it is never idle at a later end. With the invariant, an idle key with an unassigned exit holds no entry, and this term goes, together with the five caps that `(12 + 5) * pinDueCaps` adds for due keys' repricing. `PartialsActivated`, `PartialsActivated.of_subset` and `canRequest_activated` (`PinPartialQueue.lean`) start that task.
+
+### The due keys' idle falls are priced per charged end in `pinDeepAllowance`
+
+**Status: statement change of `pinDeepAllowance` and `pinFinIdleMember`, pq-orbit-swarm task 350, by the integrator's ruling on task 350 (route 2); cross-family review pending with the PR. The deep headlines' `deepDelay` changes only with the headline swap, which is not on this branch.**
+
+```text
+pinDeepAllowance config state ancestor finalizedState, the due term
+old: (12 + 5) * pinDueCaps state finalizedState
+new: 12 * (pinDueAmounts state finalizedState
+         + (pinDepth state finalizedState - 1) * (downwardBand + EFFECTIVE_BALANCE_INCREMENT)
+           * pinDueCount state finalizedState)
+     + 5 * pinDueCaps state finalizedState
+
+pinDueAmounts state fin := ∑ i ∈ range state.validators.data.size, pinPartialDueAmount state fin i
+pinDueCount state fin :=
+  ((range state.validators.data.size).filter (pinPartialDueAmount state fin · ≠ 0)).card
+pinFinIdleMember: drops its `!pinDueMember state fin i` and `!pinCohortMember state fin i` conjuncts
+
+deepDelay (the deep headlines' premise, at the headline swap, not yet on this branch)
+old: pinDeepLimit preset - 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
+new: pinDeepLimit preset ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
+```
+
+The `5 * pinDueCaps` repricing part is unchanged. The producer's payment bound (`Run.pinPartialPaid_le_due_of_pq`) needs the call's next epoch strictly inside `fin`'s withdrawal delay. So the headlines' `deepDelay` becomes strict at the swap; mainnet and minimal discharge the strict form by `decide`, 40 ≤ 256. The six headlines on this branch still take the current `deepDelay` and the uncharged deep law.
+
+The cohort is covered too, by the integrator's ruling on task 350:
+
+```text
+-- as first accepted
+pinDueAmounts state fin := ∑ i ∈ range state.size with pinDueMember state fin i, pinPartialDueAmount state fin i
+pinDueCount state fin := ((range state.size).filter (pinDueMember state fin ·)).card
+pinFinIdleMember state fin i := !pinCohortMember state fin i && !isActiveAt fin (prev fin) i && unslashed, live
+-- now
+pinDueAmounts state fin := ∑ i ∈ range state.size, pinPartialDueAmount state fin i
+pinDueCount state fin := ((range state.size).filter (pinPartialDueAmount state fin · ≠ 0)).card
+pinFinIdleMember state fin i := !isActiveAt fin (prev fin) i && unslashed, live
+```
+
+Without task 496, a newly active cohort key can carry a queued partial and fall at an end; task 496 is expected to remove this. A key whose due amount at `fin` is 0 is never paid on the run from `fin` (`Run.pinPartialPaid_le_due_of_pq`), so the sum over every key adds nothing for it. The cohort may now be charged twice, in `11 * pinCohort` and in the idle falls, which is sound; `pinDeepAllowance`'s docstring says so. `5 * pinDueCaps` keeps `pinDueMember`, since the cap repricing applies only outside the cohort.
+
+- **Why the caps did not price it.** The deep joint bound charges each end's idle falls, `idleFall deepUp`, at `7` on the call's branch and `5` on the counted one, summed over every end each branch crosses. `uplift_le` prices a due key once, from the split to the call, so it does not bound falls repeated across ends. A due key that is pending, which no base invariant rules out, can be charged at several ends.
+- **The class it prices.** At each end a missed key's `idleFall` is at most its `idleDue`: the epoch's charge, plus `downwardBand` and one increment when the charge is not 0 (`idleFall_le_idleDue_on_branch`). An unslashed key takes no penalty-type fall in an epoch (`Run.balanceEvents_noPenaltyFall_of_same_epoch`), so the charge is the queue payments (`Run.partialPaid_le_pinPartialPaid_of_same_epoch`). From `fin`'s next epoch on, those sum along a branch to at most the key's due amount at `fin` (`Run.pinPartialPaid_le_due_of_pq`, `Run.pinPartialPaid_append`). A branch crosses at most `d - 1` ends (`counted_sub_split_le_depth`). The end of `fin`'s own epoch is paid by `(12 + 5) * pinFinIdleFalls`, which now covers idle due keys too.
+- **Price, decided in Lean.** The capped ring's rows hold no due key, so the term adds 0 ETH (`pinDueEnds_ring_mainnet`). On mainnet a charged end adds 1.25 ETH (`pinDueEnds_band_mainnet`). Take one due key whose due amount is 2,016 ETH, all of a capped key above the activation balance. At d40 the per-end term is 24,777 ETH, against 24,576 ETH for the old `12 * cap`. With its 10,240 ETH repricing, depth 114 fits and depth 115 does not (`pinDueEnds_one_key_mainnet`). The reserve at 114, 5,814,330.959544320 ETH, is `deep_pin2.py`'s `total` at that depth on the capped ring.
+- **The tightening that removes it.** pq-orbit-swarm task 496: each queued partial withdrawal names a validator active at its request. With it a due key is active at every end, so its `idleFall` is 0. This term goes, with `pinFinIdleFalls` and the `5 * pinDueCaps` repricing part.
+
+### The deep producer reads `exitsLate`, discharged by `pinExitsLate_of_pq`
+
+**Status: discharged by `pinExitsLate_of_pq` (pq-orbit-swarm task 467); no premise remains.**
+
+`PinExitsLate run` (`PinDeepEnds.lean`) is a property of the run from the call's split: at each step, a validator whose exit the step assigns gets an exit epoch at least the step's epoch + 1 + `MAX_SEED_LOOKAHEAD`, or it has no activation.
+`pinExitsLate_of_pq run pq` (`PinExitsLateRun.lean`) proves it for every run that starts at PQ. The deep producer (pq-orbit-swarm task 350) runs from ⟨.pq, split⟩, so it reads the property from that lemma and takes no `exitsLate` premise.
+
+- **Why the producer needs it.** The rise of a key that `deepUp` misses is priced through the deposit churn, so no deep key may be withdrawn at an end of the window: the pending-deposit pass credits a deposit to a withdrawn key outside the churn.
+  For a deep key whose exit is already set at the core's state, the existing lemmas give that while the window is shorter than `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` (`Run.withdrawable_gt_of_exit_after`, `withdrawable_gt_of_coreSetAt`, `withdrawable_gt_of_kept`).
+  For an exit assigned later on the run, `exitsLate` puts it after the core's epoch.
+- **Scope.** The property enters only that no-withdrawal step.
+- **Every path that assigns an exit epoch in the PQ model, at pq-orbit eda0e51e7:**
+
+| Path | Assigned exit | Covered by |
+|---|---|---|
+| `initiateValidatorExit`: slashings (`slashValidator`), voluntary exits, full-exit withdrawal requests, PQ voluntary exit requests, ejections in the registry updates | the exit churn, from epoch + 1 + `MAX_SEED_LOOKAHEAD` | `initiateValidatorExit_exitEpoch_first`; the run form is `Run.exitEpoch_late_of_pq` |
+| A queued consolidation's source (`queueConsolidation`) | the consolidation churn, from epoch + 1 + `MAX_SEED_LOOKAHEAD` | `queueConsolidation_exitEpoch_first` |
+| A legacy deposit's refund record (`applyPendingDeposit`, beacon-chain.md:1987–1992) | the current epoch | no activation: `addValidatorToRegistry` leaves it at `FAR_FUTURE_EPOCH`; an appended validator is outside the step's input registry, and `Run.exitEpoch_late_of_pq_appended` covers it |
+| The upgrade clamp in `upgradeToPq` | min(exit, fork epoch) | only at the crossing, which no step of a run from a PQ split takes |
+| Reserve exits (`initiateReserveExit`) | — | not in the model: pq-orbit eda0e51e7 has no `initiate_reserve_exit`; it is on the separate pq-fast/gloas-min line |
+
+  No path assigns an activated validator an exit earlier than the floor on a run from PQ.
+  The only path that lowers an exit, the upgrade clamp, runs at the crossing.
+  A partial withdrawal request reads the exit churn but assigns no exit epoch.
+
+### `rise_epoch` and `rise_edge` also say which validators the steps before the pending balances exit
+
+**Status: statement change (one added conjunct), pq-orbit-swarm task 350.**
+
+`rise_epoch` and `rise_edge` (`EffectiveRise.lean`) gain a final conjunct about the state before the pending balances, `reset`. From Electra, the steps up to it give an exit only to a validator activated by the current epoch.
+
+```text
+old: … ∧ SetsKept c reset
+new: … ∧ SetsKept c reset ∧
+       (.pectra ≤ f → ∀ i v w, c.validators[i]? = some v → reset.validators[i]? = some w →
+          v.exitEpoch = FAR_FUTURE_EPOCH → w.exitEpoch ≠ FAR_FUTURE_EPOCH →
+          v.activationEpoch ≤ getCurrentEpoch c)
+```
+
+`rise_edge` states the same conjunct at the slot's input `z.state`, before its per-key clause.
+The proof is `epochTrace_exit_activated` (`ActiveKept.lean`, new) on the trace of the six stages up to `reset`.
+Nothing is weakened; the three call sites only take the extra component.
+The deep producer reads it for a key missed at an end whose activation is past the end's fixed epoch, or unset: its exit stays unset at `reset`, so it is not withdrawn there.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
@@ -10961,18 +11665,18 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 
 ## Ring: a Heze registration across the upgrade (RegistrationsKept)
 
-**What breaks ([r2180](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7729601195)).** "A registration kept before PQ stays kept across the upgrade" now holds only for a registration written by the finalized slot whose key is not derived.
-H2 does not bound the stake of registrations present at `pre` that the upgrade drops: that stake is limited only by the validators whose owners wrote late or registered a derived key. Never-registered validators exit at the upgrade too.
+**What breaks (r2180).** "A registration kept before PQ stays kept across the upgrade" now holds only for a self-registration written by the finalized slot whose key is not derived. From pq-orbit-swarm task 526 a consolidation registration gives its validator no key either (`consolidationRegistered`).
+H2 does not bound the stake of registrations present at `pre` that the upgrade drops: that stake is limited only by the validators whose owners wrote late, registered a derived key, or registered a consolidation. Never-registered validators exit at the upgrade too.
 No charge and no finality premise covers it, by r2180.
-The named option for a later honest-core reader is an honesty clause in that reader: an honest validator never writes its registration after the finalized slot of the upgrade state, and never registers a derived key. That is a behaviour definition, not a chain premise.
+The named option for a later honest-core reader is an honesty clause in that reader: an honest validator never writes its registration after the finalized slot of the upgrade state, and never registers a derived key. That is a behaviour definition, not a chain premise. Those two conditions do not cover a finalized consolidation registration, which the upgrade also drops until pq-orbit-swarm task 529 applies it; H3 itself needs no new premise for it.
 
 `PqRing.RegistrationsKeptHeze` is the port of `work/pari/pq-ring-regkept-port2` (2cbf36598) onto the key model, with the form of [#14/7729397791](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7729397791) as ruled in r2180. Cross-family review r2183 (a5f9): documentation changes only.
 
 - **`RegisteredAt` reads Heze only.** Before: `∃ heze : .hegota ≤ fork, …`. After: `∃ during : .hegota ≤ fork ∧ fork < .pq, …`. The key model types the registration list `During .hegota .pq`, so the PQ state has none; before PQ the meaning is unchanged, and `Held`, `lostRegistrations`, H1, H2 and the ejection rows keep their statements.
 - **`upgradeToPq_validatorPqRegistrations` is removed:** the upgrade no longer copies a list. `upgradeToPq_keyOf` and `upgradeToPq_exited` (`PqRing.Upgrade`) read the upgrade instead.
 - **H3, `registration_crossing`.** Before: `(upgraded : upgradeToPq config pre = .ok t) (segment : KChain t z) (registered : RegisteredAt x i) : (keyOf z i).isSome ∨ i ∈ lostRegistrations x pre ∨ i ∉ active(pre)`. With record keys its first arm holds for every index of the registry, so the statement said nothing.
-  After: `(segment : KChain t z (upgradeLegacy (removeUnfinalizedPqRegistrations pre)) L)` and the conclusion `(¬ L i ∧ keyOf z i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i) ∨ i ∈ lostRegistrations x pre ∨ i ∉ active(pre) ∨ (RegisteredAt pre i ∧ upgradeLegacy (removeUnfinalizedPqRegistrations pre) i ∧ (lateWrite pre i ∨ derivedKeyRegistered pre i))`.
-  `lateWrite pre i`: a registration of `i` at `pre` has `slot > finalized.epoch × SLOTS_PER_EPOCH`. `derivedKeyRegistered pre i`: a registration of `i` names the derived key of a validator of `pre`, which `get_validator_pq_registrations` filters out. At least one of the two causes follows from the definitions alone (`lateWrite_or_derived_of_upgradeLegacy`).
+  After: `(segment : KChain t z (upgradeLegacy (removeUnfinalizedPqRegistrations pre)) L)` and the conclusion `(¬ L i ∧ keyOf z i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i) ∨ i ∈ lostRegistrations x pre ∨ i ∉ active(pre) ∨ (RegisteredAt pre i ∧ upgradeLegacy (removeUnfinalizedPqRegistrations pre) i ∧ (lateWrite pre i ∨ derivedKeyRegistered pre i ∨ consolidationRegistered pre i))`; the third cause is from task 526.
+  `lateWrite pre i`: a registration of `i` at `pre` has `slot > finalized.epoch × SLOTS_PER_EPOCH`. `derivedKeyRegistered pre i`: a registration of `i` names the derived key of a validator of `pre`, which `get_validator_pq_registrations` filters out. `consolidationRegistered pre i`: a registration of `i` targets another validator, which that function also filters out. At least one of the three causes follows from the definitions alone (`lateWrite_or_derived_of_upgradeLegacy`).
 - **Control, `lateWriteControl`.** A constructed mainnet Heze state at slot 1 with one registration, of index 0, written at slot 1, one past the finalized slot 0: the index is registered, its write is late, `getValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre) = #[]`, and the index is in `L₀`.
   It checks the upgrade's filters only, as r2180 asks; it is not a run from genesis, and the upgrade itself fails on it, because every index is in `L₀` and no proposer candidate is left.
   **H3 premises: consistency witness only (pq-orbit-swarm task 446; constructed state, not a genesis run).** `PqRing.LateWriteWitness.only_fourth_arm` is a kernel-checked consistency check, not a run from genesis: BoundaryControl's minimal Heze state with a ninth active validator, index 8, whose registration was written at slot 1, one past the finalized slot 0.

@@ -119,7 +119,7 @@ Otherwise it is the current committee of the state.
 This covers a head state behind the slot, as after a missed slot at the end of a period.
 
 It is none when the slot is the largest 64-bit integer. -/
-theorem syncCommitteeAtSlot_of_period {slot : Slot} (before : fork < .pq)
+theorem syncCommitteeAtSlot_of_period {slot : Slot} (before : fork < .izar)
     (same : computeSyncCommitteePeriod preset (getCurrentEpoch state) =
       computeSyncCommitteePeriodAtSlot preset slot) :
     syncCommitteeAtSlot state altair slot =

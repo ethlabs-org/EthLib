@@ -70,7 +70,10 @@ theorem getValidatorXmssPubkey_eq_of_keyFields_prefix {state after : BeaconState
 
 The check reads only the keys of the signers, the fork versions and the genesis validators root.
 
-Before PQ both registries must be prefixes of the keys of a common state.
+Before Izar both registries must be prefixes of the keys of a common state.
+
+At Izar the check reads only the size of the registry.
+
 From PQ the registered XMSS keys must agree at the indices of the signers.
 
 The signers must be in the other registry.
@@ -103,13 +106,22 @@ theorem isValidIndexedAttestation_of_keys {post : Fork} {one other : BeaconState
         getValidatorXmssPubkey one (Nat.le_trans (by decide) pq) indexed.attestingIndices.data.toList[i] :=
       registered pq _ (List.getElem_mem i.isLt)
     simpa only [isValidIndexedAttestation, pq, ↓reduceDIte, domain, key] using valid
+  -- At Izar the check reads only the size of the registry, which holds the signers.
+  by_cases izar : .izar ≤ fork
+  · unfold isValidIndexedAttestation at valid ⊢
+    simp only [pq, izar, ↓reduceDIte] at valid ⊢
+    split at valid
+    · cases valid
+    · rw [ite_eq_right ‹_›]
+      simp only [pure, Except.pure, Except.ok.injEq, List.all_eq_true, decide_eq_true_eq]
+      exact inside
   -- Each signer has one key, read in either state.
   have keys : ∀ index ∈ indexed.attestingIndices.data.toList,
       (Validator.pubkey <$> liftAccessor (getValidator other index)) =
         (Validator.pubkey <$> liftAccessor (getValidator one index)) := by
     intro index member
     obtain ⟨pubkeys, -, -, pubkeysOk, -⟩ :=
-      isValidIndexedAttestation_signature valid (Nat.lt_of_not_ge pq)
+      isValidIndexedAttestation_signature valid (Nat.lt_of_not_ge izar)
     simp only [bind_pure_comp, Array.mapM_eq_mapM_toList] at pubkeysOk
     obtain ⟨ys, mappedOk⟩ : ∃ ys, indexed.attestingIndices.data.toList.mapM
         (fun index => Validator.pubkey <$> liftAccessor (getValidator one index)) = .ok ys := by
@@ -134,7 +146,7 @@ theorem isValidIndexedAttestation_of_keys {post : Fork} {one other : BeaconState
     simp [getValidator, found, foundOther, liftAccessor, Except.mapError, Functor.map,
       Except.map, ← keyC, keyC']
   unfold isValidIndexedAttestation at valid ⊢
-  simp only [pq, ↓reduceDIte, bind_pure_comp, Array.mapM_eq_mapM_toList] at valid ⊢
+  simp only [pq, izar, ↓reduceDIte, bind_pure_comp, Array.mapM_eq_mapM_toList] at valid ⊢
   -- The two reads of the keys agree on every signer, so the two maps agree.
   rw [mapM_congr keys, domain]
   exact valid
@@ -183,29 +195,37 @@ theorem keyFields_advanceSlot {state after : BeaconState preset fork}
       exact List.prefix_refl _
   exact first.keyFieldsPrefix.trans second
 
-/-- One step of a chain that does not cross into PQ keeps the public keys as a prefix.
+/-- One step of a chain that does not cross into Izar keeps the public keys as a prefix.
 
 It keeps distinct keys distinct.
 
-A step that reaches PQ rewrites every key field, so it keeps neither. -/
+A step that reaches Izar rewrites every key field, so it keeps neither. -/
 theorem keys_chainStep {forked after : ForkedBeaconState preset}
-    (step : ChainStep config checks forked after) (within : PqUncrossed forked.fork after.fork) :
+    (step : ChainStep config checks forked after) (within : IzarUncrossed forked.fork after.fork) :
     validatorKeys forked.state <+: validatorKeys after.state ∧
       (PubkeysDistinct forked.state → PubkeysDistinct after.state) := by
-  -- The prefix and the distinct keys hold for slots, epochs, blocks and upgrades before PQ.
+  -- The prefix and the distinct keys hold for slots, epochs, blocks and upgrades.
+  --
+  -- Each of them must not cross into Izar.
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
-    -- Each upgrade before PQ is an upgrade frame that carries the keys.
+    -- Each upgrade before Izar is an upgrade frame that carries the keys.
     --
-    -- The upgrades only move the fork forward.
-    obtain ⟨kept, distinct⟩ := processUpgrades_induction_within (forked := ⟨forked.fork, advanced⟩)
+    -- The upgrade from Izar to PQ carries the registry.
+    obtain ⟨kept, distinct⟩ :=
+      processUpgrades_induction_within_izar (forked := ⟨forked.fork, advanced⟩)
       (property := fun upgraded =>
         validatorKeys advanced <+: validatorKeys upgraded.state ∧
           (PubkeysDistinct advanced → PubkeysDistinct upgraded.state))
-      (fun holds stepOk early =>
-        have frame := upgradeFrame_upgradeNext stepOk
-        ⟨holds.1.trans (frame.pubkeysPrefix early), frame.pubkeysDistinct early ∘ holds.2⟩)
+      (fun holds stepOk crossing => by
+        rcases crossing with early | late
+        · have frame := upgradeFrame_upgradeNext stepOk
+          exact ⟨holds.1.trans (frame.pubkeysPrefix early), frame.pubkeysDistinct early ∘ holds.2⟩
+        · have same := upgradeNext_validators_of_izar_le stepOk late
+          unfold PubkeysDistinct validatorKeys
+          rw [same]
+          exact holds)
       ⟨List.prefix_refl _, id⟩ upgraded within
     obtain ⟨first, firstDistinct⟩ := keys_advanceSlot advancedOk
     exact ⟨first.trans kept, distinct ∘ firstDistinct⟩
@@ -236,18 +256,18 @@ Keys that are distinct in the first state are distinct in the last.
 
 So a chain from a later state keeps its keys distinct when they are distinct in that state.
 
-The run must not cross into PQ: it ends before PQ or starts at PQ. -/
+The run must not cross into Izar: it ends before Izar or starts at Izar. -/
 theorem validatorKeys_prefix_and_distinct_of_chainSteps {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
-    (within : PqUncrossed first.fork last.fork) :
+    (within : IzarUncrossed first.fork last.fork) :
     validatorKeys first.state <+: validatorKeys last.state ∧
       (PubkeysDistinct first.state → PubkeysDistinct last.state) := by
   induction steps with
   | refl => exact ⟨List.prefix_refl _, id⟩
   | @tail middle last steps step more =>
-    -- The fork never goes back along the run, so each step stays on one side of PQ.
+    -- The fork never goes back along the run, so each step stays on one side of Izar.
     obtain ⟨before, stepWithin⟩ :=
-      within_pq_split (fork_le_of_chainSteps steps) step.fork_le within
+      within_izar_split (fork_le_of_chainSteps steps) step.fork_le within
     obtain ⟨kept, distinct⟩ := keys_chainStep step stepWithin
     obtain ⟨keptBefore, distinctBefore⟩ := more before
     exact ⟨keptBefore.trans kept, distinct ∘ distinctBefore⟩
@@ -267,7 +287,7 @@ theorem validatorKeys_prefix_and_distinct_of_genesis_chainSteps
       initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
         .ok genesis)
     (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, genesis⟩ last)
-    (early : last.fork < .pq) :
+    (early : last.fork < .izar) :
     validatorKeys genesis <+: validatorKeys last.state ∧ PubkeysDistinct last.state := by
   have before := lt_altair_of_phase0 phase0
   obtain ⟨genesisTime, bodyRoot, _, root, frame, rfl⟩ :=

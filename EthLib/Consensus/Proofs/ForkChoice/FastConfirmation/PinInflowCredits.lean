@@ -219,7 +219,7 @@ theorem processEpoch_exitedBalance_le (pq : .pq ≤ fork) {c t : BeaconState pre
 /-! ## Blocks -/
 
 /-- A block's header names the proposer that its input state reads, from Gloas on. -/
-private theorem processBlock_proposer (gloas : .glamsterdam ≤ fork)
+theorem processBlock_proposer (gloas : .glamsterdam ≤ fork)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {s t : BeaconState preset fork} (ok : processBlock config checks engine s block = .ok t) :
     getBeaconProposerIndex s = .ok block.proposerIndex := by

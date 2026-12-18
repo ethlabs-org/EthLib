@@ -196,8 +196,8 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
   have gloas : ¬Fork.glamsterdam ≤ fork := not_switch_of_lt before
   have heze : ¬Fork.hegota ≤ fork := fun later => gloas (Nat.le_trans (by decide) later)
   have beforeHeze : fork < .hegota := Nat.lt_of_not_le heze
-  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
-  have noPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
+  have beforePq : fork < .izar := Nat.lt_trans before (by decide)
+  have noPq : ¬Fork.izar ≤ fork := Nat.not_le_of_lt beforePq
   have product : ∀ x y : UInt64, x.toNat * y.toNat < 2 ^ 256 := fun x y =>
     Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt (UInt64.toNat_lt x) (UInt64.toNat_lt y))
       (by decide)
@@ -227,8 +227,11 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
     split
     · exact product _ _
     · exact bound _
-  -- Before PQ the descriptor is the fixed BLS signature, not a byte list with a preset limit.
-  have signature : (SszType.desc (AttestationSignature preset fork)).countsBounded = true := by
+  -- Before Izar the signature is a field, the fixed BLS signature, not a list with a preset limit.
+  have signed : AttestationSigned fork := .inl beforePq
+  have notSetPq : ¬Fork.pq ≤ fork := fun pq => noPq (Nat.le_trans (by decide) pq)
+  have signature :
+      (SszType.desc (AttestationSignatureValue preset fork)).countsBounded = true := by
     have chosen : ∀ (d : Decidable (Fork.pq ≤ fork)),
         Desc.countsBounded (@SszType.desc _
           (@instSszTypeIte _ d (XMSSSignatures preset) Cryptography.Bls.BLSSignature _ _)) =
@@ -237,17 +240,17 @@ theorem BeaconBlockBody.sized_of_lt [LawfulSszType (BeaconBlockBody preset fork)
       cases d
       · change (SszType.desc Cryptography.Bls.BLSSignature).countsBounded = true
         decide
-      · exact (noPq ‹Fork.pq ≤ fork›).elim
+      · exact (notSetPq ‹Fork.pq ≤ fork›).elim
     exact chosen _
   -- The nested containers whose limits the preset sets.
   have attestation : (SszType.desc (Attestation preset fork)).countsBounded = true := by
     unfold SszType.desc Attestation.instSszType SszType.forkContainer
     by_cases electra : Fork.pectra ≤ fork <;>
-      simp [gloas, electra, SszType.container, SszFields.descs, Desc.countsBounded,
+      simp [gloas, electra, signed, SszType.container, SszFields.descs, Desc.countsBounded,
         Desc.allCountsBounded, limitedForkBitlist, attesters, signature] <;> decide
   have indexed : (SszType.desc (IndexedAttestation preset fork)).countsBounded = true := by
     unfold SszType.desc instSszTypeIndexedAttestation SszType.forkContainer
-    simp [gloas, SszType.container, SszFields.descs, Desc.countsBounded,
+    simp [gloas, signed, SszType.container, SszFields.descs, Desc.countsBounded,
       Desc.allCountsBounded, limitedForkList, attesters, signature]
     decide
   have requests : (SszType.desc (ExecutionRequests preset fork)).countsBounded = true := by
@@ -288,7 +291,7 @@ instance : LawfulSszType (BeaconBlockBody preset fork) :=
     (fun gloas => by
       have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) gloas
       have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) gloas
-      by_cases pq : Fork.pq ≤ fork
+      by_cases pq : Fork.izar ≤ fork
       · have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) pq
         exact ⟨by simp [BeaconBlockBody.activeFields, pq],
           by simp [BeaconBlockBody.activeFields, pq, maxActiveFields],

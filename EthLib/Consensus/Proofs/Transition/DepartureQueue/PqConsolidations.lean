@@ -234,11 +234,11 @@ private theorem parentPayload_cons_pq {fork : Fork} (pq : .pq ≤ fork)
     PqConsSites config electra s parented := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ | ⟨-, early, -⟩ | ⟨-, -, applied⟩
   · exact .refl _
-  · exact absurd pq (Nat.not_le_of_lt early)
+  · exact absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt early)
   obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
     builderPreregistered, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
     buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
-    applyParentExecutionPayload_ok_of_pq pq applied
+    applyParentExecutionPayload_ok_of_pq (Nat.le_trans (by decide) pq) applied
   have settledSites : PqConsSites config electra s settled := by
     obtain ⟨kept, validators, queues⟩ := settle_sitePrefix electra settledOk
     have same := settleParentPayment_eq settledOk
@@ -308,7 +308,8 @@ private theorem block_cons_pq {fork : Fork} (pq : .pq ≤ fork)
   have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨_, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
   -- From PQ no sync aggregate runs, so the block ends with its operations.
-  rw [dite_eq_right (fun during : .altair ≤ fork ∧ fork < .pq => Nat.not_le_of_lt during.2 pq)]
+  rw [dite_eq_right (fun during : .altair ≤ fork ∧ fork < .izar =>
+    Nat.not_le_of_lt (Nat.lt_trans during.2 (by decide)) pq)]
     at synced
   simp only [pure, Except.pure, Except.ok.injEq] at synced
   subst synced

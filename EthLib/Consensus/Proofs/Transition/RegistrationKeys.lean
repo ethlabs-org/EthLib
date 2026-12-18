@@ -11,7 +11,7 @@ import EthLib.Consensus.Proofs.Transition.Upgrade
 import EthLib.Consensus.Proofs.Transition.Withdrawals
 
 /-!
-# Registered keys are distinct, from Heze until PQ
+# Registered keys are distinct, from Heze until Izar
 
 From genesis through Heze, no two registrations that hold a key hold the same key.
 
@@ -23,7 +23,7 @@ A registration request takes a key that no registration of another validator hol
 
 An exit or a consolidation removes one entry.
 
-The PQ upgrade reads it: two validators that registered one key would share it after the upgrade.
+The Izar upgrade reads it: two validators that registered one key would share it after the upgrade.
 -/
 
 @[expose] public section
@@ -33,15 +33,16 @@ namespace EthLib.Consensus
 open Base
 
 variable {preset : Preset} {fork : Fork} {config : Config}
-  {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .pq}
+  {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .izar}
 
-/-- From Heze, the registrations that hold a key hold distinct keys.
+/-- From Heze, the self-registrations hold distinct keys.
 
 Each validator holds at most one registration. -/
-def PqKeysDistinct (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .pq) : Prop :=
+def PqKeysDistinct (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .izar) :
+    Prop :=
   (validatorPqKeys state heze).Nodup ∧ OwnersDistinct state heze
 
-/-- The filter of the upgrade to PQ keeps the keys and the owners of the registrations distinct.
+/-- The filter of the upgrade to Izar keeps the keys and the owners of the registrations distinct.
 
 It keeps a sublist of them. -/
 theorem PqKeysDistinct.removeUnfinalizedPqRegistrations {pre : BeaconState preset .hegota}
@@ -49,7 +50,7 @@ theorem PqKeysDistinct.removeUnfinalizedPqRegistrations {pre : BeaconState prese
     PqKeysDistinct (removeUnfinalizedPqRegistrations pre) (by decide) := by
   unfold PqKeysDistinct OwnersDistinct validatorPqKeys at *
   simp only [Array.toList_filter]
-  exact ⟨held.1.sublist (List.filter_sublist.map _),
+  exact ⟨held.1.sublist ((List.filter_sublist.filter _).map _),
     held.2.sublist (List.filter_sublist.map _)⟩
 
 /-- No registration is inherited from Gloas. -/
@@ -64,7 +65,7 @@ private theorem pqKeys_putValidator {i : Nat} {inside : i < state.validators.dat
     {v : Validator} (held : PqKeysDistinct state heze) :
     PqKeysDistinct (state.putValidator i inside v) heze := held
 
-/-- Before PQ, an exit removes the validator's registration, which keeps the owners distinct. -/
+/-- Before Izar, an exit removes the validator's registration, which keeps the owners distinct. -/
 theorem initiateValidatorExit_pqKeysDistinct {index : ValidatorIndex}
     (computed : initiateValidatorExit config state index = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
@@ -75,7 +76,7 @@ theorem initiateValidatorExit_pqKeysDistinct {index : ValidatorIndex}
   exact ⟨removeValidatorPqRegistration_keys_nodup (state := state) (index := index) held.1,
     removeValidatorPqRegistration_nodup (state := state) (index := index) held.2⟩
 
-/-- Before PQ, queueing a consolidation removes the source's registration. -/
+/-- Before Izar, queueing a consolidation removes the source's registration. -/
 theorem queueConsolidation_pqKeysDistinct {electra : .pectra ≤ fork}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
     (ok : queueConsolidation config state electra sourceIndex source targetIndex = .ok after)
@@ -203,7 +204,7 @@ private theorem pqKeys_parent {checks : SignatureChecks} {gloas : .glamsterdam �
     {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks state gloas body = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
-  have before : fork < .pq := heze.2
+  have before : fork < .izar := heze.2
   rcases processParentExecutionPayload_ok ok with ⟨_, _, rfl⟩ |
     ⟨_, -, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
       builders, exits, registrations, _, rfl⟩ | ⟨-, pq, -⟩
@@ -275,7 +276,7 @@ theorem processRegistryUpdates_pqKeysDistinct
   · cases step
     exact prior
 
-/-- Before PQ a pending deposit writes no registration. -/
+/-- Before Izar a pending deposit writes no registration. -/
 private theorem pqKeys_pendingDeposit {checks : SignatureChecks} {d : PendingDeposit}
     (ok : applyPendingDeposit config checks state d = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
@@ -308,7 +309,7 @@ private theorem pqKeys_pendingConsolidations {electra : .pectra ≤ fork}
 private theorem pqKeys_epoch {checks : SignatureChecks}
     (ok : processEpoch config checks state = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
-  have before : fork < .pq := heze.2
+  have before : fork < .izar := heze.2
   let R := fun s t : BeaconState preset fork => PqKeysDistinct s heze → PqKeysDistinct t heze
   apply (processEpoch_trace ok).transport R (fun _ => id) (fun a b => b ∘ a) _ held
   intro stage _ s t action h
@@ -335,10 +336,11 @@ private theorem pqKeys_epoch {checks : SignatureChecks}
   case attestingSetUpdate =>
     split at edge
     · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt before)
+      exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide : Fork.izar < .pq)))
     · exact edge ▸ h
   case pendingDeposits =>
-    rw [processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
+    rw [processPendingDepositsAtFork_of_before _ _ _ _
+      (Nat.lt_trans before (by decide : Fork.izar < .pq))] at edge
     exact processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a)
       (fun step => pqKeys_pendingDeposit step) (fun _ _ _ => id) edge h
   case pendingConsolidations => exact pqKeys_pendingConsolidations edge h
@@ -373,7 +375,7 @@ private theorem pqKeys_epoch {checks : SignatureChecks}
     obtain ⟨_, _, _, _, rfl⟩ := edge
     exact h
 
-/-- Before PQ a slot keeps the owners distinct. -/
+/-- Before Izar a slot keeps the owners distinct. -/
 theorem advanceSlot_pqKeysDistinct {checks : SignatureChecks}
     (ok : advanceSlot config checks state = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
@@ -387,11 +389,15 @@ theorem advanceSlot_pqKeysDistinct {checks : SignatureChecks}
   · exact pqKeys_epoch epoch cached
   · exact same ▸ cached
 
-/-- An upgrade into Heze starts with no registration. -/
+/-- An upgrade into Heze starts with no registration, and the upgrade to Izar removes the lists. -/
 theorem upgradeNext_pqKeysDistinct {checks : SignatureChecks} {x : ForkedBeaconState preset}
     {y : {post : ForkedBeaconState preset // x.fork < post.fork}}
-    (ok : upgradeNext config checks x = .ok y) (late : .hegota ≤ y.val.fork)
-    (before : y.val.fork < .pq) : PqKeysDistinct y.val.state ⟨late, before⟩ := by
+    (ok : upgradeNext config checks x = .ok y)
+    -- The upgrade to Izar removes the registration lists, so only Heze holds them.
+    (holds : ∀ (late : .hegota ≤ x.fork) (before : x.fork < .izar),
+      PqKeysDistinct x.state ⟨late, before⟩)
+    (late : .hegota ≤ y.val.fork) (before : y.val.fork < .izar) :
+    PqKeysDistinct y.val.state ⟨late, before⟩ := by
   obtain ⟨fork, s⟩ := x
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
@@ -402,10 +408,10 @@ theorem upgradeNext_pqKeysDistinct {checks : SignatureChecks} {x : ForkedBeaconS
     | exact absurd late (by dsimp; decide)
     | exact absurd before (by dsimp; decide)
 
-/-- From Heze until PQ, the registrations of a run from genesis hold distinct keys and owners. -/
+/-- From Heze until Izar, the registrations of a run from genesis hold distinct keys and owners. -/
 theorem Run.validatorPqKeysDistinct {g x : ForkedBeaconState preset} {checks : SignatureChecks}
     (run : Run config checks g x) (genesis : Genesis config checks g) :
-    ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       PqKeysDistinct x.state ⟨heze, before⟩ := by
   induction run with
   | nil =>
@@ -419,8 +425,8 @@ theorem Run.validatorPqKeysDistinct {g x : ForkedBeaconState preset} {checks : S
     | slot ok =>
       obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
       exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
-        ∀ (h : .hegota ≤ z.fork) (early : z.fork < .pq), PqKeysDistinct z.state ⟨h, early⟩)
-        (fun {_ post} _ step h early => upgradeNext_pqKeysDistinct step h early)
+        ∀ (h : .hegota ≤ z.fork) (early : z.fork < .izar), PqKeysDistinct z.state ⟨h, early⟩)
+        (fun {_ post} held step h early => upgradeNext_pqKeysDistinct step held h early)
         (fun h _ => advanceSlot_pqKeysDistinct slot (ih h middle)) upgrades
         late before
     | block _ _ _ ok =>

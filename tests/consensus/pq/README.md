@@ -30,6 +30,33 @@ The cases stay as known answers.
 - `leaf_with_bit_16_set`, `leaf_with_bit_31_set` and the valid leaves of a key over a range: `SingleTree.decodeSignature_encodeSignature`; the round trip covers decoding all 32 bits; the vectors exercise their use in verification.
 - The valid cases: `SingleTree.verify_sign`, which is completeness only.
 
+## Heze consolidation registrations at 9950691c4
+
+`minimal/heze/operations/validator_pq_registration_request/` comes from ethlabs-org/consensus-specs (Heze consolidation registrations) at `9950691c45feacf496351dd5f2710cb014d21669` (pq-orbit-swarm task 526).
+That commit carries consensus-specs PR 5987: the 150-byte request with a sweep threshold, the record's target and threshold, and consolidations encoded as 32 zero bytes and the target's key.
+The family `pq-reftests` runs each case's request through EthLib's handler and compares the exact post-state.
+In a checkout of it, after `make build`, in `tests/core/pyspec/eth_consensus_specs/test`:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=heze \
+  --reftests --reftests-output="$REF" heze/block_processing/test_process_validator_pq_registration_request.py
+```
+
+All 52 tests pass and write their cases.
+The three `builder_pq_registration_request` cases are byte-identical at this commit.
+
+The sixteen cases of `minimal/pq/fork/fork/` keep their generation pins, but their Heze `pre.ssz_snappy` held the earlier 96-byte registration record.
+The pin's PQ fork runs through Izar, so they cannot be regenerated there.
+`generator/convert_heze_registrations.py` re-encodes each 96-byte registration as a 106-byte self-registration with a zero threshold, and changes no other state field value; only the SSZ offsets of the later variable-size fields move.
+At `eda0e51e7` every registration is a self-registration, written from a request with no threshold field.
+At `9950691c4` a request whose first 32 bytes of PQ data are not all zero is a self-registration, and the handler stores `target_index = validator_index` and the request's `sweep_threshold` (`specs/heze/beacon-chain.md:649-651, 690-707`).
+Heze checks no range for a self-registration's threshold; only a consolidation requires 0 (`:672-674`).
+So 0 is a valid stored value, and the pin's own `zero_sweep_threshold` case stores exactly that record (`test_process_validator_pq_registration_request.py:390-400`).
+Every converted record has PQ data that is not 32 zero bytes, so the same request at the pin is a self-registration too.
+Run it in a checkout of `9950691c4` after `make build`, from `tests/core/pyspec`, on the sixteen case directories; each result decodes there.
+Every `post.ssz_snappy` is unchanged, as generated at `eda0e51e7`, and every case still agrees.
+pq-orbit-swarm task 529 replaces these cases with fixtures from the pin once EthLib's upgrade runs through Izar.
+
 ## Regenerated at 160-bit leanXMSS
 
 Every case that pq-orbit-swarm task 452 regenerated here, PQ and Heze, comes from pq-orbit `eda0e51e7ff0411b57e2947a285225c4f5ad059a` with `py-lean-pq` `0.24.0b1`, the version its `pyproject.toml` pins.

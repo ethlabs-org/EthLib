@@ -51,7 +51,7 @@ instance : LawfulSszProjection Validator := lawful_sszPhase0
 
 /-- At every fork, the layout of a validator in the registry is a lawful projection. -/
 instance lawful_sszAt {fork : Base.Fork} : @LawfulSszProjection Validator (sszAt fork) := by
-  by_cases pq : Base.Fork.pq ≤ fork
+  by_cases pq : Base.Fork.izar ≤ fork
   · rw [show sszAt fork = sszPq from ite_eq_left pq]
     exact lawful_sszPq
   · rw [show sszAt fork = sszPhase0 from ite_eq_right pq]
@@ -63,7 +63,7 @@ theorem ofValue_toValue_sszAt {fork : Base.Fork} {validator : Validator}
     @SszType.ofValue _ (sszAt fork) (@SszType.toValue _ (sszAt fork) validator) =
       .ok validator := by
   unfold KeysAt at keys
-  by_cases pq : Base.Fork.pq ≤ fork
+  by_cases pq : Base.Fork.izar ≤ fork
   · rw [show sszAt fork = sszPq from ite_eq_left pq]
     rw [ite_eq_left pq] at keys
     cases validator
@@ -100,12 +100,12 @@ instance : LawfulSszType BeaconBlockHeader :=
 
 /-- A message and the two signature fields of a signed container give two SSZ fields. -/
 theorem SszFields.descs_signed_length (fork : Base.Fork) {α : Type} [SszType α] :
-    (SszFields.descs (α × Base.Until .pq fork Cryptography.Bls.BLSSignature ×
-      Base.Since .pq fork XMSSSignature)).length = 2 := by
-  by_cases before : fork < .pq
-  · have absent : ¬Base.Fork.pq ≤ fork := Nat.not_le.mpr before
+    (SszFields.descs (α × Base.Until .izar fork Cryptography.Bls.BLSSignature ×
+      Base.Since .izar fork XMSSSignature)).length = 2 := by
+  by_cases before : fork < .izar
+  · have absent : ¬Base.Fork.izar ≤ fork := Nat.not_le.mpr before
     simp [SszFields.descs, before, absent]
-  · have present : Base.Fork.pq ≤ fork := Nat.le_of_not_lt before
+  · have present : Base.Fork.izar ≤ fork := Nat.le_of_not_lt before
     simp [SszFields.descs, before, present]
 
 instance : NeZero XMSS_SIGNATURE_SIZE.toNat := ⟨by decide⟩
@@ -123,7 +123,7 @@ instance : SszType.AlwaysSized Validator := .of_countsBounded (by decide)
 
 @[inherit_doc instAlwaysSizedCheckpoint]
 instance {fork : Base.Fork} : @SszType.AlwaysSized Validator (Validator.sszAt fork) := by
-  by_cases pq : Base.Fork.pq ≤ fork
+  by_cases pq : Base.Fork.izar ≤ fork
   · rw [show Validator.sszAt fork = Validator.sszPq from ite_eq_left pq]
     exact @SszType.AlwaysSized.of_countsBounded Validator Validator.sszPq Validator.lawful_sszPq
       (by decide)

@@ -354,45 +354,34 @@ theorem upgradeToGloas_registryLoad_le {pre : BeaconState preset .fusaka}
   rw [dite_eq_left (by decide), dite_eq_left (by decide)]
   rfl
 
-/-- The upgrade to PQ keeps the size of the registry, and does not lengthen the queue of deposits.
+/-- The upgrade to Izar keeps the size of the registry, and does not lengthen the queue of deposits.
 
 The registration filter writes only the registrations.
 
 The upgrade of the filtered state keeps at most the count of pending deposits. -/
-private theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .hegota}
-    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
+theorem upgradeToIzar_registryLoad_le {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok after) :
     registryLoad after ≤ registryLoad pre := by
   -- The registry is the computed one, of the same size as before the filter.
-  have size := upgradeToPq_validators_size computed
-  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged computed
+  have size := upgradeToIzar_validators_size computed
+  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToIzar_merged computed
   have pending : (after.pendingDeposits (by decide)).data.size ≤
       (pre.pendingDeposits (by decide)).data.size := by
     obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
     subst midPost
-    -- The upgrade carries the queue; the sets and the lookahead do not touch it.
-    replace upgraded := upgradeToPqMerged_redraw upgraded
-    obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-    unfold upgradeToPqMergedLookahead at upgraded
-    obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    dsimp only at upgraded
-    split at upgraded
-    case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-    simp only [pure, Except.pure, bind, Except.bind] at upgraded
-    split at upgraded
-    · cases upgraded
-    rename_i sets setsOk
-    split at upgraded
-    · cases upgraded
-    simp only [Except.ok.injEq] at upgraded
-    subst upgraded
-    rw [liftAccessor, mapError_ok_iff] at setsOk
-    rw [upgradeAttestingSets_frame setsOk]
+    rw [upgradeToIzarMerged_pendingDeposits upgraded]
     exact computePendingDeposits_size_le _
   unfold registryLoad
   rw [dite_eq_left (by decide), dite_eq_left (by decide), size]
   exact Nat.add_le_add_left pending _
+
+/-- The upgrade to PQ carries the registry and the queue of deposits. -/
+theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .izar}
+    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
+    registryLoad after ≤ registryLoad pre := by
+  obtain ⟨validators, -, -, -, -, pending, -⟩ := upgradeToPq_carry computed
+  unfold registryLoad
+  rw [dite_eq_left (by decide), dite_eq_left (by decide), validators, pending]
 
 /-- The upgrade to Heze never raises the validators plus the pending deposits. -/
 theorem upgradeToHeze_registryLoad_le {pre : BeaconState preset .glamsterdam}
@@ -455,6 +444,10 @@ private theorem upgradeNext_registryLoad_le_double {pre : ForkedBeaconState pres
     obtain ⟨_, upgraded, rfl⟩ := computed
     exact le_ite_mul _ (upgradeToHeze_registryLoad_le upgraded)
   case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact le_ite_mul _ (upgradeToIzar_registryLoad_le upgraded)
+  case izar =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     exact le_ite_mul _ (upgradeToPq_registryLoad_le upgraded)

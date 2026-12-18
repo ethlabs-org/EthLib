@@ -5,11 +5,13 @@ public import EthLib.Consensus.Proofs.Transition.DepartureQueue.HandoverBooking
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 
 /-!
-# The departure calls of a step, from PQ
+# The departure calls of a step, from Izar
 
 A step's departures are each matched to a call of the queues, or to an exit outside the queue.
 
-Such an exit is the PQ fork epoch, at most the current epoch of the step's output.
+Such an exit is the Izar fork epoch, to which the upgrade to Izar lowers it.
+
+It is at most the current epoch of the step's output.
 
 On the ring no step books a seat.
 
@@ -28,7 +30,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- The departure calls of one step, in the PQ form.
 
-A departure is matched to its call, or exits at the PQ fork epoch, at most the output's epoch.
+A departure is matched to its call, or exits at the Izar fork epoch, at most the output's epoch.
 
 Both queues are traced from the input to the output. -/
 private def SeatStep (exitCap cap : Nat) {x y : ForkedBeaconState preset}
@@ -39,7 +41,7 @@ private def SeatStep (exitCap cap : Nat) {x y : ForkedBeaconState preset}
       (∃ called ∈ exits ++ consolidations, called.index = some charge.index ∧
         called.call.epoch.toNat = charge.epoch ∧ called.call.amount.toNat = charge.amount) ∨
       (charge.epoch ≤ (getCurrentEpoch y.state).toNat ∧
-        charge.epoch = config.PQ_FORK_EPOCH.toNat)) ∧
+        charge.epoch = config.IZAR_FORK_EPOCH.toNat)) ∧
     DepartureQueueTrace (x.state.earliestExitEpoch electra)
       (x.state.exitBalanceToConsume electra) (exits.map (·.call))
       (y.state.earliestExitEpoch targetElectra) (y.state.exitBalanceToConsume targetElectra) ∧
@@ -50,18 +52,18 @@ private def SeatStep (exitCap cap : Nat) {x y : ForkedBeaconState preset}
     (∀ called ∈ exits, called.call.rate.toNat ≤ exitCap) ∧
     (∀ called ∈ consolidations, called.call.rate.toNat ≤ cap)
 
-/-- From PQ, a departure has its call, or an exit outside the queue.
+/-- A departure has its call, or an exit outside the queue.
 
-That exit is the PQ fork epoch, at most a bound.
+That exit is the Izar fork epoch, at most a bound.
 
-It is departure coverage up to the exits that the upgrade to PQ lowers to its epoch. -/
+It is departure coverage up to the exits that the upgrade to Izar lowers to its epoch. -/
 private def PqCoverage {f h : Fork} (bound : Nat) (s : BeaconState preset f)
     (t : BeaconState preset h) (calls : List (IndexedDepartureCall preset config)) : Prop :=
   ∀ i old next, s.validators.data[i]? = some old → t.validators.data[i]? = some next →
     old.exitEpoch = FAR_FUTURE_EPOCH → next.exitEpoch ≠ FAR_FUTURE_EPOCH →
     (∃ called ∈ calls, called.index = some i ∧ called.call.epoch = next.exitEpoch ∧
       called.call.amount = old.effectiveBalance) ∨
-    (next.exitEpoch.toNat ≤ bound ∧ next.exitEpoch = config.PQ_FORK_EPOCH)
+    (next.exitEpoch.toNat ≤ bound ∧ next.exitEpoch = config.IZAR_FORK_EPOCH)
 
 private theorem PqCoverage.of_coverage {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} {calls : List (IndexedDepartureCall preset config)}
@@ -105,7 +107,7 @@ private theorem PqCoverage.append {f h k : Fork} {s : BeaconState preset f}
         epoch.trans (kept.exitEpoch pending).symm, amount⟩
     · exact .inr (by rw [kept.exitEpoch pending]; exact low)
 
-/-- A step from PQ gives its PQ form from its cover, its traces and its rates. -/
+/-- A step gives its PQ form from its cover, its traces and its rates. -/
 private theorem seatStep_of_covers {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (electra : .pectra ≤ x.fork)
     (targetElectra : .pectra ≤ y.fork) (cap exitCap : Nat)

@@ -6,7 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.PqRegistrations
 /-!
 # Proofs: the exit requests of PQ
 
-From PQ, an exit request of a parent payload writes at most the fields of the registry.
+From Izar, an exit request of a parent payload writes at most the fields of the registry.
 -/
 
 @[expose] public section
@@ -17,8 +17,8 @@ open Base
 
 variable {preset : Preset} {fork : Fork} {state after : BeaconState preset fork}
 
-/-- From PQ, an exit request writes at most the fields that the mutators of the registry write. -/
-theorem writesRegistry_processVoluntaryExitRequest {config : Config} {pq : .pq ≤ fork}
+/-- From Izar, an exit request writes at most the fields that the mutators of the registry write. -/
+theorem writesRegistry_processVoluntaryExitRequest {config : Config} {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     WritesRegistry state after := by

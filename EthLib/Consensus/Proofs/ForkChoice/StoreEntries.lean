@@ -232,10 +232,10 @@ private theorem notifyPtcMessages_keeps {checks : SignatureChecks}
     (notified : a.notifyPtcMessages config checks gloas state attestations = .ok after) :
     Fixes a after := by
   unfold notifyPtcMessages at notified
-  -- From PQ the handler fails, so an accepted notification is before PQ.
-  by_cases pq : .pq ≤ fork
-  · simp [pq, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at notified
-  simp only [pq, ↓reduceIte] at notified
+  -- From Izar the handler fails, so an accepted notification is before Izar.
+  by_cases izar : .izar ≤ fork
+  · simp [izar, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at notified
+  simp only [izar, ↓reduceIte] at notified
   refine foldlM_ok_invariant (Fixes a) (fun other attestation next held step => ?_)
     (.refl _) notified
   simp only [bind_ok_iff] at step

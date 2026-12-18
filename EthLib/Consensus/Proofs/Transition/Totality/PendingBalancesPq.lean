@@ -164,7 +164,10 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
     (fits : (getCurrentEpoch state).toNat + 1 < 2 ^ 64)
     (finalized : state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- From PQ, the bounds of the PQ deposits.
-    (pqInputs : .pq ≤ fork → PendingBalancesPqInputs config state) :
+    (pqInputs : .pq ≤ fork → PendingBalancesPqInputs config state)
+    -- From Izar a legacy deposit exits its new validator at once, at the withdrawable epoch.
+    (izarExitRoom : .izar ≤ fork →
+      (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) :
     ∃ after, processPendingBalances config checks state = .ok after ∧
       -- The state after it keeps the registry within its limit and one balance for each validator.
       registryLoad after ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧ BalancesMatch after ∧
@@ -241,7 +244,7 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
       processPendingBalances_total_of_beforePq config checks state before quotient loaded
         matched sized scored (fun validator member => by
           rw [← capBoundAt_of_lt_pq before]
-          exact capped validator member) funded summed churned inside fits finalized
+          exact capped validator member) funded summed churned inside fits finalized izarExitRoom
     refine ⟨after, ok, loaded', matched', sized', scored', sums, carried,
       fun validator member => ?_⟩
     rw [capBoundAt_of_lt_pq before]

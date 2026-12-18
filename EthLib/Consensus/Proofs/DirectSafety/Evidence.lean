@@ -228,10 +228,10 @@ private theorem keep {after : BeaconState preset fork} (_ : BlockFrame state aft
     (same : after.validators = state.validators) : SlashedKept state after :=
   of_validators (congrArg (·.data) same)
 
-/-- From PQ, an exit request by an XMSS key keeps the keys and the slashed flags.
+/-- From Izar, an exit request by an XMSS key keeps the keys and the slashed flags.
 
 It keeps the state or starts an ordinary exit. -/
-private theorem voluntaryExitRequest {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+private theorem voluntaryExitRequest {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config state pq request = .ok after) :
     SlashedKept state after := by
   rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
@@ -271,17 +271,21 @@ private theorem advanceSlot (ok : Consensus.advanceSlot config checks state = .o
 
 private theorem upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (ok : Consensus.upgradeNext config checks pre = .ok post) (early : post.val.fork < .pq) :
-    SlashedKept pre.state post.val.state :=
-  have frame := upgradeFrame_upgradeNext ok
-  SlashedKept.of_flags (frame.pubkeysPrefix early) frame.slashed
+    (ok : Consensus.upgradeNext config checks pre = .ok post)
+    (within : IzarUncrossed pre.fork post.val.fork) :
+    SlashedKept pre.state post.val.state := by
+  rcases within with early | late
+  · have frame := upgradeFrame_upgradeNext ok
+    exact SlashedKept.of_flags (frame.pubkeysPrefix early) frame.slashed
+  -- From Izar the upgrade to PQ carries the registry.
+  · exact SlashedKept.of_validators (upgradeNext_validators_of_izar_le ok late)
 
 private theorem advanceSlotAcross {pre post : ForkedBeaconState preset}
     (ok : Consensus.advanceSlotAcross config checks pre = .ok post)
-    (within : PqUncrossed pre.fork post.fork) :
+    (within : IzarUncrossed pre.fork post.fork) :
     SlashedKept pre.state post.state := by
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
-  have rest := processUpgrades_induction_within (forked := ⟨pre.fork, advanced⟩)
+  have rest := processUpgrades_induction_within_izar (forked := ⟨pre.fork, advanced⟩)
     (property := fun post => SlashedKept advanced post.state)
     (fun before ok early => before.trans (upgradeNext ok early)) (refl advanced) upgrades within
   exact (advanceSlot slotOk).trans rest
@@ -391,7 +395,7 @@ The run can start at any state, but must not cross into PQ, whose upgrade rewrit
 theorem _root_.EthLib.Consensus.Run.slashed_evidence {x a : ForkedBeaconState preset}
     (run : Run config checks x a)
     (v : Validator) (member : v ∈ a.state.validators.data.toList) (slashed : v.slashed = true)
-    (within : PqUncrossed x.fork a.fork) :
+    (within : IzarUncrossed x.fork a.fork) :
     SlashedAt x.state v.pubkey ∨ run.SlashingEvidence v.pubkey := by
   have backed : SlashedBacked (fun k => SlashedAt x.state k ∨ run.SlashingEvidence k)
       a.state := by
@@ -401,7 +405,7 @@ theorem _root_.EthLib.Consensus.Run.slashed_evidence {x a : ForkedBeaconState pr
     | snoc pre step ih =>
       rename_i middle last
       obtain ⟨preWithin, stepWithin⟩ :=
-        within_pq_split (fork_le_of_chainSteps pre.chainSteps) step.chainStep.fork_le within
+        within_izar_split (fork_le_of_chainSteps pre.chainSteps) step.chainStep.fork_le within
       have inherited : SlashedBacked
           (fun k => SlashedAt x.state k ∨ (pre.snoc step).SlashingEvidence k) middle.state := by
         intro current member flag

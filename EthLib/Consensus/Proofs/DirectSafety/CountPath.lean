@@ -186,7 +186,9 @@ theorem windowActivations_le_countPath {g x z : ForkedBeaconState preset}
     (Nat.lt_trans early (by decide))
   windowActivations_le tail early _
     (Nat.add_le_add_right (activeCount_le_refCount shared genesis
-      (AttestingSetsWellFormed.of_lt xEarly _).nodup (.of_lt_pq shared xEarly)) _)
+      (AttestingSetsWellFormed.of_lt xEarly _).nodup
+      (.of_lt_pq shared (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
+        (Nat.lt_trans early (by decide))))) _)
       fun _ => Nat.le_refl _
 
 /-- Before Electra, the active validators at each state of a branch from `x` follow `A_t`.

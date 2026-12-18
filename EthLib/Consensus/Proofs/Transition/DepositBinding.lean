@@ -5,9 +5,9 @@ public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 /-!
 # Proofs: legacy deposit keys bound to their withdrawal credentials
 
-From PQ a validator deposit that names a BLS key reaches an XMSS key bound to its credentials.
+From Izar a validator deposit that names a BLS key reaches an XMSS key bound to its credentials.
 
-These are the properties of that rule across the upgrade to PQ, at 9b46ad6ce.
+These are the properties of that rule across the upgrade to Izar, at 9b46ad6ce.
 -/
 
 @[expose] public section
@@ -50,10 +50,10 @@ theorem computeValidatorDepositPubkey_legacy_eq {key other : Vector UInt8 48}
     exact .inl ⟨Vector.toArray_inj.mp keys, Vector.toArray_inj.mp rest⟩
   · exact .inr ⟨inputs, same⟩
 
-/-- From PQ, two legacy deposits with one record key name one BLS key and one set of credentials.
+/-- From Izar, two legacy deposits with one record key name one BLS key and one set of credentials.
 
 Otherwise their two hash inputs collide in SHAKE256. -/
-theorem validatorDepositRecordPubkey_legacy_eq (pq : .pq ≤ fork) {one other : PendingDeposit}
+theorem validatorDepositRecordPubkey_legacy_eq (pq : .izar ≤ fork) {one other : PendingDeposit}
     (legacy : isLegacyPubkey one.pubkey.bytes = true)
     (otherLegacy : isLegacyPubkey other.pubkey.bytes = true)
     (same : validatorDepositRecordPubkey fork one.pubkey one.withdrawalCredentials =
@@ -73,12 +73,12 @@ theorem validatorDepositRecordPubkey_legacy_eq (pq : .pq ≤ fork) {one other : 
 /-! ## Pending deposits across the upgrade -/
 
 /-- The filter before the upgrade keeps the pending deposits and the keys of the registry. -/
-private theorem upgradeToPq_merged_keys {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    ∃ merged, upgradeToPqMerged config merged = .ok post ∧
+private theorem upgradeToIzar_merged_keys {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
+    ∃ merged, upgradeToIzarMerged config merged = .ok post ∧
       (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data ∧
       merged.validators.data.map (·.pubkey) = pre.validators.data.map (·.pubkey) := by
-  obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToIzar_merged ok
   refine ⟨merged, upgraded, ?_, ?_⟩
   · obtain ⟨_, _, _, _, _, _, shape⟩ := removeUnfinalizedPqRegistrations_shape merge
     rw [shape]
@@ -108,14 +108,14 @@ theorem keptAtPqUpgrade_eq_false_iff {pre : BeaconState preset .hegota}
 /-- **A legacy deposit for a new key stays pending across the upgrade, unchanged.**
 
 A pending deposit that names a BLS key of no validator keeps that key and its credentials. -/
-theorem upgradeToPq_legacyPendingDeposit_kept {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+theorem upgradeToIzar_legacyPendingDeposit_kept {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
     {deposit : PendingDeposit} (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
     (legacy : isLegacyPubkey deposit.pubkey.bytes = true)
     (unknown : deposit.pubkey ∉ validatorKeys pre) :
     deposit ∈ (post.pendingDeposits (by decide)).data := by
-  obtain ⟨merged, upgraded, pending, keys⟩ := upgradeToPq_merged_keys ok
-  rw [upgradeToPqMerged_pendingDeposits upgraded, computePendingDeposits,
+  obtain ⟨merged, upgraded, pending, keys⟩ := upgradeToIzar_merged_keys ok
+  rw [upgradeToIzarMerged_pendingDeposits upgraded, computePendingDeposits,
     computePendingDepositsWith_eq_scan, Array.mem_filterMap]
   refine ⟨deposit, pending ▸ queued, ?_⟩
   have absent : merged.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) = none := by
@@ -131,14 +131,14 @@ theorem upgradeToPq_legacyPendingDeposit_kept {pre : BeaconState preset .hegota}
 It removes the deposits that name an XMSS key for no validator (`keptAtPqUpgrade_eq_false_iff`).
 
 Such a deposit is not valid before the upgrade, since its key field names no BLS key. -/
-theorem upgradeToPq_pendingAmount {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+theorem upgradeToIzar_pendingAmount {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
     pendingAmount (post.pendingDeposits (by decide)).data.toList +
         pendingAmount ((pre.pendingDeposits (by decide)).data.toList.filter
           fun deposit => !keptAtPqUpgrade pre deposit) =
       pendingAmount (pre.pendingDeposits (by decide)).data.toList := by
-  obtain ⟨merged, upgraded, pending, keys⟩ := upgradeToPq_merged_keys ok
-  have amounts := upgradeToPqMerged_pendingAmounts upgraded
+  obtain ⟨merged, upgraded, pending, keys⟩ := upgradeToIzar_merged_keys ok
+  have amounts := upgradeToIzarMerged_pendingAmounts upgraded
   rw [pending, keptAtPqUpgrade_eq_of_keys keys] at amounts
   have post : pendingAmount (post.pendingDeposits (by decide)).data.toList =
       pendingAmount ((pre.pendingDeposits (by decide)).data.toList.filter (keptAtPqUpgrade pre)) :=
@@ -159,7 +159,7 @@ theorem upgradeToPq_pendingAmount {pre : BeaconState preset .hegota}
 
 /-- **A legacy deposit whose bound key is absent creates its refund record, which peers join.**
 
-From PQ, take a deposit that names a BLS key, with credentials other than BLS ones.
+From Izar, take a deposit that names a BLS key, with credentials other than BLS ones.
 
 It reaches no validator.
 
@@ -182,7 +182,7 @@ They are `Run.carriedLegacyDeposit_cases` and `Run.carriedLegacyDeposit_refund`.
 They assume instead that no registration kept by the upgrade registers the bound key.
 
 They hold up to a collision of SHAKE256. -/
-theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .pq ≤ fork)
+theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .izar ≤ fork)
     (legacy : isLegacyPubkey deposit.pubkey.bytes = true)
     (credentials : deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])
     (new : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none)
@@ -227,7 +227,7 @@ theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .pq �
 
 /-- **A zero-filled follow-on deposit to a validator not yet created is lost.**
 
-From PQ, take a deposit with all-zero withdrawal credentials whose record key no validator holds.
+From Izar, take a deposit with all-zero withdrawal credentials whose record key no validator holds.
 
 Its credentials start with the BLS prefix, so no validator is created for it.
 
@@ -239,21 +239,21 @@ The only exception is a collision of SHAKE256 (`validatorDepositRecordPubkey_leg
 
 That no validator holds its record key is the premise `notCreated`, not a fact of the hash.
 -/
-theorem applyPendingDeposit_zeroFilled_lost {deposit : PendingDeposit} (pq : .pq ≤ fork)
+theorem applyPendingDeposit_zeroFilled_lost {deposit : PendingDeposit} (pq : .izar ≤ fork)
     (zeroFilled : deposit.withdrawalCredentials = Vector.replicate 32 0)
     (notCreated : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none) :
     applyPendingDeposit config checks state deposit = .ok state :=
   applyPendingDeposit_of_blsCredentials (Nat.le_trans (by decide) pq) notCreated
     (by rw [zeroFilled]; decide)
 
-/-- **From PQ a deposit adds its amount to the balances, or is a skipped BLS-credential one.**
+/-- **From Izar a deposit adds its amount to the balances, or is a skipped BLS-credential one.**
 
 A credited deposit adds exactly its amount to the sum of the balances.
 
 Each validator it adds holds its credentials, and exits at once if the deposit names a BLS key.
 
 Otherwise it reaches no validator, has BLS credentials, and changes nothing. -/
-theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .pq ≤ fork)
+theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .izar ≤ fork)
     (matched : BalancesMatch state)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     (balanceSum after = balanceSum state + deposit.amount.toNat ∧
@@ -308,7 +308,7 @@ theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .pq �
 
 /-- **A refund record keeps the credentials of the deposits it takes, unless SHAKE256 collides.**
 
-From PQ, take a validator created for a legacy deposit `first` (holder provenance, a premise here).
+From Izar take a validator created for a legacy deposit `first` (holder provenance, a premise here).
 
 It holds the credentials and the record key of `first`.
 
@@ -317,8 +317,8 @@ A legacy deposit that reaches it has the credentials of `first`.
 Otherwise the two deposits' hash inputs collide in SHAKE256 (a hash collision).
 
 A record is not a payout: an actual withdrawal needs credentials that the sweep accepts. -/
-theorem depositTargetPosition_refund_credentials {first deposit : PendingDeposit} (pq : .pq ≤ fork)
-    {position : Nat} {refund : Validator}
+theorem depositTargetPosition_refund_credentials {first deposit : PendingDeposit}
+    (pq : .izar ≤ fork) {position : Nat} {refund : Validator}
     (found : state.validators.data[position]? = some refund)
     (firstLegacy : isLegacyPubkey first.pubkey.bytes = true)
     (record : refund.pubkey = validatorDepositRecordPubkey fork first.pubkey

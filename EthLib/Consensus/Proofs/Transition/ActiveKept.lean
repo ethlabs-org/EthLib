@@ -664,8 +664,8 @@ private theorem blockKeeps_processBuilderExitRequest {gloas : .glamsterdam ≤ f
     obtain ⟨_, rfl⟩ := setBuilder_ok set
     exact BlockKeeps.of_validators
 
-/-- From PQ, an exit request keeps the state or exits a validator that may make a request. -/
-private theorem voluntaryExitRequest_cases_atFork {pq : .pq ≤ fork}
+/-- From Izar, an exit request keeps the state or exits a validator that may make a request. -/
+private theorem voluntaryExitRequest_cases_atFork {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     after = state ∨
@@ -716,14 +716,14 @@ theorem stepKeeps_processBlockExecution {body : BeaconBlockBody preset fork}
     StepKeeps state after :=
   (blockKeeps_processBlockExecution computed).1
 
-private theorem blockKeeps_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
+private theorem blockKeeps_processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     BlockKeeps state after := by
   obtain ⟨_, rfl⟩ := processSyncAggregate_eq computed
   exact BlockKeeps.of_validators
 
-theorem stepKeeps_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
+theorem stepKeeps_processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     StepKeeps state after :=
@@ -1151,6 +1151,17 @@ private theorem blockKeeps_epochTrace (altair : .altair ≤ fork) {stages : List
   trace.transport BlockKeeps BlockKeeps.refl (fun a b => a.trans b)
     fun _ _ _ _ ok => blockKeeps_stage altair ok
 
+/-- **From Electra, a trace of epoch stages exits only validators activated by its start.**
+
+A validator with no exit before the trace and one after it was activated by the current epoch. -/
+theorem epochTrace_exit_activated (altair : .altair ≤ fork) (electra : .pectra ≤ fork)
+    {stages : List EpochStage}
+    (trace : EpochTrace (EpochStage.action config checks) stages state after) {i : Nat}
+    {v w : Validator} (before : state.validators.data[i]? = some v)
+    (later : after.validators.data[i]? = some w) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
+    (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) : v.activationEpoch ≤ getCurrentEpoch state :=
+  (blockKeeps_epochTrace altair trace).2 electra i v w before later unset set
+
 /-- From Altair, a trace of epoch stages keeps the slot, the registry and activity.
 
 Activity is kept up to the fixed epoch of its first state. -/
@@ -1177,6 +1188,16 @@ private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork}
     BlockKeeps state after := by
   rw [processEpochAltair_eq_run] at computed
   exact blockKeeps_epochTrace altair (EpochTrace.run_ok_iff.mp computed)
+
+/-- **From Electra, an epoch transition exits only a validator activated by its start.**
+
+A validator with no exit before the epoch and one after it was activated by the current epoch. -/
+theorem processEpochAltair_exit_activated {altair : .altair ≤ fork} (electra : .pectra ≤ fork)
+    (computed : processEpochAltair config checks state altair = .ok after) {i : Nat}
+    {v w : Validator} (before : state.validators.data[i]? = some v)
+    (later : after.validators.data[i]? = some w) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
+    (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) : v.activationEpoch ≤ getCurrentEpoch state :=
+  (blockKeeps_processEpochAltair computed).2 electra i v w before later unset set
 
 /-- At every fork, the epoch step from Altair keeps the slot and activity through the fixed epoch.
 -/
@@ -1543,13 +1564,13 @@ theorem activeKept_advanceSlot (computed : advanceSlot config checks state = .ok
 
 /-- Take an epoch up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
 
-An upgrade that ends before PQ keeps activity in that epoch.
+An upgrade that ends before Izar keeps activity in that epoch.
 
-The upgrade to PQ assigns the epochs of each validator as `upgradeNext_validators_of_pq` states.
+The upgrade to Izar assigns the epochs of each validator as `upgradeNext_validators_of_pq` states.
 -/
 theorem activeKept_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (beforePq : post.val.fork < .pq) :
+    (computed : upgradeNext config checks pre = .ok post) (beforePq : post.val.fork < .izar) :
     ActiveKept (activityFixedEpoch pre.state) pre.state post.val.state := by
   obtain ⟨fork, state⟩ := pre
   cases fork
@@ -1578,7 +1599,7 @@ theorem activeKept_upgradeNext {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact ActiveKept.of_validators (upgradeHezeFields_lists _).1 _
-  case hegota =>
+  case hegota | izar =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, -, rfl⟩ := computed
     exact absurd beforePq (by dsimp only; decide)
@@ -1586,16 +1607,16 @@ theorem activeKept_upgradeNext {pre : ForkedBeaconState preset}
     simp only [upgradeNext] at computed
     cases computed
 
-/-- An upgrade that reaches PQ is the upgrade to PQ of a Heze state. -/
-private theorem upgradeNext_pq_cases {pre : ForkedBeaconState preset}
+/-- An upgrade that reaches PQ is the upgrade to PQ of an Izar state. -/
+theorem upgradeNext_toPq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
-    ∃ (state : BeaconState preset .hegota) (upgraded : BeaconState preset .pq),
-      pre = ⟨.hegota, state⟩ ∧ post.val = ⟨.pq, upgraded⟩ ∧
+    ∃ (state : BeaconState preset .izar) (upgraded : BeaconState preset .pq),
+      pre = ⟨.izar, state⟩ ∧ post.val = ⟨.pq, upgraded⟩ ∧
         upgradeToPq config state = .ok upgraded := by
   obtain ⟨fork, state⟩ := pre
   cases fork
-  case hegota =>
+  case izar =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     exact ⟨state, _, rfl, rfl, upgraded⟩
@@ -1608,23 +1629,43 @@ private theorem upgradeNext_pq_cases {pre : ForkedBeaconState preset}
       | (obtain ⟨_, -, rfl⟩ := computed; exact absurd pq (by dsimp only; decide))
       | cases computed
 
-/-- An upgrade that reaches PQ is the upgrade to PQ of a Heze state. -/
-theorem upgradeNext_toPq {pre : ForkedBeaconState preset}
+/-- An upgrade that reaches Izar is the upgrade to Izar of a Heze state. -/
+theorem upgradeNext_toIzar {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
-    ∃ (state : BeaconState preset .hegota) (upgraded : BeaconState preset .pq),
-      pre = ⟨.hegota, state⟩ ∧ post.val = ⟨.pq, upgraded⟩ ∧
-        upgradeToPq config state = .ok upgraded :=
-  upgradeNext_pq_cases computed pq
+    (computed : upgradeNext config checks pre = .ok post) (izar : post.val.fork = .izar) :
+    ∃ (state : BeaconState preset .hegota) (upgraded : BeaconState preset .izar),
+      pre = ⟨.hegota, state⟩ ∧ post.val = ⟨.izar, upgraded⟩ ∧
+        upgradeToIzar config state = .ok upgraded := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact ⟨state, _, rfl, rfl, upgraded⟩
+  case pq =>
+    simp only [upgradeNext] at computed
+    cases computed
+  all_goals
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    first
+      | (obtain ⟨_, -, rfl⟩ := computed; exact absurd izar (by dsimp only; decide))
+      | cases computed
 
-/-- The upgrade to PQ is due only at the PQ fork epoch. -/
-theorem upgradeDue_pq_epoch {heze : BeaconState preset .hegota}
+/-- The upgrade to Izar is due only at the Izar fork epoch. -/
+theorem upgradeDue_izar_epoch {heze : BeaconState preset .hegota}
     (due : upgradeDue config ⟨.hegota, heze⟩ = true) :
-    getCurrentEpoch heze = config.PQ_FORK_EPOCH := by
+    getCurrentEpoch heze = config.IZAR_FORK_EPOCH := by
   simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
   exact due.2
 
-/-- The upgrade to PQ starts from Heze, and gives each validator the epochs of its role.
+/-- The upgrade to PQ is due only at the PQ fork epoch. -/
+theorem upgradeDue_pq_epoch {izar : BeaconState preset .izar}
+    (due : upgradeDue config ⟨.izar, izar⟩ = true) :
+    getCurrentEpoch izar = config.PQ_FORK_EPOCH := by
+  simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
+  exact due.2
+
+/-- The upgrade to Izar starts from Heze, and gives each validator the epochs of its role.
 
 The validators after it are `computeValidators` of the filtered Heze state.
 
@@ -1639,16 +1680,16 @@ It does so whatever the validator's credentials or activity.
 It moves no activation to the fork. -/
 theorem upgradeNext_validators_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
-    ∃ (state merged : BeaconState preset .hegota), pre = ⟨.hegota, state⟩ ∧
-      removeUnfinalizedPqRegistrations state = merged ∧
+    (computed : upgradeNext config checks pre = .ok post) (izar : post.val.fork = .izar) :
+    ∃ (state : BeaconState preset .hegota) (merged : BeaconState preset .hegota),
+      pre = ⟨.hegota, state⟩ ∧ removeUnfinalizedPqRegistrations state = merged ∧
       computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
         .ok post.val.state.validators.data := by
-  obtain ⟨state, upgraded, rfl, reached, ok⟩ := upgradeNext_pq_cases computed pq
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨state, upgraded, rfl, reached, ok⟩ := upgradeNext_toIzar computed izar
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged ok
   refine ⟨state, merged, rfl, merge, ?_⟩
   rw [reached]
-  exact upgradeToPq_validators ok merge
+  exact upgradeToIzar_validators ok merge
 
 /-- One step of a chain never shrinks the registry, nor moves the current epoch back.
 
@@ -1658,17 +1699,17 @@ At PQ the upgrade assigns new epochs. -/
 private theorem chainStep_kept {forked after : ForkedBeaconState preset}
     (step : ChainStep config checks forked after) :
     forked.state.validators.data.size ≤ after.state.validators.data.size ∧
-      (after.fork < .pq →
+      (after.fork < .izar →
         ActiveKept (activityFixedEpoch forked.state) forked.state after.state) ∧
       getCurrentEpoch forked.state ≤ getCurrentEpoch after.state := by
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
-    -- The upgrades keep the slot and the registry, and activity while they end before PQ.
+    -- The upgrades keep the slot and the registry, and activity while they end before Izar.
     obtain ⟨grows, active, slot⟩ := processUpgrades_induction
       (property := fun upgraded =>
         advanced.validators.data.size ≤ upgraded.state.validators.data.size ∧
-          (upgraded.fork < .pq →
+          (upgraded.fork < .izar →
             ActiveKept (activityFixedEpoch advanced) advanced upgraded.state) ∧
           upgraded.state.slot = advanced.slot)
       (fun {pre post} ⟨grows, active, slot⟩ stepOk => by
@@ -1701,11 +1742,11 @@ private theorem chainStep_kept {forked after : ForkedBeaconState preset}
 
 /-- A run of steps of a chain never shrinks the registry.
 
-It keeps activity when it ends before PQ. -/
+It keeps activity when it ends before Izar. -/
 private theorem chainSteps_kept {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last) :
     first.state.validators.data.size ≤ last.state.validators.data.size ∧
-      (last.fork < .pq → ActiveKept (activityFixedEpoch first.state) first.state last.state) := by
+      (last.fork < .izar → ActiveKept (activityFixedEpoch first.state) first.state last.state) := by
   induction steps using Relation.ReflTransGen.head_induction_on with
   | refl => exact ⟨Nat.le_refl _, fun _ => ActiveKept.refl _ _⟩
   | head step rest more =>
@@ -1714,64 +1755,66 @@ private theorem chainSteps_kept {first last : ForkedBeaconState preset}
     --
     -- So the bound never decreases either.
     --
-    -- The fork never decreases either, so each step of a run that ends before PQ does too.
+    -- The fork never decreases either, so each step of a run that ends before Izar does too.
     exact ⟨Nat.le_trans grows more.1, fun beforePq =>
       (active (Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest) beforePq)).trans
         ((more.2 beforePq).mono (activityFixedEpoch_mono later))⟩
 
 /-- Take an epoch up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
 
-One step of a chain that ends before PQ keeps activity in that epoch.
+One step of a chain that ends before Izar keeps activity in that epoch.
 
 At PQ the upgrade assigns new epochs, as `upgradeNext_validators_of_pq` states. -/
 theorem ChainStep.activeKept_of_beforePq {forked after : ForkedBeaconState preset}
-    (step : ChainStep config checks forked after) (beforePq : after.fork < .pq) :
+    (step : ChainStep config checks forked after) (beforePq : after.fork < .izar) :
     ActiveKept (activityFixedEpoch forked.state) forked.state after.state :=
   (chainStep_kept step).2.1 beforePq
 
-/-- A run of steps of a chain that ends before PQ keeps activity up to the fixed epoch of its start.
+/-- A run of chain steps that ends before Izar keeps activity up to the fixed epoch of its start.
 
 That is the current epoch of its start plus `MAX_SEED_LOOKAHEAD`. -/
 theorem activeKept_of_chainSteps_of_beforePq {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
-    (beforePq : last.fork < .pq) :
+    (beforePq : last.fork < .izar) :
     ActiveKept (activityFixedEpoch first.state) first.state last.state :=
   (chainSteps_kept steps).2 beforePq
 
-/-- From PQ no upgrade is due, so the upgrades of a slot keep the state. -/
+/-- From Izar no upgrade is due, so the upgrades of a slot keep the state. -/
 theorem processUpgrades_eq_of_pq {forked after : ForkedBeaconState preset}
     (pq : .pq ≤ forked.fork) (computed : processUpgrades config checks forked = .ok after) :
     after = forked := by
   refine processUpgrades_induction (property := fun upgraded => upgraded = forked)
     (fun {pre post} same stepOk => ?_) rfl computed
   subst same
-  -- An upgrade past PQ starts at Heze, which is before PQ.
-  obtain ⟨_, _, start, -, -⟩ :=
-    upgradeNext_pq_cases stepOk (Nat.le_trans pq (Nat.le_of_lt post.2))
-  rw [start] at pq
-  exact absurd pq (by dsimp only; decide)
+  -- No upgrade starts at PQ.
+  exact absurd (fork_lt_pq_of_upgradeNext stepOk) (Nat.not_lt_of_le pq)
 
-/-- From PQ, one step of a chain keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
+/-- From Izar, one step of a chain keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
 
-No upgrade is due, a slot keeps activity, and so does a block. -/
+The only upgrade due, to PQ, carries the registry; a slot keeps activity, and so does a block. -/
 theorem ChainStep.activeKept_of_pq {forked after : ForkedBeaconState preset}
-    (step : ChainStep config checks forked after) (pq : .pq ≤ forked.fork) :
+    (step : ChainStep config checks forked after) (pq : .izar ≤ forked.fork) :
     ActiveKept (activityFixedEpoch forked.state) forked.state after.state := by
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
-    obtain rfl := processUpgrades_eq_of_pq (forked := ⟨forked.fork, advanced⟩) pq upgraded
-    exact activeKept_advanceSlot advancedOk
+    have kept := processUpgrades_induction (forked := ⟨forked.fork, advanced⟩)
+      (property := fun upgraded => .izar ≤ upgraded.fork ∧
+        upgraded.state.validators.data = advanced.validators.data)
+      (fun {pre post} ⟨late, same⟩ stepOk =>
+        ⟨Nat.le_trans late (Nat.le_of_lt post.2),
+          (upgradeNext_validators_of_izar_le stepOk late).trans same⟩) ⟨pq, rfl⟩ upgraded
+    exact (activeKept_advanceSlot advancedOk).trans (ActiveKept.of_validators kept.2 _)
   | block engine signed validateResult computed =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
     exact (stepKeeps_processBlock blockRun.processedOk).2.2
 
-/-- From PQ, a run of steps of a chain keeps activity up to the fixed epoch of its start.
+/-- From Izar, a run of steps of a chain keeps activity up to the fixed epoch of its start.
 
-The upgrade to PQ moves activations and exits to its epoch, so a run that crosses it need not. -/
+The upgrade to Izar moves activations and exits to its epoch, so a run that crosses it need not. -/
 theorem activeKept_of_chainSteps_of_pq {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
-    (pq : .pq ≤ first.fork) :
+    (pq : .izar ≤ first.fork) :
     ActiveKept (activityFixedEpoch first.state) first.state last.state := by
   induction steps using Relation.ReflTransGen.head_induction_on with
   | refl => exact ActiveKept.refl _ _
@@ -1824,7 +1867,7 @@ private def ExitsOr (state after : BeaconState preset fork) : Prop :=
     after.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
       w.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.activationEpoch ≤ getCurrentEpoch state ∨
-          (Fork.pq ≤ fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH)
+          (Fork.izar ≤ fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH)
 
 /-- From Electra, an epoch assigns an exit only to a validator activated by its start. -/
 private theorem exitsOr_processEpochAltair {altair : .altair ≤ fork} (electra : .pectra ≤ fork)
@@ -1849,13 +1892,13 @@ private theorem exitsOr_advanceSlot (electra : .pectra ≤ fork)
     have starts : ExitsStart state run.cached := first.2 electra
     exact fun i v w read later unset assigned => .inl (starts i v w read later unset assigned)
 
-/-- From Electra, an upgrade that ends before PQ keeps the validators as the same sequence.
+/-- From Electra, an upgrade that ends before Izar keeps the validators as the same sequence.
 
-The upgrade to PQ assigns them as `upgradeToPq_validators` states. -/
+The upgrade to Izar assigns them as `upgradeToIzar_validators` states. -/
 theorem upgradeNext_validators_of_electra {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (electra : .pectra ≤ pre.fork) (computed : upgradeNext config checks pre = .ok post)
-    (beforePq : post.val.fork < .pq) :
+    (beforePq : post.val.fork < .izar) :
     post.val.state.validators.data = pre.state.validators.data := by
   obtain ⟨fork, state⟩ := pre
   change .pectra ≤ fork at electra
@@ -1874,7 +1917,7 @@ theorem upgradeNext_validators_of_electra {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact (upgradeHezeFields_lists _).1
-  case hegota =>
+  case hegota | izar =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, -, rfl⟩ := computed
     exact absurd beforePq (by dsimp only; decide)
@@ -1942,7 +1985,7 @@ private theorem blockExits_processWithdrawalRequest {electra : .pectra ≤ fork}
   · exact BlockExits.of_blockKeeps electra (blockKeeps_requestPartialWithdrawal withdrawn)
       (marksKept_requestPartialWithdrawal withdrawn)
 
-private theorem blockExits_processVoluntaryExitRequest {pq : .pq ≤ fork}
+private theorem blockExits_processVoluntaryExitRequest {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     BlockExits state after := by
@@ -1996,6 +2039,49 @@ private theorem blockExits_processBlock (electra : .pectra ≤ fork) {block : Be
   exact head.trans <| (BlockExits.of_blockKeeps electra (blockKeeps_processOperations operatedOk)
     (marksKept_processOperations operatedOk)).trans tail
 
+/-- **From Electra, an exit that starts now leaves no earlier than the first exit epoch.**
+
+That epoch is the current epoch plus one plus the seed lookahead.
+
+The exit queue spends churn from there, and removing a PQ registration first changes no epoch. -/
+theorem initiateValidatorExit_exitEpoch_first {state after : BeaconState preset fork}
+    (electra : .pectra ≤ fork) {index : ValidatorIndex} {validator : Validator}
+    (found : getValidator state index = .ok validator)
+    (notExiting : validator.exitEpoch = FAR_FUTURE_EPOCH)
+    (computed : initiateValidatorExit config state index = .ok after) :
+    ∃ exited, getValidator after index = .ok exited ∧
+      (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+        exited.exitEpoch.toNat := by
+  obtain ⟨read, readOk, ⟨started, _⟩ | ⟨_, queued, exitEpoch, withdrawableEpoch, queue, -,
+    set⟩⟩ := initiateValidatorExit_ok computed
+  · rw [found] at readOk
+    cases readOk
+    exact absurd notExiting started
+  · rw [found] at readOk
+    cases readOk
+    refine ⟨{ validator with exitEpoch, withdrawableEpoch }, getValidator_setValidator_self set, ?_⟩
+    -- The queue reads the state without the registration, whose epoch is the same.
+    unfold exitQueue at queue
+    simp only [electra, ↓reduceDIte] at queue
+    exact (computeExitEpochAndUpdateChurn_first queue).1
+
+/-- **From Electra, a queued consolidation's source leaves no earlier than the first exit epoch.**
+
+The consolidation churn spends from the current epoch plus one plus the seed lookahead. -/
+theorem queueConsolidation_exitEpoch_first {state after : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
+    (computed :
+      queueConsolidation config state electra sourceIndex source targetIndex = .ok after) :
+    ∃ exited, after.validators.data[sourceIndex.toNat]? = some exited ∧
+      (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+        exited.exitEpoch.toNat := by
+  obtain ⟨run, rfl⟩ := queueConsolidation_steps computed
+  have firstLe := (computeConsolidationEpochAndUpdateChurn_first run.churned).1
+  obtain ⟨inside, written⟩ := setValidator_ok run.writtenOk
+  refine ⟨{ source with exitEpoch := run.churn.epoch, withdrawableEpoch := run.withdrawal }, ?_,
+    firstLe⟩
+  simp [written, BeaconState.putValidator]
+
 /-- A prefix of the upgrades due at a slot, including the empty prefix. -/
 def DueUpgradePrefix (config : Config) (checks : SignatureChecks) :
     ForkedBeaconState preset → ForkedBeaconState preset → Prop :=
@@ -2022,61 +2108,80 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
     (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     v.activationEpoch ≤ getCurrentEpoch forked.state ∨
       (∃ (advanced : BeaconState preset forked.fork) (heze : BeaconState preset .hegota)
-          (upgraded : BeaconState preset .pq),
+          (upgraded : BeaconState preset .izar),
         advanceSlot config checks forked.state = .ok advanced ∧
           DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ ⟨.hegota, heze⟩ ∧
           upgradeDue config ⟨.hegota, heze⟩ = true ∧
-          forked.fork < .pq ∧ after = ⟨.pq, upgraded⟩ ∧ upgradeToPq config heze = .ok upgraded ∧
+          forked.fork < .izar ∧ .izar ≤ after.fork ∧
+          upgradeToIzar config heze = .ok upgraded ∧
           w.exitEpoch = getCurrentEpoch heze) ∨
-      (.pq ≤ forked.fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH) := by
+      (.izar ≤ forked.fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH) := by
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
     have starts := exitsOr_advanceSlot electra advancedOk
-    -- Before PQ the upgrades keep the registry; the upgrade to PQ is the last one.
+    -- Before Izar the upgrades keep the registry, and so does the upgrade from Izar to PQ.
+    --
+    -- The upgrade to Izar assigns the registry once.
     have reached := processUpgrades_induction_due
       (property := fun upgraded =>
         (forked.fork ≤ upgraded.fork ∧ .pectra ≤ upgraded.fork ∧
           upgraded.state.validators.data = advanced.validators.data ∧
           DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ upgraded) ∨
-        ∃ (heze : BeaconState preset .hegota) (post : BeaconState preset .pq),
-          forked.fork ≤ .hegota ∧ upgraded = ⟨.pq, post⟩ ∧ upgradeToPq config heze = .ok post ∧
+        ∃ (heze : BeaconState preset .hegota) (post : BeaconState preset .izar),
+          forked.fork ≤ .hegota ∧ .izar ≤ upgraded.fork ∧
+            upgradeToIzar config heze = .ok post ∧
+            upgraded.state.validators.data = post.validators.data ∧
             heze.validators.data = advanced.validators.data ∧
             DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ ⟨.hegota, heze⟩ ∧
             upgradeDue config ⟨.hegota, heze⟩ = true)
       (fun {pre post} due holds stepOk => by
-        rcases holds with ⟨grows, kept, validators, path⟩ | ⟨_, _, _, rfl, -, -⟩
-        · by_cases beforePq : post.val.fork < .pq
+        rcases holds with ⟨grows, kept, validators, path⟩ |
+          ⟨heze, done, early, izar, ok, same, validators, path, hezeDue⟩
+        · by_cases beforeIzar : post.val.fork < .izar
           · exact .inl ⟨Nat.le_trans grows (Nat.le_of_lt post.2),
               Nat.le_trans kept (Nat.le_of_lt post.2),
-              (upgradeNext_validators_of_electra kept stepOk beforePq).trans validators,
+              (upgradeNext_validators_of_electra kept stepOk beforeIzar).trans validators,
               Relation.ReflTransGen.tail path ⟨due, post.property, stepOk⟩⟩
-          · obtain ⟨heze, done, rfl, reachedEq, ok⟩ :=
-              upgradeNext_pq_cases stepOk (Nat.le_of_not_lt beforePq)
-            exact .inr ⟨heze, done, grows, reachedEq, ok, validators, path, due⟩
-        · simp only [upgradeNext] at stepOk
-          cases stepOk)
+          · by_cases started : .izar ≤ pre.fork
+            · -- From Izar the upgrade to PQ carries the registry.
+              exact .inl ⟨Nat.le_trans grows (Nat.le_of_lt post.2),
+                Nat.le_trans kept (Nat.le_of_lt post.2),
+                (upgradeNext_validators_of_izar_le stepOk started).trans validators,
+                Relation.ReflTransGen.tail path ⟨due, post.property, stepOk⟩⟩
+            · have izar : post.val.fork = .izar := upgradeNext_eq_izar_of_crossing stepOk
+                (Nat.lt_of_not_le started) (Nat.le_of_not_lt beforeIzar)
+              obtain ⟨heze, done, rfl, reachedEq, ok⟩ := upgradeNext_toIzar stepOk izar
+              exact .inr ⟨heze, done, grows, by rw [izar]; exact Nat.le_refl _, ok,
+                by rw [reachedEq], validators, path, due⟩
+        · exact .inr ⟨heze, done, early, Nat.le_trans izar (Nat.le_of_lt post.2), ok,
+            (upgradeNext_validators_of_izar_le stepOk izar).trans same, validators, path,
+            hezeDue⟩)
       (forked := (⟨_, advanced⟩ : ForkedBeaconState preset))
       (.inl ⟨Nat.le_refl _, electra, rfl, Relation.ReflTransGen.refl⟩) upgraded
-    rcases reached with ⟨-, -, validators, -⟩ | ⟨heze, post, early, rfl, ok, validators, path, due⟩
+    rcases reached with ⟨-, -, validators, -⟩ |
+      ⟨heze, post, early, izar, ok, same, validators, path, due⟩
     · -- The registry is that of the advanced state, whose exits start from activity.
       rw [validators] at later
       exact (starts i v w before later unset set).elim .inl
         fun unactivated => .inr (.inr unactivated)
-    -- The upgrade to PQ keeps the registry's size, so the index was in the Heze registry.
+    rw [same] at later
+    -- The upgrade to Izar keeps the registry's size, so the index was in the Heze registry.
     have inside : i < heze.validators.data.size := by
-      rw [← upgradeToPq_validators_size ok]
+      have size : post.validators.data.size = heze.validators.data.size :=
+        upgradeToIzar_validators_size ok
+      rw [← size]
       exact (Array.getElem?_eq_some_iff.mp later).1
     have read : advanced.validators.data[i]? = some heze.validators.data[i] := by
       rw [← validators]
       exact Array.getElem?_eq_getElem inside
     by_cases still : heze.validators.data[i].exitEpoch = FAR_FUTURE_EPOCH
     · -- With no exit before it, the upgrade exits the validator at the upgrade epoch.
-      rcases upgradeToPq_exit_of_far ok (Array.getElem?_eq_getElem inside) later still with
+      rcases upgradeToIzar_exit_of_far ok (Array.getElem?_eq_getElem inside) later still with
         far | lowered
       · exact absurd far set
       exact .inr (.inl ⟨advanced, heze, post, advancedOk, path, due,
-        Nat.lt_of_le_of_lt early (by decide), rfl, ok, lowered⟩)
+        Nat.lt_of_le_of_lt early (by decide), izar, ok, lowered⟩)
     · exact (starts i v _ before read unset still).elim .inl fun unactivated =>
         absurd unactivated.1 (Nat.not_le_of_lt (Nat.lt_of_le_of_lt early (by decide)))
   | block engine signed validateResult computed =>
@@ -2086,16 +2191,15 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
     · exact .inl le
     · exact .inr (.inr ⟨pq, far⟩)
 
-
 /-- From Electra, a chain step assigns an exit only in one of two ways.
 
 It assigns it to a validator activated by its start epoch.
 
-Or the step reaches PQ, and one of two cases holds.
+Or the step reaches Izar, and one of two cases holds.
 
 In the first, the validator after the step is a `PqUnqueuedExit`.
 
-The upgrade to PQ gives one when it lowers an exit to the PQ fork epoch.
+The upgrade to Izar gives one when it lowers an exit to the Izar fork epoch.
 
 In the second, the validator had no assigned activation before the step. -/
 theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState preset}
@@ -2104,18 +2208,121 @@ theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState pres
     (later : after.state.validators.data[i]? = some w) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
     (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     v.activationEpoch ≤ getCurrentEpoch forked.state ∨
-      (.pq ≤ after.fork ∧
+      (.izar ≤ after.fork ∧
         (PqUnqueuedExit config w ∨ v.activationEpoch = FAR_FUTURE_EPOCH)) := by
   rcases step.exit_assigned_activated_cases electra before later unset set with activated |
-    ⟨_, heze, _, -, -, due, -, rfl, -, lowered⟩ | ⟨pq, unactivated⟩
+    ⟨_, heze, _, -, -, due, -, reached, -, lowered⟩ | ⟨pq, unactivated⟩
   · exact .inl activated
-  · -- The upgrade to PQ is due at the first slot of the PQ fork epoch.
-    have epoch : getCurrentEpoch heze = config.PQ_FORK_EPOCH := by
-      simp only [upgradeDue, Config.nextFork, Option.any_some,
-        Bool.and_eq_true, beq_iff_eq] at due
-      exact due.2
-    exact .inr ⟨Nat.le_refl _, .inl (.inr (.inl (lowered.trans epoch)))⟩
+  · -- The upgrade to Izar is due at the first slot of the Izar fork epoch.
+    have epoch : getCurrentEpoch heze = config.IZAR_FORK_EPOCH := upgradeDue_izar_epoch due
+    exact .inr ⟨reached, .inl (.inr (.inl (lowered.trans epoch)))⟩
   · exact .inr ⟨Nat.le_trans pq step.fork_le, .inr unactivated⟩
+
+/-- **From PQ, an exit that a step of a chain sets lands after the step's fixed epoch.**
+
+It is at least the step's current epoch plus one plus `MAX_SEED_LOOKAHEAD`.
+
+Otherwise the validator had no activation before the step. -/
+theorem ChainStep.exitEpoch_late_of_pq {forked after : ForkedBeaconState preset}
+    (step : ChainStep config checks forked after) (pq : .pq ≤ forked.fork)
+    {i : Nat} {v w : Validator} (before : forked.state.validators.data[i]? = some v)
+    (later : after.state.validators.data[i]? = some w) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
+    (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    (getCurrentEpoch forked.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+        w.exitEpoch.toNat ∨
+      v.activationEpoch = FAR_FUTURE_EPOCH := by
+  have electra : .pectra ≤ forked.fork := Nat.le_trans (by decide) pq
+  by_cases far : v.activationEpoch = FAR_FUTURE_EPOCH
+  · exact .inr far
+  left
+  have activated : v.activationEpoch ≤ getCurrentEpoch forked.state := by
+    rcases step.exit_assigned_activated_cases electra before later unset set with
+      le | ⟨-, -, -, -, -, -, beforePq, -⟩ | ⟨-, unactivated⟩
+    · exact le
+    · -- The upgrade to Izar starts before Izar, so it is not a step from PQ.
+      exact absurd pq (Nat.not_le_of_lt (Nat.lt_of_lt_of_le beforePq (by decide)))
+    · exact absurd unactivated far
+  have kept := step.activeKept_of_pq (Nat.le_trans (by decide) pq)
+  have fixedNat := activityFixedEpoch_toNat forked.state
+  have actNat : v.activationEpoch.toNat ≤ (getCurrentEpoch forked.state).toNat :=
+    UInt64.le_iff_toNat_le.mp activated
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have actLt : v.activationEpoch.toNat < 2 ^ 64 - 1 := by
+    have := v.activationEpoch.toNat_lt
+    have ne : v.activationEpoch.toNat ≠ FAR_FUTURE_EPOCH.toNat := fun eq =>
+      far (UInt64.toNat_inj.mp eq)
+    omega
+  have exitLt : w.exitEpoch.toNat < 2 ^ 64 - 1 := by
+    have := w.exitEpoch.toNat_lt
+    have ne : w.exitEpoch.toNat ≠ FAR_FUTURE_EPOCH.toNat := fun eq =>
+      set (UInt64.toNat_inj.mp eq)
+    omega
+  -- Were the exit at most the fixed epoch, the validator would be active there before the step.
+  --
+  -- It is not after the step, at the later of its activation and its exit.
+  refine Nat.le_of_not_lt fun early => ?_
+  let epoch : Epoch := UInt64.ofNat (max v.activationEpoch.toNat w.exitEpoch.toNat)
+  have epochNat : epoch.toNat = max v.activationEpoch.toNat w.exitEpoch.toNat := by
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  have bounded : epoch ≤ activityFixedEpoch forked.state := by
+    rw [UInt64.le_iff_toNat_le, epochNat, fixedNat]
+    omega
+  have same := kept epoch bounded i
+  have wasActive : isActiveAt forked.state epoch i = true := by
+    refine isActiveAt_eq_true_iff.mpr ⟨v, before, ?_⟩
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, unset,
+      UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, epochNat, farNat]
+    omega
+  rw [← same] at wasActive
+  obtain ⟨u, found, active⟩ := isActiveAt_eq_true_iff.mp wasActive
+  obtain rfl := Option.some.inj (found.symm.trans later)
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
+    UInt64.lt_iff_toNat_lt, epochNat] at active
+  omega
+
+/-- **From PQ, a validator that a step of a chain appends with an exit is late or never active.**
+
+Its exit is at least the step's current epoch plus one plus `MAX_SEED_LOOKAHEAD`.
+
+Otherwise its exit is at or before its activation, so it is active in no epoch.
+
+A legacy deposit appends one that exits at once, with no activation. -/
+theorem ChainStep.exitEpoch_late_of_pq_appended {forked after : ForkedBeaconState preset}
+    (step : ChainStep config checks forked after) (pq : .pq ≤ forked.fork)
+    {i : Nat} {w : Validator} (appended : forked.state.validators.data.size ≤ i)
+    (later : after.state.validators.data[i]? = some w) (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    (getCurrentEpoch forked.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+        w.exitEpoch.toNat ∨
+      w.exitEpoch ≤ w.activationEpoch := by
+  by_cases entry : w.exitEpoch ≤ w.activationEpoch
+  · exact .inr entry
+  left
+  have fixedNat := activityFixedEpoch_toNat forked.state
+  have exitLt : w.exitEpoch.toNat < 2 ^ 64 - 1 := by
+    have := w.exitEpoch.toNat_lt
+    have ne : w.exitEpoch.toNat ≠ FAR_FUTURE_EPOCH.toNat := fun eq =>
+      set (UInt64.toNat_inj.mp eq)
+    change _ ≠ 18446744073709551615 at ne
+    omega
+  have actLt : w.activationEpoch.toNat < w.exitEpoch.toNat := by
+    exact Nat.lt_of_not_le fun le => entry (UInt64.le_iff_toNat_le.mpr le)
+  -- An exit by the fixed epoch would make the new index active at its activation.
+  --
+  -- The step keeps that epoch inactive there, as the index was beyond the registry.
+  refine Nat.le_of_not_lt fun early => ?_
+  have bounded : w.activationEpoch ≤ activityFixedEpoch forked.state := by
+    rw [UInt64.le_iff_toNat_le, fixedNat]
+    omega
+  have same := step.activeKept_of_pq (Nat.le_trans (by decide) pq) w.activationEpoch bounded i
+  have nowActive : isActiveAt after.state w.activationEpoch i = true := by
+    refine isActiveAt_eq_true_iff.mpr ⟨w, later, ?_⟩
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_refl,
+      UInt64.lt_iff_toNat_lt, true_and]
+    exact actLt
+  rw [same] at nowActive
+  obtain ⟨u, found, -⟩ := isActiveAt_eq_true_iff.mp nowActive
+  have := (Array.getElem?_eq_some_iff.mp found).1
+  omega
 
 /-! ## Activity through block operations -/
 
@@ -2200,10 +2407,10 @@ theorem activeStep_processConsolidationRequest {electra : .pectra ≤ fork}
     ActiveStep state after :=
   (blockKeeps_processConsolidationRequest computed).1.2
 
-/-- From PQ, a voluntary exit request keeps the slot and activity.
+/-- From Izar, a voluntary exit request keeps the slot and activity.
 
 It keeps the state or starts an ordinary exit. -/
-theorem activeStep_processVoluntaryExitRequest {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+theorem activeStep_processVoluntaryExitRequest {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     ActiveStep state after := by
   rcases voluntaryExitRequest_cases_atFork computed with rfl | ⟨_, _, _, _, exited⟩

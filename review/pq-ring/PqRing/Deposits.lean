@@ -215,7 +215,7 @@ theorem applyPendingDeposit_newKey {checks : SignatureChecks} {b b' : BeaconStat
     simp only [new, show Fork.hegota ≤ Fork.pq from by decide, bls, and_self, ↓reduceIte, pure,
       Except.pure, Except.ok.injEq] at h
     exact .inl h.symm
-  obtain ⟨added, addedOk, arm⟩ := applyPendingDeposit_new_pq (Nat.le_refl _) new bls h
+  obtain ⟨added, addedOk, arm⟩ := applyPendingDeposit_new_pq (by decide : Fork.izar ≤ .pq) new bls h
   -- The validator added is the deposit's, with the keys it names.
   have pushed : added.validators.data = b.validators.data.push (depositValidatorPq preset d) :=
     addValidatorToRegistry_validators_eq_push addedOk
@@ -641,7 +641,7 @@ theorem processDepositRequest_drops_unbound {b b' : BeaconState preset .pq}
     (mismatch : preregistrationMatches entry request = false)
     (h : processDepositRequest b (by decide) request = .ok b') : b' = b := by
   unfold processDepositRequest at h
-  simp only [show Fork.pq ≤ Fork.pq from Nat.le_refl _, ↓reduceDIte, bound, mismatch] at h
+  simp only [show Fork.izar ≤ Fork.pq from by decide, ↓reduceDIte, bound, mismatch] at h
   simpa [pure, Except.pure, bind, Except.bind] using h.symm
 
 /-! ## Control: Q needs a finalized epoch below `FAR_FUTURE_EPOCH` -/

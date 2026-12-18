@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
+public import EthLib.Consensus.Proofs.StakeFall.Floor
 -- Reuse the queue frames of operations that cannot append a partial withdrawal.
 import all EthLib.Consensus.Proofs.Transition.EffectiveFall
 import EthLib.Consensus.Proofs.Transition.Block
@@ -355,6 +356,89 @@ private theorem block {fork : Fork} {s t : BeaconState preset fork}
   rw [payment]
   omega
 
+/-- From PQ, a block's replay records exactly what the queue pays at its withdrawals pass.
+
+That pass runs on the state after the parent payload and the header, which `withdrawalState` gives.
+
+Every other pass of the block records a source that pays nothing from the queue. -/
+private theorem gloasBlock_partialPaid {fork : Fork} (pq : .pq ≤ fork)
+    {gloas : .glamsterdam ≤ fork} {engine : ExecutionEngine preset fork}
+    {s headed : BeaconState preset fork} {block : BeaconBlock preset fork}
+    {post : DirectSafety.BalanceReplay preset fork}
+    (replayed : DirectSafety.gloasBlockBalanceReplay (config := config) (checks := checks) gloas
+      engine s block = .ok post)
+    (stateOk : withdrawalState (config := config) (checks := checks) s block = .ok headed)
+    (i : ℕ) :
+    (post.2.map (StakeFall.partialPaid i)).sum = queuePaidOf headed (UInt64.ofNat i) := by
+  simp only [withdrawalState, gloas, ↓reduceDIte, bind_ok_iff] at stateOk
+  obtain ⟨parented, parentedOk, headerOk⟩ := stateOk
+  simp only [DirectSafety.gloasBlockBalanceReplay, bind_ok_iff] at replayed
+  obtain ⟨paid, paidOk, headedR, headedOk, executed, executedOk, revealed, revealedOk, voted,
+    votedOk, proposed, proposedOk, slashed, slashedOk, attested, attestedOk, rest⟩ := replayed
+  let S : DirectSafety.BalanceReplay preset fork → ℕ := fun r =>
+    (r.2.map (StakeFall.partialPaid i)).sum
+  -- The parent payload records only excess events, which the queue does not pay.
+  obtain ⟨parentEvents, parentReplay⟩ :=
+    DirectSafety.parentBalanceReplay_result (config := config) (checks := checks) parentedOk []
+  have parentFree : (parentEvents.map (StakeFall.partialPaid i)).sum = 0 := by
+    refine List.sum_eq_zero fun n mem => ?_
+    obtain ⟨e, member, rfl⟩ := List.mem_map.mp mem
+    rcases DirectSafety.parentBalanceReplay_sources parentReplay e member with old | excess
+    · simp at old
+    · simp [StakeFall.partialPaid, excess]
+  have paidEq := Except.ok.inj (parentReplay.symm.trans paidOk)
+  subst paidEq
+  -- The header carries the events, and the withdrawals pass records one event at its input.
+  simp only [DirectSafety.carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
+    at headedOk
+  obtain ⟨headed', headed'Ok, rfl⟩ := headedOk
+  have headedEq := Except.ok.inj (headed'Ok.symm.trans headerOk)
+  subst headedEq
+  simp only [DirectSafety.recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
+    at executedOk
+  obtain ⟨_, -, _, -, executedEq⟩ := executedOk
+  have executedSum : S executed = queuePaidOf headed' (UInt64.ofNat i) := by
+    simp [S, ← executedEq, List.map_append, parentFree, StakeFall.partialPaid]
+  -- Every later pass keeps the sum.
+  have carry : ∀ {action : BeaconState preset fork →
+      Except TransitionError (BeaconState preset fork)}
+      {a b : DirectSafety.BalanceReplay preset fork},
+      DirectSafety.carryBalance action a = .ok b → S b = S a := by
+    intro action a b ok
+    simp only [DirectSafety.carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, _, rfl⟩ := ok
+    rfl
+  have record : ∀ {source : DirectSafety.BalanceSource}
+      {limits : BeaconState preset fork → Except TransitionError (ℕ × ℕ)}
+      {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+      {a b : DirectSafety.BalanceReplay preset fork}, source ≠ .withdrawals →
+      DirectSafety.recordBalance source limits action a = .ok b → S b = S a := by
+    intro source limits action a b other ok
+    simp only [DirectSafety.recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, -, _, -, rfl⟩ := ok
+    simp [S, List.map_append, StakeFall.partialPaid, other]
+  have revealedSum := (carry revealedOk).trans executedSum
+  have votedSum : S voted = queuePaidOf headed' (UInt64.ofNat i) := by
+    split at votedOk
+    · exact (carry votedOk).trans revealedSum
+    · simp only [pure, Except.pure, Except.ok.injEq] at votedOk
+      exact votedOk ▸ revealedSum
+  have proposedSum : S proposed = queuePaidOf headed' (UInt64.ofNat i) :=
+    foldlM_ok_invariant (fun r => S r = queuePaidOf headed' (UInt64.ofNat i))
+      (fun _ _ _ prior ok => (record (by decide) ok).trans prior) votedSum proposedOk
+  have slashedSum : S slashed = queuePaidOf headed' (UInt64.ofNat i) :=
+    foldlM_ok_invariant (fun r => S r = queuePaidOf headed' (UInt64.ofNat i))
+      (fun _ _ _ prior ok => (record (by decide) ok).trans prior) proposedSum slashedOk
+  have attestedSum : S attested = queuePaidOf headed' (UInt64.ofNat i) :=
+    foldlM_ok_invariant (fun r => S r = queuePaidOf headed' (UInt64.ofNat i))
+      (fun _ _ _ prior ok => (record (by decide) ok).trans prior) slashedSum attestedOk
+  -- From PQ the block ends with its attestations.
+  split at rest
+  · rename_i before
+    exact absurd pq (Nat.not_le.mpr (Nat.lt_of_lt_of_le before (by decide)))
+  · simp only [pure, Except.pure, Except.ok.injEq] at rest
+    exact rest ▸ attestedSum
+
 end PinPartialQueue
 
 /-- From PQ, an entry due within the origin's withdrawal delay was queued at the origin. -/
@@ -443,5 +527,160 @@ theorem Run.pinPartialPaid_le_due_of_pq {x y : ForkedBeaconState preset}
     run.pinPartialPaid v ≤ PinPartialQueue.dueAmount cutoff v
       (x.state.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList :=
   Nat.le_of_add_right_le (run.pinPartialPaid_net_of_pq pq cutoff short endpoint v)
+
+/-- **From PQ, a run inside one epoch records at most `Run.pinPartialPaid` in queue payments.**
+
+A block records what the queue pays at its withdrawals pass, which is what the run counts.
+
+A slot inside the epoch records only fork-upgrade events, which the queue does not pay. -/
+theorem Run.partialPaid_le_pinPartialPaid_of_same_epoch {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (high : ℕ)
+    {events : List (DirectSafety.BalanceEvent preset)}
+    (replayed : run.balanceEvents high = .ok events) (i : ℕ) :
+    (events.map (StakeFall.partialPaid i)).sum ≤ run.pinPartialPaid (UInt64.ofNat i) := by
+  unfold Run.pinPartialPaid
+  induction run generalizing events with
+  | nil =>
+    simp only [Run.balanceEvents, pure, Except.pure, Except.ok.injEq] at replayed
+    simp [← replayed]
+  | @snoc middle last pre step ih =>
+    have midEpoch : getCurrentEpoch middle.state = getCurrentEpoch x.state :=
+      UInt64.le_antisymm (same ▸ step.chainStep.currentEpoch_le)
+        (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have middlePq := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    -- The step records at most what the run counts for it.
+    have stepBound : ∀ stepEvents, step.balanceEvents = .ok stepEvents →
+        (stepEvents.map (StakeFall.partialPaid i)).sum ≤ stepQueuePaid step (UInt64.ofNat i) := by
+      cases step with
+      | block engine signed due ok =>
+        rename_i f s t
+        intro stepEvents stepOk
+        have gloas : Fork.glamsterdam ≤ f := Nat.le_trans (by decide) middlePq
+        have replay := Step.balanceEvents_block_gloas gloas stepOk
+        obtain ⟨applied, -⟩ := applySignedBlock_steps ok
+        obtain ⟨_, _, started, -, -, -⟩ := processBlock_operationsInput applied.processedOk
+        obtain ⟨blockRun, -⟩ := started.exists_run
+        have stateOk : withdrawalState (config := config) (checks := checks) s signed.message =
+            .ok blockRun.headed := by
+          simp only [withdrawalState, gloas, ↓reduceDIte, blockRun.parentedOk gloas, bind,
+            Except.bind, blockRun.headedOk]
+        have electra : Fork.pectra ≤ f := Nat.le_trans (by decide) middlePq
+        rw [PinPartialQueue.gloasBlock_partialPaid middlePq replay stateOk i]
+        simp only [stepQueuePaid, blockQueuePaid, queuePaidOf, electra, ↓reduceDIte, stateOk,
+          Except.map, Except.toOption, Option.getD_some, Nat.le_refl]
+      | slot ok =>
+        intro stepEvents stepOk
+        obtain ⟨_, _, crossings, -, -, -, crossingOk, kept | boundary⟩ :=
+          Step.balanceEvents_slot_any_fork ok stepOk
+        · refine Nat.le_of_eq (List.sum_eq_zero fun n mem => ?_)
+          obtain ⟨e, member, rfl⟩ := List.mem_map.mp mem
+          have crossed := DirectSafety.upgradeBalanceReplay_crossing crossingOk e
+            (kept.2 ▸ member)
+          simp [StakeFall.partialPaid, crossed]
+        · -- The slot after the step is in the same epoch, so it does not start one.
+          exfalso
+          obtain ⟨_, _, _, _, -, -, -, -, -, -, -, -, -, next, sum, -, last', -⟩ := boundary
+          have atNat := congrArg UInt64.toNat last'
+          simp only [UInt64.toNat_mod, UInt64.toNat_zero, sum] at atNat
+          have eq := congrArg UInt64.toNat (same.trans midEpoch.symm)
+          simp only [getCurrentEpoch_toNat] at eq
+          have succ := (advanceSlotAcross_cases ok).1
+          have after := Nat.mod_add_div last.state.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+          have before := Nat.mod_add_div middle.state.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+          rw [eq, succ] at after
+          omega
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, rest⟩ := replayed
+    have priorBound := ih midEpoch priorOk
+    simp only [runQueuePaid]
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨stepEvents, stepOk, rfl⟩ := rest
+      simp only [List.map_append, List.sum_append]
+      exact Nat.add_le_add priorBound (stepBound stepEvents stepOk)
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      exact rest ▸ Nat.le_add_right_of_le priorBound
+
+/-- The queue payments of two runs in a row add up. -/
+theorem Run.pinPartialPaid_append {x m y : ForkedBeaconState preset}
+    (pre : Run config checks x m) (tail : Run config checks m y) (v : ValidatorIndex) :
+    (pre.append tail).pinPartialPaid v = pre.pinPartialPaid v + tail.pinPartialPaid v := by
+  unfold Run.pinPartialPaid
+  induction tail with
+  | nil => rfl
+  | snoc tail step ih =>
+    simp only [Run.append, runQueuePaid, ih, Nat.add_assoc]
+
+/-- Each queued partial withdrawal names a validator activated by the state's epoch.
+
+A withdrawal request is accepted only from an active validator, so its entry names one. -/
+def PartialsActivated {fork : Fork} (s : BeaconState preset fork) : Prop :=
+  ∀ electra : .pectra ≤ fork, ∀ entry ∈ (s.pendingPartialWithdrawals electra).data.toList,
+    ∃ v, s.validators.data[entry.validatorIndex.toNat]? = some v ∧
+      v.activationEpoch ≠ FAR_FUTURE_EPOCH ∧ v.activationEpoch ≤ getCurrentEpoch s
+
+/-- **A step whose queue only drops entries keeps `PartialsActivated`.**
+
+The registry keeps each assigned activation, or lowers it to a bound below it.
+
+The epoch does not go back. -/
+theorem PartialsActivated.of_subset {f h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} {bound : Epoch} (held : PartialsActivated s)
+    (queue : ∀ et : .pectra ≤ h, ∃ es : .pectra ≤ f,
+      ∀ entry ∈ (t.pendingPartialWithdrawals et).data.toList,
+        entry ∈ (s.pendingPartialWithdrawals es).data.toList)
+    (life : RegistryLifecycleTo bound s t) (epoch : getCurrentEpoch s ≤ getCurrentEpoch t) :
+    PartialsActivated t := by
+  intro et entry member
+  obtain ⟨es, sub⟩ := queue et
+  obtain ⟨v, found, assigned, early⟩ := held es entry (sub entry member)
+  obtain ⟨later, laterFound, step⟩ := life.validators _ v found
+  refine ⟨later, laterFound, ?_⟩
+  rcases step.activationEpoch assigned with same | ⟨below, lowered⟩
+  · rw [same]
+    exact ⟨assigned, UInt64.le_trans early epoch⟩
+  · rw [lowered]
+    have far := UInt64.lt_iff_toNat_lt.mp below
+    have top : v.activationEpoch.toNat ≤ FAR_FUTURE_EPOCH.toNat := by
+      have := v.activationEpoch.toNat_lt
+      have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      omega
+    refine ⟨fun eq => ?_, UInt64.le_trans (UInt64.le_of_lt below) (UInt64.le_trans early epoch)⟩
+    rw [eq] at far
+    omega
+
+/-- A validator allowed to request a withdrawal is activated by the state's epoch.
+
+It is active now, and its exit is the far future, so its activation is not. -/
+theorem canRequest_activated {fork : Fork} {s : BeaconState preset fork} {v : Validator}
+    (allowed : canRequest config s v = .ok true) :
+    v.activationEpoch ≠ FAR_FUTURE_EPOCH ∧ v.activationEpoch ≤ getCurrentEpoch s := by
+  unfold canRequest at allowed
+  simp only [bind, Except.bind, pure, Except.pure] at allowed
+  split at allowed
+  · cases allowed
+  · rename_i guard
+    simp only [Bool.or_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq, not_or, Bool.not_eq_false,
+      Decidable.not_not] at guard
+    obtain ⟨active, open_⟩ := guard
+    simp only [isActiveValidatorAtFork, isActiveValidator, Bool.and_eq_true,
+      decide_eq_true_eq] at active
+    have below := UInt64.lt_iff_toNat_lt.mp (open_ ▸ active.2)
+    refine ⟨fun far => ?_, active.1⟩
+    have := UInt64.le_iff_toNat_le.mp active.1
+    rw [far] at this
+    omega
+
+/-- An empty run pays nothing from the queue. -/
+theorem Run.pinPartialPaid_nil {x : ForkedBeaconState preset} (v : ValidatorIndex) :
+    (Run.nil : Run config checks x x).pinPartialPaid v = 0 := by
+  simp [Run.pinPartialPaid, runQueuePaid]
+
+/-- A slot step pays nothing from the queue: only blocks run the withdrawals. -/
+theorem Run.pinPartialPaid_slot {x y : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks x = .ok y) (v : ValidatorIndex) :
+    (Run.nil.snoc (Step.slot ok)).pinPartialPaid v = 0 := by
+  simp [Run.pinPartialPaid, runQueuePaid, stepQueuePaid]
 
 end EthLib.Consensus

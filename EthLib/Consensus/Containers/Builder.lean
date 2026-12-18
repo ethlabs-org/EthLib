@@ -28,9 +28,9 @@ open Base Cryptography.Bls Serialization.Ssz
 
 /-- A builder in the registry of builders; its layout depends on the fork. -/
 structure Builder where
-  /-- Before PQ: the BLS public key of the builder.
+  /-- Before Izar: the BLS public key of the builder.
 
-  From PQ: the 48 bytes that requests name the builder by, 8 zero bytes then its XMSS key. -/
+  From Izar: the 48 bytes that requests name the builder by, 8 zero bytes then its XMSS key. -/
   pubkey : BLSPubkey
   /-- The version of the builder. -/
   version : UInt8
@@ -42,13 +42,13 @@ structure Builder where
   depositEpoch : Epoch
   /-- The epoch from which the builder can withdraw its balance. -/
   withdrawableEpoch : Epoch
-  /-- From PQ: the XMSS public key of the builder. -/
+  /-- From Izar: the XMSS public key of the builder. -/
   xmssPubkey : XMSSPubkey
   deriving DecidableEq, Repr
 
 namespace Builder
 
-/-- Before PQ: the six fields of Gloas, with the BLS key; the XMSS key reads back as zero. -/
+/-- Before Izar: the six fields of Gloas, with the BLS key; the XMSS key reads back as zero. -/
 @[instance_reducible] def sszGloas : SszType Builder :=
   .container ["pubkey", "version", "execution_address", "balance", "deposit_epoch",
       "withdrawable_epoch"]
@@ -58,7 +58,7 @@ namespace Builder
       ⟨pubkey, version, executionAddress, balance, depositEpoch, withdrawableEpoch,
         Validator.zeroKey⟩)
 
-/-- From PQ: the same six fields, with the XMSS key in the place of the BLS key.
+/-- From Izar: the same six fields, with the XMSS key in the place of the BLS key.
 
 The 48-byte key field reads back as the request form of the XMSS key. -/
 @[instance_reducible] def sszPq : SszType Builder :=
@@ -70,18 +70,18 @@ The 48-byte key field reads back as the request form of the XMSS key. -/
       ⟨requestPubkey xmssPubkey, version, executionAddress, balance, depositEpoch,
         withdrawableEpoch, xmssPubkey⟩)
 
-/-- The layout of a builder in the registry: the PQ one from PQ, the Gloas one before. -/
+/-- The layout of a builder in the registry: the PQ one from Izar, the Gloas one before. -/
 @[instance_reducible] def sszAt (fork : Fork) : SszType Builder :=
-  if .pq ≤ fork then sszPq else sszGloas
+  if .izar ≤ fork then sszPq else sszGloas
 
 /-- Outside the registry a builder has the layout of Gloas. -/
 instance : SszType Builder := sszGloas
 
 /-- The fields that the layout at a fork omits are the ones its decoding gives back.
 
-From PQ the 48-byte key is the request form of the XMSS key; before PQ, that key is zero. -/
+From Izar the 48-byte key is the request form of the XMSS key; before Izar, that key is zero. -/
 def KeysAt (fork : Fork) (builder : Builder) : Prop :=
-  if .pq ≤ fork then builder.pubkey = requestPubkey builder.xmssPubkey
+  if .izar ≤ fork then builder.pubkey = requestPubkey builder.xmssPubkey
   else builder.xmssPubkey = Validator.zeroKey
 
 instance {fork : Fork} {builder : Builder} : Decidable (KeysAt fork builder) := by

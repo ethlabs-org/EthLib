@@ -192,7 +192,7 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (parameters : Parameters preset) (call : QuorumCall (shared.append tail))
     (formed : AttestingSetsWellFormed call.before.state)
-    (within : PqUncrossed x.fork y.fork) (keys : NoLegacyKeyCollision shared) (cutoff : Nat)
+    (within : IzarUncrossed x.fork y.fork) (keys : NoLegacyKeyCollision shared) (cutoff : Nat)
     (later : (getCurrentEpoch x.state).toNat < cutoff)
     (lower : cutoff ≤ call.target.epoch.toNat) :
     exitedBefore x cutoff ∩ recentKeys call.cached = ∅ := by
@@ -203,7 +203,7 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
   obtain ⟨pre, post, _⟩ := tail.contains_split (.slot call.advanced)
     (call_after_reference shared tail parameters cutoff starts call lower)
   -- The run up to the call does not cross into PQ, since the tail does not.
-  have preWithin := ((Run.nil.snoc (.slot call.advanced)).append post).pqUncrossed_prefix within
+  have preWithin := ((Run.nil.snoc (.slot call.advanced)).append post).izarUncrossed_prefix within
   obtain ⟨_, _, _, _, validators, _⟩ := call.toEpochCall.selected_prefix
   -- Caching the slot keeps the attesting sets and the registry, so they stay well formed.
   have kept : SetsKept call.before.state call.cached := by
@@ -306,13 +306,15 @@ theorem cachedAbsence_proved :
     | inl call =>
       obtain ⟨_, tail, _⟩ := call.toEpochCall.selected_prefix
       exact selected_call_absence shared left genesis parameters call
-        (.of_lt (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) earlyA) _) (.inl earlyA)
+        (.of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) earlyA)
+          (by decide)) _) (.inl earlyA)
         (.of_lt_pq shared (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) earlyA)) _
         later lower
     | inr call =>
       obtain ⟨_, tail, _⟩ := call.toEpochCall.selected_prefix
       exact selected_call_absence shared right genesis parameters call
-        (.of_lt (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) earlyB) _) (.inl earlyB)
+        (.of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) earlyB)
+          (by decide)) _) (.inl earlyB)
         (.of_lt_pq shared (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) earlyA)) _
         later lower
   exact ⟨selected one (Nat.min_le_left _ _), selected two (Nat.min_le_right _ _)⟩
@@ -321,13 +323,13 @@ theorem cachedAbsence_proved :
 
 The run from genesis then keeps the attesting sets well formed.
 
-PQ form: neither tail crosses into PQ, and the shared prefix derives no colliding legacy keys. -/
+Izar form: no tail crosses into Izar, and the shared prefix derives no colliding legacy keys. -/
 theorem cachedAbsence_of_lookahead
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (genesis : Genesis (config := config) (checks := checks) g) (parameters : Parameters preset)
-    (withinA : PqUncrossed x.fork a.fork) (withinB : PqUncrossed x.fork b.fork)
+    (withinA : IzarUncrossed x.fork a.fork) (withinB : IzarUncrossed x.fork b.fork)
     (keys : NoLegacyKeyCollision shared)
     (one two : EitherCall (shared.append left) (shared.append right))
     (later : (getCurrentEpoch x.state).toNat < min one.targetEpoch two.targetEpoch) :

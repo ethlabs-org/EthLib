@@ -207,7 +207,7 @@ private theorem IndexedPqExitSites.fold {fork : Fork} {α : Type} {electra : .pe
     (fun one two => one.trans two) each ok
 
 /-- From PQ, slashings and exits record calls, and each other operation keeps both queues. -/
-private theorem pqExitSitesLaws {fork : Fork} (pq : .pq ≤ fork) (electra : .pectra ≤ fork) :
+private theorem pqExitSitesLaws {fork : Fork} (pq : .izar ≤ fork) (electra : .pectra ≤ fork) :
     BlockPreRequestLaws (preset := preset) config checks (IndexedPqExitSites config electra) := by
   let sites := sitePrefixPreRequestLaws (preset := preset) (config := config)
     (checks := checks) (fork := fork)
@@ -274,7 +274,7 @@ private theorem IndexedPqExitSites.withdrawalRequest {fork : Fork} (electra : .p
     (sameSizes_processWithdrawalRequest ok).1.trans_le indexable⟩
 
 /-- A voluntary exit request of a parent payload keeps the state or initiates an exit. -/
-private theorem IndexedPqExitSites.exitRequest {fork : Fork} (pq : .pq ≤ fork)
+private theorem IndexedPqExitSites.exitRequest {fork : Fork} (pq : .izar ≤ fork)
     (electra : .pectra ≤ fork) {s t : BeaconState preset fork} {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config s pq request = .ok t) :
     IndexedPqExitSites config electra s t := by
@@ -328,7 +328,7 @@ private theorem consolidationRequests_calls {fork : Fork} (electra : .pectra ≤
 /-- From PQ, the parent payload records its exit and consolidation calls in queue order.
 
 Each call reads the churn of the state before the payload. -/
-private theorem parentPayload_calls_pq {fork : Fork} (pq : .pq ≤ fork)
+private theorem parentPayload_calls_pq {fork : Fork} (pq : .izar ≤ fork)
     (gloas : .glamsterdam ≤ fork) (electra : .pectra ≤ fork) {s parented : BeaconState preset fork}
     {body : BeaconBlockBody preset fork} (indexable : s.RegistryIndexable)
     (ok : processParentExecutionPayload config checks s gloas body = .ok parented) :
@@ -347,7 +347,7 @@ private theorem parentPayload_calls_pq {fork : Fork} (pq : .pq ≤ fork)
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ | ⟨-, early, -⟩ | ⟨-, -, applied⟩
   -- An empty parent runs no request.
   · exact ⟨[], [], .refl _, .of_data rfl, .nil _ _, .nil _ _, by simp, by simp⟩
-  -- The arm before PQ does not occur.
+  -- The arm before Izar does not occur.
   · exact absurd pq (Nat.not_le_of_lt early)
   obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
     builderPreregistered, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
@@ -446,7 +446,7 @@ private theorem parentPayload_calls_pq {fork : Fork} (pq : .pq ≤ fork)
 /-- From PQ, a block traces both departure queues with calls at the churn of its input.
 
 Every exit goes through the exit queue. -/
-private theorem block_seats_pq {fork : Fork} (pq : .pq ≤ fork)
+private theorem block_seats_pq {fork : Fork} (pq : .izar ≤ fork)
     {engine : ExecutionEngine preset fork} {s t : BeaconState preset fork}
     {block : BeaconBlock preset fork} (indexable : s.RegistryIndexable)
     (ok : processBlock config checks engine s block = .ok t) :
@@ -467,7 +467,7 @@ private theorem block_seats_pq {fork : Fork} (pq : .pq ≤ fork)
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨_, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
   -- From PQ no sync aggregate runs, so the block ends with its operations.
-  rw [dite_eq_right (fun during : .altair ≤ fork ∧ fork < .pq => Nat.not_le_of_lt during.2 pq)]
+  rw [dite_eq_right (fun during : .altair ≤ fork ∧ fork < .izar => Nat.not_le_of_lt during.2 pq)]
     at synced
   simp only [pure, Except.pure, Except.ok.injEq] at synced
   subst synced

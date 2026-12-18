@@ -157,8 +157,8 @@ private theorem LookaheadActive.upgradeNext {pre : ForkedBeaconState preset}
     (h : LookaheadActive pre.state) (ok : upgradeNext config checks pre = .ok post) :
     LookaheadActive post.val.state := by
   by_cases early : .fusaka ≤ pre.fork
-  · by_cases reached : post.val.fork = .pq
-    · -- The upgrade to PQ draws the lookahead from its own registry, which starts the invariant.
+  · by_cases reached : .izar ≤ post.val.fork
+    · -- The upgrades to Izar and PQ draw the lookahead from their registry, which starts it.
       intro late k inside e he
       obtain ⟨epoch, proposers, epochNat, computed, member⟩ :=
         initializeProposerLookahead_drawn (upgradeNext_proposerLookahead_redraw ok reached late)
@@ -171,12 +171,9 @@ private theorem LookaheadActive.upgradeNext {pre : ForkedBeaconState preset}
     have held := h early k inside e (by
       rw [he]
       simp only [getCurrentEpoch, (upgradeFrame_upgradeNext ok).slot])
-    rw [upgradeNext_proposerLookahead ok early reached]
+    have below : post.val.fork < .izar := Nat.lt_of_not_le reached
+    rw [upgradeNext_proposerLookahead ok early below]
     unfold isActiveAt at held ⊢
-    have below : post.val.fork < .pq := by
-      generalize post.val.fork = fork at reached
-      revert reached
-      cases fork <;> decide
     rw [upgradeNext_validators_of_electra (Nat.le_trans (by decide) early) ok below]
     exact held
   · -- Before Fulu, only the upgrade to Fulu reaches a fork with a lookahead.

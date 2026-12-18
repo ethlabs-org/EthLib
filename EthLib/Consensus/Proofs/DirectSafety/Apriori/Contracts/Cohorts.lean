@@ -553,7 +553,8 @@ private theorem firstUpdate_of_firstDown_regime
   have lower : effectiveAt ⟨m.fork, advanced⟩ i.toNat < effectiveAt m i.toNat := by
     simpa only [atBefore, atAfter] using decreases
   obtain ⟨nextValidator, found, _⟩ :=
-    ((Run.nil.snoc (.slot ok)).registryLifecycle nBeforePq).validators i.toNat u located
+    ((Run.nil.snoc (.slot ok)).registryLifecycle (Nat.lt_trans nEarly (by decide))).validators
+      i.toNat u located
   have unmarked : nextValidator.slashed = false := by
     cases flag : nextValidator.slashed with
     | false => rfl

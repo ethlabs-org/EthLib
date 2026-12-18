@@ -264,28 +264,32 @@ With eligible registrations, a registered validator has no exit (`upgradeNext_pq
 So the upgrade treats a validator with an assigned exit as unregistered. -/
 private theorem Step.assignedKept {a b : ForkedBeaconState preset}
     (step : Step config checks a b)
-    (eligible : ∀ (heze : .hegota ≤ a.fork) (before : a.fork < .pq),
+    (eligible : ∀ (heze : .hegota ≤ a.fork) (before : a.fork < .izar),
       RegisteredValidatorsEligible a.state ⟨heze, before⟩) :
     AssignedKept a.state b.state ∧
-      ∀ (heze : .hegota ≤ b.fork) (before : b.fork < .pq), RegisteredValidatorsEligible b.state
+      ∀ (heze : .hegota ≤ b.fork) (before : b.fork < .izar), RegisteredValidatorsEligible b.state
         ⟨heze, before⟩ := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
     exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
         AssignedKept a.state z.state ∧
-          ∀ (h : .hegota ≤ z.fork) (before : z.fork < .pq), RegisteredValidatorsEligible z.state
+          ∀ (h : .hegota ≤ z.fork) (before : z.fork < .izar), RegisteredValidatorsEligible z.state
             ⟨h, before⟩)
       (fun {pre post} prior step => by
-        refine ⟨?_, fun h early => upgradeNext_registeredEligible step h early⟩
-        by_cases pq : .pq ≤ post.val.fork
+        refine ⟨?_, fun h early => upgradeNext_registeredEligible step prior.2 h early⟩
+        by_cases started : .izar ≤ pre.fork
+        · -- From Izar the upgrade to PQ carries the registry.
+          exact prior.1.trans (AssignedKept.of_life
+            (RegistryLifecycle.of_data (upgradeNext_validators_of_izar_le step started)).finiteExit)
+        by_cases late : .izar ≤ post.val.fork
         · intro i v found exit active
           obtain ⟨u, middle, exit', active'⟩ := prior.1 i v found exit active
           obtain ⟨w, read, same, -, assigned⟩ :=
-            upgradeNext_pq_assigned step pq prior.2 i u middle exit'
+            upgradeNext_pq_assigned step (Nat.lt_of_not_le started) late prior.2 i u middle exit'
           exact ⟨w, read, assigned, by rw [same]; exact active'⟩
         · exact prior.1.trans (AssignedKept.of_life
-            (registryLifecycle_upgradeNext step (Nat.lt_of_not_le pq)).finiteExit))
+            (registryLifecycle_upgradeNext step (Nat.lt_of_not_le late)).finiteExit))
       ⟨AssignedKept.of_life (finiteExit_advanceSlot slot),
         fun h early => advanceSlot_registeredEligible slot (eligible h early)⟩ upgrades
   | block engine signed due ok =>
@@ -529,7 +533,7 @@ private theorem Step.slashedActivated {a b : ForkedBeaconState preset}
     (step : Step config checks a b) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (held : SlashedActivated a.state)
-    (eligible : ∀ (heze : .hegota ≤ a.fork) (before : a.fork < .pq),
+    (eligible : ∀ (heze : .hegota ≤ a.fork) (before : a.fork < .izar),
       RegisteredValidatorsEligible a.state ⟨heze, before⟩) :
     SlashedActivated b.state := by
   have capped := (CapStep.run (Run.nil.snoc step) caps).1
@@ -562,10 +566,10 @@ The end then has eligible registrations before PQ too. -/
 theorem Run.slashedActivated_of {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩) :
     SlashedActivated y.state ∧
-      ∀ (heze : .hegota ≤ y.fork) (before : y.fork < .pq), RegisteredValidatorsEligible y.state
+      ∀ (heze : .hegota ≤ y.fork) (before : y.fork < .izar), RegisteredValidatorsEligible y.state
         ⟨heze, before⟩ := by
   induction run with
   | nil => exact start
@@ -595,8 +599,8 @@ theorem Run.slashedActivated {g x : ForkedBeaconState preset}
 theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
-    -- From PQ an unseated entrant exits at the current epoch, with this delay.
-    (delay : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From Izar an unseated entrant exits at the current epoch, with this delay.
+    (delay : .izar ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)
@@ -638,7 +642,7 @@ theorem Run.newly_slashed_withdrawableEpoch {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
@@ -724,7 +728,7 @@ theorem Run.slashed_withdrawableEpoch_mono_epoch
     {stages : List EpochStage}
     (run : Run config checks x outer)
     (caps : CapOrder preset)
-    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (cached : processSlot outer.state = .ok s)
     (trace : EpochTrace (EpochStage.action config checks) stages s t)
@@ -762,7 +766,7 @@ Kept for compatibility. -/
 theorem Run.slashed_withdrawable_eq {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
-    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)

@@ -76,7 +76,8 @@ def s0 : BeaconState Preset.minimal .pq := { Ring.EnterCoreControl.s0 with
     ⟨((List.range 8).map flagsOf).toArray, fun h => absurd h (by decide)⟩
   inactivityScores := fun _ => ⟨Array.replicate 8 0, fun h => absurd h (by decide)⟩
   validatorPqRegistrations := fun _ => ⟨((List.range 8).map fun i =>
-    (⟨i.toUInt64, Vector.replicate _ (i + 1).toUInt8, 0⟩ : ValidatorPQRegistration)).toArray⟩
+    (⟨i.toUInt64, Vector.replicate _ (i + 1).toUInt8, i.toUInt64, 0, 0⟩ :
+      ValidatorPQRegistration)).toArray⟩
   -- The ring holds epoch 9 in slot 0, epoch 10 in slot 1 and epoch 11 in slot 2.
   attestingSets := fun _ => #v[set 9, set 10, set 11] }
 
@@ -93,8 +94,9 @@ def attestation (state : BeaconState Preset.minimal .pq) (slot : Slot) :
   data := ⟨slot, 0, (getBlockRootAtSlot state slot).toOption.getD (Vector.replicate 32 0),
     state.previousJustifiedCheckpoint,
     ⟨11, (getBlockRoot state 11).toOption.getD (Vector.replicate 32 0)⟩⟩
-  signature := cast (ite_eq_left (by decide)).symm
-    (⟨#[Vector.replicate _ 0], by decide⟩ : XMSSSignatures Preset.minimal)
+  signature := fun _ => (cast (ite_eq_left (by decide)).symm
+    (⟨#[Vector.replicate _ 0], by decide⟩ : XMSSSignatures Preset.minimal) :
+      AttestationSignatureValue Preset.minimal .pq)
   committeeBits := fun _ => ⟨Vector.ofFn fun i => i.val = 0⟩
 
 /-- The bid of the proposer itself, with no value, on the latest block hash. -/

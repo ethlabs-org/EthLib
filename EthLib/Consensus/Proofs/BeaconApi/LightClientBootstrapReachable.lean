@@ -51,7 +51,8 @@ theorem bootstrapFor_valid_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNa
       config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
       config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
       config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH ∧
-      config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH)
+      config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH ∧
+      config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH)
     (served : bootstrapFor config store root = .ok bootstrap) :
     ∃ lightClient, initializeLightClientStore config root bootstrap = .ok lightClient := by
   cases held : store.blocks[root]? with
@@ -93,8 +94,8 @@ theorem bootstrapFor_ok_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     (electraFulu : config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH)
     -- It puts Gloas at or before Heze.
     (gloasHeze : config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH)
-    -- The store is of a fork before PQ, whose states hold the sync committees.
-    (before : fork < .pq)
+    -- The store is of a fork before Izar, whose states hold the sync committees.
+    (before : fork < .izar)
     {root : Root} {block : BeaconBlock preset fork} {state : BeaconState preset fork}
     (held : store.blocks[root]? = some block) (heldState : store.blockStates[root]? = some state)
     -- That state is from the Altair fork epoch on.
@@ -148,8 +149,8 @@ theorem bootstrapFor_error_iff_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.
     (electraFulu : config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH)
     -- It puts Gloas at or before Heze.
     (gloasHeze : config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH)
-    -- The store is of a fork before PQ, whose states hold the sync committees.
-    (before : fork < .pq)
+    -- The store is of a fork before Izar, whose states hold the sync committees.
+    (before : fork < .izar)
     {root : Root} {block : BeaconBlock preset fork} {state : BeaconState preset fork}
     -- The store holds the block and the post state of the root.
     (held : store.blocks[root]? = some block) (heldState : store.blockStates[root]? = some state)
@@ -200,7 +201,8 @@ theorem bootstrapFor_valid_of_onInvalidPayload [NeZero preset.BYTES_PER_LOGS_BLO
       config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
       config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
       config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH ∧
-      config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH)
+      config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH ∧
+      config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH)
     (served : bootstrapFor config after root = .ok bootstrap) :
     ∃ lightClient, initializeLightClientStore config root bootstrap = .ok lightClient := by
   -- A served root still has its block, since a root without one gets the error.

@@ -119,7 +119,7 @@ theorem isValidLightClientHeader_executionBranch {config : Config}
         (EXECUTION_PAYLOAD_GINDEX % 2 ^ Nat.log2 EXECUTION_PAYLOAD_GINDEX)
         header.beacon.bodyRoot = true := by
   have gloas : ¬ Fork.glamsterdam ≤ fork := Nat.not_le_of_lt beforeGloas
-  have pq : fork < .pq := Nat.lt_trans beforeGloas (by decide)
+  have pq : fork < .izar := Nat.lt_trans beforeGloas (by decide)
   have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) capella
   have below : getSubtreeIndex EXECUTION_PAYLOAD_GINDEX =
       .ok (EXECUTION_PAYLOAD_GINDEX % 2 ^ Nat.log2 EXECUTION_PAYLOAD_GINDEX) := by
@@ -263,7 +263,7 @@ theorem getLcExecutionRoot_execution {config : Config} (capella : .shapella ≤ 
     ∃ root, SszType.hashTreeRoot (header.execution ⟨capella, beforeGloas⟩) = .ok root ∧
       getLcExecutionRoot config header = .ok root := by
   have gloas : ¬ Fork.glamsterdam ≤ fork := Nat.not_le_of_lt beforeGloas
-  have pq : fork < .pq := Nat.lt_trans beforeGloas (by decide)
+  have pq : fork < .izar := Nat.lt_trans beforeGloas (by decide)
   have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) capella
   obtain ⟨root, rooted⟩ := SszType.hashTreeRoot_total
     (ExecutionPayloadHeader.sized (header.execution ⟨capella, beforeGloas⟩))
@@ -423,7 +423,7 @@ theorem isValidLightClientHeader_blobGas_zero {config : Config}
     (header.execution ⟨Nat.le_trans (by decide) deneb, beforeGloas⟩).blobGasUsed deneb = 0 ∧
       (header.execution ⟨Nat.le_trans (by decide) deneb, beforeGloas⟩).excessBlobGas deneb = 0 := by
   have gloas : ¬ Fork.glamsterdam ≤ fork := Nat.not_le_of_lt beforeGloas
-  have pq : fork < .pq := Nat.lt_trans beforeGloas (by decide)
+  have pq : fork < .izar := Nat.lt_trans beforeGloas (by decide)
   have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) deneb
   have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) deneb
   unfold isValidLightClientHeader at valid
@@ -524,7 +524,7 @@ theorem getLcExecutionRoot_toCapella {config : Config} (capella : .shapella ≤ 
         ((header.execution ⟨capella, beforeGloas⟩).toCapella capella) = .ok root ∧
       getLcExecutionRoot config header = .ok root := by
   have gloas : ¬ Fork.glamsterdam ≤ fork := Nat.not_le_of_lt beforeGloas
-  have pq : fork < .pq := Nat.lt_trans beforeGloas (by decide)
+  have pq : fork < .izar := Nat.lt_trans beforeGloas (by decide)
   have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) capella
   have notDeneb := UInt64.not_le.mpr early
   obtain ⟨root, rooted⟩ := SszType.hashTreeRoot_total
@@ -837,8 +837,8 @@ theorem isValidLightClientHeader_blockHashBranch {config : Config} (gloas : .gla
       else EXECUTION_BLOCK_HASH_GINDEX) header.beacon.bodyRoot = .ok true := by
   have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) gloas
   unfold isValidLightClientHeader at valid
-  -- A valid header is of a fork before PQ, since the check fails from PQ.
-  by_cases pq : fork < .pq
+  -- A valid header is of a fork before Izar, since the check fails from Izar.
+  by_cases pq : fork < .izar
   swap
   · simp [LightClientError.requireFork, pq, bind, Except.bind] at valid
   simp only [LightClientError.requireFork, altair, pq, and_self, ↓reduceIte, gloas, dite_true,
@@ -973,7 +973,7 @@ The slot must be from Capella or from Deneb, since the configuration does not or
 
 The rebuilt execution header is that of Deneb for a slot from Deneb, and of Capella otherwise. -/
 theorem getLcExecutionRoot_rebuild {config : Config} (gloas : .glamsterdam ≤ fork)
-    (before : fork < .pq) {header : LightClientHeader preset fork}
+    (before : fork < .izar) {header : LightClientHeader preset fork}
     (earlier : computeEpochAtSlot preset header.beacon.slot < config.GLOAS_FORK_EPOCH)
     (started : config.CAPELLA_FORK_EPOCH ≤ computeEpochAtSlot preset header.beacon.slot ∨
       config.DENEB_FORK_EPOCH ≤ computeEpochAtSlot preset header.beacon.slot) :

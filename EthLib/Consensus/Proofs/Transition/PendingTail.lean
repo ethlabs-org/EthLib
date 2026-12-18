@@ -380,9 +380,9 @@ private theorem pendingTail_processBlsToExecutionChange {config : Config}
     rwa [← getValidator_eq_getValidatorAt]
   exact pendingTail_setValidatorAt read set rfl rfl tail
 
-/-- From PQ, an exit request keeps the state or starts an exit. -/
+/-- From Izar, an exit request keeps the state or starts an exit. -/
 private theorem pendingTail_processVoluntaryExitRequest {config : Config}
-    {state after : BeaconState preset fork} {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    {state after : BeaconState preset fork} {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     {count : Nat} {epoch : Epoch}
     (run : processVoluntaryExitRequest config state pq request = .ok after)
     (tail : PendingTail count epoch state) : PendingTail count epoch after := by

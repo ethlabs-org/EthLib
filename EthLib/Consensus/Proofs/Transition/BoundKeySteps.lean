@@ -333,7 +333,7 @@ theorem recordKept_processConsolidationRequest {state after : BeaconState preset
   · exact recordKept_queueConsolidation accepted.sourceAt queued
 
 theorem recordKept_processVoluntaryExitRequest {state after : BeaconState preset fork}
-    {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     RecordKept state after := by
   rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
@@ -404,13 +404,14 @@ theorem setValidator {index : ValidatorIndex} {old validator : Validator}
 
 end DepositsKept
 
-/-- From PQ a deposit request appends a deposit that names no BLS key, or changes nothing. -/
-theorem depositsKept_processDepositRequest (pq : .pq ≤ fork) {state after : BeaconState preset fork}
+/-- From Izar a deposit request appends a deposit that names no BLS key, or changes nothing. -/
+theorem depositsKept_processDepositRequest (izar : .izar ≤ fork)
+    {state after : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     DepositsKept state after := by
   by_cases legacy : isLegacyPubkey request.pubkey.bytes = true
-  · rw [processDepositRequest_of_legacy electra pq legacy] at computed
+  · rw [processDepositRequest_of_legacy electra izar legacy] at computed
     cases computed
     exact .refl _
   rcases processDepositRequest_unchanged_or_push computed with rfl | pushed
@@ -480,7 +481,7 @@ theorem depositsKept_initiateValidatorExit {state after : BeaconState preset for
   .of_load (recordKept_initiateValidatorExit computed) (loadKeptLaws.initiateValidatorExit computed)
 
 theorem depositsKept_processVoluntaryExitRequest {state after : BeaconState preset fork}
-    {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     DepositsKept state after := by
   rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
@@ -488,8 +489,8 @@ theorem depositsKept_processVoluntaryExitRequest {state after : BeaconState pres
   · exact depositsKept_initiateValidatorExit exited
 
 theorem depositsKept_processValidatorPreregistrationRequest {state after : BeaconState preset fork}
-    {pq : .pq ≤ fork} {request : ValidatorPreregistrationRequest}
-    (computed : processValidatorPreregistrationRequest state pq request = .ok after) :
+    {izar : .izar ≤ fork} {request : ValidatorPreregistrationRequest}
+    (computed : processValidatorPreregistrationRequest state izar request = .ok after) :
     DepositsKept state after := by
   unfold processValidatorPreregistrationRequest at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
@@ -498,8 +499,9 @@ theorem depositsKept_processValidatorPreregistrationRequest {state after : Beaco
     | (cases computed; done)
     | (cases computed; exact .of_validators)
 
-/-- From PQ, the payload of the parent block keeps each record and only appends to the queue. -/
-theorem depositsKept_processParentExecutionPayload (pq : .pq ≤ fork)
+/-- From Izar, the payload of the parent block keeps each record and only appends to the queue.
+-/
+theorem depositsKept_processParentExecutionPayload (izar : .izar ≤ fork)
     {state after : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
@@ -514,7 +516,7 @@ theorem depositsKept_processParentExecutionPayload (pq : .pq ≤ fork)
   simp only [processParentRequests, bind_ok_iff, ← Array.foldlM_toList] at requestedOk
   obtain ⟨_, depositsOk, _, withdrawalsOk, _, consolidationsOk, _, buildersOk, exited, exitsOk,
     rest⟩ := requestedOk
-  have one := DepositsKept.foldlM (fun _ _ _ _ ok => depositsKept_processDepositRequest pq ok)
+  have one := DepositsKept.foldlM (fun _ _ _ _ ok => depositsKept_processDepositRequest izar ok)
     depositsOk
   have two := DepositsKept.foldlM (fun _ _ _ _ ok => depositsKept_processWithdrawalRequest ok)
     withdrawalsOk
@@ -527,7 +529,7 @@ theorem depositsKept_processParentExecutionPayload (pq : .pq ≤ fork)
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
       exact .of_validators) exitsOk
   have six : DepositsKept exited requested := by
-    simp only [pq, ↓reduceDIte, bind_ok_iff] at rest
+    simp only [izar, ↓reduceDIte, bind_ok_iff] at rest
     obtain ⟨_, preregisteredOk, _, builderPre, exitedOk⟩ := rest
     exact (DepositsKept.foldlM
         (fun _ _ _ _ ok => depositsKept_processValidatorPreregistrationRequest ok)
@@ -540,21 +542,21 @@ theorem depositsKept_processParentExecutionPayload (pq : .pq ≤ fork)
   exact zero.trans (one.trans (two.trans (three.trans (four.trans (five.trans
     (six.trans .of_validators))))))
 
-/-- From PQ, a block keeps each record and only appends to the queue of pending deposits. -/
-theorem depositsKept_processBlock (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
+/-- From Izar, a block keeps each record and only appends to the queue of pending deposits. -/
+theorem depositsKept_processBlock (izar : .izar ≤ fork) {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {state after : BeaconState preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     DepositsKept state after := by
   obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
   have tail : after = last := by
-    have late : ¬ (Fork.altair ≤ fork ∧ fork < .pq) := fun during =>
-      absurd during.2 (Nat.not_lt_of_ge pq)
+    have late : ¬ (Fork.altair ≤ fork ∧ fork < .izar) := fun during =>
+      absurd during.2 (Nat.not_lt_of_ge izar)
     simp only [late, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
     exact synced.symm
   subst tail
   have head : DepositsKept state input :=
     started.step_of DepositsKept DepositsKept.refl (fun one two => one.trans two)
-      (fun _ paid => depositsKept_processParentExecutionPayload pq paid)
+      (fun _ paid => depositsKept_processParentExecutionPayload izar paid)
       (fun headed => by
         obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
         exact .of_validators)
@@ -579,7 +581,7 @@ theorem depositsKept_processBlock (pq : .pq ≤ fork) {engine : ExecutionEngine 
         (loadKeptLaws.processBlsToExecutionChange ok)) operated with
     ⟨_, operations⟩ | ⟨early, -⟩
   · exact head.trans operations
-  · exact absurd (Nat.le_trans (by decide) pq) early
+  · exact absurd (Nat.le_trans (by decide) izar) early
 
 /-! ## Steps that keep the registry -/
 
@@ -618,12 +620,12 @@ theorem validatorKeys_eq (kept : RecordsKept state after) :
 
 end RecordsKept
 
-/-- From PQ, a block keeps the registry and only appends to the queue. -/
-theorem recordsKept_processBlock (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
+/-- From Izar, a block keeps the registry and only appends to the queue. -/
+theorem recordsKept_processBlock (izar : .izar ≤ fork) {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {state after : BeaconState preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     RecordsKept state after :=
-  ⟨processBlock_validators_size pq computed, depositsKept_processBlock pq computed,
+  ⟨processBlock_validators_size_of_izar izar computed, depositsKept_processBlock izar computed,
     (frame_processBlock computed).balancesMatch⟩
 
 /-- From PQ, each stage of an epoch other than the pending deposits keeps each record. -/
@@ -709,12 +711,13 @@ theorem recordsKept_processSlot {state after : BeaconState preset fork}
 
 /-! ## The pass over the pending deposits -/
 
-/-- From PQ, a pending deposit keeps the registry, or adds one validator at its end.
+/-- From Izar, a pending deposit keeps the registry, or adds one validator at its end.
 
 It adds one exactly when it reaches no validator and its credentials are not BLS ones.
 
 That validator holds the key that the deposit searched for, and its credentials. -/
-theorem applyPendingDeposit_registry_pq (pq : .pq ≤ fork) {state after : BeaconState preset fork}
+theorem applyPendingDeposit_registry_izar (izar : .izar ≤ fork)
+    {state after : BeaconState preset fork}
     {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     (after.validators = state.validators ∧
@@ -730,12 +733,12 @@ theorem applyPendingDeposit_registry_pq (pq : .pq ≤ fork) {state after : Beaco
     exact .inl ⟨(applyPendingDeposit_known located computed).2, nofun⟩
   | none =>
     by_cases bls : deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]
-    · rw [applyPendingDeposit_of_blsCredentials (Nat.le_trans (by decide) pq) located bls]
+    · rw [applyPendingDeposit_of_blsCredentials (Nat.le_trans (by decide) izar) located bls]
         at computed
       cases computed
       exact .inl ⟨rfl, fun _ => bls⟩
     obtain ⟨added, addedOk, ⟨-, rfl⟩ | ⟨-, index, validator, withdrawable, position, read, -,
-      written⟩⟩ := applyPendingDeposit_new_pq pq located bls computed
+      written⟩⟩ := applyPendingDeposit_new_pq izar located bls computed
     · exact .inr ⟨rfl, _, addValidatorToRegistry_validators_eq_push addedOk, rfl, rfl⟩
     · exact .inr ⟨rfl, _, (exitAtOnce_spec addedOk position read written).1, rfl, rfl⟩
 

@@ -1602,7 +1602,8 @@ theorem key_rise_tight {checks : SignatureChecks} {g x u : ForkedBeaconState pre
   set j := keyPosition u.state k
   obtain ⟨vx, foundX⟩ : ∃ vx, x.state.validators.data[j]? = some vx :=
     ⟨_, Array.getElem?_eq_getElem inside⟩
-  obtain ⟨kept, -⟩ := validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)
+  obtain ⟨kept, -⟩ := validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps
+    (.of_izar_le (Nat.le_trans (by decide) pq))
   obtain ⟨vu, foundU, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix kept foundX
   obtain ⟨i', v', found', key'⟩ := present_of_held held
   obtain ⟨vk, readK, keyK⟩ := keyPosition_spec (s := u.state) (k := k)
@@ -1840,7 +1841,7 @@ theorem block_rewards_le_flags {f : Fork} (pq : .pq ≤ f) {checks : SignatureCh
   obtain ⟨paid, paidOk, headed, headedOk, executed, executedOk, randao, randaoOk, voted,
     votedOk, proposed, proposedOk, attested, attestedOk, rewarded, rewardedOk, rest⟩ := ok
   -- From PQ the block ends with its attestations.
-  have notEarly : ¬ f < .pq := Nat.not_lt_of_le pq
+  have notEarly : ¬ f < .izar := fun izar => Nat.not_lt_of_le pq (Nat.lt_trans izar (by decide))
   simp only [notEarly, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at rest
   subst rest
   -- The steps before the operations.

@@ -105,7 +105,8 @@ def consensusPairs {count : UInt64} (config : Config) (genesisValidatorsRoot : R
   -- The order is `attnets`, `cgc`, `eth2`, `nfd`, `syncnets`.
   --
   -- `cgc` and `nfd` come only when the node writes the Fulu entries.
-  -- Ring spec `c2c712dc8` keeps `syncnets` only from Altair until PQ.
+  --
+  -- Izar removes `syncnets`, so it is kept only from Altair until Izar.
   return [(key .attnets, .bytes attnets)] ++
     (if fulu then [(key .cgc, Serialization.Rlp.Codec.toItem cgc)] else []) ++
     [(key .eth2, .bytes eth2)] ++

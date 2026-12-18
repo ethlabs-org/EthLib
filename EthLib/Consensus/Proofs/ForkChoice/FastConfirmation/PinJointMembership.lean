@@ -225,7 +225,7 @@ theorem inactive_of_left (window : RingWindow preset) {pq : .pq ≤ fork}
       have found := Array.getElem?_eq_getElem inside
       exact isActiveAt_eq_true_iff.mpr ⟨_, found,
         wellFormed.active pq e1 set readOk v inMembers _ found⟩
-  have kept := activeKept_of_chainSteps_of_pq toLastM.chainSteps pq
+  have kept := activeKept_of_chainSteps_of_pq toLastM.chainSteps (Nat.le_trans (by decide) pq)
   have activeL : isActiveAt last e1 v.toNat = true := by
     rw [kept e1 e1Fixed]
     exact activeM
@@ -314,7 +314,7 @@ theorem active_of_read (window : RingWindow preset) {pq : .pq ≤ fork}
       have found := Array.getElem?_eq_getElem inside
       exact isActiveAt_eq_true_iff.mpr ⟨_, found,
         wellFormed.active pq t set readOk v inMembers _ found⟩
-  rw [activeKept_of_chainSteps_of_pq toLastM.chainSteps pq t tFixed]
+  rw [activeKept_of_chainSteps_of_pq toLastM.chainSteps (Nat.le_trans (by decide) pq) t tFixed]
   exact activeM
 
 /-- **A branch credits a key at most once.**
@@ -445,7 +445,7 @@ theorem Run.CoreLedger.leaves (window : RingWindow preset) {g : ForkedBeaconStat
       have found := Array.getElem?_eq_getElem inside
       exact isActiveAt_eq_true_iff.mpr ⟨_, found,
         wellFormed.active pq e1 set readOk v inMembers _ found⟩
-  have keptRun := activeKept_of_chainSteps_of_pq toLast.chainSteps pq
+  have keptRun := activeKept_of_chainSteps_of_pq toLast.chainSteps (Nat.le_trans (by decide) pq)
   have activeL : isActiveAt state e1 v.toNat = true := by
     rw [keptRun e1 e1Fixed]
     exact activeM

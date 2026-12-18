@@ -13,7 +13,7 @@ from ethlib.networking import snappy
 from raising import raises
 
 from .containers import FORKS
-from .ssz_bytes import aggregate_signatures, bitlist, container, negate_signature
+from .ssz_bytes import aggregate_signatures, bitlist, container, fixed_size, negate_signature
 
 GWEI = 10**9
 FAR_FUTURE_EPOCH = 2**64 - 1
@@ -562,7 +562,11 @@ def test_execution_requests_of_builders():
 
 # From Heze a validator and a builder PQ registration follow, with their types 5 and 6.
 # pq-orbit e956b70f8, Heze beacon chain: the two requests carry 80 and 40 bytes of PQ data.
-VALIDATOR_PQ_REGISTRATION = bytes([6]) * 20 + bytes([7]) * 48 + bytes([8]) * 80
+# The address, the key and the PQ data, then the rest of the record as Lean sizes it.
+VALIDATOR_PQ_REGISTRATION_FIELDS = bytes([6]) * 20 + bytes([7]) * 48 + bytes([8]) * 80
+VALIDATOR_PQ_REGISTRATION = VALIDATOR_PQ_REGISTRATION_FIELDS + bytes([12]) * (
+    fixed_size("hegota", "ValidatorPQRegistrationRequest") - len(VALIDATOR_PQ_REGISTRATION_FIELDS)
+)
 BUILDER_PQ_REGISTRATION = bytes([9]) * 20 + bytes([10]) * 48 + bytes([11]) * 40
 
 

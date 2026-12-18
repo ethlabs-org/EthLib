@@ -71,24 +71,24 @@ def randaoRevealValid (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (body : BeaconBlockBody preset fork) (index : ValidatorIndex)
     (proposer : Validator) :
     Except TransitionError Bool :=
-  if before : fork < .pq then do
-    -- Before PQ: the signature of the current epoch `e`, under the RANDAO domain.
+  if before : fork < .izar then do
+    -- Before Izar: the signature of the current epoch `e`, under the RANDAO domain.
     let domain ← liftAccessor (getDomain config state DOMAIN_RANDAO)
     let signingRoot ← liftSsz (computeSigningRoot (getCurrentEpoch state) domain)
     return checks.verify proposer.pubkey (packBytes signingRoot) (body.randaoReveal before)
-  -- From PQ: the reveal opens the leaf of the slot under the VRF root of the proposer.
+  -- From Izar: the reveal opens the leaf of the slot under the VRF root of the proposer.
   else
-    let pq := Nat.le_of_not_lt before
-    return isValidVrfProof (getValidatorVrfRoot state (Nat.le_trans (by decide) pq) index)
-      state.slot (body.vrfReveal pq)
+    let izar := Nat.le_of_not_lt before
+    return isValidVrfProof (getValidatorVrfRoot state (Nat.le_trans (by decide) izar) index)
+      state.slot (body.vrfReveal izar)
 
 /-- The mix that the RANDAO reveal of a body makes of the mix of the epoch. -/
 def BeaconBlockBody.mixReveal (body : BeaconBlockBody preset fork) (mix : Bytes32) : Bytes32 :=
-  -- Before PQ: the mix XOR the SHA-256 hash of the reveal.
-  if before : fork < .pq then
+  -- Before Izar: the mix XOR the SHA-256 hash of the reveal.
+  if before : fork < .izar then
     Vector.zipWith (· ^^^ ·) mix
       (Cryptography.Hash.Sha256.hash32 (packBytes (body.randaoReveal before)))
-  -- From PQ: `SHA-256(mix || secret || DOMAIN_RANDAO)`.
+  -- From Izar: `SHA-256(mix || secret || DOMAIN_RANDAO)`.
   --
   -- The secret is that of the slot that the reveal opens.
   else
@@ -187,6 +187,11 @@ def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
         checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) indices[i])
           (pqSigningMessage signingRoot) (signatures[i.val]'(Nat.lt_of_lt_of_eq i.isLt size.symm))
     else return false
+  else if izar : .izar ≤ fork then
+    -- At Izar the attestation carries no signature (izar beacon-chain.md:1146–1168).
+    --
+    -- Each index must name a validator, and nothing authenticates the attesters.
+    return indices.all fun index => index.toNat < state.validators.data.size
   else
     -- The public keys of the validators at the indices, in order.
     let pubkeys ← indices.toArray.mapM fun index => do
@@ -197,7 +202,7 @@ def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
     -- The signature is their aggregate signature of the data, which FastAggregateVerify checks.
     let signingRoot ← liftSsz (computeSigningRoot attestation.data domain)
     return checks.fastAggregateVerify pubkeys (packBytes signingRoot)
-      (attestation.signature.bls (Nat.lt_of_not_le pq))
+      (attestation.signature.bls (Nat.lt_of_not_le izar))
 
 /-- The check that a signed header is signed by a key, in the epoch of its slot. -/
 def checkHeaderSignature (config : Config) (checks : SignatureChecks)
@@ -208,10 +213,10 @@ def checkHeaderSignature (config : Config) (checks : SignatureChecks)
     (some (computeEpochAtSlot preset signed.message.slot)))
   -- The signature of the header verifies under the key.
   let signingRoot ← liftSsz (computeSigningRoot signed.message domain)
-  let valid := if pq : .pq ≤ fork then
-    checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
-      signed.message.proposerIndex) (pqSigningMessage signingRoot) (signed.xmssSignature pq)
-    else checks.verify pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))
+  let valid := if izar : .izar ≤ fork then
+    checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar)
+      signed.message.proposerIndex) (pqSigningMessage signingRoot) (signed.xmssSignature izar)
+    else checks.verify pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le izar))
   ensure (valid = true)
     (.invalidHeaderSignature signed.message.proposerIndex signingRoot)
 
@@ -285,11 +290,12 @@ def verifyBlockSignature (config : Config) (checks : SignatureChecks)
   let domain ← liftAccessor (getDomain config state DOMAIN_BEACON_PROPOSER)
   -- The signature of the block verifies under that key.
   let signingRoot ← liftSsz (computeSigningRoot signed.message domain)
-  if pq : .pq ≤ fork then
-    return checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
-      signed.message.proposerIndex) (pqSigningMessage signingRoot) (signed.xmssSignature pq)
+  if izar : .izar ≤ fork then
+    return checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar)
+      signed.message.proposerIndex) (pqSigningMessage signingRoot) (signed.xmssSignature izar)
   else
     let proposer ← liftAccessor (getValidator state signed.message.proposerIndex)
-    return checks.verify proposer.pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))
+    return checks.verify proposer.pubkey (packBytes signingRoot)
+      (signed.signature (Nat.lt_of_not_le izar))
 
 end EthLib.Consensus

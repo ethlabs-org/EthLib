@@ -72,6 +72,9 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
   -- An exit outside the queues is at the PQ fork epoch, at or before the split's.
   have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch split).toNat :=
     UInt64.le_iff_toNat_le.mp (toSplit.pqForkEpoch_le genesis pq)
+  -- An exit outside the queues is at the Izar fork epoch, which the split has passed.
+  have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch split).toNat :=
+    UInt64.le_iff_toNat_le.mp (toSplit.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
   -- Each step of the run reads a total of at most `pinCoreTotal`.
   have stepTotals {a b : ForkedBeaconState preset} {step : Step config checks a b}
       (member : toLast.Contains step) :
@@ -93,7 +96,7 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
         consolidationChurnLimit_le_capAt order (stepTotals member) computed)
   -- The run stays at PQ, so one exit trace runs from the split.
   obtain ⟨-, empty, exitTrace⟩ := exitCases.resolve_right fun ⟨early, _⟩ =>
-    absurd (Nat.lt_of_lt_of_le early pq) (Nat.lt_irrefl _)
+    absurd (Nat.lt_of_lt_of_le early (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _)
   subst empty
   rw [List.append_nil] at exitRates matched
   -- Each key has a call of its own, which its charge matches.

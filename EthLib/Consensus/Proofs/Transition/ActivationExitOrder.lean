@@ -52,9 +52,9 @@ private theorem exit_pending {v : Validator} (ordered : v.activationEpoch ≤ v.
     (pending : v.activationEpoch = FAR_FUTURE_EPOCH) : v.exitEpoch = FAR_FUTURE_EPOCH := by
   exact UInt64.le_antisymm (far_max _) (pending ▸ ordered)
 
-/-- From PQ, a validator whose exit PQ assigned outside the exit queue. -/
+/-- From Izar, a validator whose exit PQ assigned outside the exit queue. -/
 private abbrev Unq (config : Config) (f : Base.Fork) (v : Validator) : Prop :=
-  .pq ≤ f ∧ PqUnqueuedExit config v
+  .izar ≤ f ∧ PqUnqueuedExit config v
 
 /-- A validator activates no later than it exits, or PQ assigned its exit outside the queue. -/
 private abbrev Ord (config : Config) (f : Base.Fork) (v : Validator) : Prop :=
@@ -113,12 +113,12 @@ private def ExitUpper (config : Config) (s : BeaconState preset fork) : Prop :=
 private def Reached (epoch : Epoch) (v : Validator) : Prop :=
   v.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ epoch
 
-/-- From PQ, an assigned exit before the activation is at most the epoch `e`.
+/-- From Izar, an assigned exit before the activation is at most the epoch `e`.
 
-From PQ it is also the PQ fork epoch or comes before the validator entered. -/
+From Izar it is also the Izar fork epoch or comes before the validator entered. -/
 private def Pin (config : Config) (e : Epoch) (v : Validator) : Prop :=
   v.exitEpoch ≠ FAR_FUTURE_EPOCH → v.exitEpoch < v.activationEpoch →
-    v.exitEpoch ≤ e ∧ (v.exitEpoch = config.PQ_FORK_EPOCH ∨ ExitBeforeEntry config v)
+    v.exitEpoch ≤ e ∧ (v.exitEpoch = config.IZAR_FORK_EPOCH ∨ ExitBeforeEntry config v)
 
 /-- An unassigned exit is pinned. -/
 private theorem Pin.of_unassigned {e : Epoch} {v : Validator}
@@ -137,10 +137,10 @@ private theorem Pin.mono {e e' : Epoch} {v : Validator} (le : e ≤ e') (pin : P
 
 /-- Every validator with an assigned exit has reached its activation epoch, up to the PQ exits.
 
-From PQ an exit before the activation is also pinned (`Pin`) at the current epoch. -/
+From Izar an exit before the activation is also pinned (`Pin`) at the current epoch. -/
 private def Activated (config : Config) (s : BeaconState preset fork) : Prop :=
   ∀ v ∈ s.validators.data, (Reached (getCurrentEpoch s) v ∨ Unq config fork v) ∧
-    (.pq ≤ fork → Pin config (getCurrentEpoch s) v)
+    (.izar ≤ fork → Pin config (getCurrentEpoch s) v)
 
 /-- A validator with an assigned activation was eligible by an epoch, at every fork. -/
 private def Elig (bound : Epoch) (v : Validator) : Prop :=
@@ -151,31 +151,31 @@ private def Eligible (s : BeaconState preset fork) : Prop :=
   ∀ v ∈ s.validators.data,
     Elig s.finalizedCheckpoint.epoch v
 
-/-- From PQ, the current epoch has reached the PQ fork epoch. -/
+/-- From Izar, the current epoch has reached the Izar fork epoch. -/
 private def ForkReached (config : Config) (s : BeaconState preset fork) : Prop :=
-  .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch s
+  .izar ≤ fork → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch s
 
 /-- A write of one validator keeps its eligibility below the bound, if it was below it. -/
 private abbrev EligibleStep (bound : Epoch) (old v : Validator) : Prop :=
   Elig bound old → Elig bound v
 
-/-- From PQ at the fork `g`, the gap and the activations, with their pins, hold. -/
+/-- From Izar at the fork `g`, the gap and the activations, with their pins, hold. -/
 private abbrev Ctx (config : Config) (g : Base.Fork) (s : BeaconState preset fork) : Prop :=
-  .pq ≤ g → ExitGap config s ∧ Activated config s
+  .izar ≤ g → ExitGap config s ∧ Activated config s
 
 /-- A step after which the properties hold.
 
 Each holds after it whenever it held before, and the step never lowers the finalized epoch.
 
-Some fields need more: the gap, the PQ fork epoch reached, or the delays of PQ to cross into it.
+Some fields need more: the gap, the Izar fork epoch reached, or the delays of PQ to cross into it.
 -/
 private structure Kept (config : Config) {f g : Fork} (s : BeaconState preset f)
     (t : BeaconState preset g) : Prop where
-  -- From PQ the order, the delay, the gap and the upper bound also read the pins of `Activated`.
+  -- From Izar the order, the delay, the gap and the upper bound also read the pins of `Activated`.
   order : Ctx config g s → OrderW config s → OrderW config t
-  delay : (f < .pq → .pq ≤ g → config.UpgradeDelayFits) → Ctx config g s →
+  delay : (f < .izar → .izar ≤ g → config.UpgradeDelayFits) → Ctx config g s →
     ExitDelay config s → ExitDelay config t
-  gap : (.pq ≤ g → Activated config s) → ExitGap config s → ExitGap config t
+  gap : (.izar ≤ g → Activated config s) → ExitGap config s → ExitGap config t
   fin : s.finalizedCheckpoint.epoch ≤ t.finalizedCheckpoint.epoch
   reached : ForkReached config s → ForkReached config t
   eligible : ForkReached config s → Eligible s → Eligible t
@@ -188,8 +188,8 @@ private theorem keepW {P : Validator → Prop} {f : Base.Fork} {old v : Validato
     P old ∨ Unq config f old → P v ∨ Unq config f v :=
   Or.imp plain unq
 
-/-- Before PQ no exit is assigned outside the queue. -/
-private theorem noUnq {f : Base.Fork} {v : Validator} (early : f < .pq) : ¬ Unq config f v :=
+/-- Before Izar no exit is assigned outside the queue. -/
+private theorem noUnq {f : Base.Fork} {v : Validator} (early : f < .izar) : ¬ Unq config f v :=
   fun ⟨pq, _⟩ => absurd pq (Nat.not_le_of_lt early)
 
 private theorem eligibleStep_queue {bound : Epoch} {old : Validator} (next : Epoch)
@@ -251,7 +251,7 @@ private theorem of_data_le {g : Fork} {t : BeaconState preset g}
     (finalized : state.finalizedCheckpoint.epoch ≤ t.finalizedCheckpoint.epoch)
     (epoch : getCurrentEpoch state ≤ getCurrentEpoch t)
     (forkLe : fork ≤ g := by first | exact Nat.le_refl _ | (dsimp only; decide))
-    (reach : .pq ≤ g → .pq ≤ fork := by
+    (reach : .izar ≤ g → .izar ≤ fork := by
       first | exact id | (intro pq; dsimp only at pq; exact absurd pq (by decide))) :
     Kept config state t :=
   ⟨fun _ h v member => (h v (same ▸ member)).imp id (unq_mono forkLe),
@@ -271,7 +271,7 @@ private theorem of_data {g : Fork} {t : BeaconState preset g}
     (finalized : t.finalizedCheckpoint = state.finalizedCheckpoint := by rfl)
     (slot : t.slot = state.slot := by rfl)
     (forkLe : fork ≤ g := by first | exact Nat.le_refl _ | (dsimp only; decide))
-    (reach : .pq ≤ g → .pq ≤ fork := by
+    (reach : .izar ≤ g → .izar ≤ fork := by
       first | exact id | (intro pq; dsimp only at pq; exact absurd pq (by decide))) :
     Kept config state t :=
   of_data_le same (by rw [finalized]; exact UInt64.le_refl _)
@@ -288,25 +288,25 @@ The order and the gap may read the old value's pin. -/
 private theorem setValidatorAtPinned {i : Nat} {old v : Validator}
     (found : getValidatorAt state i = .ok old)
     (set : state.setValidatorAt i v = .ok after)
-    (keeps : (.pq ≤ fork → Pin config (getCurrentEpoch state) old) →
+    (keeps : (.izar ≤ fork → Pin config (getCurrentEpoch state) old) →
       Ord config fork old → Ord config fork v)
-    (delays : (.pq ≤ fork → Pin config (getCurrentEpoch state) old) →
+    (delays : (.izar ≤ fork → Pin config (getCurrentEpoch state) old) →
       Delayed config old ∨ Unq config fork old → Delayed config v ∨ Unq config fork v)
-    (gaps : (.pq ≤ fork → Pin config (getCurrentEpoch state) old) →
+    (gaps : (.izar ≤ fork → Pin config (getCurrentEpoch state) old) →
       Gap preset old ∨ Unq config fork old → Gap preset v ∨ Unq config fork v)
     (eligibles : EligibleStep state.finalizedCheckpoint.epoch old v)
-    (uppers : (.pq ≤ fork → Pin config (getCurrentEpoch state) old) →
+    (uppers : (.izar ≤ fork → Pin config (getCurrentEpoch state) old) →
       Upper config fork old → Upper config fork v := by exact fun _ => id)
     (reaches : Gap preset old ∨ Unq config fork old →
       (Reached (getCurrentEpoch state) old ∨ Unq config fork old) ∧
-        (.pq ≤ fork → Pin config (getCurrentEpoch state) old) →
+        (.izar ≤ fork → Pin config (getCurrentEpoch state) old) →
       (Reached (getCurrentEpoch state) v ∨ Unq config fork v) ∧
-        (.pq ≤ fork → Pin config (getCurrentEpoch state) v) := by exact fun _ h => h) :
+        (.izar ≤ fork → Pin config (getCurrentEpoch state) v) := by exact fun _ h => h) :
     Kept config state after := by
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
   have oldEq : state.validators.data[i] = old := by simpa [getValidatorAt, inside] using found
   have mem := oldEq ▸ Array.getElem_mem inside
-  have pinOf (c : Ctx config fork state) : .pq ≤ fork → Pin config (getCurrentEpoch state) old :=
+  have pinOf (c : Ctx config fork state) : .izar ≤ fork → Pin config (getCurrentEpoch state) old :=
     fun pq => ((c pq).2 old mem).2 pq
   refine ⟨fun c h w member => ?_, fun _ c h w member => ?_, fun act h w member => ?_,
     UInt64.le_refl _, id, fun _ h w member => ?_, fun c h w member => ?_,
@@ -337,9 +337,9 @@ private theorem setValidatorAt {i : Nat} {old v : Validator}
     (uppers : Upper config fork old → Upper config fork v := by exact id)
     (reaches : Gap preset old ∨ Unq config fork old →
       (Reached (getCurrentEpoch state) old ∨ Unq config fork old) ∧
-        (.pq ≤ fork → Pin config (getCurrentEpoch state) old) →
+        (.izar ≤ fork → Pin config (getCurrentEpoch state) old) →
       (Reached (getCurrentEpoch state) v ∨ Unq config fork v) ∧
-        (.pq ≤ fork → Pin config (getCurrentEpoch state) v) := by exact fun _ h => h) :
+        (.izar ≤ fork → Pin config (getCurrentEpoch state) v) := by exact fun _ h => h) :
     Kept config state after :=
   setValidatorAtPinned found set (fun _ => keeps) (fun _ => delays) (fun _ => gaps) eligibles
     (fun _ => uppers) reaches
@@ -354,9 +354,9 @@ private theorem setValidator {i : ValidatorIndex} {old v : Validator}
     (uppers : Upper config fork old → Upper config fork v := by exact id)
     (reaches : Gap preset old ∨ Unq config fork old →
       (Reached (getCurrentEpoch state) old ∨ Unq config fork old) ∧
-        (.pq ≤ fork → Pin config (getCurrentEpoch state) old) →
+        (.izar ≤ fork → Pin config (getCurrentEpoch state) old) →
       (Reached (getCurrentEpoch state) v ∨ Unq config fork v) ∧
-        (.pq ≤ fork → Pin config (getCurrentEpoch state) v) := by exact fun _ h => h) :
+        (.izar ≤ fork → Pin config (getCurrentEpoch state) v) := by exact fun _ h => h) :
     Kept config state after :=
   setValidatorAt (by rwa [← getValidator_eq_getValidatorAt])
     (by rwa [← setValidator_eq_setValidatorAt]) keeps delays gaps eligibles uppers reaches
@@ -401,7 +401,7 @@ private theorem unq_of_epochs {f : Base.Fork} {e : Epoch} {old v : Validator}
     (w : v.withdrawableEpoch = old.withdrawableEpoch) (s : v.slashed = old.slashed)
     (later : old.activationEligibilityEpoch ≠ v.activationEligibilityEpoch →
       e < v.activationEligibilityEpoch)
-    (pin : .pq ≤ f → Pin config e old) : Unq config f old → Unq config f v := by
+    (pin : .izar ≤ f → Pin config e old) : Unq config f old → Unq config f v := by
   intro ⟨pq, exception⟩
   rcases exception with unset | lowered | entry
   · exact ⟨pq, .inl (a.trans unset)⟩
@@ -520,7 +520,7 @@ private theorem ofNew {t : BeaconState preset fork} {N : Validator → Prop}
     (up : ExitUpper config state → ∀ w, N w → Upper config fork w)
     (reach : ExitGap config state → Activated config state → ∀ w, N w →
       (Reached (getCurrentEpoch state) w ∨ Unq config fork w) ∧
-        (.pq ≤ fork → Pin config (getCurrentEpoch state) w)) :
+        (.izar ≤ fork → Pin config (getCurrentEpoch state) w)) :
     Kept config state t := by
   have epochEq : getCurrentEpoch t = getCurrentEpoch state := by
     simp only [getCurrentEpoch, slot]
@@ -553,7 +553,7 @@ private theorem ofMembers {t : BeaconState preset fork} {w : Validator}
     (up : ExitUpper config state → Upper config fork w)
     (reach : ExitGap config state → Activated config state →
       (Reached (getCurrentEpoch state) w ∨ Unq config fork w) ∧
-        (.pq ≤ fork → Pin config (getCurrentEpoch state) w)) :
+        (.izar ≤ fork → Pin config (getCurrentEpoch state) w)) :
     Kept config state t :=
   ofNew members finalized slot (fun h _ e => e ▸ ord h) (fun h _ e => e ▸ del h)
     (fun h _ e => e ▸ gap h) (fun r h _ e => e ▸ elig r h) (fun h _ e => e ▸ up h)
@@ -789,7 +789,7 @@ private theorem applyPendingDeposit {deposit : PendingDeposit}
   · exact increaseBalance raised
   · exact append (addValidatorToRegistry_validators_eq_push added) rfl rfl
       (addValidator_keeps added).2 (addValidator_keeps added).1
-  · -- From PQ the validator of a legacy deposit exits at once (spec e181c0d1e). It was just added
+  · -- From Izar the validator of a legacy deposit exits at once (spec e181c0d1e). It was just added
     -- with no activation, so the PQ exception covers its exit.
     have pushed := addValidatorToRegistry_validators_eq_push added
     have first := append (config := config) pushed rfl rfl
@@ -911,8 +911,8 @@ private theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request :
       (frame_requestPartialWithdrawal inside ok).finalized
       (frame_requestPartialWithdrawal inside ok).slot
 
-/-- From PQ, an exit request by the XMSS key of a validator. -/
-private theorem processVoluntaryExitRequest {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+/-- From Izar, an exit request by the XMSS key of a validator. -/
+private theorem processVoluntaryExitRequest {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (ok : Consensus.processVoluntaryExitRequest config state pq request = .ok after) :
     Kept config state after := by
   rcases processVoluntaryExitRequest_exits ok with rfl | ⟨_, _, read, canOk, exited⟩
@@ -1009,7 +1009,7 @@ private theorem genesisDeposit {before : fork < .hegota} {leaves : Array Deposit
       eth1Data := fun _ => { state.eth1Data before with depositRoot := root } })).trans
     (processDeposit deposited)
 
-private theorem activateAtGenesis {index : Nat} (early : fork < .pq)
+private theorem activateAtGenesis {index : Nat} (early : fork < .izar)
     (ok : Consensus.activateAtGenesis state index = .ok after) :
     Kept config state after := by
   simp only [Consensus.activateAtGenesis, bind_ok_iff, liftAccessor_ok] at ok
@@ -1073,7 +1073,7 @@ private theorem updateRegistryEntry {index : Nat}
     exact activationLe_of_active active.1
   · cases ok; exact first
 
-/-- From PQ, the pass activates a validator with no activation, at an epoch past the current one.
+/-- From Izar, the pass activates a validator with no activation, at an epoch past the current one.
 
 If its exit is assigned, the pin puts that exit at most the current epoch.
 
@@ -1087,10 +1087,10 @@ Its exit comes before it entered. -/
 private theorem activated_pin {e epoch : Epoch} {v : Validator}
     (far : v.activationEpoch = FAR_FUTURE_EPOCH) (later : e < epoch) (pin : Pin config e v) :
     Pin config e { v with activationEpoch := epoch } ∧
-      (v.exitEpoch ≠ FAR_FUTURE_EPOCH → .pq ≤ fork →
+      (v.exitEpoch ≠ FAR_FUTURE_EPOCH → .izar ≤ fork →
         Unq config fork { v with activationEpoch := epoch }) := by
   have pinned : v.exitEpoch ≠ FAR_FUTURE_EPOCH → v.exitEpoch ≤ e ∧
-      (v.exitEpoch = config.PQ_FORK_EPOCH ∨
+      (v.exitEpoch = config.IZAR_FORK_EPOCH ∨
         ExitBeforeEntry config { v with activationEpoch := epoch }) := by
     intro assigned
     have below : v.exitEpoch < v.activationEpoch := by
@@ -1102,7 +1102,7 @@ private theorem activated_pin {e epoch : Epoch} {v : Validator}
   exact (pinned assigned).2
 
 private theorem updateRegistryEntryElectra {epoch : Epoch} {index : Nat}
-    (later : .pq ≤ fork → getCurrentEpoch state < epoch)
+    (later : .izar ≤ fork → getCurrentEpoch state < epoch)
     (ok : Consensus.updateRegistryEntryElectra config epoch state index = .ok after) :
     Kept config state after := by
   simp only [Consensus.updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at ok
@@ -1138,7 +1138,7 @@ private theorem updateRegistryEntryElectra {epoch : Epoch} {index : Nat}
         { v with activationEpoch := epoch } := fun _ _ => by
       simp only [isEligibleForActivation, Bool.and_eq_true, decide_eq_true_eq] at eligible
       exact eligible.1
-    by_cases early : fork < .pq
+    by_cases early : fork < .izar
     case pos =>
       have none : ∀ {w : Validator}, ¬ Unq config fork w := noUnq early
       refine setValidatorAt found (liftAccessor_ok.mp ok) (fun w => .inl ?_)
@@ -1151,8 +1151,8 @@ private theorem updateRegistryEntryElectra {epoch : Epoch} {index : Nat}
       change epoch ≤ v.exitEpoch
       rw [exit_pending (w.resolve_right none) far]
       exact far_max _
-    -- From PQ an assigned exit before the activation comes before entry, by the pin.
-    have pq : Fork.pq ≤ fork := Nat.le_of_not_lt early
+    -- From Izar an assigned exit before the activation comes before entry, by the pin.
+    have pq : Fork.izar ≤ fork := Nat.le_of_not_lt early
     have step := fun pin => activated_pin (config := config) (fork := fork) far (later pq) pin
     -- An unassigned exit stays unassigned, so every property holds of it.
     have unassigned : v.exitEpoch = FAR_FUTURE_EPOCH → Ord config fork
@@ -1177,7 +1177,7 @@ private theorem updateRegistryEntryElectra {epoch : Epoch} {index : Nat}
       · exact .inr ((step (pin pq)).2 exit pq)
   · cases ok; exact refl _
 
-private theorem foldActivateValidator (early : fork < .pq) :
+private theorem foldActivateValidator (early : fork < .izar) :
     ∀ {indices : List ValidatorIndex} {state after : BeaconState preset fork},
       indices.Nodup →
       (∀ index ∈ indices, ∃ v, getValidator state index = .ok v ∧
@@ -1328,18 +1328,18 @@ private theorem upgradePq_fit {epoch delay : Epoch} {v w : Validator}
 
 A registered validator is unchanged, and no validator is activated at the upgrade on the ring. -/
 private theorem upgradePqOne {epoch : Epoch} {registered : Bool} {v w : Validator}
-    (due : epoch = config.PQ_FORK_EPOCH)
+    (due : epoch = config.IZAR_FORK_EPOCH)
     (ok : upgradePqValidator epoch config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
       registered v = .ok w) :
-    (Ord config .hegota v → Ord config .pq w) ∧
+    (Ord config .hegota v → Ord config .izar w) ∧
     (config.UpgradeDelayFits → Delayed config v ∨ Unq config .hegota v →
-      Delayed config w ∨ Unq config .pq w) ∧
-    (Gap preset v ∨ Unq config .hegota v → Gap preset w ∨ Unq config .pq w) ∧
+      Delayed config w ∨ Unq config .izar w) ∧
+    (Gap preset v ∨ Unq config .hegota v → Gap preset w ∨ Unq config .izar w) ∧
     (∀ bound, Elig bound v → Elig bound w) ∧
-    (Upper config .hegota v → Upper config .pq w) ∧
-    (Reached epoch v ∨ Unq config .hegota v → Reached epoch w ∨ Unq config .pq w) := by
-  have early : Fork.hegota < .pq := by decide
-  have pq : Fork.pq ≤ .pq := Nat.le_refl _
+    (Upper config .hegota v → Upper config .izar w) ∧
+    (Reached epoch v ∨ Unq config .hegota v → Reached epoch w ∨ Unq config .izar w) := by
+  have early : Fork.hegota < .izar := by decide
+  have pq : Fork.izar ≤ .izar := Nat.le_refl _
   have eq := upgradePqValidator_eq ok
   have off {u : Validator} : ¬ Unq config .hegota u := noUnq early
   cases registered
@@ -1366,7 +1366,7 @@ private theorem upgradePqOne {epoch : Epoch} {registered : Bool} {v w : Validato
   by_cases lowered : min v.exitEpoch epoch = epoch
   · -- The upgrade lowered the exit to the fork epoch: an exit outside the queue.
     have unq {u : Validator} (exit : u.exitEpoch = min v.exitEpoch epoch) :
-        Unq config .pq u := ⟨pq, .inr (.inl (exit.trans (lowered.trans due)))⟩
+        Unq config .izar u := ⟨pq, .inr (.inl (exit.trans (lowered.trans due)))⟩
     refine ⟨fun _ => .inr (unq rfl), fun _ _ => .inr (unq rfl), fun _ => .inr (unq rfl),
       fun _ => id,
       fun ⟨first, _⟩ => ⟨fun exited => ?_, fun _ _ => .inr (unq rfl)⟩,
@@ -1429,15 +1429,15 @@ private theorem upgradePqOne {epoch : Epoch} {registered : Bool} {v w : Validato
 
 It leaves a registered validator's epochs unchanged, including an assigned exit later than the fork.
 
-Before PQ such an exit already follows the activation.
+Before Izar such an exit already follows the activation.
 
-It caps the exit of every unregistered validator at the upgrade epoch, the PQ fork epoch.
+It caps the exit of every unregistered validator at the upgrade epoch, the Izar fork epoch.
 
 That cap lowers the exit to the epoch, or keeps an exit already earlier.
 
-The activation precedes such an earlier exit before PQ. -/
+The activation precedes such an earlier exit before Izar. -/
 private theorem upgradePqOne_pin {epoch : Epoch} {registered : Bool} {v w : Validator}
-    (due : epoch = config.PQ_FORK_EPOCH)
+    (due : epoch = config.IZAR_FORK_EPOCH)
     (ok : upgradePqValidator epoch config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
       registered v = .ok w)
     (ordered : v.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ v.exitEpoch) :
@@ -1453,7 +1453,7 @@ private theorem upgradePqOne_pin {epoch : Epoch} {registered : Bool} {v w : Vali
   subst eq
   change min v.exitEpoch epoch ≠ FAR_FUTURE_EPOCH at assigned
   change min v.exitEpoch epoch < v.activationEpoch at before
-  change min v.exitEpoch epoch ≤ epoch ∧ (min v.exitEpoch epoch = config.PQ_FORK_EPOCH ∨ _)
+  change min v.exitEpoch epoch ≤ epoch ∧ (min v.exitEpoch epoch = config.IZAR_FORK_EPOCH ∨ _)
   by_cases lowered : min v.exitEpoch epoch = epoch
   · rw [lowered]
     exact ⟨UInt64.le_refl _, .inl due⟩
@@ -1484,13 +1484,13 @@ It first filters the registrations.
 
 Each position keeps its epochs; the source case has no instance since pq-orbit dcf80de99.
 
-Such a source then exits at the PQ fork epoch, an exit PQ assigned outside the queue. -/
-private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH)
-    (frame : UpgradeFrame config pre post) (ok : upgradeToPq config pre = .ok post) :
+Such a source then exits at the Izar fork epoch, an exit PQ assigned outside the queue. -/
+private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState preset .izar}
+    (due : getCurrentEpoch pre = config.IZAR_FORK_EPOCH)
+    (frame : UpgradeFrame config pre post) (ok : upgradeToIzar config pre = .ok post) :
     Kept config pre post := by
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
-  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged ok
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToIzar_validators ok merge)
   obtain ⟨mergedSize, -, positions⟩ := removeUnfinalizedPqRegistrations_positions merge
   have mergedEpoch := removeUnfinalizedPqRegistrations_epoch merge
   have mergedFinalized : merged.finalizedCheckpoint = pre.finalizedCheckpoint := by
@@ -1520,13 +1520,13 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
       m.exitEpoch = getCurrentEpoch pre →
       upgradePqValidator (getCurrentEpoch pre)
         config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered m = .ok w →
-      Unq config .pq w := by
+      Unq config .izar w := by
     intro m w registered exit one
     refine ⟨Nat.le_refl _, .inr (.inl ?_)⟩
     rcases upgradePqValidator_exit one with same | lowered
     · rw [same, exit, due]
     · rw [lowered, exit, Std.min_self, due]
-  -- Its exit is the PQ fork epoch, the current one, so it is pinned.
+  -- Its exit is the Izar fork epoch, the current one, so it is pinned.
   have sourcePin : ∀ {m w : Validator} {registered : Bool},
       m.exitEpoch = getCurrentEpoch pre →
       upgradePqValidator (getCurrentEpoch pre)
@@ -1538,7 +1538,7 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
       · rw [same, exit]
       · rw [lowered, exit, Std.min_self]
     exact ⟨by rw [epochEq, fork]; exact UInt64.le_refl _, .inl (fork.trans due)⟩
-  -- The source case is withdrawable when it exits, so it meets the upper bound of Heze.
+  -- The source case is withdrawable when it exits, so it meets the upper bound of Izar.
   have sourceUpper : ∀ {m : Validator}, m.exitEpoch = getCurrentEpoch pre →
       m.withdrawableEpoch = getCurrentEpoch pre → Upper config .hegota m := by
     intro m exit withdrawable
@@ -1640,6 +1640,9 @@ private theorem upgradeNext {pre : ForkedBeaconState preset}
     simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq]
       at due
     exact upgradePq due.2 frame upgraded
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    exact of_data (upgradeToPq_carry upgraded).1 frame.finalized frame.slot
+      (reach := fun _ => Nat.le_refl _)
 
 private theorem processEffectiveBalanceUpdates
     (ok : Consensus.processEffectiveBalanceUpdates state = .ok after) :
@@ -1647,7 +1650,7 @@ private theorem processEffectiveBalanceUpdates
   refine Consensus.processEffectiveBalanceUpdates_induction (Kept config state)
     (fun _ _ _ before ok => before.trans ?_) (refl state) ok
   simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
-  -- From PQ the cap comes from the seat, which changes no epoch.
+  -- From Izar the cap comes from the seat, which changes no epoch.
   obtain ⟨_, found, _, _, _, _, set⟩ := ok
   exact setValidatorAt found set id id id (fun held => held)
 
@@ -1792,10 +1795,10 @@ end Kept
 
 /-- All the properties that the walk carries.
 
-The delay needs the delays of the upgrade, unless the state is before PQ. -/
+The delay needs the delays of the upgrade, unless the state is before Izar. -/
 private def Holds (config : Config) (s : BeaconState preset fork) : Prop :=
   ExitGap config s ∧ OrderW config s ∧
-    (config.UpgradeDelayFits ∨ fork < .pq → ExitDelay config s) ∧
+    (config.UpgradeDelayFits ∨ fork < .izar → ExitDelay config s) ∧
     Eligible s ∧ ExitUpper config s ∧ Activated config s ∧ ForkReached config s
 
 private theorem Holds.keep {f g : Fork} {s : BeaconState preset f} {t : BeaconState preset g}
@@ -1830,8 +1833,8 @@ private theorem genesis {g : ForkedBeaconState preset}
     activatedOk
   have both := first.trans second
   rw [equal]
-  -- The empty state before the deposits has no validator, and genesis is before PQ.
-  have off : Fork.pq ≤ g.fork → False := fun pq => absurd (phase0 ▸ pq) (by decide)
+  -- The empty state before the deposits has no validator, and genesis is before Izar.
+  have off : Fork.izar ≤ g.fork → False := fun pq => absurd (phase0 ▸ pq) (by decide)
   exact ⟨both.gap (fun pq => (off pq).elim)
       (by intro v member; simp [emptyGenesisState] at member),
     both.order (fun pq => (off pq).elim)
@@ -1864,22 +1867,22 @@ private theorem chainStep {first last : ForkedBeaconState preset}
     obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
     exact Holds.keep (Kept.processBlock run.processedOk) holds (Nat.le_refl _)
 
-/-- Before PQ, every epoch stage keeps the order.
+/-- Before Izar, every epoch stage keeps the order.
 
-From PQ one stage alone does not.
+From Izar one stage alone does not.
 
-From PQ the registry pass may activate a validator whose exit came at once.
+From Izar the registry pass may activate a validator whose exit came at once.
 
 Only the pins of a run bound that exit.
 
 PQ-FORK.md describes the case in "An exit before entry is a named PQ exception". -/
 theorem _root_.EthLib.Consensus.EpochStage.Edge.activationExitOrder {k : EpochStage}
-    {s t : BeaconState preset fork} (before : fork < .pq)
+    {s t : BeaconState preset fork} (before : fork < .izar)
     (edge : EpochStage.Edge config checks k s t)
     (holds : ∀ v ∈ s.validators.data,
-      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) :
+      v.activationEpoch ≤ v.exitEpoch ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v)) :
     ∀ v ∈ t.validators.data,
-      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v) := by
+      v.activationEpoch ≤ v.exitEpoch ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v) := by
   by_cases justification : k = .justification
   · subst justification
     intro v member
@@ -1887,20 +1890,20 @@ theorem _root_.EthLib.Consensus.EpochStage.Edge.activationExitOrder {k : EpochSt
       ((congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)) ▸ member)
   · exact (Kept.edge justification edge).1 (fun pq => absurd pq (Nat.not_le_of_lt before)) holds
 
-/-- Before PQ, an epoch stage preserves the withdrawal delay of every assigned exit.
+/-- Before Izar, an epoch stage preserves the withdrawal delay of every assigned exit.
 
-From PQ one stage alone does not, for the reason of `EpochStage.Edge.activationExitOrder`. -/
+From Izar one stage alone does not, for the reason of `EpochStage.Edge.activationExitOrder`. -/
 theorem _root_.EthLib.Consensus.EpochStage.Edge.exit_withdrawable_delay {k : EpochStage}
-    {s t : BeaconState preset fork} (early : fork < .pq)
+    {s t : BeaconState preset fork} (early : fork < .izar)
     (edge : EpochStage.Edge config checks k s t)
     (holds : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-          v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) :
+          v.withdrawableEpoch.toNat ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v)) :
     ∀ (i : Nat) (v : Validator), t.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-          v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v) := by
+          v.withdrawableEpoch.toNat ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v) := by
   have before : ExitDelay config s := by
     intro v member
     obtain ⟨i, inside, equal⟩ := Array.mem_iff_getElem.mp member
@@ -1915,10 +1918,10 @@ theorem _root_.EthLib.Consensus.EpochStage.Edge.exit_withdrawable_delay {k : Epo
       (fun early pq => absurd pq (Nat.not_le_of_lt early))
       (fun pq => absurd pq (Nat.not_le_of_lt early)) before v (Array.mem_of_getElem? found)
 
-/-- Before PQ, a pending deposit keeps the order.
+/-- Before Izar, a pending deposit keeps the order.
 
 It credits a balance or adds a validator with no activation and no exit. -/
-theorem applyPendingDeposit {deposit : PendingDeposit} (before : fork < .pq)
+theorem applyPendingDeposit {deposit : PendingDeposit} (before : fork < .izar)
     (holds : ActivationExitOrder state)
     (ok : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
     ActivationExitOrder after := by
@@ -1927,7 +1930,7 @@ theorem applyPendingDeposit {deposit : PendingDeposit} (before : fork < .pq)
   · intro v member
     exact holds v (by rwa [increaseBalance_validators ok] at member)
   · intro v member
-    -- Before PQ the deposit only adds the validator: exiting at once is a PQ step.
+    -- Before Izar the deposit only adds the validator: exiting at once is a PQ step.
     have same : after.validators = added.validators := by
       rcases registered with rfl | ⟨_, _, _, pq, -⟩
       · rfl
@@ -1955,31 +1958,31 @@ private theorem Run.activationExitDelay {first last : ForkedBeaconState preset}
 
 /-- Every validator in a run from genesis activates no later than it exits.
 
-From PQ, a validator may instead have an exit that PQ assigned outside the exit queue. -/
+From Izar, a validator may instead have an exit that PQ assigned outside the exit queue. -/
 theorem Run.activationExitOrder {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first) :
     ∀ v ∈ last.state.validators.data,
-      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ last.fork ∧ PqUnqueuedExit config v) :=
+      v.activationEpoch ≤ v.exitEpoch ∨ (.izar ≤ last.fork ∧ PqUnqueuedExit config v) :=
   (run.activationExitDelay genesis).2.1
 
 /-- From genesis, an assigned exit comes one epoch and the seed lookahead after the activation.
 
-From PQ, the exit may instead be one that PQ assigned outside the exit queue. -/
+From Izar, the exit may instead be one that PQ assigned outside the exit queue. -/
 theorem Run.exit_activation_gap {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first) :
     ∀ (i : Nat) (v : Validator), last.state.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.activationEpoch.toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ v.exitEpoch.toNat ∨
-          (.pq ≤ last.fork ∧ PqUnqueuedExit config v) := by
+          (.izar ≤ last.fork ∧ PqUnqueuedExit config v) := by
   intro i v found
   exact ActivationExitOrder.imp_of_or
     ((run.activationExitDelay genesis).1 v (Array.mem_of_getElem? found))
 
 /-- Each assigned exit reached from genesis waits the withdrawal delay.
 
-From PQ, the exit may instead be one that PQ assigned outside the exit queue. -/
+From Izar, the exit may instead be one that PQ assigned outside the exit queue. -/
 theorem Run.exit_withdrawable_delay {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first)
@@ -1987,7 +1990,7 @@ theorem Run.exit_withdrawable_delay {first last : ForkedBeaconState preset}
     ∀ (i : Nat) (v : Validator), last.state.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-          v.withdrawableEpoch.toNat ∨ (.pq ≤ last.fork ∧ PqUnqueuedExit config v) := by
+          v.withdrawableEpoch.toNat ∨ (.izar ≤ last.fork ∧ PqUnqueuedExit config v) := by
   intro i v found
   exact ActivationExitOrder.imp_of_or
     ((run.activationExitDelay genesis).2.2.1 (.inl fits) v (Array.mem_of_getElem? found))
@@ -1996,7 +1999,7 @@ theorem Run.exit_withdrawable_delay {first last : ForkedBeaconState preset}
 
 Before its exit is assigned it has no withdrawable epoch either.
 
-From PQ, the exit may instead be one that PQ assigned outside the exit queue. -/
+From Izar, the exit may instead be one that PQ assigned outside the exit queue. -/
 theorem Run.withdrawable_eq_exit_delay {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first)
@@ -2005,7 +2008,7 @@ theorem Run.withdrawable_eq_exit_delay {first last : ForkedBeaconState preset}
       (v.exitEpoch = FAR_FUTURE_EPOCH ∧ v.withdrawableEpoch = FAR_FUTURE_EPOCH) ∨
         v.withdrawableEpoch.toNat =
           v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∨
-        (.pq ≤ last.fork ∧ PqUnqueuedExit config v) := by
+        (.izar ≤ last.fork ∧ PqUnqueuedExit config v) := by
   intro i v found unslashed
   have held := run.activationExitDelay genesis
   have member := Array.mem_of_getElem? found
@@ -2017,12 +2020,187 @@ theorem Run.withdrawable_eq_exit_delay {first last : ForkedBeaconState preset}
       · exact .inr (.inr unq)
     · exact .inr (.inr unq)
 
-/-- From PQ, the current epoch of a state reached from genesis has reached the PQ fork epoch. -/
+/-- From Izar, the current epoch of a state reached from genesis has reached the Izar fork epoch. -/
+theorem Run.izarForkEpoch_le {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first) :
+    .izar ≤ last.fork → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch last.state :=
+  (run.activationExitDelay genesis).2.2.2.2.2.2
+
+/-- From genesis, an unslashed exit not at the Izar fork epoch waits exactly the withdrawal delay.
+
+An exit outside the queue is at the Izar fork epoch, or comes before the validator entered.
+
+An exit before an activation that has not been assigned is pinned to one of those two cases. -/
+theorem Run.withdrawable_eq_exit_delay_of_ne_fork {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first)
+    (fits : config.UpgradeDelayFits) :
+    ∀ (i : Nat) (v : Validator), last.state.validators.data[i]? = some v → v.slashed = false →
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH → v.exitEpoch ≠ config.IZAR_FORK_EPOCH →
+        v.withdrawableEpoch.toNat =
+          v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
+  intro i v found unslashed exited off
+  rcases run.withdrawable_eq_exit_delay genesis fits i v found unslashed with
+    ⟨far, -⟩ | equal | ⟨pq, unq⟩
+  · exact absurd far exited
+  · exact equal
+  · rcases unq with unset | atFork | entry
+    · -- An assigned exit is before an unassigned activation, so its pin applies.
+      have early : v.exitEpoch < v.activationEpoch := by
+        rw [unset]
+        refine UInt64.lt_iff_toNat_lt.mpr ?_
+        have bounded := v.exitEpoch.toNat_lt
+        have notFar : v.exitEpoch.toNat ≠ 2 ^ 64 - 1 := fun same =>
+          exited (UInt64.toNat_inj.mp (by rw [same]; rfl))
+        change v.exitEpoch.toNat < 2 ^ 64 - 1
+        omega
+      obtain ⟨-, atFork | entry⟩ :=
+        ((run.activationExitDelay genesis).2.2.2.2.2.1 v (Array.mem_of_getElem? found)).2 pq
+          exited early
+      · exact absurd atFork off
+      · exact entry.2.2.1 unslashed
+    · exact absurd atFork off
+    · exact entry.2.2.1 unslashed
+
+/-- From PQ, the current epoch of a state reached from genesis has reached the PQ fork epoch.
+
+The upgrade to PQ is due only at that epoch, and no step moves the epoch back. -/
 theorem Run.pqForkEpoch_le {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first) :
-    .pq ≤ last.fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch last.state :=
-  (run.activationExitDelay genesis).2.2.2.2.2.2
+    .pq ≤ last.fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch last.state := by
+  induction run with
+  | nil =>
+    intro late
+    rw [genesis.phase0] at late
+    exact absurd late (by decide)
+  | @snoc middle last pre step ih =>
+    intro late
+    by_cases earlier : .pq ≤ middle.fork
+    · exact UInt64.le_trans (ih earlier) step.chainStep.currentEpoch_le
+    cases step with
+    | block => exact absurd late earlier
+    | slot ok =>
+      obtain ⟨advanced, -, upgrades⟩ := bind_ok_iff.mp ok
+      refine processUpgrades_induction_due (forked := ⟨middle.fork, advanced⟩)
+        (property := fun u => .pq ≤ u.fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch u.state)
+        (fun {pre post} due held stepOk reached => ?_) (fun pq => absurd pq earlier) upgrades late
+      by_cases before : .pq ≤ pre.fork
+      · exact absurd (fork_lt_pq_of_upgradeNext stepOk) (Nat.not_lt_of_le before)
+      obtain ⟨state, -, rfl, -, -⟩ := upgradeNext_toPq stepOk reached
+      have epoch := upgradeDue_pq_epoch due
+      have slot := (upgradeFrame_upgradeNext stepOk).slot
+      rw [show getCurrentEpoch post.val.state = getCurrentEpoch state by
+        simp only [getCurrentEpoch, slot], epoch]
+      exact UInt64.le_refl _
+
+/-- From PQ, a state reached from genesis shows that the Izar fork epoch is at most the PQ one.
+
+The upgrade to PQ is due only at the PQ fork epoch, and it starts from an Izar state.
+
+An Izar state is at the Izar fork epoch or later. -/
+theorem Run.izarForkEpoch_le_pq {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first) :
+    .pq ≤ last.fork → config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH := by
+  induction run with
+  | nil =>
+    intro late
+    rw [genesis.phase0] at late
+    exact absurd late (by decide)
+  | @snoc middle last pre step ih =>
+    intro late
+    by_cases earlier : .pq ≤ middle.fork
+    · exact ih earlier
+    have stepLe := step.chainStep.currentEpoch_le
+    cases step with
+    | block => exact absurd late earlier
+    | slot ok =>
+      obtain ⟨advanced, -, upgrades⟩ := bind_ok_iff.mp ok
+      -- The slot keeps its epoch through the upgrades, and it is at least the epoch of `middle`.
+      have lastSlot : last.state.slot = advanced.slot := processUpgrades_slot upgrades
+      have start : middle.fork = .izar → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch advanced :=
+        fun izar => by
+          have reached := pre.izarForkEpoch_le genesis (by rw [izar]; decide)
+          have same : getCurrentEpoch advanced = getCurrentEpoch last.state := by
+            simp only [getCurrentEpoch, lastSlot]
+          rw [same]
+          exact UInt64.le_trans reached stepLe
+      refine (processUpgrades_induction_due (forked := ⟨middle.fork, advanced⟩)
+        (property := fun u => (u.fork = .izar → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch u.state) ∧
+          (.pq ≤ u.fork → config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH))
+        (fun {pre post} due held stepOk => ?_) ⟨start, fun pq => absurd pq earlier⟩ upgrades).2 late
+      have slot := (upgradeFrame_upgradeNext stepOk).slot
+      have epochEq : getCurrentEpoch post.val.state = getCurrentEpoch pre.state := by
+        simp only [getCurrentEpoch, slot]
+      refine ⟨fun izar => ?_, fun reached => ?_⟩
+      · by_cases started : .izar ≤ pre.fork
+        · have later := Nat.lt_of_le_of_lt started post.property
+          rw [izar] at later
+          exact absurd later (Nat.lt_irrefl _)
+        obtain ⟨state, -, rfl, -, -⟩ := upgradeNext_toIzar stepOk izar
+        rw [epochEq, upgradeDue_izar_epoch due]
+        exact UInt64.le_refl _
+      · by_cases before : .pq ≤ pre.fork
+        · exact absurd (fork_lt_pq_of_upgradeNext stepOk) (Nat.not_lt_of_le before)
+        obtain ⟨state, -, rfl, -, -⟩ := upgradeNext_toPq stepOk reached
+        rw [← upgradeDue_pq_epoch due]
+        exact held.1 rfl
+
+/-- With the Izar and PQ fork epochs equal, the upgrades of a slot end outside Izar.
+
+The slot must start outside Izar, or at an Izar state whose upgrade to PQ is due.
+
+A slot that reaches Izar reaches it at the PQ fork epoch, so the upgrade to PQ is due there too. -/
+theorem processUpgrades_fork_ne_izar (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
+    {forked after : ForkedBeaconState preset}
+    (start : forked.fork = .izar → upgradeDue config forked = true)
+    (computed : processUpgrades config checks forked = .ok after) : after.fork ≠ .izar := by
+  fun_induction processUpgrades config checks forked generalizing after with
+  | case1 forked due more =>
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp computed
+    refine more next (fun izar => ?_) rest
+    -- The upgrade to Izar keeps the slot, which is at the Izar fork epoch, so the PQ one.
+    obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toIzar nextOk izar
+    rw [reached]
+    have slot := upgradeToIzar_slot upgradeOk
+    simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq]
+      at due ⊢
+    rw [slot, ← schedule]
+    exact due
+  | case2 forked notDue =>
+    cases computed
+    exact fun izar => notDue (start izar)
+
+/-- **With the Izar and PQ fork epochs equal, no state of a run from genesis is at Izar.**
+
+The slot that reaches Izar reaches PQ too. -/
+theorem Run.fork_ne_izar (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
+    {g x : ForkedBeaconState preset} (genesis : Genesis (config := config) (checks := checks) g)
+    (run : Run config checks g x) : x.fork ≠ .izar := by
+  induction run with
+  | nil =>
+    rw [genesis.phase0]
+    decide
+  | snoc _ step before =>
+    cases step with
+    | slot computed =>
+      obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp computed
+      exact processUpgrades_fork_ne_izar (forked := ⟨_, advanced⟩) schedule
+        (fun izar => absurd izar before) upgraded
+    | block => exact before
+
+/-- Take the Izar and PQ fork epochs equal.
+
+Then a state of a run from genesis at Izar or later is at PQ or later. -/
+theorem Run.pq_le_of_izar_le (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
+    {g x : ForkedBeaconState preset} (genesis : Genesis (config := config) (checks := checks) g)
+    (run : Run config checks g x) (izar : .izar ≤ x.fork) : .pq ≤ x.fork := by
+  have outside := run.fork_ne_izar schedule genesis
+  revert izar outside
+  generalize x.fork = f
+  cases f <;> decide
 
 /-- From genesis, every validator exits no later than it can withdraw. -/
 theorem Run.exitWithdrawableOrder {first last : ForkedBeaconState preset}
@@ -2041,14 +2219,14 @@ theorem Run.withdrawable_far_of_exit_far {first last : ForkedBeaconState preset}
 
 /-- From genesis, a validator with an assigned exit has reached its activation epoch.
 
-From PQ, the exit may instead be one that PQ assigned outside the exit queue. -/
+From Izar, the exit may instead be one that PQ assigned outside the exit queue. -/
 theorem Run.exit_activated {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first) :
     ∀ (i : Nat) (v : Validator), last.state.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.activationEpoch ≤ getCurrentEpoch last.state ∨
-          (.pq ≤ last.fork ∧ PqUnqueuedExit config v) := by
+          (.izar ≤ last.fork ∧ PqUnqueuedExit config v) := by
   intro i v found
   exact ActivationExitOrder.imp_of_or
     ((run.activationExitDelay genesis).2.2.2.2.2.1 v (Array.mem_of_getElem? found)).1
@@ -2065,13 +2243,93 @@ theorem Run.eligibility_le_finalized {first last : ForkedBeaconState preset}
   intro i v found
   exact (run.activationExitDelay genesis).2.2.2.1 v (Array.mem_of_getElem? found)
 
-/-- Before PQ, each assigned exit reached from genesis waits the withdrawal delay.
+/-- **From genesis, a validator that exits after an epoch withdraws more than the delay after it.**
 
-The delays of the upgrade to PQ are not needed before PQ. -/
+The epoch is at or after the Izar fork epoch once the state is at Izar.
+
+Then the validator's withdrawable epoch waits the delay after its exit, so after the epoch.
+
+Of the exits outside the queue, one at the Izar fork epoch is not after the epoch.
+
+One before entry still waits the delay (`ExitBeforeEntry`).
+
+So does a validator with no activation, such as a legacy deposit's refund record.
+
+Its exit comes before its activation, so the exit is the Izar fork epoch or comes before entry.
+
+Without an assigned exit the withdrawable epoch is `FAR_FUTURE_EPOCH`. -/
+theorem Run.withdrawable_gt_of_exit_after {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first)
+    (fits : config.UpgradeDelayFits) {epoch : Epoch}
+    (late : .izar ≤ last.fork → config.IZAR_FORK_EPOCH ≤ epoch)
+    (i : Nat) (v : Validator) (found : last.state.validators.data[i]? = some v)
+    (before : epoch < v.exitEpoch) :
+    epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < v.withdrawableEpoch.toNat ∨
+      v.withdrawableEpoch = FAR_FUTURE_EPOCH := by
+  by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+  · exact .inr (run.withdrawable_far_of_exit_far genesis v (Array.mem_of_getElem? found) far)
+  have exitAfter := UInt64.lt_iff_toNat_lt.mp before
+  -- An exit before entry waits the delay.
+  have ofEntry : ExitBeforeEntry config v →
+      epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
+        v.withdrawableEpoch.toNat := by
+    intro entry
+    obtain ⟨-, -, unslashedEq, slashedLe⟩ := entry
+    cases slashed : v.slashed
+    · have := unslashedEq slashed
+      omega
+    · have := slashedLe slashed
+      omega
+  -- An exit at the Izar fork epoch is not after the epoch.
+  have atForkFalse : ∀ izar : .izar ≤ last.fork, v.exitEpoch = config.IZAR_FORK_EPOCH → False := by
+    intro izar atFork
+    rw [atFork] at before
+    exact absurd (UInt64.lt_of_lt_of_le before (late izar)) (UInt64.lt_irrefl _)
+  rcases run.exit_withdrawable_delay genesis fits i v found far with delayed | ⟨pq, unq⟩
+  · exact .inl (by omega)
+  · refine .inl ?_
+    rcases unq with unset | atFork | entry
+    · -- No activation: the exit comes before it, so it is at the Izar fork epoch or before entry.
+      have early : v.exitEpoch < v.activationEpoch := by
+        rw [unset]
+        refine UInt64.lt_iff_toNat_lt.mpr ?_
+        have bounded := v.exitEpoch.toNat_lt
+        have notFar : v.exitEpoch.toNat ≠ 2 ^ 64 - 1 := fun same =>
+          far (UInt64.toNat_inj.mp (by rw [same]; rfl))
+        change v.exitEpoch.toNat < 2 ^ 64 - 1
+        omega
+      obtain ⟨-, atFork | entry⟩ :=
+        ((run.activationExitDelay genesis).2.2.2.2.2.1 v (Array.mem_of_getElem? found)).2 pq
+          far early
+      · exact (atForkFalse pq atFork).elim
+      · exact ofEntry entry
+    · exact (atForkFalse pq atFork).elim
+    · exact ofEntry entry
+
+/-- **From genesis, a validator active at an epoch withdraws more than the delay after it.**
+
+It is `Run.withdrawable_gt_of_exit_after`, since an active validator exits after the epoch. -/
+theorem Run.withdrawable_gt_of_active {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first)
+    (fits : config.UpgradeDelayFits) {epoch : Epoch}
+    (late : .izar ≤ last.fork → config.IZAR_FORK_EPOCH ≤ epoch)
+    (i : Nat) (v : Validator) (found : last.state.validators.data[i]? = some v)
+    (active : isActiveValidator v epoch = true) :
+    epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < v.withdrawableEpoch.toNat ∨
+      v.withdrawableEpoch = FAR_FUTURE_EPOCH := by
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+  obtain ⟨entered, before⟩ := active
+  exact run.withdrawable_gt_of_exit_after genesis fits late i v found before
+
+/-- Before Izar, each assigned exit reached from genesis waits the withdrawal delay.
+
+The delays of the upgrade to PQ are not needed before Izar. -/
 theorem Run.exit_withdrawable_delay_of_lt_pq {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first)
-    (beforePq : last.fork < .pq) :
+    (beforePq : last.fork < .izar) :
     ∀ (i : Nat) (v : Validator), last.state.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
@@ -2080,13 +2338,13 @@ theorem Run.exit_withdrawable_delay_of_lt_pq {first last : ForkedBeaconState pre
   exact ((run.activationExitDelay genesis).2.2.1 (.inr beforePq) v
     (Array.mem_of_getElem? found)).resolve_right (ActivationExitOrder.noUnq beforePq)
 
-/-- Before PQ, an unslashed validator from genesis has the withdrawal delay exactly after its exit.
+/-- Before Izar an unslashed validator from genesis has the withdrawal delay exactly after its exit.
 
 Before its exit is assigned it has no withdrawable epoch either. -/
 theorem Run.withdrawable_eq_exit_delay_of_lt_pq {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first)
-    (beforePq : last.fork < .pq) :
+    (beforePq : last.fork < .izar) :
     ∀ (i : Nat) (v : Validator), last.state.validators.data[i]? = some v → v.slashed = false →
       (v.exitEpoch = FAR_FUTURE_EPOCH ∧ v.withdrawableEpoch = FAR_FUTURE_EPOCH) ∨
         v.withdrawableEpoch.toNat =

@@ -234,16 +234,16 @@ structure BuilderDebtCovered (state : BeaconState preset fork) (gloas : .glamste
   --
   -- Such a bid records no payment, so the position of the block keeps what it held.
   laterEmpty : LaterPaymentsEmpty state gloas
-  -- Before PQ, a builder that has started exiting owes nothing at all.
+  -- Before Izar, a builder that has started exiting owes nothing at all.
   --
-  -- Before PQ it owes no queued withdrawal, no pending payment and no late reserve.
+  -- Before Izar it owes no queued withdrawal, no pending payment and no late reserve.
   --
-  -- From PQ the upgrade makes builders that did not register withdrawable.
+  -- From Izar the upgrade makes builders that did not register withdrawable.
   --
   -- It does so while they still owe queued withdrawals.
   --
-  -- So from PQ only `exitedClear` holds there.
-  exitedClearBeforePq : fork < .pq → ∀ index builder,
+  -- So from Izar only `exitedClear` holds there.
+  exitedClearBeforePq : fork < .izar → ∀ index builder,
     (state.builders gloas).data[index.toNat]? = some builder →
       builder.withdrawableEpoch ≠ FAR_FUTURE_EPOCH →
         pendingBuilderTotal state gloas index + lateBidValue state gloas index = 0

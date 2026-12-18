@@ -285,13 +285,13 @@ It verifies over the vote's data under `DOMAIN_PTC_ATTESTER` at the epoch of its
 It uses the validator's XMSS key, as PQ `on_payload_attestation_message` at spec 71f90794f does.
 -/
 def isValidPtcMessageXmssSignature (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (pq : .pq ≤ fork) (message : PayloadAttestationMessage fork) :
-    Except ForkChoiceError Bool := do
+    (state : BeaconState preset fork) (izar : .izar ≤ fork)
+    (message : PayloadAttestationMessage fork) : Except ForkChoiceError Bool := do
   let domain ← (getDomain config state DOMAIN_PTC_ATTESTER
     (some (computeEpochAtSlot preset message.data.slot))).mapError .accessor
   let signingRoot ← (computeSigningRoot message.data domain).mapError .ssz
-  let pubkey := getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) message.validatorIndex
-  return checks.xmssVerify pubkey (pqSigningMessage signingRoot) (message.xmssSignature pq)
+  let pubkey := getValidatorXmssPubkey state (Nat.le_trans (by decide) izar) message.validatorIndex
+  return checks.xmssVerify pubkey (pqSigningMessage signingRoot) (message.xmssSignature izar)
 
 namespace Store
 
@@ -543,9 +543,9 @@ def validatePtcMessage (checks : SignatureChecks) (state : BeaconState preset fo
   let currentSlot ← store.getCurrentSlot config
   if message.data.slot ≠ currentSlot then
     throw (.ptcVoteNotCurrent message.data.slot currentSlot)
-  if pq : .pq ≤ fork then
+  if izar : .izar ≤ fork then
     -- The XMSS key of the validator signed the vote, under `DOMAIN_PTC_ATTESTER` at its epoch.
-    unless ← EthLib.Consensus.isValidPtcMessageXmssSignature config checks state pq message do
+    unless ← EthLib.Consensus.isValidPtcMessageXmssSignature config checks state izar message do
       throw (.invalidPayloadAttestation message.validatorIndex message.data.slot)
   else
     -- Its signature is valid as an indexed vote with the validator as its only signer.
@@ -554,7 +554,7 @@ def validatePtcMessage (checks : SignatureChecks) (state : BeaconState preset fo
     if bound : 0 < preset.PTC_SIZE.toNat then
       let indexed : IndexedPayloadAttestation preset :=
         ⟨⟨#[message.validatorIndex], by simpa using Nat.succ_le_of_lt bound⟩, message.data,
-          message.signature (Nat.lt_of_not_le pq)⟩
+          message.signature (Nat.lt_of_not_le izar)⟩
       let valid ← (isValidIndexedPayloadAttestation config checks state indexed).mapError
         .transition
       unless valid do
@@ -603,7 +603,7 @@ def onPayloadAttestationMessage (checks : SignatureChecks) (gloas : .glamsterdam
   let positions := ptcPositions ptc message.validatorIndex
   if positions.isEmpty then throw (.notInPtc message.validatorIndex)
   -- A vote from the wire is for the current slot, with a valid signature.
-  let () ← if isFromBlock && decide (fork < .pq) then pure () else
+  let () ← if isFromBlock && decide (fork < .izar) then pure () else
     store.validatePtcMessage config checks state message
   -- The vote sets both votes of the validator, at each of its positions.
   store.recordPtcVotes gloas message.data positions
@@ -616,11 +616,11 @@ The state is the one after the block. -/
 def notifyPtcMessages (checks : SignatureChecks) (gloas : .glamsterdam ≤ fork)
     (state : BeaconState preset fork) (attestations : List (PayloadAttestation preset)) :
     Except ForkChoiceError (Store preset fork) := do
-  -- From PQ blocks carry no payload attestation, and the handler is not specified.
-  if .pq ≤ fork then throw (.accessor (.forkNotYetSpecified fork))
+  -- From Izar blocks carry no payload attestation, and the handler is not specified.
+  if .izar ≤ fork then throw (.accessor (.forkNotYetSpecified fork))
   -- Each signer of each aggregate votes in turn, as a vote from a block, with no signature.
   --
-  -- Before PQ the vote has no XMSS signature, so the zero one stands in for it.
+  -- Before Izar the vote has no XMSS signature, so the zero one stands in for it.
   attestations.foldlM (init := store) fun store attestation => do
     let indexed ← (getIndexedPayloadAttestation config state gloas attestation).mapError .accessor
     indexed.attestingIndices.data.toList.foldlM (init := store) fun store index =>
