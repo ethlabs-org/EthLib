@@ -163,7 +163,7 @@ theorem block_floor_of_withdrawable {fork : Fork} (pq : .pq ≤ fork)
   have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) pq
   have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
   have notHeze : ¬ fork < .hegota := Nat.not_lt_of_le heze
-  have notBefore : ¬ fork < .pq := Nat.not_lt_of_le pq
+  have notBefore : ¬ fork < .izar := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
   -- The steps of the block, from PQ: no sync aggregate follows the operations.
   obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
   obtain ⟨run, rfl⟩ := started.exists_run
