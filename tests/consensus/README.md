@@ -174,6 +174,8 @@ At Fulu its `on_block` case is one whose block lacks the columns that the node s
 At Gloas it also keeps the smallest case of each fast confirmation suite.
 At PQ it keeps every case of six fast confirmation suites: basic, current_epoch, empty_slots, ffg, is_one_confirmed and previous_epoch.
 They come from ethlabs-org/consensus-specs 5a402b3c53814b8bbcd91d713899fa3d8cf9f45b, the merge of consensus-specs PR 10 that pq-orbit-swarm task 313 pins.
+The fork-choice bindings family holds them as strict expected failures, and no checker reads them at PQ until pq-orbit-swarm task 540.
+The fast confirmation section of `tests/consensus/pq/README.md` says more.
 No case there covers participation outside the core, or a balance source with no core participants. Upstream, consensus-specs PR 34 adds those cases (pq-orbit-swarm task 537), and their expected values are never derived from EthLib.
 It also keeps two fork choice compliance cases of `block_cover_test`, from `comptests.tar.gz` of the same release, one at Altair and one at Gloas.
 A generator derives these cases from models of block trees.
