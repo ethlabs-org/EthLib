@@ -572,9 +572,9 @@ theorem Run.pendingSource_unkeyed {checks : SignatureChecks} {g : ForkedBeaconSt
       upgradeKeyed pre c.sourceIndex.toNat = false := by
   obtain ⟨-, exiting⟩ := run.pendingConsolidation_invariant genesis
     (show Fork.pectra ≤ Fork.hegota by decide) delay
-    (fun pq => absurd pq (show ¬ Fork.pq ≤ Fork.hegota by decide))
+    (fun izar => absurd izar (show ¬ Fork.izar ≤ Fork.hegota by decide))
   have eligible := (run.registeredEligible genesis (show Fork.hegota ≤ Fork.hegota by decide)
-    (show Fork.hegota < Fork.pq by decide)).1
+    (show Fork.hegota < Fork.izar by decide)).1
   intro c member
   obtain ⟨v, found, -, -, finite⟩ := exiting c member
   cases keyed : upgradeKeyed pre c.sourceIndex.toNat
