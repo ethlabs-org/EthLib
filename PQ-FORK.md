@@ -49,6 +49,8 @@ Stage 1 gave Izar the rules of Heze. Stage 2 moves to Izar the rules that the sp
 Rows that read the flag weights, the base reward or `syncParticipantReward` stay at PQ until the owners choose the target of the port.
 Nine rows that the classification deferred belong to task 530.
 
+**The plain MOVE rows are summarised, not listed.** The MOVE rows of the accepted statement list of pq-orbit-swarm task 525 (orbit-122's list of 2026-12-17, 18:29 UTC, on that task) change only `fork < .pq` to `fork < .izar` (or `During x .pq` to `During x .izar`), together with the matching `.pq ≤ fork` to `.izar ≤ fork`. Their names are unchanged. The tables below list the statements that change more than that, and the statements outside that list.
+
 Wherever a statement below moves from "before PQ" to "before Izar", the span it gives up runs from Izar to before PQ.
 When `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`, no state that a successful run from genesis reaches is at Izar (`Run.fork_ne_izar`), so such runs lose nothing.
 That says nothing about an arbitrary input state given to one of these lemmas: an Izar state given directly, not reached from genesis, is still excluded.
@@ -125,7 +127,7 @@ Under equal epochs, no successful run from genesis reaches a state in any span b
 | Statement | Old | New | Why, and what covers the span |
 |---|---|---|---|
 | DepartureQueue/Window: `departure_charges_le_window_electra_cap`, `Run.departureCallTraces`, `Run.departureCallTraces_ofStepRates`, `crossing_queueCarry`, `queueCarry_le_of_tail` | run ends before PQ | run ends before Izar | The upgrade to Izar now lowers exits outside the queues. A run that crosses Izar is covered by `Run.departureCallTraces_seats` and `_seatsLowered` (Seats), which cross at Izar. They cover a run that crosses Izar and ends before PQ, and a run that crosses both upgrades |
-| `exists_honestBlock_gathersVotes` (LivenessBlock) | block before PQ | block before Izar | **No honest-block liveness theorem covers states from Izar to before PQ**, because honest aggregates exist only before Izar |
+| `exists_honestBlock_gathersVotes` (LivenessBlock) | block before PQ | block before Izar | **No honest-block liveness theorem covers states from Izar to before PQ**, because honest aggregates exist only before Izar. Under equal epochs no successful run from genesis reaches that span |
 | `accountable_safety_of_lt_pq`, `_third_of_lt_pq`, the signed `_of_beforePq` forms, `keySplitKeys_eq_empty_of_lt_pq`, `xmssHeaderCalls_before` | before PQ | before Izar | BLS attestation and header signatures end at Izar. The names are kept |
 | `applySignedBlock_of_processBlock`, the single attester slashing forms in Includable | before PQ | before Izar | The block signature and the attestation signature are BLS only before Izar |
 | `depositRecordPubkey_of_lt_pq`, `validatorDepositRecordPubkey_of_lt_pq`, `depositTargetPosition_of_lt_pq`, `depositRecordKeys_of_lt_pq`, `applyPendingDeposit_new_cases_of_lt_pq`, `applyPendingDeposit_cases_of_lt_pq` (Transition/Operations) | `fork < .pq` | `fork < .izar` | From Izar a deposit names its validator by the request key form, under Izar's deposit identity rule (izar beacon-chain.md:1018ff). The names are kept. Their twins `depositRecordPubkey_of_pq` and `applyPendingDeposit_new_pq` widen from `.pq ≤ fork` to `.izar ≤ fork` |
@@ -178,7 +180,7 @@ The reason: the upgrade to Izar lowers exits and keeps the carried queues, so it
 
 | Statement | Old | New |
 |---|---|---|
-| `RegistryLifecycleTo.chainStep`, `Run.registryLifecycleTo`, `ChainStep.activeKeptTo`, `activeKept_of_chainSteps`, `PqUnqueuedExit`, `ChainStep.exit_assigned_activated`, `not_held_of_exit_fork`, the lifecycle bound in TailChargesPricing | exits lowered to `PQ_FORK_EPOCH` | to `IZAR_FORK_EPOCH` |
+| `RegistryLifecycleTo.chainStep`, `Run.registryLifecycleTo`, `Run.registryLifecycle_cases`, `ChainStep.activeKeptTo`, `activeKept_of_chainSteps`, `PqUnqueuedExit`, `ChainStep.exit_assigned_activated`, `not_held_of_exit_fork`, the lifecycle bound in TailChargesPricing | exits lowered to `PQ_FORK_EPOCH` | to `IZAR_FORK_EPOCH` |
 | `VoteHeldToDelay`, `withdrawable_of_active` | exception exit at the PQ epoch, `fell` from `.pq ≤` | at the Izar epoch, from `.izar ≤` |
 | `Run.departure_charge_of_assigned`, `Run.departure_charge_exit` | lowered-exit disjunct from `.pq ≤ y.fork` | from `.izar ≤ y.fork`, at `IZAR_FORK_EPOCH` |
 | `Run.departureCallTraces_seats`, `_seatsLowered`, `Run.PqUpgrade` | crossing at PQ, unmatched exit at the PQ epoch | crossing at Izar (`x < .izar ∧ .izar ≤ y`), named by `Run.IzarUpgrade`; unmatched exit at the Izar epoch |
@@ -194,7 +196,10 @@ The reason: the upgrade to Izar lowers exits and keeps the carried queues, so it
 | `Step.crossing_heldCores_unexited`, `Run.heldCores_unexited_at` | | drop `genesis`, `twoSlots` and `toM`, which they no longer use |
 | `Run.start_state` (PinDriftBound) | `noCrossing` premise | none: the upgrade to Izar keeps each activation and only lowers exits |
 | `BuilderDebtCovered.exitedClearBeforePq`, its `BuilderDebtSettled` twin, the exact-withdrawal clause of `PendingConsolidationsOrdered` | gated at PQ | gated at Izar |
-| `stateForkAtSlot_gindices` | `HEZE_FORK_EPOCH ≤ IZAR_FORK_EPOCH` | dropped: the store is before Izar |
+| `stateForkAtSlot_gindices`, `bootstrapFor_ok_of_reachable`, `bootstrapFor_error_iff_of_reachable` | `HEZE_FORK_EPOCH ≤ IZAR_FORK_EPOCH` (`hezeIzar`) | dropped: the store is before Izar |
+| `upgradeNext_pq_assigned` (Transition/PendingConsolidations) | `(pq : .pq ≤ post.val.fork)`, `eligible` before PQ | `(early : pre.fork < .izar) (late : .izar ≤ post.val.fork)`, `eligible` before Izar: it covers the upgrade into Izar only. The upgrade to PQ carries the registry, so the assigned-exit fact is needed only at the Izar rewrite |
+| `processUpgrades_epoch_of_crossing`, `advanceSlotAcross_epoch_of_crossing` (Transition/UpgradeActiveExit) | a crossing into PQ happens at `PQ_FORK_EPOCH` | a crossing into Izar happens at `IZAR_FORK_EPOCH`. Reclassified from STAY to MOVE: the exit-lowering rewrite they locate moved to Izar, and the PQ form is gone |
+| `Setting.beforePq` (PinDriftBound/Setting) | | unchanged, though the list classified it MOVE, beside a new `Setting.beforeIzar`. This is intended: a `Setting` is before Gloas (`Setting.early`), so both hold, and its callers that read `fork < .pq` keep it |
 | `Run.pq_or_pqForkEpoch_le`, `PqSettledFrom.of_lt_pq` | | renamed `Run.izar_or_izarForkEpoch_le`, `PqSettledFrom.of_lt_izar` |
 | `upgradeNext_toPq`, `upgradeNext_toIzar`, `upgradeNext_validators_of_pq` | read through the Heze reading of an Izar state | read `upgradeToPq` on the Izar state and `upgradeToIzar` on the Heze state |
 | `BuilderDebtCovered`, `PaymentFacts` and the other `.upgradeToPqFromHeze` lemmas, `upgradeToPq_{carried,exitBalanceToConsume,hashAndDeposits,lists}`, `FlagsActive.previous_of_upgradeToPq`, `FlagsActive.of_upgradeToPq` | on the upgrade from Heze | renamed `.upgradeToIzar` and `upgradeToIzar_*`; new `.upgradeToPq` carries on the Izar state, and `upgradeToPq_carry` |

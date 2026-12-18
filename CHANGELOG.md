@@ -9,7 +9,7 @@ Not yet released.
 
 ### Izar takes the gates and the registry rewrite from PQ
 
-pq-orbit-swarm task 525, stage 2. Breaking: three signed headlines change, pending the owners' decision; under `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` new corollaries keep their old statements. PQ-FORK lists every statement change.
+pq-orbit-swarm task 525, stage 2. Breaking: three signed headlines change, pending the owners' decision; under `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` new corollaries keep their old statements. PQ-FORK summarises the plain MOVE rows of the accepted statement list in one row, and lists every statement that changes more.
 
 - Changed: `upgradeToIzar` filters the registrations, runs `compute_validators`, computes the builders and their payments, and draws the lookahead and the PTC window on the Izar state. `upgradeToPq` takes the Izar state, carries every field and writes the attesting sets. New: `upgradeToIzarMerged`, `upgradeToIzarMergedLookahead`, `upgradeToPqLookahead`, `upgradeToPq_carry`, `upgradeToIzar_exists_ok` and `upgradeToPq_exists_ok`.
 - Removed: `upgradeToPqFromHeze`, `upgradeToPqMerged`, `upgradeToPqMergedLookahead`, `upgradeIzarFields`, `izarAsHeze`, `upgradeToIzar_ok_iff` and the module `Proofs/Transition/Totality/IzarPremises.lean` with its equivalence lemmas.
@@ -19,7 +19,7 @@ pq-orbit-swarm task 525, stage 2. Breaking: three signed headlines change, pendi
 - Changed headlines: `accountable_safety_signed` and `accountable_safety_signed_third` take the antecedent from `.izar` and the premise `votes : VoteChecksSigned shared` on the shared prefix, as do their `_or_keySplit` forms; new `VoteChecksSigned.append`; `Execution.confirmedRoot_covers_of_lt_pq` takes `delays` and `keys` from `.izar`. New corollaries `accountable_safety_signed_of_izar_eq_pq`, `accountable_safety_signed_third_of_izar_eq_pq` and `Execution.confirmedRoot_covers_of_lt_pq_of_izar_eq_pq`, with `processUpgrades_fork_ne_izar`, `Run.fork_ne_izar`, `Run.pq_le_of_izar_le` and `VoteChecksSigned.of_izar_eq_pq`.
 - Changed run premises: the Heze arm of `UpgradeReady` is `UpgradeReadyIzar`, no longer `True`; `IzarUpgradeTotal`, `IzarUpgradeDrawsEnd`, `IzarUpgradeLiveAt`, `IzarUpgradeContext` and `IzarUpgradeObligations` cover the upgrade to Izar, and `PqUpgradeTotal`, `PqUpgradeDrawsEnd`, `PqUpgradeLiveAt` and `PqUpgradeContext` the upgrade to PQ from the Izar state.
 - Changed: `ForkEpochsSeparated` asks for Electra before Izar, not before PQ.
-- Changed: the statements listed in PQ-FORK move from PQ to Izar, give up the span from Izar to before PQ (which no successful run from genesis reaches under equal epochs), or ask `UpgradeDelayFits` from Izar.
+- Changed: the plain MOVE rows change `< .pq` to `< .izar` and `.pq ≤` to `.izar ≤`; the statements listed in PQ-FORK move from PQ to Izar, give up the span from Izar to before PQ (which no successful run from genesis reaches under equal epochs), or ask `UpgradeDelayFits` from Izar.
 - PqRing review controls: the ring mirror runs `upgradeToIzarRing`, then `upgradeToPqRing` on the Izar state; every control runs both upgrades. None is removed, and no pinned value changes.
 - Removed: `HasBuilderApi.lt_pq`, which no caller reads; `HasBuilderApi.lt_izar` replaces it.
 - Known answers: the PQ fork runner decodes the Heze pre-state of each vector and runs the upgrade to Izar, then the upgrade to PQ. The vectors predate Izar, so the runner sets the Izar version to Heze's. No vector changes.

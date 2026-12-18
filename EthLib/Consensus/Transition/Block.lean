@@ -190,7 +190,7 @@ def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
   else if izar : .izar ≤ fork then
     -- At Izar the attestation carries no signature (izar beacon-chain.md:1146–1168).
     --
-    -- Each index must name a validator, and nothing authenticates the attesters (D16).
+    -- Each index must name a validator, and nothing authenticates the attesters.
     return indices.all fun index => index.toNat < state.validators.data.size
   else
     -- The public keys of the validators at the indices, in order.
