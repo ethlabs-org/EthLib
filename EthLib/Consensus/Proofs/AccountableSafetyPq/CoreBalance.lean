@@ -139,8 +139,9 @@ theorem active_late_of_held {fork : Fork} {s : BeaconState preset fork} (pq : .p
 
 /-- From genesis, no held key has the exit that the upgrade to Izar assigns, `IZAR_FORK_EPOCH`.
 
-Its current and next cores are active past that epoch: a PQ state is at the PQ fork epoch or later,
-and that epoch is at least the Izar one.
+Its current and next cores are active past that epoch.
+
+A PQ state is at the PQ fork epoch or later, and that epoch is at least the Izar one.
 
 The previous core can hold it only in the fork epoch, where the upgrade left that core empty. -/
 theorem not_held_of_exit_fork {g m : ForkedBeaconState preset}

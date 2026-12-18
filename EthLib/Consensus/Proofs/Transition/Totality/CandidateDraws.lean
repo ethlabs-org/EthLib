@@ -536,7 +536,8 @@ theorem EpochDrawsEnd.of_candidates
   · exact draws.beforePq (Nat.lt_of_not_le pq)
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have low := drawEpoch_le_activityFixedEpoch lookahead state
-  refine ⟨draws.keys, fun during => absurd pq (Nat.not_le_of_lt (Nat.lt_trans during.2 (by decide))),
+  refine ⟨draws.keys,
+    fun during => absurd pq (Nat.not_le_of_lt (Nat.lt_trans during.2 (by decide))),
     fun _ synced syncedOk capped few => ?_, fun during => absurd pq (Nat.not_le_of_lt during.2),
     fun _ updated updatedOk capped few room => ?_⟩
   · -- The stages before the draw keep the candidates, so the list it reads is not empty.

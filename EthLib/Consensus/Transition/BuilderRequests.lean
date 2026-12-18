@@ -87,7 +87,9 @@ def getIndexForNewBuilder (state : BeaconState preset fork) (gloas : .glamsterda
 
 A chosen position of `2^64` or more is an overflow.
 
-From Izar the builder also holds its XMSS key, which the PQ layout stores; before Izar the zero key. -/
+From Izar the builder also holds its XMSS key, which the PQ layout stores.
+
+Before Izar it holds the zero key. -/
 def addBuilderToRegistry (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (pubkey : BLSPubkey) (version : UInt8) (executionAddress : ExecutionAddress) (amount : Gwei)
     (slot : Slot) (xmssPubkey : XMSSPubkey := Validator.zeroKey) :

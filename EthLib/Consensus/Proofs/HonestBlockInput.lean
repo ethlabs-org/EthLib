@@ -108,7 +108,9 @@ structure HonestBlock (config : Config) (state : BeaconState preset fork)
 
   It has no value, and the empty signature of a self-build.
 
-  That is the BLS point at infinity before Izar, and the leanXMSS signature of zero bytes from Izar. -/
+  Before Izar that is the BLS point at infinity.
+
+  From Izar it is the leanXMSS signature of zero bytes. -/
   selfBuilt : ∀ gloas : .glamsterdam ≤ fork,
     (block.body.signedExecutionPayloadBid gloas).message.builderIndex = BUILDER_INDEX_SELF_BUILD ∧
       (block.body.signedExecutionPayloadBid gloas).message.value = 0 ∧

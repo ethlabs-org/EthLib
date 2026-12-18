@@ -775,8 +775,11 @@ theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
 
 It keeps the antecedent `.pq ≤ a.fork ∨ .pq ≤ b.fork` and takes no premise on the votes.
 
-No state of either run is at Izar, so each accepted vote verifies a signature
-(`VoteChecksSigned.of_izar_eq_pq`), and a run that reaches Izar reaches PQ. -/
+No state of either run is at Izar, so each accepted vote verifies a signature.
+
+`VoteChecksSigned.of_izar_eq_pq` shows this.
+
+Also, a run that reaches Izar reaches PQ. -/
 theorem accountable_safety_signed_of_izar_eq_pq {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
@@ -929,8 +932,9 @@ theorem accountable_safety_signed_third {g x a b : ForkedBeaconState preset}
 
 /-- `accountable_safety_signed_third` with the Izar and PQ fork epochs equal.
 
-It keeps the antecedent `.pq ≤ a.fork ∨ .pq ≤ b.fork` and takes no premise on the votes, as
-`accountable_safety_signed_of_izar_eq_pq` does. -/
+It keeps the antecedent `.pq ≤ a.fork ∨ .pq ≤ b.fork` and takes no premise on the votes.
+
+`accountable_safety_signed_of_izar_eq_pq` does the same. -/
 theorem accountable_safety_signed_third_of_izar_eq_pq {g x a b : ForkedBeaconState preset}
     -- The hypotheses are those of the signed form, with stable unslashed FFG voters on both tails.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)

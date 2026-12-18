@@ -18,7 +18,9 @@ The Heze step at the end of that epoch reads the validators active there.
 
 The PQ step at the end of `PQ_FORK_EPOCH` reads the core of the attesting set of that epoch.
 
-The spec upgrades a Heze state to Izar (`upgrade_to_izar`), then the Izar state to PQ (`upgrade_to_pq`).
+The spec upgrades a Heze state to Izar (`upgrade_to_izar`).
+
+Then it upgrades the Izar state to PQ (`upgrade_to_pq`).
 
 The upgrade to PQ writes the attesting set of the epoch before it as an empty set.
 
@@ -58,8 +60,8 @@ So the draws of the upgrade end whatever the hashes, and the proof evaluates no 
 
 The empty set at the epoch before does not depend on the balances.
 
-- `upgrades_heze_ok`: the upgrade to Izar from `heze` succeeds, and so does the upgrade to PQ after it.
-- `upgradeDue_izar`: the upgrade to PQ is due at the Izar state, at slot 80, as the upgrade to Izar was.
+- `upgrades_heze_ok`: the upgrades from `heze` to Izar and then to PQ succeed.
+- `upgradeDue_izar`: the upgrade to PQ is due at the Izar state at slot 80, as the Izar one was.
 - `heze_reads_all`: the Heze read at epoch 9 holds all eight validators.
 - `pq_reads_empty`: after any successful upgrades from `heze`, the PQ read at epoch 9 is empty.
 - `boundary_sets_differ`: so the two reads differ, after every successful pair of upgrades.
@@ -368,7 +370,7 @@ theorem izar_ok {pre : BeaconState Preset.minimal .hegota} (atTen : getCurrentEp
 
 #print axioms izar_ok
 
-/-- The upgrade to PQ from an Izar state at epoch 10 succeeds, when its registry is small and at the cap.
+/-- Upgrading an Izar state at epoch 10 to PQ succeeds when its registry is small and at the cap.
 
 Each validator is at the cap of the draws, so the proposer draws end.
 

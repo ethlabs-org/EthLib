@@ -921,8 +921,8 @@ private theorem previousOnlyKeys_charged_held
     · exact absurd slashed (by simp [previousOnlyKeys_unslashed member x foundU])
     · exact same
   have delayed := (shared.append (fromFin.append
-    ((pre.snoc step).append post))).exit_withdrawable_delay_of_lt_pq h.genesis h.beforeIzar v.toNat x
-    foundU
+    ((pre.snoc step).append post))).exit_withdrawable_delay_of_lt_pq h.genesis h.beforeIzar v.toNat
+    x foundU
     (by rw [life.exitEpoch set]; exact set)
   rw [← wdSame]
   have := (Internal.Setting.delay h)
@@ -1164,7 +1164,8 @@ private theorem registry_charge_of (h : Setting config checks g split fin pulled
       ((front.snoc step).append post).departure_charge_site c cMember
     rw [cIndex'] at foundP
     obtain ⟨x, foundX, life⟩ := (pre'.registryLifecycle (Nat.lt_of_le_of_lt
-      (fork_le_of_chainSteps ((Run.nil.snoc step').append post').chainSteps) h.beforeIzar)).validators
+      (fork_le_of_chainSteps ((Run.nil.snoc step').append post').chainSteps)
+      h.beforeIzar)).validators
       v.toNat w0 found0
     obtain rfl : x = vv := Option.some.inj (foundX.symm.trans foundP)
     exact assigned0 (by rw [← life.exitEpoch assigned0]; exact unsetP)

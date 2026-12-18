@@ -40,7 +40,11 @@ So there is no stamp, and every validator the upgrade does not register exits by
 
 Write `pre'` for the filtered state, `removeUnfinalizedPqRegistrations pre`.
 
-The statements, on `upgradeToIzarRing config pre = .ok mid` and `upgradeToPqRing config rc mid = .ok r`:
+The statements assume `upgradeToIzarRing config pre = .ok mid`.
+
+They also assume `upgradeToPqRing config rc mid = .ok r`.
+
+The statements are these:
 - U4.2 `upgradeToPqRing_keyOf`: the record key is the one `hezeKeyOf` reads from `pre'`.
 - U4.3 `upgradeToPqRing_eligibilityOf` (no stamp), and U4.4 `upgradeToPqRing_finalized`.
 - U4.5 `carried_keys_agree_ring`: PQ keeps agreement or disagreement of the keys of the Heze tips.
@@ -90,7 +94,7 @@ theorem upgradeToIzar_carries {config : Config} {pre : BeaconState preset .hegot
   subst step
   rfl
 
-/-- EthLib's upgrade from Izar to PQ copies the validators, the finalized checkpoint and the slot. -/
+/-- EthLib's upgrade from Izar to PQ copies the validators, finalized checkpoint and slot. -/
 theorem upgradeToPq_carries {config : Config} {pre : BeaconState preset .izar}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.validators.data = pre.validators.data ∧

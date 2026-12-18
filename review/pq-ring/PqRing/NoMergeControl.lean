@@ -16,8 +16,9 @@ Both theorems fail on the library before the port.
 
 - `prefix_kept`: on BoundaryControl's `heze`, validator 1 registers 32 zero bytes, then 0's key.
   Validator 0 is compounding, with the same address, and registered: the old merge took it.
-  After any successful upgrades to Izar and then PQ, validator 1 keeps its balance of 2048 ETH and has
-  no exit. `prefix_kept_exists`: such upgrades exist.
+  After any successful upgrades to Izar and then PQ, validator 1 keeps its balance of 2048 ETH.
+  It also has no exit.
+  `prefix_kept_exists`: such upgrades exist.
 - `prefix_request_accepted`: on RegisteredExecutionControl's `heze`, a registration is appended.
   Its data is 32 zero bytes, then a key that no validator holds.
   The old handler refused it, since that key named no registered validator.

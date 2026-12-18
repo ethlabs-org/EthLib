@@ -679,11 +679,13 @@ end RunContracts
 
 /-- Assigned exits before the earlier target cannot reappear in either call's recent support.
 
-Before Izar only: from Izar the upgrade rewrites the keys, and from PQ the clash reads active
-attesting sets, which need the seed lookahead fit.
+Before Izar only: from Izar the upgrade rewrites the keys.
 
-The form at every fork, `cachedAbsence_of_lookahead`, also needs tails that do not cross into Izar
-and no colliding legacy keys.
+Also, from PQ the clash reads active attesting sets, which need the seed lookahead fit.
+
+The form at every fork is `cachedAbsence_of_lookahead`.
+
+It also needs tails that do not cross into Izar, and no colliding legacy keys.
 
 The only reader runs before Gloas. -/
 def CachedAbsenceProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}

@@ -323,7 +323,7 @@ theorem cachedAbsence_proved :
 
 The run from genesis then keeps the attesting sets well formed.
 
-Izar form: neither tail crosses into Izar, and the shared prefix derives no colliding legacy keys. -/
+Izar form: no tail crosses into Izar, and the shared prefix derives no colliding legacy keys. -/
 theorem cachedAbsence_of_lookahead
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {g x a b : ForkedBeaconState preset}

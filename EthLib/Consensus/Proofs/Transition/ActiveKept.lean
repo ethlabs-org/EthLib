@@ -1749,7 +1749,7 @@ theorem ChainStep.activeKept_of_beforePq {forked after : ForkedBeaconState prese
     ActiveKept (activityFixedEpoch forked.state) forked.state after.state :=
   (chainStep_kept step).2.1 beforePq
 
-/-- A run of steps of a chain that ends before Izar keeps activity up to the fixed epoch of its start.
+/-- A run of chain steps that ends before Izar keeps activity up to the fixed epoch of its start.
 
 That is the current epoch of its start plus `MAX_SEED_LOOKAHEAD`. -/
 theorem activeKept_of_chainSteps_of_beforePq {first last : ForkedBeaconState preset}

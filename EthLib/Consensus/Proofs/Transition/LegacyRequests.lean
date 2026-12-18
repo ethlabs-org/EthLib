@@ -77,7 +77,7 @@ theorem Validator.pubkey_beq_of_keysAt {validator : Validator} (pq : .izar ≤ f
   exact Bool.eq_iff_iff.mpr ⟨fun same => beq_iff_eq.mpr (requestPubkey_injective (beq_iff_eq.mp
     same)), fun same => beq_iff_eq.mpr (congrArg requestPubkey (beq_iff_eq.mp same))⟩
 
-/-- From Izar, a withdrawal request with a legacy key changes nothing (beacon-chain.md:2864–2865). -/
+/-- From Izar a withdrawal request with a legacy key changes nothing (beacon-chain.md:2864–2865). -/
 theorem processWithdrawalRequest_legacy {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (pq : .izar ≤ fork) (legacy : isLegacyPubkey request.validatorPubkey.bytes = true) :
     processWithdrawalRequest config state electra request = .ok state := by

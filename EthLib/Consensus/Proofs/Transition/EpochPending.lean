@@ -1286,7 +1286,8 @@ theorem processPendingDeposits_postponed {electra : .pectra ≤ fork}
         (∀ p ∈ read.zip statuses,
           depositTargetStatus state (getCurrentEpoch state + 1) p.1.pubkey p.1.withdrawalCredentials
               = .ok p.2 ∨
-            (.izar ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none))
+            (.izar ≤ fork ∧
+              depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none))
                 ∧
         -- Each test is read on the state after the deposits applied before it.
         (∀ (i : Nat) (h : i < read.length) (hs : i < statuses.length), ∃ mid,

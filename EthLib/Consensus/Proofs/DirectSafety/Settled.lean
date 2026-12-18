@@ -195,8 +195,9 @@ theorem PqInSharedPrefix.pqUncrossed {x a : ForkedBeaconState preset}
 
 /-- When a tail that reaches Izar has PQ in the shared prefix, the tail does not cross into Izar.
 
-Izar votes carry no signature and the Izar upgrade rewrites the keys, so a tail must stay before
-Izar or start at PQ. -/
+Izar votes carry no signature and the Izar upgrade rewrites the keys.
+
+So a tail must stay before Izar or start at PQ. -/
 theorem PqInSharedPrefix.izarUncrossed {x a : ForkedBeaconState preset}
     (upgraded : .izar ≤ a.fork → PqInSharedPrefix x) : IzarUncrossed x.fork a.fork :=
   (Classical.em (a.fork < .izar)).imp id fun late =>

@@ -181,8 +181,9 @@ The attesting sets of the upgrade epoch and the next are computed on the upgrade
 
 `upgradeAttestingSets_exists_ok` gives them.
 
-The proposers of the upgrade epoch and of the lookahead are drawable on the PQ state, which has the
-validators and the mixes of the Izar state.
+The proposers of the upgrade epoch and of the lookahead are drawable on the PQ state.
+
+That state has the validators and the mixes of the Izar state.
 
 The payload timeliness committees of those epochs are drawable on the state after the proposers.
 
@@ -387,8 +388,9 @@ def IzarUpgradeTotal (config : Config) (pre : BeaconState preset .hegota) : Prop
 
 `UpgradeReady` gives the three epoch bounds and the proposer draw on the PQ state.
 
-The attesting sets need their fit and a ring of positive length, the cap of Electra and the seed
-room of the next epoch. -/
+The attesting sets need their fit and a ring of positive length.
+
+They also need the cap of Electra and the seed room of the next epoch. -/
 def PqUpgradeTotal (config : Config) (pre : BeaconState preset .izar) : Prop :=
   (∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) ∧
   preset.SLOTS_PER_EPOCH ≠ 0 ∧
@@ -584,8 +586,9 @@ theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
     -- The upgrade to Izar filters the registrations, and computes the builder payments.
     (izarTotal : ∀ pre : BeaconState preset .hegota, forked = ⟨.hegota, pre⟩ →
       IzarUpgradeTotal config pre)
-    -- The upgrade to PQ computes the attesting sets, and carries the departure queues
-    -- (spec 1747ff569).
+    -- The upgrade to PQ computes the attesting sets, and carries the departure queues.
+    --
+    -- Source: spec 1747ff569.
     (pqTotal : ∀ pre : BeaconState preset .izar, forked = ⟨.izar, pre⟩ →
       PqUpgradeTotal config pre)
     (ready : UpgradeReady forked) : ∃ next, upgradeNext config checks forked = .ok next := by

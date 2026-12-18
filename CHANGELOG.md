@@ -7,6 +7,21 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Izar takes the gates and the registry rewrite from PQ
+
+pq-orbit-swarm task 525, stage 2. Breaking: three signed headlines change, pending the owners' decision; under `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` new corollaries keep their old statements. PQ-FORK lists every statement change.
+
+- Changed: `upgradeToIzar` filters the registrations, runs `compute_validators`, computes the builders and their payments, and draws the lookahead and the PTC window on the Izar state. `upgradeToPq` takes the Izar state, carries every field and writes the attesting sets. New: `upgradeToIzarMerged`, `upgradeToIzarMergedLookahead`, `upgradeToPqLookahead`, `upgradeToPq_carry`, `upgradeToIzar_exists_ok` and `upgradeToPq_exists_ok`.
+- Removed: `upgradeToPqFromHeze`, `upgradeToPqMerged`, `upgradeToPqMergedLookahead`, `upgradeIzarFields`, `izarAsHeze`, `upgradeToIzar_ok_iff` and the module `Proofs/Transition/Totality/IzarPremises.lean` with its equivalence lemmas.
+- Changed: from Izar, block attestations carry no signature, the subnet vote, the block, the header, the payload attestation and the proposer preferences are XMSS-signed, the sync committees end, and preregistrations, voluntary exit requests and the request key form start. The attesting sets, the signature counts and the core and orbit stay at PQ.
+- Changed: `validateSingleAttestationIzar` (task 530) checks the XMSS `SingleAttestationPq`, and `GossipMessage.validate` rejects the BLS single attestation from Izar. `validateSingleAttestationIzar_of_before` and `GossipMessage.validate_singleAttestation_izar` are restated on the XMSS form.
+- Changed: the gossip message exports and the req/resp exports read their fork with `forkUpTo .izar`, so they reach Izar.
+- Changed headlines: `accountable_safety_signed` and `accountable_safety_signed_third` take the antecedent from `.izar` and the premises `votesA` and `votesB` (`VoteChecksSigned`); `Execution.confirmedRoot_covers_of_lt_pq` takes `delays` and `keys` from `.izar`. New corollaries `accountable_safety_signed_of_izar_eq_pq`, `accountable_safety_signed_third_of_izar_eq_pq` and `Execution.confirmedRoot_covers_of_lt_pq_of_izar_eq_pq`, with `processUpgrades_fork_ne_izar`, `Run.fork_ne_izar`, `Run.pq_le_of_izar_le` and `VoteChecksSigned.of_izar_eq_pq`.
+- Changed run premises: the Heze arm of `UpgradeReady` is `UpgradeReadyIzar`, no longer `True`; `IzarUpgradeTotal`, `IzarUpgradeDrawsEnd`, `IzarUpgradeLiveAt`, `IzarUpgradeContext` and `IzarUpgradeObligations` cover the upgrade to Izar, and `PqUpgradeTotal`, `PqUpgradeDrawsEnd`, `PqUpgradeLiveAt` and `PqUpgradeContext` the upgrade to PQ from the Izar state.
+- Changed: `ForkEpochsSeparated` asks for Electra before Izar, not before PQ.
+- Changed: the statements listed in PQ-FORK move from PQ to Izar, give up the span from Izar to before PQ (empty under equal epochs), or ask `UpgradeDelayFits` from Izar.
+- PqRing review controls: the ring mirror runs `upgradeToIzarRing`, then `upgradeToPqRing` on the Izar state; every control runs both upgrades. None is removed, and no pinned value changes.
+
 ### The fork-choice and gossip gates read Izar
 
 pq-orbit-swarm task 530. Breaking: six statements change; no headline.

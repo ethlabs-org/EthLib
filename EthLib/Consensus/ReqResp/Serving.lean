@@ -114,7 +114,7 @@ The state is the anchor state, which holds the key of the proposer.
 
 The genesis block has no proposer, so its signature is not checked.
 
-The fork of the block chooses the scheme: BLS before PQ, leanXMSS from PQ.
+The fork of the block chooses the scheme: BLS before Izar, leanXMSS from Izar.
 
 The BLS key and, from Heze, the registered XMSS key are read from the anchor state.
 

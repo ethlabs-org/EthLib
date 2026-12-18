@@ -725,8 +725,8 @@ theorem parentBalanceReplay_parent {fork : Fork} {gloas : .glamsterdam ≤ fork}
       builderPre, exitedOk, bitsLift, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
     subst last
     rfl
-  · simp only [carryBalance, ← folded, buildersOk, exitsOk, izar, ↓reduceDIte, hezeOk izar, bitsLift,
-      bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
+  · simp only [carryBalance, ← folded, buildersOk, exitsOk, izar, ↓reduceDIte, hezeOk izar,
+      bitsLift, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
     subst last
     rfl
 

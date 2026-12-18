@@ -123,7 +123,7 @@ The preset, the configuration and the fork are named by `str`. -/
 def computeSubnetsForSyncCommitteeExport (args : PyValue) : Result PyValue :=
   pyExport computeSubnetsForSyncCommitteeOf args
 
-/-- Before Izar: the BLS signature of the object of a duty, by a secret key of 32 big-endian bytes. -/
+/-- Before Izar: the BLS signature of the object of a duty, by a 32-byte big-endian secret key. -/
 def blsDutySignatureOf {preset : Preset} {fork : Fork} (config : Config)
     (state : BeaconState preset fork) (duty : String) (object secretKey : ByteArray) :
     Result ByteArray := do
@@ -168,11 +168,12 @@ def blsDutySignatureOf {preset : Preset} {fork : Fork} (config : Config)
     | other => rejectArgument none s!"unknown duty {other}"
   return packBytes signature
 
-/-- From Izar: the leanXMSS signature of the object of a duty, by the key of a 32-byte seed at a leaf.
+/-- From Izar: the leanXMSS signature of a duty's object, by the key of a 32-byte seed at a leaf.
 
 The key's leaves are every leaf, or the range that `keyLeaves` gives for a pruned key. -/
 def xmssDutySignatureOf {preset : Preset} {fork : Fork} (config : Config)
-    (state : BeaconState preset fork) (izar : .izar ≤ fork) (duty : String) (object seed : ByteArray)
+    (state : BeaconState preset fork) (izar : .izar ≤ fork) (duty : String)
+    (object seed : ByteArray)
     (leafIndex : Option UInt64) (keyLeaves : Option (UInt64 × UInt64)) : Result ByteArray := do
   let privkey ← toResult none ((exactBytes 32 seed id).mapError fun size =>
     UnreadArgument.mk s!"the XMSS seed has {size} bytes, not 32")

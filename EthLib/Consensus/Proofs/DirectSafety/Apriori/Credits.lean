@@ -572,7 +572,8 @@ private theorem block_credits_generic {f : Fork} {b t : BeaconState preset f}
     rw [proposerValue, scaledValue, show PROPOSER_WEIGHT.toNat = 8 from rfl,
       show (WEIGHT_DENOMINATOR - PROPOSER_WEIGHT).toNat = 56 from rfl]
     omega
-  obtain ⟨bound, positive⟩ := syncCredit_le (Nat.lt_trans syncPre (by decide)) rewardOk share totalEnd
+  obtain ⟨bound, positive⟩ :=
+    syncCredit_le (Nat.lt_trans syncPre (by decide)) rewardOk share totalEnd
   refine ⟨?_, ?_, ?_, positive⟩
   · calc _ = flagPotential previous current base ⟨f, b⟩ +
           448 * sourceCredits .rewards consolidated.2 := by
@@ -722,7 +723,8 @@ private theorem step_credits_generic {r m l : ForkedBeaconState preset}
     have mPre : f < .pq := Nat.lt_trans mEarly (by decide)
     have rootRead : getTotalActiveBalance r.state = .ok read :=
       (total_active_congr
-        ((activeKept_of_chainSteps_of_beforePq whole.chainSteps (Nat.lt_trans mEarly (by decide))).mono
+        ((activeKept_of_chainSteps_of_beforePq whole.chainSteps
+            (Nat.lt_trans mEarly (by decide))).mono
           (getCurrentEpoch_le_activityFixedEpoch _)) same
         effectiveEnd rPre mPre).symm.trans readOk
     refine ⟨.inl ⟨read, readPer, rootRead, readComputed⟩, ?_⟩

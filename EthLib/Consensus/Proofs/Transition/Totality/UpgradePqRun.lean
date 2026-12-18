@@ -49,8 +49,9 @@ So `IzarUpgradeDrawsEnd` is a named premise.
 
 The upgrade to PQ carries the Izar state, writes the attesting sets and draws again on the result.
 
-Its draws read `SLOTS_PER_EPOCH` active, unslashed validators of the Izar state in each epoch drawn
-(`PqUpgradeLiveAt`), and their end is the premise `PqUpgradeDrawsEnd`.
+Its draws read `SLOTS_PER_EPOCH` active, unslashed validators of the Izar state in each epoch drawn.
+
+`PqUpgradeLiveAt` states this, and the end of the draws is the premise `PqUpgradeDrawsEnd`.
 -/
 
 @[expose] public section
@@ -99,8 +100,9 @@ def IzarUpgradeDrawsEnd (config : Config) (pre : BeaconState preset .hegota) : P
         post.validators.data.size ≤ 2 ^ 40 →
         PtcDrawsEndOfMembers post (getCurrentEpoch m + offset.toUInt64)
 
-/-- At least `SLOTS_PER_EPOCH` unslashed validators of an Izar state are active at an epoch, with no
-exit.
+/-- At least `SLOTS_PER_EPOCH` unslashed validators of an Izar state are active at an epoch.
+
+Each of them has no exit.
 
 The indices are distinct positions of the registry. -/
 def PqUpgradeLiveAt (pre : BeaconState preset .izar) (epoch : Epoch) : Prop :=
@@ -112,8 +114,9 @@ def PqUpgradeLiveAt (pre : BeaconState preset .izar) (epoch : Epoch) : Prop :=
 
 The upgrade draws the proposers and the payload timeliness committees again on that state.
 
-It draws them from the attesting sets that it writes, whose candidates are the active, unslashed
-validators.
+It draws them from the attesting sets that it writes.
+
+The candidates of those sets are the active, unslashed validators.
 
 So it needs `SLOTS_PER_EPOCH` of them in each epoch that it draws for (`PqUpgradeLiveAt`).
 
@@ -601,8 +604,10 @@ theorem slots_le_active_of_upgradeToIzarMergedLookahead {m : BeaconState preset 
   exact active
 
 /-- Each effective balance of a shaped state from Electra is within the cap of an Electra draw. -/
-private theorem cap_of_shaped {fork : Fork} {pre : BeaconState preset fork} (electra : .pectra ≤ fork)
-    (early : fork < .pq) (conditions : RunConditions preset config start budget epochs lastEpoch) (shaped : Shaped pre) :
+private theorem cap_of_shaped {fork : Fork} {pre : BeaconState preset fork}
+    (electra : .pectra ≤ fork) (early : fork < .pq)
+    (conditions : RunConditions preset config start budget epochs lastEpoch)
+    (shaped : Shaped pre) :
     ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
   intro v member
   have bounded := shaped.le_drawCap_of_electra electra early conditions.caps.compounding v
@@ -799,14 +804,15 @@ theorem upgradeToPqLookahead_validators {pre : BeaconState preset .izar}
 
 /-- The liveness of the upgrade to Izar gives that of the upgrade to PQ on the Izar state it makes.
 
-A registered validator keeps its activation, exit and slashing through `compute_validators`, so
-the `SLOTS_PER_EPOCH` registered, unslashed, active validators of each epoch stay so on the Izar
-state.
+A registered validator keeps its activation, exit and slashing through `compute_validators`.
+
+Each epoch's `SLOTS_PER_EPOCH` registered, unslashed, active validators stay so on the Izar state.
 
 A registration is only eligible for a validator with no exit, so none of them has one.
 
-When `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` the upgrade to PQ reads that state at the same slot, so the
-first part of `PqUpgradeDrawsEnd` follows from `IzarUpgradeDrawsEnd`. -/
+When `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` the upgrade to PQ reads that state at the same slot.
+
+So the first part of `PqUpgradeDrawsEnd` follows from `IzarUpgradeDrawsEnd`. -/
 theorem PqUpgradeLiveAt.of_upgradeToIzar {pre : BeaconState preset .hegota}
     {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
     (registered : RegisteredValidatorsEligible.Eligible pre (by decide))
@@ -834,7 +840,8 @@ theorem PqUpgradeLiveAt.of_upgradeToIzar {pre : BeaconState preset .hegota}
     exact same.trans far
   · -- The keys are fields that activity does not read.
     rw [epoch]
-    simp only [isActiveValidator, upgradePqKeys_activationEpoch, upgradePqKeys_exitEpoch] at active ⊢
+    simp only [isActiveValidator, upgradePqKeys_activationEpoch,
+      upgradePqKeys_exitEpoch] at active ⊢
     exact active
 
 /-- On a run, the upgrade to PQ draws its proposers and payload timeliness committees.
@@ -935,7 +942,8 @@ theorem upgradeToPq_exists_ok_of_context {pre : BeaconState preset .izar}
     have := conditions.slots
     simp [zero] at this
   obtain ⟨drawable, ptcDrawable⟩ := pqDrawable conditions holds shaped pq.orbit draws
-  exact upgradeToPq_exists_ok (cap_of_shaped (by decide) (by decide) conditions shaped) slots (by omega)
+  exact upgradeToPq_exists_ok (cap_of_shaped (by decide) (by decide) conditions shaped) slots
+    (by omega)
     conditions.lookahead (by omega) (by omega) pq.fits (by rw [conditions.ring.three]; decide)
     drawable ptcDrawable
 

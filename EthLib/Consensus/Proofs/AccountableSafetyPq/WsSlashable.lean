@@ -152,7 +152,8 @@ Each vote's position cannot withdraw before its target, one epoch and the withdr
 
 That holds at the end of the run that accepted the vote.
 
-The exception is an exit at the Izar fork epoch, by its value: the upgrade's exit, or a queued one. -/
+The exception is an exit at the Izar fork epoch, by its value: the upgrade's exit, or a queued one.
+-/
 theorem accountable_slashable_after_vote (window : RingWindow preset) (caps : CapOrder preset)
     (fits : config.UpgradeDelayFits)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)

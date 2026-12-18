@@ -254,8 +254,9 @@ private theorem funding_upgradeToPq {s : BeaconState preset .izar}
 
 /-- An upgrade does not raise the funded stake.
 
-The upgrade to Izar filters the registry and brings exits forward, and the upgrade to PQ carries
-it. Every other upgrade keeps the registry, the balances and the slot.
+The upgrade to Izar filters the registry and brings exits forward, and the upgrade to PQ carries it.
+
+Every other upgrade keeps the registry, the balances and the slot.
 
 From Fulu on it also keeps the queue of consolidations. -/
 private theorem funding_slot_upgrade_le {s : ForkedBeaconState preset}

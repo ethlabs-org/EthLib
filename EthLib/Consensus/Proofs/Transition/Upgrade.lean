@@ -1390,8 +1390,7 @@ The largest effective balance before Electra must be the activation balance.
 
 The activation balance must be at most the Electra cap (`CapOrder.compounding`).
 
-Izar and PQ keep Electra's caps, so no cap rises at their upgrades and the upward band carries
-over.
+Izar and PQ keep Electra's caps, so no cap rises at their upgrades and the upward band carries over.
 
 The upgrade to Izar needs no premise on the registration owners.
 

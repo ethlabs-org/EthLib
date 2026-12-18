@@ -136,7 +136,8 @@ def processBuilderPreregistrationRequest (state : BeaconState preset fork) (izar
   let entries := (state.builderPreregistrations izar).data
   if entries.size ≥ preset.PREREGISTRATIONS_LIMIT.toNat ||
       entries.any (·.pubkey == request.pubkey) then return state
-  if (findBuilderByPubkey state (Nat.le_trans (by decide) izar) (requestPubkey request.pubkey)).isSome
+  if (findBuilderByPubkey state (Nat.le_trans (by decide) izar)
+      (requestPubkey request.pubkey)).isSome
   then return state
   let expiry ← liftAccessor (liftArith
     (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))

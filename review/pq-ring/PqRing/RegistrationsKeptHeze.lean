@@ -602,10 +602,12 @@ theorem _root_.EthLib.Consensus.Run.lostRegistration_exit {g x y : ForkedBeaconS
   -- Active at `y`, it exits after the current epoch.
   have indexable := (Run.invariant genesis.invariant (shared.append tail)).registryIndexable
   obtain ⟨w', found', attesting⟩ :=
-    (mem_getActiveValidatorIndices_of_indexable indexable (AttestingSetsInRange.of_lt (Nat.lt_trans before (by decide)) _)).mp
+    (mem_getActiveValidatorIndices_of_indexable indexable
+      (AttestingSetsInRange.of_lt (Nat.lt_trans before (by decide)) _)).mp
       (List.mem_toFinset.mp active)
   obtain rfl := Option.some.inj (found'.symm.trans found)
-  have live := (isAttestingAtFork_of_lt (Nat.lt_trans before (by decide)) _ _ _ _).symm.trans attesting
+  have live :=
+    (isAttestingAtFork_of_lt (Nat.lt_trans before (by decide)) _ _ _ _).symm.trans attesting
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at live
   exact live.2
 
@@ -1651,7 +1653,7 @@ theorem lateWrite_or_derived_of_upgradeLegacy {pre : BeaconState preset .hegota}
   rw [same, legacy.2] at named
   cases named
 
-/-- **H3.** Across the upgrades to Izar and PQ, a registration at `x` ends in one of four ways (r2180).
+/-- **H3.** Across the upgrades to Izar and PQ, a registration at `x` has one of four ends (r2180).
 
 The upgrade to Izar places the keys in the records and drops the registration lists.
 
@@ -1679,7 +1681,7 @@ Or it names a derived key (`derivedKeyRegistered`).
 
 Only the address in the validator's credentials can write it (r2180); this file does not prove it.
 
-Its validator is in `L₀`, and the upgrade to Izar exits it without exit churn (`upgradeToPq_exited`).
+Its validator is in `L₀`, and the Izar upgrade exits it without exit churn (`upgradeToPq_exited`).
 
 No lemma here bounds that stake; H2 bounds only arm 2's pre-upgrade losses. -/
 theorem registration_crossing {f : Fork} {x : BeaconState preset f}

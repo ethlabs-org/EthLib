@@ -1421,7 +1421,8 @@ theorem applyPendingDeposit_new_arms {deposit : PendingDeposit}
             deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
             (depositRecordKeys fork deposit).2 = .ok added ∧
           (after = added ∨
-            ∃ (index : ValidatorIndex) (validator : Validator) (withdrawable : Epoch), .izar ≤ fork ∧
+            ∃ (index : ValidatorIndex) (validator : Validator) (withdrawable : Epoch),
+              .izar ≤ fork ∧
               index.toNat = state.validators.data.size ∧
               getValidator added index = .ok validator ∧
               addChecked (getCurrentEpoch added) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
@@ -1695,7 +1696,8 @@ theorem applyPendingDeposit_new_cases {deposit : PendingDeposit}
     (new : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     after = state ∨
-      (fork < .izar ∧ isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+      (fork < .izar ∧
+        isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
           deposit.amount deposit.signature = .ok true ∨
         .izar ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]) ∧
         ∃ added, addValidatorToRegistry state (validatorDepositRecordPubkey fork deposit.pubkey
@@ -1703,7 +1705,8 @@ theorem applyPendingDeposit_new_cases {deposit : PendingDeposit}
             deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
             (depositRecordKeys fork deposit).2 = .ok added ∧
           (after = added ∨
-            ∃ (index : ValidatorIndex) (validator : Validator) (withdrawable : Epoch), .izar ≤ fork ∧
+            ∃ (index : ValidatorIndex) (validator : Validator) (withdrawable : Epoch),
+              .izar ≤ fork ∧
               index.toNat = state.validators.data.size ∧
               getValidator added index = .ok validator ∧
               addChecked (getCurrentEpoch added) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
@@ -1753,7 +1756,8 @@ theorem applyPendingDeposit_cases {deposit : PendingDeposit}
     -- From Izar the signature is not checked, and a legacy deposit exits its validator at once.
     ((validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials ∉ validatorKeys
         state ∧
-        (fork < .izar ∧ isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+        (fork < .izar ∧
+          isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
             deposit.amount deposit.signature = .ok true ∨
           .izar ≤ fork ∧ deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])) ∧
       ∃ added, addValidatorToRegistry state (validatorDepositRecordPubkey fork deposit.pubkey

@@ -279,7 +279,8 @@ theorem IsUpdatesAnswer.length_le_limit {α : Type} {known : Std.TreeMap UInt64 
 private theorem encodeUpdateChunk_ok {config : Config} {genesisValidatorsRoot : Root}
     {fork : Fork} {update : LightClientUpdate preset fork} {chunk : ByteArray}
     (encoded : encodeUpdateChunk config genesisValidatorsRoot update = .ok chunk) :
-    ∃ digest payload, (.altair ≤ fork ∧ ¬ .izar ≤ fork) ∧ fork = config.forkAtEpoch (contextEpoch update) ∧
+    ∃ digest payload, (.altair ≤ fork ∧ ¬ .izar ≤ fork) ∧
+      fork = config.forkAtEpoch (contextEpoch update) ∧
       computeForkDigest config genesisValidatorsRoot (contextEpoch update) = .ok digest ∧
       SszType.serialize update = .ok payload ∧ 4 + payload.size < 2 ^ 64 ∧
       chunk = ⟨(ByteOrder.toLE 8 (4 + payload.size)).toArray⟩ ++ ⟨digest.toArray⟩ ++ payload := by
@@ -465,7 +466,8 @@ private theorem encodeUpdateChunk_of_read [NeZero preset.BYTES_PER_LOGS_BLOOM.to
     (bound4 : ∀ i : Fin 4, start + 8 + i < data.size)
     (found : forkOfDigest config genesisValidatorsRoot
       (Vector.ofFn fun i : Fin 4 => data[start + 8 + i]'(bound4 i)) = some epoch)
-    (altair : .altair ≤ config.forkAtEpoch epoch ∧ ¬ .izar ≤ config.forkAtEpoch epoch) (long : 4 ≤ length)
+    (altair : .altair ≤ config.forkAtEpoch epoch ∧ ¬ .izar ≤ config.forkAtEpoch epoch)
+    (long : 4 ≤ length)
     (inside : start + 8 + length ≤ data.size)
     (read : SszType.deserialize (LightClientUpdate preset (config.forkAtEpoch epoch))
       (data.extract (start + 12) (start + 8 + length)) = .ok update)

@@ -388,7 +388,8 @@ theorem NoLegacyKeyCollision.of_append {first middle last : ForkedBeaconState pr
 
 /-- A run that ends before Izar has no collision: it derives no key. -/
 theorem NoLegacyKeyCollision.of_lt_pq {first last : ForkedBeaconState preset}
-    (run : Run config checks first last) (early : last.fork < .izar) : NoLegacyKeyCollision run := by
+    (run : Run config checks first last) (early : last.fork < .izar) :
+    NoLegacyKeyCollision run := by
   intro collision
   rw [run.legacyKeys_eq_nil early] at collision
   obtain ⟨_, member, -⟩ := collision

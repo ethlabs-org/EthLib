@@ -1596,7 +1596,7 @@ It adds four facts about each source to the invariant of the pending consolidati
 
 - It exits no earlier than each source before it in the queue.
 - It exits no later than the earliest consolidation epoch.
-- Before Izar, if it is unslashed, it can withdraw no later than the withdrawal delay after its exit.
+- Before Izar, if unslashed, it can withdraw no later than the withdrawal delay after its exit.
   The Izar upgrade can move its exit to the upgrade epoch.
 - It can withdraw only after the epoch `bound`.
 

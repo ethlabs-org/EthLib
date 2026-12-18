@@ -3104,7 +3104,8 @@ theorem slash_floor_across (h : Setting config checks g split fin pulled anc cou
               rw [← mmEq]
               exact life.exitEpoch assigned
             rcases (shared.append (toC.append (pre.append pre')))
-              |>.withdrawable_eq_exit_delay_of_lt_pq h.genesis h.beforeIzar v.toNat valM foundM cleanM
+              |>.withdrawable_eq_exit_delay_of_lt_pq h.genesis h.beforeIzar v.toNat valM foundM
+                cleanM
               with ⟨farM, -⟩ | exactM
             · exact absurd (exM.symm.trans farM) assigned
             · have lower := (shared.append (toC.append toM1)).exit_withdrawable_delay_of_lt_pq

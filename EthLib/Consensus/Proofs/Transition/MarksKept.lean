@@ -248,7 +248,8 @@ theorem marksKept_processVoluntaryExitRequest {pq : .izar ≤ fork}
     | (cases computed; exact MarksKept.refl _)
     | exact marksKept_liftInitiateValidatorExit computed
 
-private theorem marksKept_processValidatorPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .izar}
+private theorem marksKept_processValidatorPqRegistrationRequest
+    {heze : .hegota ≤ fork ∧ fork < .izar}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after) :
     MarksKept state after := by

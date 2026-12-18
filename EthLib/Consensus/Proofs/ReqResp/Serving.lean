@@ -469,7 +469,7 @@ variable {blockFork : Base.Fork} {config : Config} {checks : SignatureChecks}
   {gloas : .glamsterdam ≤ blockFork} {block : BeaconBlock preset blockFork}
   {signed : SignedExecutionPayloadEnvelope preset blockFork}
 
-/-- A block before `IZAR_FORK_EPOCH` is not checked by an Izar node, whose state holds no BLS keys. -/
+/-- An Izar node does not check a block before `IZAR_FORK_EPOCH`: its state holds no BLS keys. -/
 theorem verifyBackfilledExecutionPayloadEnvelopeSignature_of_before_pq (pq : .izar ≤ fork)
     (before : computeEpochAtSlot preset block.slot < config.IZAR_FORK_EPOCH) :
     verifyBackfilledExecutionPayloadEnvelopeSignature config checks state later gloas block
@@ -498,7 +498,7 @@ theorem verifyBackfilledExecutionPayloadEnvelopeSignature_of_signer_error (pq : 
   simp [verifyBackfilledExecutionPayloadEnvelopeSignature, pq, self, missing, Except.mapError,
     Except.map, bind, Except.bind]
 
-/-- Before Izar, a backfilled envelope passes when its signer is unknown or its signature verifies. -/
+/-- Before Izar, a backfilled envelope passes if its signer is unknown or its signature verifies. -/
 theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_not_pq (pq : ¬ .izar ≤ fork) :
     verifyBackfilledExecutionPayloadEnvelopeSignature config checks state later gloas block
         signed = .ok () ↔

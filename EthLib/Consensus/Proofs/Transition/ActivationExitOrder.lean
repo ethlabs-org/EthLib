@@ -2155,8 +2155,9 @@ theorem Run.fork_ne_izar (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPO
         (fun izar => absurd izar before) upgraded
     | block => exact before
 
-/-- With the Izar and PQ fork epochs equal, a state of a run from genesis at Izar or later is at PQ
-or later. -/
+/-- Take the Izar and PQ fork epochs equal.
+
+Then a state of a run from genesis at Izar or later is at PQ or later. -/
 theorem Run.pq_le_of_izar_le (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
     {g x : ForkedBeaconState preset} (genesis : Genesis (config := config) (checks := checks) g)
     (run : Run config checks g x) (izar : .izar ≤ x.fork) : .pq ≤ x.fork := by
@@ -2221,7 +2222,7 @@ theorem Run.exit_withdrawable_delay_of_lt_pq {first last : ForkedBeaconState pre
   exact ((run.activationExitDelay genesis).2.2.1 (.inr beforePq) v
     (Array.mem_of_getElem? found)).resolve_right (ActivationExitOrder.noUnq beforePq)
 
-/-- Before Izar, an unslashed validator from genesis has the withdrawal delay exactly after its exit.
+/-- Before Izar an unslashed validator from genesis has the withdrawal delay exactly after its exit.
 
 Before its exit is assigned it has no withdrawable epoch either. -/
 theorem Run.withdrawable_eq_exit_delay_of_lt_pq {first last : ForkedBeaconState preset}

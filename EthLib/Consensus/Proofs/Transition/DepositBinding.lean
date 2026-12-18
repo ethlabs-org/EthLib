@@ -308,7 +308,7 @@ theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .izar
 
 /-- **A refund record keeps the credentials of the deposits it takes, unless SHAKE256 collides.**
 
-From Izar, take a validator created for a legacy deposit `first` (holder provenance, a premise here).
+From Izar take a validator created for a legacy deposit `first` (holder provenance, a premise here).
 
 It holds the credentials and the record key of `first`.
 
@@ -317,8 +317,8 @@ A legacy deposit that reaches it has the credentials of `first`.
 Otherwise the two deposits' hash inputs collide in SHAKE256 (a hash collision).
 
 A record is not a payout: an actual withdrawal needs credentials that the sweep accepts. -/
-theorem depositTargetPosition_refund_credentials {first deposit : PendingDeposit} (pq : .izar ≤ fork)
-    {position : Nat} {refund : Validator}
+theorem depositTargetPosition_refund_credentials {first deposit : PendingDeposit}
+    (pq : .izar ≤ fork) {position : Nat} {refund : Validator}
     (found : state.validators.data[position]? = some refund)
     (firstLegacy : isLegacyPubkey first.pubkey.bytes = true)
     (record : refund.pubkey = validatorDepositRecordPubkey fork first.pubkey

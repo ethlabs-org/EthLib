@@ -112,7 +112,7 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
       .ok updated →
       PtcDrawsEnd updated (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
 
-/-- The draws of the upgrade to Izar, on the Heze state that it reads, stop at a validator at the cap.
+/-- The draws of the upgrade to Izar, on the Heze state it reads, stop at a validator at the cap.
 
 It needs `SLOTS_PER_EPOCH` registered validators in each epoch it draws for (spec 196f71028).
 
@@ -466,9 +466,11 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
     (draws : EpochDraws config checks state) : EpochDrawsEnd config checks state where
   keys := draws.keys
   sync during boundary ready ran capped few room :=
-    SyncDrawEnds.of_atCap fits capped (AttestingSetsWellFormed.of_lt (Nat.lt_trans during.2 (by decide)) ready).nodup
+    SyncDrawEnds.of_atCap fits capped
+      (AttestingSetsWellFormed.of_lt (Nat.lt_trans during.2 (by decide)) ready).nodup
       (AttestingSetsWellFormed.of_lt (Nat.lt_trans during.2 (by decide)) ready).inRange
-      (attestingWitness_of_lt (Nat.lt_trans during.2 (by decide)) few (draws.sync during boundary ready ran)) few room
+      (attestingWitness_of_lt (Nat.lt_trans during.2 (by decide)) few
+        (draws.sync during boundary ready ran)) few room
   proposers fulu synced ran capped few := by
     by_cases pq : .pq ≤ fork
     · exact draws.proposersPq pq synced ran

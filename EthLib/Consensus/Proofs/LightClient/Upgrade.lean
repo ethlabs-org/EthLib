@@ -196,7 +196,8 @@ The Electra header is not the empty one, and its slot comes before Gloas.
 
 The configuration activates Capella no later than Deneb. -/
 theorem LightClientHeader.isValidLightClientHeader_toGloas {config : Config} {post : Fork}
-    {gloas : .glamsterdam ≤ post} (before : post < .izar) {header : LightClientHeader preset .pectra}
+    {gloas : .glamsterdam ≤ post} (before : post < .izar)
+    {header : LightClientHeader preset .pectra}
     {upgraded : LightClientHeader preset post}
     (valid : isValidLightClientHeader config header = .ok true)
     (notEmpty : sameSszValue header (LightClientHeader.empty preset .pectra) = false)

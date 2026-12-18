@@ -1316,7 +1316,8 @@ theorem complete_after {x : BeaconState Preset.minimal .pq}
   intro attestations fits
   obtain ⟨⟨headerRoot, headerOk⟩, ⟨parentRoot, parentOk⟩, ⟨mix, mixOk⟩⟩ := honestBlock_reads izar ok
   refine ⟨.constant true, honestBlock x proposer headerRoot parentRoot mix attestations fits,
-    honestBlock_honest izar ok proposed eight headerOk parentOk mixOk (key proposer) attestations fits,
+    honestBlock_honest izar ok proposed eight headerOk parentOk mixOk (key proposer) attestations
+      fits,
     by simp [honestBlock, honestBody], fun before => absurd before (by decide),
     fun before => absurd before (by decide), fun before => absurd before (by decide),
     fun _ before => absurd before (by decide), fun before => absurd before (by decide),
@@ -1382,8 +1383,9 @@ theorem pqProposalConditions_after {x : BeaconState Preset.minimal .pq}
     slotKeys := fun _ before => absurd before (by decide)
     complete := complete_after izar ok proposed eight key }
   refine ⟨⟨budget, 0, scale, proposer, proposed, Finset.mem_singleton_self _, conditions,
-    inTree_after izar ok, baseRewardRoom_after izar ok, sets_after izar ok, (held_after izar ok).1, (held_after izar ok).2,
-    orbitScaleFit_after izar ok _, orbitScaleFit_after izar ok _, signerRoom, committeeRoom_after izar ok,
+    inTree_after izar ok, baseRewardRoom_after izar ok, sets_after izar ok, (held_after izar ok).1,
+    (held_after izar ok).2, orbitScaleFit_after izar ok _, orbitScaleFit_after izar ok _,
+    signerRoom, committeeRoom_after izar ok,
     ⟨leaves, xmssSeed proposer.toNat, 0, ?_, fun block honest root => ?_⟩,
     fun _ _ _ _ _ before within => (not_in_gap before within).elim⟩, ?_⟩
   · -- The proposer's registered key is the key of its seed.

@@ -2997,8 +2997,7 @@ theorem ExitFarFrom.of_chainStep {a b : ForkedBeaconState preset}
         exact found
     exact (fresh i v (by rw [same]; exact large) lastFound).2
 
-/-- Along a run from Electra that ends before Izar, an exit epoch comes only from a departure
-charge.
+/-- On a run from Electra that ends before Izar, an exit epoch comes only from a departure charge.
 
 The charge is at that exit epoch. From Izar the upgrade lowers exits with no charge. -/
 theorem Run.charge_of_exit {x y : ForkedBeaconState preset}
@@ -3235,8 +3234,11 @@ private theorem step_arith_slash (b' b cap K band pass X sl Q Bq φt φt1 pen EB
 
 /-- A key that is activated by the end of a run is scheduled two epochs before its activation.
 
-The run may cross the upgrades. The upgrade to Izar keeps each activation and only lowers exits,
-so an epoch at which the end of the run reads the key active was read active all along the run. -/
+The run may cross the upgrades.
+
+The upgrade to Izar keeps each activation and only lowers exits.
+
+So an epoch at which the end of the run reads the key active was read active all along the run. -/
 theorem Run.start_state {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (window : preset.SeedLookaheadAtLeastThree) (i : ℕ)
     -- The key is not active by the epoch after the start of the run.

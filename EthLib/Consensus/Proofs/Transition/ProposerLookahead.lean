@@ -181,8 +181,9 @@ end Moves
 
 Those upgrades are the ones to Gloas and to Heze, which copy it.
 
-The upgrades to Izar and to PQ draw a new lookahead instead: see
-`upgradeNext_proposerLookahead_redraw`. -/
+The upgrades to Izar and to PQ draw a new lookahead instead.
+
+See `upgradeNext_proposerLookahead_redraw`. -/
 theorem upgradeNext_proposerLookahead {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (early : .fusaka ≤ pre.fork)
@@ -255,8 +256,9 @@ private theorem proposerLookaheadShifted_upgradeNext {pre : ForkedBeaconState pr
 
 /-- A chain step that crosses no redraw keeps the proposer of each slot both lookaheads cover.
 
-The upgrades to Izar and to PQ redraw the lookahead, so the step either ends before Izar or keeps
-its fork. -/
+The upgrades to Izar and to PQ redraw the lookahead.
+
+So the step either ends before Izar or keeps its fork. -/
 private theorem ChainStep.proposerLookaheadShifted {x y : ForkedBeaconState preset}
     (step : ChainStep config checks x y) (stays : y.fork < .izar ∨ x.fork = y.fork) :
     ProposerLookaheadShifted x y := by

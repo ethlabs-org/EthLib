@@ -187,8 +187,10 @@ theorem quorumDrift_le_quorumReserve
         getTotalActiveBalance_toNat_of_lt_pq early pulledOk, sameEpoch, callEpoch]
       -- Both totals sum the effective balances that the boundary state holds.
       congr 1
-      exact (activeSum_eq activeS keptS ((edge.append tailS).registryLifecycle_of_fork_eq rfl).size_le).trans
-        (activeSum_eq activeP keptP ((edge.append tailP).registryLifecycle_of_fork_eq rfl).size_le).symm
+      exact (activeSum_eq activeS keptS
+          ((edge.append tailS).registryLifecycle_of_fork_eq rfl).size_le).trans
+        (activeSum_eq activeP keptP
+          ((edge.append tailP).registryLifecycle_of_fork_eq rfl).size_le).symm
     have stakes : stake (fun v => balanceAt state v.toNat) voters =
         stake (fun v => balanceAt pulled v.toNat) voters := by
       refine Finset.sum_congr rfl fun v voter => ?_
@@ -854,7 +856,8 @@ theorem quorumDrift_le_quorumReserve_of_pq
     -- The voter is active at the boundary state, so it is a position there.
     have active := voterActive v voter
     rw [callEpoch] at active
-    have activeB := (activeKept_of_chainSteps_of_pq (edge.append tailP).chainSteps (Nat.le_trans (by decide) pq)) _
+    have activeB := (activeKept_of_chainSteps_of_pq (edge.append tailP).chainSteps
+        (Nat.le_trans (by decide) pq)) _
       (getCurrentEpoch_le_activityFixedEpoch boundary) v.toNat
     rw [activeB] at active
     obtain ⟨w, found, -⟩ := isActiveAt_eq_true_iff.mp active

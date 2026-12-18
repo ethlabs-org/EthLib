@@ -23,7 +23,9 @@ After any successful ring upgrades to Izar and then PQ builder 0 has no withdraw
 
 Builder 1 is withdrawable at the upgrade epoch, 10.
 
-`ring_unfinalized_builder_exited` reads it off `upgradeToIzarRing_agrees` and `upgradeToPqRing_agrees`.
+`ring_unfinalized_builder_exited` reads it off two lemmas.
+
+They are `upgradeToIzarRing_agrees` and `upgradeToPqRing_agrees`.
 
 Before task 421 the ring read the unfiltered registrations.
 
@@ -57,14 +59,15 @@ theorem ring_unfinalized_builder_exited {mid : BeaconState Preset.minimal .izar}
       ((r.beacon.builders (by decide)).data[1]?).map (·.withdrawableEpoch) = some 10 := by
   obtain ⟨post, lookahead, libOk, beacon⟩ := upgradeToPqRing_agrees ok
   rw [beacon]
-  exact BuilderFinalityControl.unfinalized_builder_exited (post := post) (upgradeToIzarRing_agrees izar)
-    libOk
+  exact BuilderFinalityControl.unfinalized_builder_exited (post := post)
+    (upgradeToIzarRing_agrees izar) libOk
 
 #print axioms ring_unfinalized_builder_exited
 
 /-! The executable check, not a kernel witness: compiled code runs the ring upgrade.
 
-`#guard_msgs` fails the build unless both succeed with withdrawable epochs `FAR_FUTURE_EPOCH`, 10. -/
+`#guard_msgs` fails the build unless both succeed with withdrawable epochs `FAR_FUTURE_EPOCH`, 10.
+-/
 
 /-- info: true -/
 #guard_msgs in

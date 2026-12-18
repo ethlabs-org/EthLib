@@ -132,8 +132,9 @@ It must meet the bounds on the stake and the blocks.
 
 The run must end before PQ: from PQ a later ring write can overwrite the checkpoint's set.
 
-The step must read an epoch below the Izar fork epoch, or not cross into Izar on to the last
-state: the upgrade to Izar lowers exits only to its own epoch, which is that epoch or later. -/
+The step must read an epoch below the Izar fork epoch, or not cross into Izar on to the last state.
+
+The upgrade to Izar lowers exits only to its own epoch, which is that epoch or later. -/
 theorem SlackStepHypotheses.of_activeSetAt
     {first forked after last : ForkedBeaconState preset} (beforePq : last.fork < .pq)
     (side : getCurrentEpoch forked.state < config.IZAR_FORK_EPOCH ∨

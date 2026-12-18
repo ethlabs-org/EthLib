@@ -12,11 +12,13 @@ That control goes with the stored cap at pq-orbit c49bb00df.
 
 The state is BoundaryControl's Heze state, with eight registered validators at the 2,048 ETH cap.
 
-At the cap every draw of the upgrades accepts the candidate it reads, so the proof evaluates no hash.
+At the cap each draw of the upgrades accepts the candidate it reads, so the proof evaluates no hash.
 
-The spec upgrades a Heze state to Izar (`upgrade_to_izar`), then the Izar state to PQ (`upgrade_to_pq`).
+The spec upgrades a Heze state to Izar (`upgrade_to_izar`).
 
-With `IZAR_FORK_EPOCH = PQ_FORK_EPOCH = 10`, both upgrades are due at slot 80, the slot of the state.
+Then it upgrades the Izar state to PQ (`upgrade_to_pq`).
+
+With `IZAR_FORK_EPOCH = PQ_FORK_EPOCH = 10`, both upgrades are due at slot 80, the state's slot.
 
 - `upgrades_crossing`: the upgrades due at a Heze state run to Izar and then to PQ.
   Their replay lists one crossing, from the Izar state to the PQ state.
