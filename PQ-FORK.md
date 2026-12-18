@@ -196,6 +196,8 @@ The reason: the upgrade to Izar lowers exits and keeps the carried queues, so it
 | `Step.crossing_heldCores_unexited`, `Run.heldCores_unexited_at` | | drop `genesis`, `twoSlots` and `toM`, which they no longer use |
 | `Run.start_state` (PinDriftBound) | `noCrossing` premise | none: the upgrade to Izar keeps each activation and only lowers exits |
 | `BuilderDebtCovered.exitedClearBeforePq`, its `BuilderDebtSettled` twin, the exact-withdrawal clause of `PendingConsolidationsOrdered` | gated at PQ | gated at Izar |
+| Task 526's Heze registration statements: `writeValidatorPqRegistration` (definition), `validatorPqKeys`, `processValidatorPqRegistrationRequest_cases`, `mem_writeValidatorPqRegistration`, `writeValidatorPqRegistration_keys_nodup`, `writeValidatorPqRegistration_indices_nodup` | `heze : .hegota ≤ fork ∧ fork < .pq` | `fork < .izar`: the registration lists end at Izar. A plain MOVE, recorded here because the accepted statement list predates task 526 |
+| Task 526's key selection at the upgrade: `getValidatorPqRegistrations` keys only self-registrations; `upgradeToPqMerged_pubkeysDistinct` takes `keys : (validatorPqKeys pre _).Nodup` | read by the upgrade to PQ from Heze | read by the upgrade to Izar (izar fork.md:164-179 at b73d7584e); the lemma is `upgradeToIzarMerged_pubkeysDistinct`, with the same `keys` premise. H3 keeps task 526's cause `consolidationRegistered` beside the two upgrades |
 | `stateForkAtSlot_gindices`, `bootstrapFor_ok_of_reachable`, `bootstrapFor_error_iff_of_reachable` | `(before : fork < .pq)` and `(hezeIzar : HEZE_FORK_EPOCH ≤ IZAR_FORK_EPOCH)` | `(before : fork < .izar)`, and `hezeIzar` dropped. The store is now before Izar, where the states still hold the sync committees, so the schedule premise on Izar is no longer read. The theorems cover fewer stores and need one premise less |
 | `Run.registryLifecycle_cases` (Transition/ActiveKeptPq) | `RegistryLifecycleTo PQ_FORK_EPOCH` ∧ (`last.fork < .pq ∨ .pq ≤ first.fork` → `RegistryLifecycle`) | `RegistryLifecycleTo IZAR_FORK_EPOCH` ∧ (`last.fork < .izar ∨ .izar ≤ first.fork` → `RegistryLifecycle`). Both conjuncts move to the Izar rewrite. A run that starts at Izar now keeps each assigned epoch exactly; a run that crosses into Izar no longer does just by ending before PQ |
 | `upgradeNext_pq_assigned` (Transition/PendingConsolidations) | `(pq : .pq ≤ post.val.fork)`, `eligible` before PQ | `(early : pre.fork < .izar) (late : .izar ≤ post.val.fork)`, `eligible` before Izar: it covers the upgrade into Izar only. The upgrade to PQ carries the registry, so the assigned-exit fact is needed only at the Izar rewrite |
@@ -318,6 +320,66 @@ None of these changes the text of a headline. The `ScheduledFrom` row states the
 | PqRing review controls: `BoundaryControl.config`, `CrossingReplayControl.upgrades_crossing`, `HonestKeysWitness.upgradeNext_of_upgradeToPq` | the PQ upgrade due at a Heze state | `IZAR_FORK_EPOCH := 10` with `PQ_FORK_EPOCH := 10`; the crossing passes through the carry to Izar, from the Izar state, to `post.withPreviousVersion IZAR_FORK_VERSION`; the step from an Izar input |
 
 `runCharged_crossing`, `processUpgrades_effectiveAt_of_heze`, `processUpgrades_not_pq_of_lt` and `Step.hegota_le_of_pq` keep their statements. A slot from Heze to PQ now passes through the carry to Izar.
+
+## Heze consolidation registrations, and only self-registrations keyed at the upgrade (pq-orbit-swarm task 526)
+
+**Status: ported from pq-orbit 9950691c4 (consensus-specs PR 5987), with Izar's key selection at the upgrade, as the integrator ruled. Checked against pq-orbit b73d7584e, whose later commits touch no Heze file.**
+
+At 9950691c4 the Heze validator PQ registration request has 150 bytes and adds `sweep_threshold: Uint16` (heze:136-151).
+`ValidatorPQRegistration` adds `target_index` and `sweep_threshold` (heze:153-170).
+A request whose first 32 bytes of PQ data are zero registers a consolidation into the validator whose key is its last 48 bytes (heze:649-689).
+The target must be another validator, active and registered for itself, and the threshold must be zero.
+The stored registration then holds zero PQ data and the target's index (heze:690-707).
+`processValidatorPqRegistrationRequest` (`Transition/PqRegistrations.lean`) now does the same; a self-registration stores its own index and the request's threshold.
+
+**Why the upgrade changes too.** With zero data stored for each consolidation, EthLib's upgrade to PQ would give two consolidating validators the same key.
+Counterexample, checked: the pin's case `process_validator_pq_registration_request__consolidation_shared_target` (`tests/consensus/pq/minimal/heze/`) ends with validators 0 and 1 both registered into validator 2 with 80 zero bytes, and EthLib's handler reproduces that post-state byte for byte (`pq-reftests`).
+Finalized and upgraded by the old `getValidatorPqRegistrations`, both would take the key `pqKey 0`, contradicting `Run.pubkeysDistinct_or_legacyKeyCollision`.
+Izar keys only self-registrations (`get_validator_pq_registrations`, izar/fork.md:164-179 at b73d7584e), and so does EthLib now.
+Applying consolidations at the upgrade (U1) stays with pq-orbit-swarm task 529; until then the upgrade treats a consolidating validator as unregistered, as Izar does when it skips one.
+
+**`Run.pubkeysDistinct_or_legacyKeyCollision` and `upgradeToPq_pubkeysDistinct` keep their statements.**
+
+- **Changed (container):** `ValidatorPQRegistrationRequest` (`Containers/Requests.lean`).
+  - Old: `(source_address, validator_pubkey, pq_data)`, 148 bytes.
+  - New: `(source_address, validator_pubkey, pq_data, sweep_threshold)`, 150 bytes.
+  - Reason: heze:145-151 at 9950691c4.
+- **Changed (container):** `ValidatorPQRegistration`.
+  - Old: `(validator_index, pq_data, slot)`.
+  - New: `(validator_index, pq_data, target_index, sweep_threshold, slot)`.
+  - Reason: heze:163-170. The Heze state root changes wherever a registration is held.
+- **Changed (behaviour):** `processValidatorPqRegistrationRequest`.
+  - Old: every accepted request stores its data, with no target or threshold.
+  - New: a request with 32 leading zero bytes is a consolidation, checked and stored as above; any other stores its own index and threshold. The write is `writeValidatorPqRegistration`.
+  - Reason: heze:628-709. The 52 Heze cases of the pin agree (`pq-reftests`).
+- **Changed (definition):** `validatorPqKeys` (`Proofs/Transition/PqRegistrations.lean`), and through it `PqKeysDistinct` (`RegistrationKeys.lean`), `PqRegistrationsDistinct`, `processValidatorPqRegistrationRequest_keys_nodup` and `removeValidatorPqRegistration_keys_nodup`.
+  - Old: the keys of all registrations are distinct.
+  - New: the keys of the self-registrations (`targetIndex = validatorIndex`) are distinct.
+  - Reason: the counterexample above; the old statement is false after `consolidation_shared_target`. The restriction is the integrator's ruling.
+- **Changed (behaviour):** `getValidatorPqRegistrations` (`Transition/UpgradePq.lean`), and `getValidatorPqRegistrations_eq_filter` (`Proofs/Transition/UpgradePq.lean`).
+  - Old: the finalized registrations without a derived key.
+  - New: the finalized self-registrations without a derived key.
+  - Reason: izar/fork.md:164-179; the counterexample above. The sixteen fork cases still agree.
+- **Changed:** `upgradePqData_eq_some` (`Proofs/Transition/ValidatorKeysPq.lean`) also concludes `r.targetIndex = r.validatorIndex`; `upgradeToPqMerged_pubkeysDistinct` takes `keys : (validatorPqKeys pre _).Nodup`.
+  - Reason: the upgrade reads only self-registrations, so only their keys need to be distinct. Proof: both build, and `upgradeToPq_pubkeysDistinct` keeps its statement.
+- **New:** `pqTargetPubkey`, `pqConsolidation`, `writeValidatorPqRegistration`; `processValidatorPqRegistrationRequest_cases`, `writeValidatorPqRegistration_keys_nodup`, `writeValidatorPqRegistration_indices_nodup` and `mem_writeValidatorPqRegistration`.
+
+### Ring
+
+- **Changed:** `lateWrite_or_derived_of_upgradeLegacy` and H3, `registration_crossing` (`PqRing.RegistrationsKeptHeze`).
+  - Old: the fourth arm's cause is `lateWrite pre i ∨ derivedKeyRegistered pre i`.
+  - New: `lateWrite pre i ∨ derivedKeyRegistered pre i ∨ consolidationRegistered pre i`.
+  - Reason: a finalized consolidation registration with no derived key is now dropped by the upgrade, so the old two causes do not cover it (`consolidationRegistered` is new).
+- **Changed:** `hezePqData_eq_regsNaming` (`PqRing.HezeKeys`) filters on `r.targetIndex == r.validatorIndex` as well.
+- **Renamed and restated:** `NoMergeControl.prefix_request_accepted` → `prefix_request_ignored`.
+  - Old: Heze appends a registration whose data is 32 zero bytes then a key that no validator holds.
+  - New: Heze ignores it: the request is a consolidation naming no validator (heze:661-664); `decide +kernel` checks it.
+- The controls' constructed registrations name their own validator with a zero threshold.
+
+### Known answers
+
+The pin's 52 `validator_pq_registration_request` Heze cases are new; the three builder cases are byte-identical at the pin.
+The sixteen PQ fork cases re-encode only the registrations of their Heze `pre.ssz_snappy` at the new record; every `post.ssz_snappy` is unchanged and agrees (`tests/consensus/pq/README.md`, which gives the pin's citations for the mapping). Task 529 replaces them once the upgrade runs through Izar.
 
 ## `notify_ptc_messages` drops its unreachable slot 0 check (pq-orbit b157da784, pq-orbit-swarm task 523)
 
@@ -11269,18 +11331,18 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 
 ## Ring: a Heze registration across the upgrade (RegistrationsKept)
 
-**What breaks ([r2180](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7729601195)).** "A registration kept before PQ stays kept across the upgrade" now holds only for a registration written by the finalized slot whose key is not derived.
-H2 does not bound the stake of registrations present at `pre` that the upgrade drops: that stake is limited only by the validators whose owners wrote late or registered a derived key. Never-registered validators exit at the upgrade too.
+**What breaks (r2180).** "A registration kept before PQ stays kept across the upgrade" now holds only for a self-registration written by the finalized slot whose key is not derived. From pq-orbit-swarm task 526 a consolidation registration gives its validator no key either (`consolidationRegistered`).
+H2 does not bound the stake of registrations present at `pre` that the upgrade drops: that stake is limited only by the validators whose owners wrote late, registered a derived key, or registered a consolidation. Never-registered validators exit at the upgrade too.
 No charge and no finality premise covers it, by r2180.
-The named option for a later honest-core reader is an honesty clause in that reader: an honest validator never writes its registration after the finalized slot of the upgrade state, and never registers a derived key. That is a behaviour definition, not a chain premise.
+The named option for a later honest-core reader is an honesty clause in that reader: an honest validator never writes its registration after the finalized slot of the upgrade state, and never registers a derived key. That is a behaviour definition, not a chain premise. Those two conditions do not cover a finalized consolidation registration, which the upgrade also drops until pq-orbit-swarm task 529 applies it; H3 itself needs no new premise for it.
 
 `PqRing.RegistrationsKeptHeze` is the port of `work/pari/pq-ring-regkept-port2` (2cbf36598) onto the key model, with the form of [#14/7729397791](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7729397791) as ruled in r2180. Cross-family review r2183 (a5f9): documentation changes only.
 
 - **`RegisteredAt` reads Heze only.** Before: `∃ heze : .hegota ≤ fork, …`. After: `∃ during : .hegota ≤ fork ∧ fork < .pq, …`. The key model types the registration list `During .hegota .pq`, so the PQ state has none; before PQ the meaning is unchanged, and `Held`, `lostRegistrations`, H1, H2 and the ejection rows keep their statements.
 - **`upgradeToPq_validatorPqRegistrations` is removed:** the upgrade no longer copies a list. `upgradeToPq_keyOf` and `upgradeToPq_exited` (`PqRing.Upgrade`) read the upgrade instead.
 - **H3, `registration_crossing`.** Before: `(upgraded : upgradeToPq config pre = .ok t) (segment : KChain t z) (registered : RegisteredAt x i) : (keyOf z i).isSome ∨ i ∈ lostRegistrations x pre ∨ i ∉ active(pre)`. With record keys its first arm holds for every index of the registry, so the statement said nothing.
-  After: `(segment : KChain t z (upgradeLegacy (removeUnfinalizedPqRegistrations pre)) L)` and the conclusion `(¬ L i ∧ keyOf z i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i) ∨ i ∈ lostRegistrations x pre ∨ i ∉ active(pre) ∨ (RegisteredAt pre i ∧ upgradeLegacy (removeUnfinalizedPqRegistrations pre) i ∧ (lateWrite pre i ∨ derivedKeyRegistered pre i))`.
-  `lateWrite pre i`: a registration of `i` at `pre` has `slot > finalized.epoch × SLOTS_PER_EPOCH`. `derivedKeyRegistered pre i`: a registration of `i` names the derived key of a validator of `pre`, which `get_validator_pq_registrations` filters out. At least one of the two causes follows from the definitions alone (`lateWrite_or_derived_of_upgradeLegacy`).
+  After: `(segment : KChain t z (upgradeLegacy (removeUnfinalizedPqRegistrations pre)) L)` and the conclusion `(¬ L i ∧ keyOf z i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i) ∨ i ∈ lostRegistrations x pre ∨ i ∉ active(pre) ∨ (RegisteredAt pre i ∧ upgradeLegacy (removeUnfinalizedPqRegistrations pre) i ∧ (lateWrite pre i ∨ derivedKeyRegistered pre i ∨ consolidationRegistered pre i))`; the third cause is from task 526.
+  `lateWrite pre i`: a registration of `i` at `pre` has `slot > finalized.epoch × SLOTS_PER_EPOCH`. `derivedKeyRegistered pre i`: a registration of `i` names the derived key of a validator of `pre`, which `get_validator_pq_registrations` filters out. `consolidationRegistered pre i`: a registration of `i` targets another validator, which that function also filters out. At least one of the three causes follows from the definitions alone (`lateWrite_or_derived_of_upgradeLegacy`).
 - **Control, `lateWriteControl`.** A constructed mainnet Heze state at slot 1 with one registration, of index 0, written at slot 1, one past the finalized slot 0: the index is registered, its write is late, `getValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre) = #[]`, and the index is in `L₀`.
   It checks the upgrade's filters only, as r2180 asks; it is not a run from genesis, and the upgrade itself fails on it, because every index is in `L₀` and no proposer candidate is left.
   **H3 premises: consistency witness only (pq-orbit-swarm task 446; constructed state, not a genesis run).** `PqRing.LateWriteWitness.only_fourth_arm` is a kernel-checked consistency check, not a run from genesis: BoundaryControl's minimal Heze state with a ninth active validator, index 8, whose registration was written at slot 1, one past the finalized slot 0.

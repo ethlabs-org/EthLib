@@ -21,6 +21,7 @@ pq-orbit-swarm task 525, stage 2. Breaking: three signed headlines change, pendi
 - Changed: `ForkEpochsSeparated` asks for Electra before Izar, not before PQ.
 - Changed: the plain MOVE rows change `< .pq` to `< .izar` and `.pq ≤` to `.izar ≤`; the statements listed in PQ-FORK move from PQ to Izar, give up the span from Izar to before PQ (which no successful run from genesis reaches under equal epochs), or ask `UpgradeDelayFits` from Izar.
 - PqRing review controls: the ring mirror runs `upgradeToIzarRing`, then `upgradeToPqRing` on the Izar state; every control runs both upgrades. None is removed, and no pinned value changes.
+- Task 526: its Heze registration lemmas and `writeValidatorPqRegistration` take `fork < .izar`, and its self-registration key selection is read at the upgrade to Izar (`upgradeToIzarMerged_pubkeysDistinct`). The PQ known answers, with its 52 Heze registration cases, all agree.
 - Removed: `HasBuilderApi.lt_pq`, which no caller reads; `HasBuilderApi.lt_izar` replaces it.
 - Known answers: the PQ fork runner decodes the Heze pre-state of each vector and runs the upgrade to Izar, then the upgrade to PQ. The vectors predate Izar, so the runner sets the Izar version to Heze's. No vector changes.
 - Python: the duty-signature errors say "from Izar", where they said "from PQ".
@@ -61,6 +62,19 @@ pq-orbit-swarm task 525, stage 1. No headline statement changes; the statement c
   - `upgradeToPqFromHeze_izar_iff`, `UpgradeReady.izar_iff`, `UpgradeDraws.izar_iff`, `UpgradeDrawsEnd.izar_iff`, `PqUpgradeTotal.izar_iff`, `PqUpgradeDrawsEnd.izar_iff` and `PqUpgradeContext.izar_iff`: each premise at the Izar state is the premise as it was at the Heze state it carries;
   - `upgradeDue_izar_of_hegota`, `UpgradesPass.fork_le`, `UpgradesPass.snoc_due`, `UpgradesPass.izar_of`, `processUpgrades_upgradesPass`, `processUpgrades_fork_ne_izar`, `advanceSlotsAcross_fork_ne_izar` and `Run.fork_ne_izar`: with `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`, no state of a run from genesis is at Izar;
   - `PqUpgradesDrawEnd.iff_heze`, `PqUpgradesTotal.iff_heze`, `PqUpgradeOkAt.iff_heze`, `PqUpgradesOk.iff_heze`, `DrawsEnd.iff_heze` and `DrawsAtCap.iff_heze`: the run premises at the Izar input are the premises as they were.
+
+### Heze consolidation registrations, and only self-registrations keyed at the upgrade
+
+pq-orbit-swarm task 526, porting pq-orbit 9950691c4 (consensus-specs PR 5987).
+
+- Changed: `ValidatorPQRegistrationRequest` adds `sweepThreshold` (150 bytes), and `ValidatorPQRegistration` adds `targetIndex` and `sweepThreshold`.
+- Changed: `processValidatorPqRegistrationRequest` registers a consolidation for a request whose first 32 bytes of PQ data are zero, into another validator that is active and registered for itself, with a zero threshold; it stores zero data.
+- Changed: `getValidatorPqRegistrations` keeps only self-registrations, so the upgrade to PQ keys only them.
+- Changed: `validatorPqKeys`, so `PqKeysDistinct`, `PqRegistrationsDistinct` and the `_keys_nodup` lemmas, read the keys of self-registrations only.
+- Changed: `getValidatorPqRegistrations_eq_filter` and `upgradePqData_eq_some` gain the self-registration conjunct; `upgradeToPqMerged_pubkeysDistinct` takes `validatorPqKeys` for its `keys` premise.
+- New: `pqTargetPubkey`, `pqConsolidation`, `writeValidatorPqRegistration`, `processValidatorPqRegistrationRequest_cases`, `writeValidatorPqRegistration_keys_nodup`, `writeValidatorPqRegistration_indices_nodup` and `mem_writeValidatorPqRegistration`.
+- Ring: H3 (`registration_crossing`) and `lateWrite_or_derived_of_upgradeLegacy` gain the cause `consolidationRegistered`; `hezePqData_eq_regsNaming` filters self-registrations; `NoMergeControl.prefix_request_accepted` is now `prefix_request_ignored`.
+- Known answers: the pin's 52 Heze validator registration cases; the sixteen PQ fork cases' Heze pre-states re-encoded at the new record.
 
 ### `notify_ptc_messages` drops its unreachable slot 0 check
 

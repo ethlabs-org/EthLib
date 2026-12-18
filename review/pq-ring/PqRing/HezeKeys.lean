@@ -74,7 +74,7 @@ theorem processValidatorPqRegistrationRequest_regsNaming {heze : .hegota ≤ for
     {i : ValidatorIndex} (ok : processValidatorPqRegistrationRequest state heze request = .ok next)
     (other : ¬ NamesValidator state request.validatorPubkey i) :
     next.validators = state.validators ∧ regsNaming next heze i = regsNaming state heze i := by
-  unfold processValidatorPqRegistrationRequest at ok
+  unfold processValidatorPqRegistrationRequest writeValidatorPqRegistration at ok
   simp only [bind, Except.bind, pure, Except.pure] at ok
   cases found : findValidatorByPubkey state request.validatorPubkey with
   | none => simp only [found, Except.ok.injEq] at ok; subst ok; exact ⟨rfl, rfl⟩
@@ -192,8 +192,9 @@ theorem processParentPqRegistrations_regsNaming {heze : .hegota ≤ fork ∧ for
 theorem hezePqData_eq_regsNaming (pre : BeaconState preset .hegota) (i : ValidatorIndex) :
     hezePqData pre i =
       (((regsNaming pre (by decide) i).filter fun r =>
-        !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
-          (pqKey r.pqData)).getLast?).map (·.pqData) := by
+        r.targetIndex == r.validatorIndex &&
+          !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
+            (pqKey r.pqData)).getLast?).map (·.pqData) := by
   unfold hezePqData regsNaming
   rw [getValidatorPqRegistrations_eq_filter]
   rw [Array.toList_filter, List.filter_filter, List.filter_filter]

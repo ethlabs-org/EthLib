@@ -15707,6 +15707,7 @@ touched pq EthLib.Consensus.writeCircularRooted
 touched pq EthLib.Consensus.writeUpgradeAttestingSet
 touched pq EthLib.Consensus.writeUpgradeAttestingSetWith
 touched pq EthLib.Consensus.writeUpgradePreviousSet
+touched hegota EthLib.Consensus.writeValidatorPqRegistration
 touched phase0 EthLib.Consensus.xmssSign
 touched altair EthLib.Consensus.xmssSign
 touched bellatrix EthLib.Consensus.xmssSign

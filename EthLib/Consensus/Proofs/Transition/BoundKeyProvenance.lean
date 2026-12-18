@@ -699,7 +699,7 @@ theorem BoundKeyHolder.credentialsFrom {pre : BeaconState preset .hegota}
     cases registered : upgradePqData merged i with
     | some data =>
       rw [registered] at same
-      obtain ⟨r, member, -, rfl, -⟩ := upgradePqData_eq_some registered
+      obtain ⟨r, member, -, rfl, -, -⟩ := upgradePqData_eq_some registered
       have inMerged := Array.mem_toList_iff.mp member
       subst merge
       refine absurd ?_ (separated r inMerged)
