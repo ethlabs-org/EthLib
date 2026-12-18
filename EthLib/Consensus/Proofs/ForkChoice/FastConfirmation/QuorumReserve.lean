@@ -2040,6 +2040,8 @@ theorem pinFinIdle_one_key_mainnet :
 
 A due key's idle falls sum to at most its due amount and one band and one increment per end.
 
+The call's branch charges at most `d - 2` ends at weight 7, and the counted one `d - 1` at 5.
+
 The capped ring's rows hold no due key, so the term adds nothing there.
 
 On mainnet the band and the increment are 0.25 and 1 ETH. -/
@@ -2051,19 +2053,36 @@ theorem pinDueEnds_band_mainnet :
 
 /-- With no due key the term adds nothing: d40 still uses 34.26%, and depth 115 still fits. -/
 theorem pinDueEnds_ring_mainnet :
-    2011828299382784 + 12 * (0 + 39 * 1250000000 * 0) + 5 * 0 < 5872025600000000 ∧
-      5865716130627584 + 12 * (0 + 114 * 1250000000 * 0) + 5 * 0 < 5872025600000000 := by
+    2011828299382784 + 7 * (0 + 38 * 1250000000 * 0) + 5 * (0 + 39 * 1250000000 * 0) +
+        5 * 0 < 5872025600000000 ∧
+      5865716130627584 + 7 * (0 + 113 * 1250000000 * 0) + 5 * (0 + 114 * 1250000000 * 0) +
+        5 * 0 < 5872025600000000 := by
   decide
 
-/-- One due key of 2,016 ETH costs 24,777 ETH at d40 in the per-end term.
+/-- One due key of 2,016 ETH costs 24,768.25 ETH at d40 in the per-end term.
 
 With its repricing at the cap, depth 114 fits and depth 115 does not. -/
 theorem pinDueEnds_one_key_mainnet :
-    12 * (2016000000000 + 39 * 1250000000 * 1) = 24777 * 10 ^ 9 ∧
-      5814330959544320 + 12 * (2016000000000 + 113 * 1250000000 * 1) + 5 * (2048 * 10 ^ 9) <
+    7 * (2016000000000 + 38 * 1250000000 * 1) + 5 * (2016000000000 + 39 * 1250000000 * 1) =
+        24768250000000 ∧
+      5814330959544320 + 7 * (2016000000000 + 112 * 1250000000 * 1) +
+          5 * (2016000000000 + 113 * 1250000000 * 1) + 5 * (2048 * 10 ^ 9) <
         5872025600000000 ∧
-      ¬ 5865716130627584 + 12 * (2016000000000 + 114 * 1250000000 * 1) + 5 * (2048 * 10 ^ 9) <
+      ¬ 5865716130627584 + 7 * (2016000000000 + 113 * 1250000000 * 1) +
+          5 * (2016000000000 + 114 * 1250000000 * 1) + 5 * (2048 * 10 ^ 9) <
         5872025600000000 := by decide
+
+/-- Charging the call's branch `d - 2` ends saves 8.75 ETH per due key at d40.
+
+That is one band and one increment at weight 7, against `d - 1` ends for both branches.
+
+Swapping the two counts, `d - 1` at 7 and `d - 2` at 5, would charge 2.5 ETH more. -/
+theorem pinDueEnds_branchA_mainnet :
+    12 * (2016000000000 + 39 * 1250000000 * 1) -
+        (7 * (2016000000000 + 38 * 1250000000 * 1) + 5 * (2016000000000 + 39 * 1250000000 * 1)) =
+      8750000000 ∧
+      7 * (2016000000000 + 39 * 1250000000 * 1) + 5 * (2016000000000 + 38 * 1250000000 * 1) =
+        24770750000000 := by decide
 
 /-- The consolidation inflow's coefficient at depth `d`: `6` at depths 3 and 4, `0` at depth 2.
 
@@ -2158,7 +2177,9 @@ The cohort's 11 is its uplift bound at every depth (`PinDeepGeneric.uplift_le`).
 
 It adds the idle falls of keys with a partial due, at 7 and 5 per end: due amounts, and bands.
 
-Each charged end adds the downward band and one increment per key, at most `d - 1` ends.
+Each charged end adds the downward band and one increment per key.
+
+The call's branch ends at the call, so it charges at most `d - 2` ends; the counted one `d - 1`.
 
 The cohort may be charged twice, in `11 * pinCohort` and in these idle falls.
 
@@ -2195,7 +2216,11 @@ def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconSt
       (pinDeepWeightedEnds (pinCallParts config state finalizedState)
         (pinDepth state finalizedState)) +
     pinDeepBridgeBound state finalizedState + 11 * pinCohort state finalizedState +
-    12 * (pinDueAmounts state finalizedState +
+    7 * (pinDueAmounts state finalizedState +
+      (pinDepth state finalizedState - 2) *
+        (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+        pinDueCount state finalizedState) +
+    5 * (pinDueAmounts state finalizedState +
       (pinDepth state finalizedState - 1) *
         (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
         pinDueCount state finalizedState) +

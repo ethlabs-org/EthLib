@@ -572,11 +572,14 @@ theorem pinDeepBalanceDriftWithinCharged_of_transport {anchor : Store preset for
   have inside := (Run.invariant genesis.invariant toFin).partialWithdrawalsInside
   have grows : fin.validators.data.size ≤ pulled.validators.data.size :=
     registryGrows_of_chainSteps (fromFin.append runA).chainSteps
+  -- The call's branch ends at the call, so it crosses at most `d - 2` ends after `fin`.
   have dueA := gated_endAmount_le_due (state := pulled) genesis toFin fromFin runA bands caps
-    activation withdrawDelay delays ringWindow.seedRoom short (Nat.le_succ _) inside grows
+    activation withdrawDelay delays ringWindow.seedRoom short (Nat.le_succ _)
+    (n := d - 2) (by omega) inside grows
     (deepKeys config pq' pulled counted fin voters updatesA updatesB)
   have dueB := gated_endAmount_le_due (state := pulled) genesis toFin fromFin runB bands caps
-    activation withdrawDelay delays ringWindow.seedRoom short near inside grows
+    activation withdrawDelay delays ringWindow.seedRoom short near
+    (n := d - 1) (by omega) inside grows
     (deepKeys config pq' pulled counted fin voters updatesA updatesB)
   -- The counted branch's repricing of its bookings after the split.
   have reprice := repricing_le_due_add_deepFallParts genesis caps toG runA toCounted
@@ -607,7 +610,10 @@ theorem pinDeepBalanceDriftWithinCharged_of_transport {anchor : Store preset for
       PinBranchDrift.runEndPartWeightedAt config fin (getCurrentEpoch pulled + 1)
         (deepFallPart config fin) (fun e => 2 + PinDeepKeyPath.fallLastB d e) runB +
       11 * pinUplift split pulled fin +
-      12 * (pinFinIdleFalls pulled fin + pinDueAmounts pulled fin +
+      7 * (pinFinIdleFalls pulled fin + pinDueAmounts pulled fin +
+        (d - 2) * (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+          pinDueCount pulled fin) +
+      5 * (pinFinIdleFalls pulled fin + pinDueAmounts pulled fin +
         (d - 1) * (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
           pinDueCount pulled fin) +
       5 * (pinDueCaps pulled fin + (d - 1) * parts.falls + pinFinIdleFalls pulled fin) +

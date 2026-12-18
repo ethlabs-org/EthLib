@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The deep due term counts the call's branch at `d - 2` ends
+
+pq-orbit-swarm task 519, a follow-up of task 350.
+
+- **BREAKING CHANGE, statement change:** `pinDeepAllowance` (`QuorumReserve.lean`) charges the due keys' bands at `d - 2` ends on the call's branch, at weight 7, and `d - 1` on the counted branch, at weight 5. `7 * (pinDueAmounts + (d - 2) * (downwardBand + EFFECTIVE_BALANCE_INCREMENT) * pinDueCount) + 5 * (pinDueAmounts + (d - 1) * (downwardBand + EFFECTIVE_BALANCE_INCREMENT) * pinDueCount)` replaces `12 * (pinDueAmounts + (d - 1) * (downwardBand + EFFECTIVE_BALANCE_INCREMENT) * pinDueCount)`. The call's branch ends at the call, and `pinDepth` is the call's epoch + 2 − `fin`'s, so it crosses at most `d - 2` ends after `fin`. The allowance drops by `7 * (downwardBand + EFFECTIVE_BALANCE_INCREMENT)` per due key at every depth, 8.75 ETH on mainnet (`pinDueEnds_branchA_mainnet`, new). A caller that unfolded the allowance reads the two branch terms.
+- **BREAKING CHANGE, statement change:** `gated_endAmount_le_due` (`PinDeepTransport.lean`) takes the run's end count `n` with `ends : epoch(last) − epoch(fin) ≤ n`, and charges `n` bands per due key in place of `pinDepth - 1`. A run that ends at the call passes `pinDepth - 2`; one that ends in the call's next epoch passes `pinDepth - 1`. `pinDeepBalanceDriftWithinCharged_of_transport` (`PinDeepProducer.lean`) passes `d - 2` for the call's branch and `d - 1` for the counted one, so it still meets the tighter allowance; its statement is unchanged.
+- Changed: `pinDueEnds_ring_mainnet` and `pinDueEnds_one_key_mainnet` decide the branch form. One due key of 2,016 ETH costs 24,768.25 ETH at d40, against 24,777 ETH, and the deepest depth with it stays 114.
+
 ### Form B's rows at 256 and 1,575 epochs
 
 pq-orbit-swarm task 479, item 5. No existing statement changes.
