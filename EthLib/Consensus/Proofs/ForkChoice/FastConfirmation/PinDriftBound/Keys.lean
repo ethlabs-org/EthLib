@@ -4,6 +4,7 @@ import EthLib.Consensus.Proofs.Transition.InactivityLeakBound
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
 import EthLib.Consensus.Proofs.Transition.SlashedFlags
 import EthLib.Consensus.Proofs.Transition.LookaheadActive
+import EthLib.Consensus.Proofs.Transition.ActiveKeptPq
 import EthLib.Consensus.Proofs.DirectSafety.Apriori.BlockFold
 import EthLib.Consensus.Proofs.Preset
 import Mathlib.Algebra.Order.Floor.Div
@@ -997,7 +998,7 @@ end Rewards
 The upgrades from Electra keep both. -/
 private theorem mid_data {s n : ForkedBeaconState preset}
     (electra : .pectra ≤ s.fork)
-    (upgrades : processUpgrades config checks s = .ok n) (early : n.fork < .pq) :
+    (upgrades : processUpgrades config checks s = .ok n) (early : n.fork < .izar) :
     n.state.validators.data = s.state.validators.data ∧
       n.state.balances.data = s.state.balances.data := by
   have target : .pectra ≤ n.fork := Nat.le_trans electra (processUpgrades_fork_le upgrades)
@@ -1649,7 +1650,7 @@ private theorem blockReplay_invariant {f : Fork} (electra : .pectra ≤ f) (earl
   have requestedQuiet := foldlM_ok_invariant (fun p => P p.2)
     (fun _ _ _ h ok => record (by decide : BalanceSource.excess ≠ .deposits) (by decide) h ok)
     withdrawalsQuiet consolidations
-  have beforePq : f < .pq := Nat.lt_trans early (by decide)
+  have beforePq : f < .izar := Nat.lt_trans early (by decide)
   simp only [altair, beforePq, and_self, ↓reduceDIte] at rest
   exact record (by decide : BalanceSource.sync ≠ .deposits) (by decide) requestedQuiet rest
 
@@ -2057,7 +2058,7 @@ private structure PassFacts (x : ForkedBeaconState preset) (high : ℕ) {f : For
     (p : BeaconState preset f) : Prop where
   electraX : .pectra ≤ x.fork
   electraP : .pectra ≤ f
-  earlyX : x.fork < .pq
+  earlyX : x.fork < .izar
   early : f < .pq
   caps : CapOrder preset
   delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
@@ -2105,10 +2106,12 @@ private theorem old_entry_bound {x : ForkedBeaconState preset} {high : ℕ} {f :
     simp only [dueX, and_self, ↓reduceIte]
     have capped : w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset f w := by
       have bound := facts.cap.capped (fun v member => by
-        rw [capBoundAt_of_lt_pq facts.earlyX]; exact facts.cappedX v member) w
+        rw [capBoundAt_of_lt_pq (Nat.lt_trans facts.earlyX (by decide))]
+        exact facts.cappedX v member) w
         (Array.mem_of_getElem? foundP)
       rwa [capBoundAt_of_lt_pq facts.early] at bound
-    have bounded := withdrawalMax_le facts.electraP facts.electraX facts.early facts.earlyX
+    have bounded := withdrawalMax_le facts.electraP facts.electraX facts.early
+      (Nat.lt_trans facts.earlyX (by decide))
       facts.caps
       ((facts.cap.frozen _ v w foundX foundP assignedX).2)
     exact UInt64.le_iff_toNat_le.mp (UInt64.le_trans capped bounded)
@@ -2817,7 +2820,7 @@ private theorem ExitFarFrom.of_set {n position : ℕ} {f : Fork} {s t : BeaconSt
 
 /-- Before PQ a pending deposit appends a validator with no exit epoch. -/
 private theorem ExitFarFrom.of_apply {n : ℕ} {f : Fork} {s t : BeaconState preset f}
-    {deposit : PendingDeposit} (before : f < .pq)
+    {deposit : PendingDeposit} (before : f < .izar)
     (ok : Consensus.applyPendingDeposit config checks s deposit = .ok t) (holds : ExitFarFrom n s) :
     ExitFarFrom n t := by
   rcases applyPendingDeposit_cases_of_lt_pq before ok with rfl | ⟨index, raised⟩ | ⟨_, added⟩
@@ -2830,9 +2833,9 @@ private theorem ExitFarFrom.of_apply {n : ℕ} {f : Fork} {s t : BeaconState pre
       rfl
     · exact holds i v large found
 
-/-- Before PQ applying the pending deposits assigns no exit from position `n` on. -/
+/-- Before Izar applying the pending deposits assigns no exit from position `n` on. -/
 private theorem ExitFarFrom.of_deposits {n : ℕ} {f : Fork} {s t : BeaconState preset f}
-    {electra : .pectra ≤ f} (before : f < .pq)
+    {electra : .pectra ≤ f} (before : f < .izar)
     (ok : Consensus.processPendingDeposits config checks s electra = .ok t)
     (holds : ExitFarFrom n s) : ExitFarFrom n t := by
   obtain ⟨run, rfl⟩ := processPendingDeposits_applied ok
@@ -2854,11 +2857,11 @@ private theorem ExitFarFrom.of_updates {n : ℕ} {f : Fork}
 
 /-- An epoch appends validators only in its pending deposits, after the registry updates.
 
-So before PQ a validator that the epoch creates has no exit epoch.
+So before Izar a validator that the epoch creates has no exit epoch.
 
-From PQ a new validator that loses admission exits at once, so `before` is needed. -/
+From Izar a new validator with a legacy key exits at once, so `before` is needed. -/
 theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState preset f}
-    (electra : .pectra ≤ f) (before : f < .pq)
+    (electra : .pectra ≤ f) (before : f < .izar)
     (ok : Consensus.processEpoch config checks s = .ok t)
     (small : s.validators.data.size ≤ n) : ExitFarFrom n t := by
   obtain ⟨run⟩ := EpochTrace.through_payments (processEpoch_trace ok)
@@ -2897,12 +2900,13 @@ theorem ExitFarFrom.of_epoch {n : ℕ} {f : Fork} {s t : BeaconState preset f}
   have atDeposited : ExitFarFrom n deposited := by
     have edge := EpochStage.action_cases.mp depositedOk
     simp only [EpochStage.Edge, electra, ↓reduceDIte,
-      processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
+      processPendingDepositsAtFork_of_before _ _ _ _ (Nat.lt_trans before (by decide))] at edge
     exact atReset.of_deposits before edge
   have atConsolidated : ExitFarFrom n consolidated :=
     atDeposited.of_data (congrArg (·.data)
       ((EpochStage.action_cases.mp consolidatedOk).validators_eq
-        ⟨nofun, nofun, nofun, fun pq => absurd pq (Nat.not_le_of_lt before)⟩))
+        ⟨nofun, nofun, nofun,
+          fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))⟩))
   have atSettled : ExitFarFrom n settled :=
     atConsolidated.of_data (congrArg (·.data) ((EpochTrace.records (by decide) between).1.trans
       ((EpochStage.action_cases.mp paidOk).validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)))
@@ -2945,13 +2949,15 @@ private theorem OperationsInput.size_eq {f : Fork} {engine : ExecutionEngine pre
       obtain ⟨_, _, rest⟩ := processEth1Data_eq voted
       rw [← rest])
 
-/-- From Electra, a step that ends before PQ leaves every validator it creates with no exit epoch.
+/-- From Electra, a step that ends before Izar leaves every validator it creates with no exit epoch.
+
+From Izar a deposit with a legacy key exits the validator it creates at once.
 
 From Gloas the parent payload runs first, and it appends no validator. -/
 theorem ExitFarFrom.of_chainStep {a b : ForkedBeaconState preset}
     (step : ChainStep config checks a b) (electra : .pectra ≤ a.fork)
-    (early : b.fork < .pq) : ExitFarFrom a.state.validators.data.size b.state := by
-  have earlyA : a.fork < .pq := Nat.lt_of_le_of_lt step.fork_le early
+    (early : b.fork < .izar) : ExitFarFrom a.state.validators.data.size b.state := by
+  have earlyA : a.fork < .izar := Nat.lt_of_le_of_lt step.fork_le early
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
@@ -2964,10 +2970,10 @@ theorem ExitFarFrom.of_chainStep {a b : ForkedBeaconState preset}
         exact .of_size (by rw [cachedEq])
     have atAdvanced : ExitFarFrom a.state.validators.data.size run.result :=
       atEpoched.of_data rfl
-    -- An upgrade before PQ keeps the registry.
+    -- An upgrade before Izar keeps the registry.
     exact ((processUpgrades_induction (config := config) (checks := checks)
       (forked := ⟨a.fork, run.result⟩) (after := b)
-      (property := fun post => post.fork < .pq →
+      (property := fun post => post.fork < .izar →
         ExitFarFrom a.state.validators.data.size post.state ∧ .pectra ≤ post.fork)
       (fun {pre post} held ok late =>
         have earlier := held (Nat.lt_trans post.property late)
@@ -2991,11 +2997,12 @@ theorem ExitFarFrom.of_chainStep {a b : ForkedBeaconState preset}
         exact found
     exact (fresh i v (by rw [same]; exact large) lastFound).2
 
-/-- Along a run from Electra that ends before PQ, an exit epoch comes only from a departure charge.
+/-- Along a run from Electra that ends before Izar, an exit epoch comes only from a departure
+charge.
 
-The charge is at that exit epoch. -/
+The charge is at that exit epoch. From Izar the upgrade lowers exits with no charge. -/
 theorem Run.charge_of_exit {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .pq)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .izar)
     (i : ℕ) (unset : ∀ v, x.state.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH)
     (v : Validator) (found : y.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
@@ -3011,7 +3018,7 @@ theorem Run.charge_of_exit {x y : ForkedBeaconState preset}
       (Nat.not_lt.mpr (Array.getElem?_eq_none_iff.mp initial))
       (Array.getElem?_eq_some_iff.mp found).1
     have electraM : .pectra ≤ m.fork := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
-    have earlyN : n.fork < .pq :=
+    have earlyN : n.fork < .izar :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
     have read := Array.getElem?_eq_getElem arrived
     have pending := ExitFarFrom.of_chainStep step.chainStep electraM earlyN i _
@@ -3228,15 +3235,10 @@ private theorem step_arith_slash (b' b cap K band pass X sl Q Bq φt φt1 pen EB
 
 /-- A key that is activated by the end of a run is scheduled two epochs before its activation.
 
-The run does not cross the upgrade to PQ: it ends before PQ or starts at PQ.
-
-The proof keeps activity and assigned epochs along the run, and both laws hold on each side.
-
-The crossing lowers an eligible registered activation to the upgrade epoch at the latest.
-
-A key can then become active at the upgrade without the schedule that this reads. -/
+The run may cross the upgrades. The upgrade to Izar keeps each activation and only lowers exits,
+so an epoch at which the end of the run reads the key active was read active all along the run. -/
 theorem Run.start_state {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (noCrossing : y.fork < .pq ∨ .pq ≤ x.fork) (window : preset.SeedLookaheadAtLeastThree) (i : ℕ)
+    (window : preset.SeedLookaheadAtLeastThree) (i : ℕ)
     -- The key is not active by the epoch after the start of the run.
     (pending : ∀ v, x.state.validators.data[i]? = some v →
       (getCurrentEpoch x.state).toNat + 1 < v.activationEpoch.toNat)
@@ -3263,23 +3265,22 @@ theorem Run.start_state {x y : ForkedBeaconState preset} (tail : Run config chec
     refine isActiveAt_eq_true_iff.mpr ⟨vy, foundY, ?_⟩
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨UInt64.le_refl _, UInt64.lt_iff_toNat_lt.mpr highY⟩
-  -- A state of the run from its start keeps that activity on each side of the upgrade to PQ.
-  have kept (h : ForkedBeaconState preset) (run : Run config checks h y) (xh : x.fork ≤ h.fork)
+  -- A state of the run reads that activity too: a run only lowers an exit, to the Izar fork epoch.
+  have kept (h : ForkedBeaconState preset) (run : Run config checks h y)
       (le : vy.activationEpoch.toNat ≤ (getCurrentEpoch h.state).toNat +
         preset.MAX_SEED_LOOKAHEAD.toNat) :
       isActiveAt h.state vy.activationEpoch i = true := by
     have bound : vy.activationEpoch ≤ activityFixedEpoch h.state := by
       rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
       omega
-    rcases noCrossing with early | pq
-    · rw [← activeKept_of_chainSteps_of_beforePq run.chainSteps early _ bound]
+    rcases activeKept_of_chainSteps run.chainSteps _ bound i with same | ⟨-, active, -⟩
+    · rw [← same]
       exact activeAtA
-    · rw [← activeKept_of_chainSteps_of_pq run.chainSteps (Nat.le_trans pq xh) _ bound]
-      exact activeAtA
+    · exact active
   -- The key is not active by the epoch after the start of the run.
   have later : (getCurrentEpoch x.state).toNat + 1 < vy.activationEpoch.toNat := by
     by_contra early
-    have atX := kept x tail (Nat.le_refl _) (by omega)
+    have atX := kept x tail (by omega)
     obtain ⟨vx, foundX, activeX⟩ := isActiveAt_eq_true_iff.mp atX
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeX
     have := pending vx foundX
@@ -3288,17 +3289,13 @@ theorem Run.start_state {x y : ForkedBeaconState preset} (tail : Run config chec
   have startEpoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
   obtain ⟨z, pre, post, epoch, split⟩ :=
     Run.exists_epoch_split tail (vy.activationEpoch.toNat - 2) (by omega) (by omega)
-  have atZ := kept z post (fork_le_of_chainSteps pre.chainSteps) (by omega)
+  have atZ := kept z post (by omega)
   obtain ⟨v0, foundZ, activeZ⟩ := isActiveAt_eq_true_iff.mp atZ
   have assigned := Consensus.Internal.assigned_of_active activeZ
-  have lifecycle : RegistryLifecycle z.state y.state := by
-    rcases noCrossing with early | pq
-    · exact post.registryLifecycle early
-    · exact post.registryLifecycle_of_pq (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))
-  obtain ⟨w, foundW, life⟩ := lifecycle.validators i v0 foundZ
+  obtain ⟨w, foundW, act⟩ := post.registryActivationsKept.validators i v0 foundZ
   have same : w = vy := Option.some.inj (foundW.symm.trans foundY)
   subst same
-  exact ⟨z, pre, post, v0, w, split, foundZ, foundY, (life.activationEpoch assigned).symm,
+  exact ⟨z, pre, post, v0, w, split, foundZ, foundY, (act assigned).symm,
     by omega, lowY⟩
 
 /-! ## The pass rate against the floor path -/
@@ -4086,7 +4083,7 @@ private theorem Ctx.inv_step {g x z y q p' m : ForkedBeaconState preset} {high :
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps) early
   have cmN : (getCurrentEpoch m.state).toNat = (getCurrentEpoch q.state).toNat :=
     congrArg UInt64.toNat cm
-  have mEarly : m.fork < .pq := Nat.lt_trans (Nat.lt_of_le_of_lt
+  have mEarly : m.fork < .izar := Nat.lt_trans (Nat.lt_of_le_of_lt
     (fork_le_of_chainSteps ins.chainSteps)
     (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le pEarly)) (by decide)
   obtain ⟨val, found, life⟩ := (rm.registryLifecycle mEarly).validators i v0 found0
@@ -4597,7 +4594,7 @@ theorem Run.new_key_effective_floor {g x y : ForkedBeaconState preset}
   have exitGt := UInt64.lt_iff_toNat_lt.mp activeA.2
   have lowA := UInt64.le_iff_toNat_le.mp activeA.1
   obtain ⟨z, pre, post, v0, vy, split, found0, foundY, sameAct, actEq, actLe⟩ :=
-    PinDrift.Internal.Run.start_state tail (.inl (Nat.lt_trans early (by decide))) window i pending
+    PinDrift.Internal.Run.start_state tail window i pending
       ⟨wa, foundA, assignedA, activeA.1⟩ fun vy found => by
       obtain rfl := Option.some.inj (found.symm.trans foundA)
       omega

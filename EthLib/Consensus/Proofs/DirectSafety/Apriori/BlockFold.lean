@@ -613,7 +613,7 @@ theorem blockReplay_proved :
   have before : fork < .hegota := Nat.lt_trans early (by decide)
   have notGloas : ¬ Fork.glamsterdam ≤ fork := Nat.not_le_of_lt early
   -- Before PQ the block carries credential changes and a sync aggregate.
-  have beforePq : fork < .pq := Nat.lt_trans early (by decide)
+  have beforePq : fork < .izar := Nat.lt_trans early (by decide)
   have whole := Step.balanceEvents_block (config := config) (checks := checks) early replayed
   have replay := whole
   simp only [blockBalanceReplay, altair, bellatrix, electra, capella, beforePq, and_self,

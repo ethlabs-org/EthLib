@@ -142,7 +142,7 @@ theorem blockReplay_sync_split {fork : Fork} {a t : BeaconState preset fork}
       (∀ i, (rest.map (PinDrift.Internal.syncCredit i)).sum = 0) ∧
       processSyncAggregate config checks c ⟨altair, Nat.lt_trans early (by decide)⟩ aggregate =
         .ok t := by
-  have beforePq : fork < .pq := Nat.lt_trans early (by decide)
+  have beforePq : fork < .izar := Nat.lt_trans early (by decide)
   have normalized := replay
   unfold blockBalanceReplay at normalized
   simp only [altair, beforePq, and_self, ↓reduceDIte] at normalized

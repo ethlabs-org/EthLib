@@ -136,7 +136,8 @@ theorem parent_level {fork : Fork} {gloas : .glamsterdam ≤ fork} (pq : .pq ≤
       settleParentPayment_eq settledOk]
   have two := foldlM_level i (fun _ _ _ computed => record_level i _ computed) p2ok
   have three := carry_level i p3ok fun u acted => by
-    simp only [bind_ok_iff, pq, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at acted
+    simp only [bind_ok_iff, show Fork.izar ≤ fork from Nat.le_trans (by decide) pq, ↓reduceDIte,
+      pure, Except.pure, Except.ok.injEq] at acted
     obtain ⟨deposited, depositedOk, exited, exitedOk, preregistered, preregisteredOk,
       builderPreregistered, builderPreregisteredOk, requested, exitsOk, -, -, rfl⟩ := acted
     rw [← Array.foldlM_toList] at preregisteredOk builderPreregisteredOk exitsOk
@@ -173,8 +174,9 @@ theorem block_level {fork : Fork} (pq : .pq ≤ fork) (i : Nat) {s t : BeaconSta
   have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
   have notHeze : ¬ fork < .hegota := Nat.not_lt_of_le heze
   have notBefore : ¬ fork < .pq := Nat.not_lt_of_le pq
+  have notIzar : ¬ fork < .izar := fun izar => notBefore (Nat.lt_trans izar (by decide))
   unfold gloasBlockBalanceReplay at replayed
-  simp only [bind_ok_iff, notHeze, notBefore, ↓reduceDIte] at replayed
+  simp only [bind_ok_iff, notHeze, notBefore, notIzar, ↓reduceDIte] at replayed
   obtain ⟨p1, p1ok, p2, p2ok, p3, p3ok, p4, p4ok, p5, p5ok, p6, p6ok, p7, p7ok, p8, p8ok,
     lastOk⟩ := replayed
   simp only [pure, Except.pure, Except.ok.injEq] at p5ok lastOk

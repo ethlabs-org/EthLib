@@ -56,7 +56,7 @@ private theorem slashingEvidence_key {x y : ForkedBeaconState preset} (st : Step
 private theorem fresh_unslashed_of_uncrossed {g m n : ForkedBeaconState preset}
     (toM : Run config checks g m) (step : Step config checks m n)
     (genesis : Genesis config checks g) (keys : NoLegacyKeyCollision toM)
-    (within : PqUncrossed m.fork n.fork) {i : ℕ} (fresh : m.state.validators.data.size ≤ i)
+    (within : IzarUncrossed m.fork n.fork) {i : ℕ} (fresh : m.state.validators.data.size ≤ i)
     {w : Validator} (found : n.state.validators.data[i]? = some w) : w.slashed = false := by
   by_contra not
   have slashed : w.slashed = true := by simpa using not
@@ -159,7 +159,7 @@ theorem slashed_waits {g : ForkedBeaconState preset}
     have nLe : n.fork ≤ fork := fork_le_of_chainSteps post.chainSteps
     have mLe : m.fork ≤ n.fork := step.chainStep.fork_le
     have unslashedAtN := PinDrift.Internal.fresh_unslashed (toSplit.append pre) step genesis
-      (keys.append pre ((PqUncrossed.refl fork).prefix (Nat.le_trans mLe nLe)))
+      (keys.append pre ((IzarUncrossed.refl fork).prefix (Nat.le_trans mLe nLe)))
       (Nat.le_of_not_lt notYet) arrivedFound
     have delayed := (post.newly_slashed_withdrawableEpoch caps withdrawDelay
       (slashedStart ((toSplit.append pre).snoc step) genesis caps withdrawDelay) i w validator
@@ -783,7 +783,7 @@ The first floor is at least two thirds of an increment. -/
 theorem first_floor_of_guard {g x : ForkedBeaconState preset} {high : ℕ}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (aligned : MaxEffectiveBalancesAligned preset)
-    (electra : .pectra ≤ x.fork) (before : x.fork < .pq) (guard : aprioriGuardAt config x high)
+    (electra : .pectra ≤ x.fork) (before : x.fork < .izar) (guard : aprioriGuardAt config x high)
     (facts : PinPresetFacts preset) :
     -- The window is shorter than the slashings vector, and an increment is at least 900 vectors.
     600 * (high + 2 - (getCurrentEpoch x.state).toNat) ≤ stakeFloorAt config x high 0 ∧

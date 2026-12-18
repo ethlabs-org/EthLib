@@ -130,7 +130,7 @@ theorem Run.pinInflow_le_share {g fin y : ForkedBeaconState preset}
         w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
     intro x pre i chargedI
     obtain ⟨v, found, -, due, exited, gap⟩ := charged i chargedI
-    have kept := Run.registryKept invF pre (.inr pq)
+    have kept := Run.registryKept invF pre (.inr (Nat.le_trans (by decide) pq))
     obtain ⟨w, wFound, life⟩ := kept.life.validators i v found
     have exit := life.exitEpoch exited
     refine ⟨w, wFound, ?_, by rw [exit]; exact exited⟩
@@ -193,7 +193,7 @@ theorem Run.pinInflow_le_share {g fin y : ForkedBeaconState preset}
     have activeM : LookaheadActive middle.state := Run.lookaheadActive lookahead genesis histM
     have dueM := Run.consolidationsDue_subset_of_pq genesis history pre pq delay delays
       (getCurrentEpoch call).toNat (by omega)
-    have keptM := Run.registryKept invF pre (.inr pq)
+    have keptM := Run.registryKept invF pre (.inr (Nat.le_trans (by decide) pq))
     have laterM := later pre
     have laterL := later (pre.snoc step)
     have inheritedL := Run.consolidationsInherited_of_pq (Run.nil.snoc step) pqM delay

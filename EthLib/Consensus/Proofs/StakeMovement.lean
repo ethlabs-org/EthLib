@@ -45,9 +45,9 @@ It is twice the a priori drift and twice the room of the slashed validators belo
 noncomputable def stakeMargin (config : Config) (x : ForkedBeaconState preset) (high : ℕ) : ℕ :=
   2 * drift (config := config) x high + 2 * slashedHeadroom x
 
-/-- Along a run that does not cross into PQ, a registry position keeps its key. -/
+/-- Along a run that does not cross into Izar, a registry position keeps its key. -/
 private theorem pubkey_eq_of_run {x w : ForkedBeaconState preset}
-    (tail : Run config checks x w) (within : PqUncrossed x.fork w.fork) {i : Nat}
+    (tail : Run config checks x w) (within : IzarUncrossed x.fork w.fork) {i : Nat}
     {vx vw : Validator}
     (fx : x.state.validators.data[i]? = some vx) (fw : w.state.validators.data[i]? = some vw) :
     vx.pubkey = vw.pubkey := by
@@ -308,13 +308,13 @@ Each honest validator is a current FFG voter at `x`, and a current voter and uns
 
 Before PQ the voters are the active validators; at PQ they are the core.
 
-The branch must not cross into PQ.
+The branch must not cross into Izar.
 
-No two keys of the run to `x` may derive one legacy key at the PQ upgrade. -/
+No two keys of the run to `x` may derive one legacy key at the Izar upgrade. -/
 theorem stake_le_add_referenceLoss {g x w : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x w)
     (genesis : Genesis (config := config) (checks := checks) g)
-    (within : PqUncrossed x.fork w.fork) (keys : NoLegacyKeyCollision shared)
+    (within : IzarUncrossed x.fork w.fork) (keys : NoLegacyKeyCollision shared)
     {honest : Finset ValidatorIndex}
     (active : ∀ i ∈ honest, i ∈ justificationVoters w.state (getCurrentEpoch w.state))
     (unslashed : ∀ i ∈ honest, (w.state.validators.data[i.toNat]?).map (·.slashed) = some false)
@@ -421,7 +421,7 @@ theorem activeStake_le_add_referenceGain {g x w : ForkedBeaconState preset}
       ∑ i ∈ (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset with
           ¬ (x.state.validators.data[i.toNat]?).map (·.slashed) = some true,
         balanceAt x.state i.toNat + referenceGain x w := by
-    have before : w.fork < .pq := Nat.lt_trans early (by decide)
+    have before : w.fork < .izar := Nat.lt_trans early (by decide)
     have recent := unslashed_le_recentKeys (shared.append tail) genesis (.of_lt_pq _ before)
     have keys := unslashedKeys_le shared genesis
       (.of_lt_pq _ (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before))
@@ -537,7 +537,7 @@ theorem quorum_of_stakeMargin {g x w : ForkedBeaconState preset}
   have xPq : ¬ Fork.pq ≤ x.fork := Nat.not_le.mpr
     (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) (by decide))
   have lost := stake_le_add_referenceLoss shared tail genesis
-    (.of_lt_pq (Nat.lt_trans early (by decide)))
+    (.of_lt_izar (Nat.lt_trans early (by decide)))
     (.of_lt_pq _ (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
       (by decide)))
     (fun i member => by simpa [justificationVoters, wPq] using active i member) unslashed
