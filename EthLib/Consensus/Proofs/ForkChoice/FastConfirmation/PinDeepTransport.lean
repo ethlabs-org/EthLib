@@ -2437,7 +2437,8 @@ theorem _root_.EthLib.Consensus.Run.not_proposer_of_inactive_same_epoch
       have reach := history.append pre
       have active := (Run.lookaheadActive lookahead genesis reach).proposer_active
         (processBlock_proposer (Nat.le_trans (by decide) pqS) run.processedOk)
-      have kept := activeKept_of_chainSteps_of_pq pre.chainSteps pq
+      have kept := activeKept_of_chainSteps_of_pq pre.chainSteps
+        (Nat.le_trans (by decide) pq)
       have inactiveS : isActiveAt s (getCurrentEpoch s) i = false := by
         rw [epochS, kept _ (getCurrentEpoch_le_activityFixedEpoch _) i]
         exact inactive
@@ -2912,7 +2913,7 @@ theorem sum_risen_slack_end_le {g b w : ForkedBeaconState preset} {z : BeaconSta
       · rw [inactive] at active
         exact absurd active Bool.false_ne_true
       · exact idle
-  have kept := activeKept_of_chainSteps_of_pq tail.chainSteps pq
+  have kept := activeKept_of_chainSteps_of_pq tail.chainSteps (Nat.le_trans (by decide) pq)
   -- Only the keys inside `z`'s registry have slack.
   let N := M.filter fun v => v.toNat < z.validators.data.size
   have inside : ∀ v ∈ N, v.toNat < z.validators.data.size := fun v member =>
@@ -3236,7 +3237,7 @@ theorem not_withdrawable_of_active_later {z : BeaconState preset .pq}
   intro old found far
   obtain ⟨w, read, activeW⟩ := isActiveAt_eq_true_iff.mp later
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeW
-  have kept := Run.registryKept holds run (.inr (Nat.le_refl _))
+  have kept := Run.registryKept holds run (.inr (show Fork.izar ≤ Fork.pq by decide))
   obtain ⟨w', read', life⟩ := kept.life.validators i old found
   rw [read, Option.some.injEq] at read'
   subst read'
