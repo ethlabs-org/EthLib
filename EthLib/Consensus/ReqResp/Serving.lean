@@ -134,13 +134,14 @@ def backfillBlock {blockFork : Base.Fork} (config : Config) (checks : SignatureC
   let domain ← (computeDomain config DOMAIN_BEACON_PROPOSER version
     anchorState.genesisValidatorsRoot).mapError .ssz
   let signingRoot ← (computeSigningRoot signed.message domain).mapError .ssz
-  -- The signature is BLS before PQ, and leanXMSS from PQ.
-  let valid := if pq : .pq ≤ blockFork then
+  -- The signature is BLS before Izar, and leanXMSS from Izar.
+  let valid := if izar : .izar ≤ blockFork then
     if heze : .hegota ≤ fork then
       checks.xmssVerify (getValidatorXmssPubkey anchorState heze signed.message.proposerIndex)
-        (pqSigningMessage signingRoot) (signed.xmssSignature pq)
+        (pqSigningMessage signingRoot) (signed.xmssSignature izar)
     else false
-    else checks.verify proposer.pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))
+    else checks.verify proposer.pubkey (packBytes signingRoot)
+      (signed.signature (Nat.lt_of_not_le izar))
   unless valid do
     throw (.invalidSignature block.root)
   return block
@@ -221,14 +222,14 @@ def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (c
   let domain : Except BackfillEnvelopeError Domain := (computeDomain config DOMAIN_BEACON_BUILDER
     (config.computeForkVersion (computeEpochAtSlot preset block.slot))
     state.genesisValidatorsRoot).mapError .ssz
-  if pq : .pq ≤ fork then
-    -- [New in PQ:EIP8530] A block before the fork has a BLS signature.
+  if izar : .izar ≤ fork then
+    -- [New in Izar:EIP8530] A block before the fork has a BLS signature.
     --
     -- The state holds no BLS key.
     --
     -- So it is not checked.
-    if computeEpochAtSlot preset block.slot < config.PQ_FORK_EPOCH then return
-    let heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
+    if computeEpochAtSlot preset block.slot < config.IZAR_FORK_EPOCH then return
+    let heze : .hegota ≤ fork := Nat.le_trans (by decide) izar
     let key? : Option XMSSPubkey ←
       if envelope.builderIndex = BUILDER_INDEX_SELF_BUILD then
         pure (some (getValidatorXmssPubkey state heze block.proposerIndex))
@@ -238,7 +239,7 @@ def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (c
     let some key := key? | return
     let signingRoot ← (computeSigningRoot envelope (← domain)).mapError .ssz
     -- A block from the fork has an XMSS signature, so one of an earlier fork has none to check.
-    let valid := if xmss : .pq ≤ blockFork then
+    let valid := if xmss : .izar ≤ blockFork then
       checks.xmssVerify key (pqSigningMessage signingRoot) (signed.xmssSignature xmss)
       else false
     unless valid do throw invalid
@@ -252,7 +253,7 @@ def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (c
       else pure none
     let some key := key? | return
     let signingRoot ← (computeSigningRoot envelope (← domain)).mapError .ssz
-    let before : blockFork < .pq := Nat.lt_of_le_of_lt later (Nat.lt_of_not_le pq)
+    let before : blockFork < .izar := Nat.lt_of_le_of_lt later (Nat.lt_of_not_le izar)
     unless checks.verify key (packBytes signingRoot) (signed.signature before) = true do
       throw invalid
 

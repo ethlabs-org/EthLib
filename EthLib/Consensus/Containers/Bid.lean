@@ -88,10 +88,10 @@ end ExecutionPayloadBid
 structure SignedExecutionPayloadBid (preset : Preset) (fork : Fork) where
   /-- The bid. -/
   message : ExecutionPayloadBid preset fork
-  /-- Before PQ: the BLS signature of the bid by the builder. -/
-  signature : Until .pq fork BLSSignature
-  /-- From PQ: the leanXMSS signature of the bid by the builder. -/
-  xmssSignature : Since .pq fork XMSSSignature
+  /-- Before Izar: the BLS signature of the bid by the builder. -/
+  signature : Until .izar fork BLSSignature
+  /-- From Izar: the leanXMSS signature of the bid by the builder. -/
+  xmssSignature : Since .izar fork XMSSSignature
 
 instance {preset : Preset} {fork : Fork} : SszType (SignedExecutionPayloadBid preset fork) :=
   .container ["message", "signature"] (fun s => (s.message, s.signature, s.xmssSignature))
@@ -131,15 +131,15 @@ end ExecutionPayloadEnvelope
 
 /-- An envelope with the signature of its builder.
 
-From PQ the signature is leanXMSS, as PQ `SignedExecutionPayloadEnvelope` at spec 71f90794f says.
+From Izar the signature is leanXMSS, as PQ `SignedExecutionPayloadEnvelope` at spec 71f90794f says.
 -/
 structure SignedExecutionPayloadEnvelope (preset : Preset) (fork : Fork) where
   /-- The envelope. -/
   message : ExecutionPayloadEnvelope preset fork
-  /-- Before PQ: the BLS signature of the envelope by the builder. -/
-  signature : Until .pq fork BLSSignature
-  /-- From PQ: the leanXMSS signature of the envelope by the builder. -/
-  xmssSignature : Since .pq fork XMSSSignature
+  /-- Before Izar: the BLS signature of the envelope by the builder. -/
+  signature : Until .izar fork BLSSignature
+  /-- From Izar: the leanXMSS signature of the envelope by the builder. -/
+  xmssSignature : Since .izar fork XMSSSignature
 
 instance {preset : Preset} {fork : Fork} :
     SszType (SignedExecutionPayloadEnvelope preset fork) :=

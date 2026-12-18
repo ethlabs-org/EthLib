@@ -65,12 +65,12 @@ def BeaconBlockBody.blind (body : BeaconBlockBody preset fork) (range : HasBuild
   -- The header of the payload, its lists replaced by their roots.
   let header ← (body.executionPayload range).header
   -- The fields of the body in their order, with that header in place of the payload.
-  return ⟨body.randaoReveal (HasBuilderApi.lt_pq range), body.eth1Data, body.graffiti,
+  return ⟨body.randaoReveal (HasBuilderApi.lt_izar range), body.eth1Data, body.graffiti,
     body.proposerSlashings,
     body.attesterSlashings, body.attestations, body.deposits,
-    body.voluntaryExits (HasBuilderApi.lt_pq range),
+    body.voluntaryExits (HasBuilderApi.lt_izar range),
     body.syncAggregate, fun _ => header,
-    fun capella => body.blsToExecutionChanges ⟨capella, HasBuilderApi.lt_pq range⟩,
+    fun capella => body.blsToExecutionChanges ⟨capella, HasBuilderApi.lt_izar range⟩,
     body.blobKzgCommitments, body.executionRequests⟩
 
 /-- From Bellatrix to Fulu: the block with the header of its payload in place of the payload.
@@ -106,7 +106,7 @@ def BlindedBeaconBlockBody.unblind (body : BlindedBeaconBlockBody preset fork)
     if header = body.executionPayloadHeader range then
       -- The payload takes the place of that header, and every other field is copied as it is.
       .ok ⟨fun _ => body.randaoReveal,
-        fun pq => absurd (HasBuilderApi.lt_pq range) (Nat.not_lt_of_le pq), body.eth1Data,
+        fun pq => absurd (HasBuilderApi.lt_izar range) (Nat.not_lt_of_le pq), body.eth1Data,
         body.graffiti, body.proposerSlashings,
         body.attesterSlashings, body.attestations, body.deposits, fun _ => body.voluntaryExits,
         body.syncAggregate, fun _ => payload,
@@ -143,7 +143,7 @@ def SignedBlindedBeaconBlock.unblind (signed : SignedBlindedBeaconBlock preset f
   --
   -- The fork is before PQ, so the signature is BLS, and the block has no leanXMSS signature.
   return ⟨← signed.message.unblind range payload, fun _ => signed.signature,
-    fun later => absurd later (Nat.not_le.mpr range.lt_pq)⟩
+    fun later => absurd later (Nat.not_le.mpr range.lt_izar)⟩
 
 /-- The domain type of the messages of the Builder API, an application domain.
 

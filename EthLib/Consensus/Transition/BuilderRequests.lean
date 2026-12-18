@@ -10,9 +10,9 @@ From Gloas: the deposits and exits of builders that the execution layer requests
 
 A deposit to a key that no builder has registers a new builder.
 
-Before PQ it checks the signature.
+Before Izar it checks the signature.
 
-From PQ a new builder starts to exit if it neither holds nor registers its XMSS key.
+From Izar a new builder starts to exit if it neither holds nor registers its XMSS key.
 
 A deposit to a known key adds to the balance of that builder, with no signature check.
 
@@ -87,7 +87,7 @@ def getIndexForNewBuilder (state : BeaconState preset fork) (gloas : .glamsterda
 
 A chosen position of `2^64` or more is an overflow.
 
-From PQ the builder also holds its XMSS key, which the PQ layout stores; before PQ the zero key. -/
+From Izar the builder also holds its XMSS key, which the PQ layout stores; before Izar the zero key. -/
 def addBuilderToRegistry (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (pubkey : BLSPubkey) (version : UInt8) (executionAddress : ExecutionAddress) (amount : Gwei)
     (slot : Slot) (xmssPubkey : XMSSPubkey := Validator.zeroKey) :
@@ -118,7 +118,7 @@ def credentialAddress (credentials : Bytes32) : ExecutionAddress :=
   -- Byte `i` of the address is byte `i + 12` of the credentials.
   Vector.ofFn fun i => credentials[i.val + 12]
 
-/-- From PQ, the preregistration of the key that a builder deposit names.
+/-- From Izar, the preregistration of the key that a builder deposit names.
 
 The key is `compute_deposit_pubkey` of the request's key, legacy or not.
 
@@ -127,9 +127,9 @@ A preregistration with other credentials rejects the deposit, and a matching one
 That is `process_builder_deposit_request` at 3d396fa7a (beacon-chain.md:2789–2795). -/
 def useBuilderPreregistration (state : BeaconState preset fork) (request : BuilderDepositRequest) :
     Option (BeaconState preset fork) :=
-  if pq : .pq ≤ fork then
+  if izar : .izar ≤ fork then
     let key := computeDepositPubkey request.pubkey.bytes
-    let entries := (state.builderPreregistrations pq).data
+    let entries := (state.builderPreregistrations izar).data
     match entries.find? (·.pubkey == key) with
     | some entry =>
       if entry.withdrawalCredentials != request.withdrawalCredentials then none
@@ -143,7 +143,7 @@ def useBuilderPreregistration (state : BeaconState preset fork) (request : Build
 
 The builder is the one with the key `depositRecordPubkey` of the request.
 
-From PQ a new key needs no signature; a new builder holds the XMSS key that the deposit names.
+From Izar a new key needs no signature; a new builder holds the XMSS key that the deposit names.
 
 A legacy deposit then starts the exit of that builder at once (beacon-chain.md:2797–2813). -/
 def applyBuilderDepositRequest (config : Config) (checks : SignatureChecks)
@@ -151,7 +151,7 @@ def applyBuilderDepositRequest (config : Config) (checks : SignatureChecks)
     (request : BuilderDepositRequest) : Except TransitionError (BeaconState preset fork) := do
   match findBuilderByPubkey state gloas (depositRecordPubkey fork request.pubkey) with
   | none =>
-    if .pq ≤ fork then do
+    if .izar ≤ fork then do
       let index ← liftAccessor (liftArith (ofNatChecked (getIndexForNewBuilder state gloas)))
       let added ← addBuilderToRegistry state gloas (depositRecordPubkey fork request.pubkey)
         PAYLOAD_BUILDER_VERSION (credentialAddress request.withdrawalCredentials) request.amount
@@ -159,7 +159,7 @@ def applyBuilderDepositRequest (config : Config) (checks : SignatureChecks)
       if isLegacyPubkey request.pubkey.bytes then
         liftAccessor (initiateBuilderExit config added gloas index)
       else return added
-    -- Before PQ a new key registers a payload builder if the signature is valid.
+    -- Before Izar a new key registers a payload builder if the signature is valid.
     --
     -- The signature is under the builder deposit domain, and otherwise nothing changes.
     else if ← isValidBuilderDepositSignature config checks request then
@@ -187,7 +187,7 @@ def applyBuilderDepositRequest (config : Config) (checks : SignatureChecks)
 
 [EIP-8282] states the registration and the top-up.
 
-From PQ the key goes through `compute_deposit_pubkey` (beacon-chain.md:2784–2823 at 3d396fa7a).
+From Izar the key goes through `compute_deposit_pubkey` (beacon-chain.md:2784–2823 at 3d396fa7a).
 
 [EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
 -/
@@ -203,7 +203,7 @@ def processBuilderDepositRequest (config : Config) (checks : SignatureChecks)
 
 A request that fails one of its conditions changes nothing.
 
-From PQ the request names its builder by `builderExitRecordPubkey` (beacon-chain.md:2833–2852).
+From Izar the request names its builder by `builderExitRecordPubkey` (beacon-chain.md:2833–2852).
 
 [EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
 -/
