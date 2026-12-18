@@ -7080,6 +7080,30 @@ Without task 496, a newly active cohort key can carry a queued partial and fall 
 - **Price, decided in Lean.** The capped ring's rows hold no due key, so the term adds 0 ETH (`pinDueEnds_ring_mainnet`). On mainnet a charged end adds 1.25 ETH (`pinDueEnds_band_mainnet`). Take one due key whose due amount is 2,016 ETH, all of a capped key above the activation balance. At d40 the per-end term is 24,777 ETH, against 24,576 ETH for the old `12 * cap`. With its 10,240 ETH repricing, depth 114 fits and depth 115 does not (`pinDueEnds_one_key_mainnet`). The reserve at 114, 5,814,330.959544320 ETH, is `deep_pin2.py`'s `total` at that depth on the capped ring.
 - **The tightening that removes it.** pq-orbit-swarm task 496: each queued partial withdrawal names a validator active at its request. With it a due key is active at every end, so its `idleFall` is 0. This term goes, with `pinFinIdleFalls` and the `5 * pinDueCaps` repricing part.
 
+### The deep due term counts the call's branch at `d − 2` ends
+
+**Status: statement change of `pinDeepAllowance` and `gated_endAmount_le_due`, pq-orbit-swarm task 519, a follow-up of task 350; it tightens the row above.**
+
+```text
+pinDeepAllowance config state ancestor finalizedState, the due term
+old: 12 * (pinDueAmounts state finalizedState
+         + (pinDepth state finalizedState - 1) * (downwardBand + EFFECTIVE_BALANCE_INCREMENT)
+           * pinDueCount state finalizedState)
+new:  7 * (pinDueAmounts state finalizedState
+         + (pinDepth state finalizedState - 2) * (downwardBand + EFFECTIVE_BALANCE_INCREMENT)
+           * pinDueCount state finalizedState)
+    + 5 * (pinDueAmounts state finalizedState
+         + (pinDepth state finalizedState - 1) * (downwardBand + EFFECTIVE_BALANCE_INCREMENT)
+           * pinDueCount state finalizedState)
+
+gated_endAmount_le_due
+old: … ≤ pinFinIdleFalls + pinDueAmounts + (pinDepth pulled fin - 1) * band * pinDueCount
+new: (ends : epoch(last) − epoch(fin) ≤ n) → … ≤ pinFinIdleFalls + pinDueAmounts + n * band * pinDueCount
+```
+
+- **Why A crosses fewer ends.** The joint bound charges the due keys' idle falls at `7` on the call's branch A and at `5` on the counted branch B. A ends at `pulled`, the call's state, and `pinDepth pulled fin` is epoch(pulled) + 2 − epoch(fin), so A crosses at most `d − 2` ends after `fin`. B may end at epoch(pulled) + 1 and keeps `d − 1`. The common bound charged A's extra end, one band and one increment per due key at weight 7.
+- **Price, decided in Lean.** On mainnet the term drops by 7 × 1.25 = 8.75 ETH per due key at every depth (`pinDueEnds_branchA_mainnet`). At d40 one due key of 2,016 ETH costs 24,768.25 ETH, against 24,777 ETH, a saving of 0.035%. With its 10,240 ETH repricing, depth 114 still fits and depth 115 does not (`pinDueEnds_one_key_mainnet`). The capped ring holds no due key, so its rows do not move (`pinDueEnds_ring_mainnet`). Swapping the counts, `d − 1` at 7 and `d − 2` at 5, would charge 24,770.75 ETH at d40.
+
 ### The deep producer reads `exitsLate`, discharged by `pinExitsLate_of_pq`
 
 **Status: discharged by `pinExitsLate_of_pq` (pq-orbit-swarm task 467); no premise remains.**

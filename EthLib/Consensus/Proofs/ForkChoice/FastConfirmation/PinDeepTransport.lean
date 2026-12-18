@@ -1912,11 +1912,11 @@ The end of `fin`'s own epoch fits `pinFinIdleFalls` (`gated_endAmount_le_crossSu
 
 Each key's later ends fit its due amount and a band per end (`finIdleFall_crossSum_le_due`).
 
-A branch run ends within one epoch after the call.
+A branch run ends within one epoch after the call, and it has at most `n` ends after `fin`.
 
-So it has at most `pinDepth - 1` ends after `fin`.
+That is `pinDepth - 2` for a run that ends at the call's epoch, and `pinDepth - 1` for the next.
 
-The keys' dues sum to `pinDueAmounts` and a band per due key (`sum_le_pinDueAmounts`). -/
+The keys' dues sum to `pinDueAmounts` and `n` bands per due key (`sum_le_pinDueAmounts`). -/
 theorem gated_endAmount_le_due {g : ForkedBeaconState preset}
     {pulled fin split last state : BeaconState preset .pq}
     (genesis : Genesis (config := config) (checks := checks) g)
@@ -1931,22 +1931,16 @@ theorem gated_endAmount_le_due {g : ForkedBeaconState preset}
     (short : (getCurrentEpoch pulled).toNat + 1 < (getCurrentEpoch fin).toNat +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (endpoint : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
+    {n : ℕ} (ends : (getCurrentEpoch last).toNat - (getCurrentEpoch fin).toNat ≤ n)
     (inside : PartialWithdrawalsInside fin)
     (grows : fin.validators.data.size ≤ pulled.validators.data.size)
     (keys : Finset ValidatorIndex) :
     run.endAmount (fun z w => ∑ v ∈ keys, ((gatedIdleFall v z w : ℕ) : ℤ)) ≤
       ((pinFinIdleFalls state fin + pinDueAmounts pulled fin +
-        (pinDepth pulled fin - 1) *
-          (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+        n * (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
             pinDueCount pulled fin : ℕ) : ℤ) := by
   have bridge := gated_endAmount_le_crossSum (state := state) fromFin run keys
-  set b := (pinDepth pulled fin - 1) *
-    (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) with hb
-  -- A branch run's ends after `fin` number at most `pinDepth - 1`.
-  have ends :
-      (getCurrentEpoch last).toNat - (getCurrentEpoch fin).toNat ≤ pinDepth pulled fin - 1 := by
-    unfold pinDepth
-    omega
+  set b := n * (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) with hb
   have each : ∀ v ∈ keys, (fromFin.append run).crossSum (finIdleFall fin v) ≤
       if pinPartialDueAmount pulled fin v.toNat = 0 then 0 else
         pinPartialDueAmount pulled fin v.toNat + b := by
@@ -1955,7 +1949,7 @@ theorem gated_endAmount_le_due {g : ForkedBeaconState preset}
       activation withdrawDelay delays lookahead short endpoint v
     have widen : (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
         ((getCurrentEpoch last).toNat - (getCurrentEpoch fin).toNat) ≤ b := by
-      rw [hb, Nat.mul_comm (pinDepth pulled fin - 1)]
+      rw [hb, Nat.mul_comm n]
       exact Nat.mul_le_mul_left _ ends
     split at one
     · rename_i none
