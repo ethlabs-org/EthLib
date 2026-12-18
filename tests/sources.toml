@@ -195,6 +195,13 @@ directories = []
 commit = "50b6e6f2f325780a527b1ca97042251d076074fb"
 directories = []
 
+# The fast confirmation cases of tests/consensus/fork_choice at PQ, from the generating run of
+# the inherited fast confirmation tests at the merge of consensus-specs PR 10
+# (pq-orbit-swarm task 313).
+[repositories."ethlabs-org/consensus-specs (PQ fast confirmation)"]
+commit = "5a402b3c53814b8bbcd91d713899fa3d8cf9f45b"
+directories = ["tests/consensus/fork_choice"]
+
 [repositories."ethereum/beacon-APIs"]
 commit = "2178c8426a92d514d179a8c5ef7e00e948da3a50"
 directories = ["tests/consensus/beacon_api"]

@@ -10,6 +10,7 @@ from ruamel.yaml import YAML
 import archives
 from ethlib import JsonValue, consensus
 from ethlib.cryptography.kzg import BYTES_PER_BLOB
+from ethlib.errors import ForkChoiceError
 from ethlib.networking import snappy
 from json_values import as_int, as_list, as_object, as_str
 from raising import raises
@@ -45,7 +46,10 @@ GLOAS_HANDLERS = (
     "payload_timeliness",
     "should_apply_proposer_boost",
 )
-SPECIFIED = ("altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
+# The forks whose cases the release archives hold.
+RELEASE = ("altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
+# The release forks and PQ, whose cases the suite vendors.
+SPECIFIED = (*RELEASE, "pq")
 
 # The suites of the fast confirmation cases, which EthLib runs at every fork above.
 FAST_CONFIRMATION = (
@@ -349,7 +353,19 @@ def _cases() -> list[pytest.ParameterSet]:
     for steps in sorted(FILES.rglob("steps.yaml")):
         case = steps.parent
         preset, fork = case.relative_to(FILES).parts[:2]
-        cases.append(pytest.param(preset, fork, case, id=case.relative_to(FILES).as_posix()))
+        marks = []
+        # The fork choice export reads its fork through a bound that stops at Izar.
+        if fork == "pq":
+            marks.append(
+                pytest.mark.xfail(
+                    strict=True,
+                    raises=ForkChoiceError,
+                    reason="fork pq not yet specified: forkUpTo bound in Exports.lean",
+                )
+            )
+        cases.append(
+            pytest.param(preset, fork, case, id=case.relative_to(FILES).as_posix(), marks=marks)
+        )
     return cases
 
 
@@ -360,13 +376,13 @@ def _archive_cases() -> list[pytest.ParameterSet]:
     disagreements = archives.disagreements("consensus-spec-tests")
     cases = []
     for preset, name in ARCHIVES.items():
-        paths = [f"tests/{preset}/{fork}/fork_choice" for fork in SPECIFIED]
+        paths = [f"tests/{preset}/{fork}/fork_choice" for fork in RELEASE]
         # The optimistic sync cases run from Bellatrix to Fulu.
-        sync = [fork for fork in SPECIFIED if fork not in ("altair", "gloas")]
+        sync = [fork for fork in RELEASE if fork not in ("altair", "gloas")]
         paths += [f"tests/{preset}/{fork}/sync" for fork in sync]
         # The fast confirmation cases are minimal only.
         if preset == "minimal":
-            paths += [f"tests/{preset}/{fork}/fast_confirmation" for fork in SPECIFIED]
+            paths += [f"tests/{preset}/{fork}/fast_confirmation" for fork in RELEASE]
         base = archives.unpack(name, *paths) / "tests" / preset
         found = [
             *base.glob("*/fork_choice/*/*/*/steps.yaml"),

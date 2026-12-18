@@ -99,6 +99,11 @@ computes = "the Heze Python specification of ethlabs-org/consensus-specs, unchan
 version = "ethlabs-org/consensus-specs pq-orbit 9950691c4, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 
+[generators."pq pyspec fast confirmation"]
+computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its fast confirmation tests, with XMSS in py-lean-pq"
+version = "ethlabs-org/consensus-specs pq-orbit 5a402b3c5, the merge of consensus-specs PR 10, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md"
+
 [generators."pyspec v1.7.0-alpha.12"]
 computes = "the consensus-specs Python specification, run by its reference-test plugin, with BLS in py_arkworks_bls12381 and SSZ in eth-remerkleable"
 version = "consensus-specs v1.7.0-alpha.12 (84454a9d), py_arkworks_bls12381 0.5.0, eth-remerkleable 0.1.31, python-snappy 0.7.3 on cramjam 2.11.0"
@@ -335,8 +340,22 @@ cases = ["**"]
 generator = "pyspec v1.7.0-beta.5"
 
 [[directories."tests/consensus/fork_choice"]]
-cases = ["minimal/*/fork_choice/**", "minimal/*/sync/**", "minimal/*/fast_confirmation/**"]
+cases = [
+  "minimal/altair/fork_choice/**", "minimal/bellatrix/fork_choice/**", "minimal/capella/fork_choice/**",
+  "minimal/deneb/fork_choice/**", "minimal/electra/fork_choice/**", "minimal/fulu/fork_choice/**",
+  "minimal/gloas/fork_choice/**",
+  "minimal/bellatrix/sync/**", "minimal/capella/sync/**",
+  "minimal/deneb/sync/**", "minimal/electra/sync/**", "minimal/fulu/sync/**",
+  "minimal/altair/fast_confirmation/**", "minimal/bellatrix/fast_confirmation/**",
+  "minimal/capella/fast_confirmation/**", "minimal/deneb/fast_confirmation/**",
+  "minimal/electra/fast_confirmation/**", "minimal/fulu/fast_confirmation/**",
+  "minimal/gloas/fast_confirmation/**",
+]
 generator = "pyspec v1.7.0-beta.5"
+
+[[directories."tests/consensus/fork_choice"]]
+cases = ["minimal/pq/fast_confirmation/**"]
+generator = "pq pyspec fast confirmation"
 
 [[directories."tests/consensus/fork_choice"]]
 cases = ["minimal/*/fork_choice_compliance/**"]
