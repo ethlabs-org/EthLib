@@ -38,17 +38,31 @@ def instruction (fork : Fork) (op : Op) :
 
 Each case assumes that its group gives that instruction. -/
 theorem instruction_rec {op : Op} {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    {goal : Prop} (hrun : instruction fork op = some run)
+    {goal : Prop}
+    -- The instruction of the opcode is `run`.
+    (hrun : instruction fork op = some run)
+    -- The goal holds when the opcodes that read and write only the stack, or KECCAK256, give `run`.
     (stackOnly : stackOnlyStep fork op = some run → goal)
+    -- It holds when the opcodes that move or read the program counter, or STOP, give it.
     (controlFlow : controlFlowStep op = some run → goal)
+    -- It holds when the opcodes that move bytes to or from memory or a buffer give it.
     (memoryData : memoryDataStep op = some run → goal)
+    -- It holds when RETURN or REVERT gives it.
     (returnOp : returnOpStep fork op = some run → goal)
+    -- It holds when the opcodes that push a value of the environment give it.
     (environment : environmentStep fork op = some run → goal)
+    -- It holds when the opcodes that read another account give it.
     (account : accountStep fork op = some run → goal)
+    -- It holds when the opcodes that use storage give it.
     (storage : storageStep op = some run → goal)
+    -- It holds when the opcodes of transient storage give it.
     (transientStorage : transientStorageStep fork op = some run → goal)
+    -- It holds when the LOG opcodes give it.
     (logOp : logOpStep op = some run → goal)
-    (selfdestructOp : selfdestructOpStep fork op = some run → goal) : goal := by
+    -- It holds when SELFDESTRUCT gives it.
+    (selfdestructOp : selfdestructOpStep fork op = some run → goal) :
+    -- Then the goal holds.
+    goal := by
   unfold instruction at hrun
   rcases orElse_eq_some hrun with hf | hrun
   · exact stackOnly hf
