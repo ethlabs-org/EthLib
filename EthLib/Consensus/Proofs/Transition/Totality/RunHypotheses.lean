@@ -112,22 +112,35 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
       .ok updated →
       PtcDrawsEnd updated (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
 
-/-- The draws of the upgrade to PQ, on the Heze state that it reads, stop at a validator at the cap.
+/-- The draws of the upgrade to Izar, on the Heze state that it reads, stop at a validator at the cap.
 
 It needs `SLOTS_PER_EPOCH` registered validators in each epoch it draws for (spec 196f71028).
 
 The end of its draws on the upgraded registry is the premise. -/
-abbrev UpgradeDrawsPq (pre : BeaconState preset .hegota) : Prop :=
+abbrev UpgradeDrawsIzar (pre : BeaconState preset .hegota) : Prop :=
   PqUpgradeReady pre ∧
     ∀ delay out, computeValidators delay pre = .ok out →
       ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-        ∀ post : BeaconState preset .pq, post.validators.data = out →
+        ∀ post : BeaconState preset .izar, post.validators.data = out →
           post.randaoMixes.elements = pre.randaoMixes.elements →
           ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
 
+/-- The draws of the upgrade to PQ, on the Izar state that it reads, stop at a validator at the cap.
+
+The upgrade draws again on the PQ state, which has the validators of the Izar state.
+
+The end of those draws is the premise. -/
+abbrev UpgradeDrawsPq (pre : BeaconState preset .izar) : Prop :=
+  ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+    ∀ post : BeaconState preset .pq, post.validators.data = pre.validators.data →
+      post.randaoMixes.elements = pre.randaoMixes.elements →
+      ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
+
 /-- The draws of the upgrade from the fork of a state stop at a validator at the cap.
 
-The upgrade to PQ takes the end of its draws as the premise, since its cap is the PQ maximum. -/
+The upgrades to Izar and to PQ take the end of their draws as the premise.
+
+Their cap is `MAX_EFFECTIVE_BALANCE_ELECTRA`, which any Heze balance can reach. -/
 def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
   match forked with
   -- The upgrade to Altair draws a sync committee.
@@ -156,18 +169,16 @@ def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
       ∀ members, slotCommitteeMembers pre slot = .ok members →
         ∃ index ∈ members, ∃ validator, getValidator pre index = .ok validator ∧
           validator.effectiveBalance.toNat = drawCap preset .fusaka
-  -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the upgraded state.
+  -- The upgrade to Izar draws the proposers of its epoch and the lookahead on the upgraded state.
   --
   -- It needs `SLOTS_PER_EPOCH` registered validators in each of these epochs (spec 196f71028).
   --
   -- The cap of the draw is `MAX_EFFECTIVE_BALANCE_ELECTRA`, above any Heze balance.
   --
   -- So the end of the draws on the upgraded registry is the premise.
-  --
-  -- The upgrade to PQ starts from Izar, and reads the Izar state as a Heze state.
-  --
-  -- The upgrade to Izar carries the fields and draws nothing.
-  | ⟨.izar, pre⟩ => UpgradeDrawsPq (izarAsHeze pre)
+  | ⟨.hegota, pre⟩ => UpgradeDrawsIzar pre
+  -- The upgrade to PQ draws them again on the PQ state, with the same premise.
+  | ⟨.izar, pre⟩ => UpgradeDrawsPq pre
   | _ => True
 
 /-- The states that the upgrades due at a slot pass through, from a given state.
@@ -270,27 +281,41 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
       (ptcSize preset fork).toNat * updated.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd updated (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
 
-/-- The draws of the upgrade to PQ, on the Heze state that it reads, end.
+/-- The draws of the upgrade to Izar, on the Heze state that it reads, end.
 
 It needs `SLOTS_PER_EPOCH` registered validators in each epoch it draws for (spec 196f71028).
 
 Given them, the draws on the upgraded registry end. -/
-abbrev UpgradeDrawsEndPq (pre : BeaconState preset .hegota) : Prop :=
+abbrev UpgradeDrawsEndIzar (pre : BeaconState preset .hegota) : Prop :=
   PqUpgradeReady pre ∧
     ∀ delay out, computeValidators delay pre = .ok out →
       ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
         -- `SLOTS_PER_EPOCH` registered, unslashed validators are active in the epoch.
         --
         -- They are active as the upgrade leaves them (spec 196f71028).
-        PqUpgradeLiveAt pre (getCurrentEpoch pre + offset.toUInt64) →
+        IzarUpgradeLiveAt pre (getCurrentEpoch pre + offset.toUInt64) →
         -- No effective balance is above the cap of the draw.
         --
         -- The registry holds at most `2^40` validators.
-        (∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .pq) →
+        (∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .izar) →
         out.size ≤ 2 ^ 40 →
-        ∀ post : BeaconState preset .pq, post.validators.data = out →
+        ∀ post : BeaconState preset .izar, post.validators.data = out →
           post.randaoMixes.elements = pre.randaoMixes.elements →
           ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
+
+/-- The draws of the upgrade to PQ, on the Izar state that it reads, end.
+
+The PQ state has the validators of the Izar state. -/
+abbrev UpgradeDrawsEndPq (pre : BeaconState preset .izar) : Prop :=
+  ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+    -- No effective balance is above the cap of the draw.
+    --
+    -- The registry holds at most `2^40` validators.
+    (∀ validator ∈ pre.validators.data, validator.effectiveBalance.toNat ≤ drawCap preset .pq) →
+    pre.validators.data.size ≤ 2 ^ 40 →
+    ∀ post : BeaconState preset .pq, post.validators.data = pre.validators.data →
+      post.randaoMixes.elements = pre.randaoMixes.elements →
+      ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
 
 /-- The draws of the upgrade from the fork of a state end, under the bounds that it reads.
 
@@ -336,16 +361,14 @@ def UpgradeDrawsEnd (forked : ForkedBeaconState preset) : Prop :=
       pre.validators.data.size ≤ 2 ^ 40 →
       preset.PTC_SIZE.toNat * pre.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd pre (getCurrentEpoch pre + offset.toUInt64)
-  -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the upgraded state.
+  -- The upgrade to Izar draws the proposers of its epoch and the lookahead on the upgraded state.
   --
   -- It needs `SLOTS_PER_EPOCH` registered validators in each of these epochs (spec 196f71028).
   --
   -- Given them, the draws on the upgraded registry end.
-  --
-  -- The upgrade to PQ starts from Izar, and reads the Izar state as a Heze state.
-  --
-  -- The upgrade to Izar carries the fields and draws nothing.
-  | ⟨.izar, pre⟩ => UpgradeDrawsEndPq (izarAsHeze pre)
+  | ⟨.hegota, pre⟩ => UpgradeDrawsEndIzar pre
+  -- The upgrade to PQ draws them again on the PQ state.
+  | ⟨.izar, pre⟩ => UpgradeDrawsEndPq pre
   | _ => True
 
 /-- The draws of a run of slots end, at each state they read.
@@ -380,12 +403,15 @@ def DrawsEnd (config : Config) (checks : SignatureChecks) (forked : ForkedBeacon
       ∀ cached, processSlot reached.state = .ok cached → EpochDrawsEnd config checks cached) ∧
     -- The upgrades due at the next slot read the states they pass through.
     --
-    -- The upgrade to PQ is not among them: a run reads its success from `PqUpgradesOk`.
+    -- The upgrades to Izar and to PQ are not among them.
+    --
+    -- A run reads their success from `PqUpgradesOk`.
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true → upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading
+        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading
 
-/-- `DrawsEnd` with the draws of the upgrade to PQ as well.
+/-- `DrawsEnd` with the draws of the upgrades to Izar and to PQ as well.
 
 It implies `DrawsEnd`, for callers that state the draws of every upgrade. -/
 def DrawsEndAll (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset)
@@ -397,11 +423,11 @@ def DrawsEndAll (config : Config) (checks : SignatureChecks) (forked : ForkedBea
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading
 
-/-- The draws of every upgrade include those of every upgrade but the one to PQ. -/
+/-- The draws of every upgrade include those of every upgrade but the ones to Izar and to PQ. -/
 theorem DrawsEndAll.drawsEnd {forked : ForkedBeaconState preset} {count : Nat}
     (draws : DrawsEndAll config checks forked count) : DrawsEnd config checks forked count :=
   fun steps lt reached advanced =>
-    ⟨(draws steps lt reached advanced).1, fun next ok upgrading pass due _ =>
+    ⟨(draws steps lt reached advanced).1, fun next ok upgrading pass due _ _ =>
       (draws steps lt reached advanced).2 next ok upgrading pass due⟩
 
 /-- Each state from Gloas that a run of slots reaches before its end is sized, so it has a root.
@@ -440,9 +466,9 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
     (draws : EpochDraws config checks state) : EpochDrawsEnd config checks state where
   keys := draws.keys
   sync during boundary ready ran capped few room :=
-    SyncDrawEnds.of_atCap fits capped (AttestingSetsWellFormed.of_lt during.2 ready).nodup
-      (AttestingSetsWellFormed.of_lt during.2 ready).inRange
-      (attestingWitness_of_lt during.2 few (draws.sync during boundary ready ran)) few room
+    SyncDrawEnds.of_atCap fits capped (AttestingSetsWellFormed.of_lt (Nat.lt_trans during.2 (by decide)) ready).nodup
+      (AttestingSetsWellFormed.of_lt (Nat.lt_trans during.2 (by decide)) ready).inRange
+      (attestingWitness_of_lt (Nat.lt_trans during.2 (by decide)) few (draws.sync during boundary ready ran)) few room
   proposers fulu synced ran capped few := by
     by_cases pq : .pq ≤ fork
     · exact draws.proposersPq pq synced ran
@@ -458,7 +484,7 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
 
 /-- The draws of an upgrade end when each meets a validator at the cap of its fork.
 
-The upgrade to PQ takes their end as given.
+The upgrades to Izar and to PQ take their end as given.
 
 The products of each draw fit in 64 bits. -/
 theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
@@ -485,16 +511,17 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
       few
   | fusaka =>
     exact fun offset le capped few room =>
-      -- Before PQ, a payload timeliness committee has `PTC_SIZE` members.
+      -- Before Izar, a payload timeliness committee has `PTC_SIZE` members.
       PtcDrawsEnd.of_atCap (fits _) capped (draws offset le) few (by
-        have early : ¬ Fork.pq ≤ Fork.fusaka := by decide
+        have early : ¬ Fork.izar ≤ Fork.fusaka := by decide
         simpa [ptcSize, early] using room)
         (AttestingSetsWellFormed.of_lt (by decide) pre).nodup
         (AttestingSetsWellFormed.of_lt (by decide) pre).inRange
   | glamsterdam => exact draws
-  | izar =>
+  | hegota =>
     exact ⟨draws.1, fun delay out outOk offset le _ _ _ post validators mixes =>
       draws.2 delay out outOk offset le post validators mixes⟩
+  | izar => exact fun offset le _ _ post validators mixes => draws offset le post validators mixes
   | _ => trivial
 
 /-- The draws of a run end when each meets a validator at the cap of its fork.
@@ -504,7 +531,7 @@ theorem DrawsAtCap.drawsEnd {forked : ForkedBeaconState preset} {count : Nat}
     (fits : ∀ fork, DrawFits preset fork) (draws : DrawsAtCap config checks forked count) :
     DrawsEnd config checks forked count := fun steps lt reached advanced =>
   ⟨fun last cached ok => ((draws steps lt reached advanced).1 last cached ok).drawsEnd (fits _),
-    fun next ok upgrading pass due _ =>
+    fun next ok upgrading pass due _ _ =>
       ((draws steps lt reached advanced).2 next ok upgrading pass due).drawsEnd fits⟩
 
 /-! ## The signers of the first two epochs -/

@@ -503,7 +503,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- When the next epoch starts a sync committee period, take the state reached before that draw.
     --
     -- Every key of that state must pass validation.
-    (keys : fork < .pq → (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
+    (keys : fork < .izar → (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       ∀ ready, run (action config checks) readyStages state = .ok ready →
         ∀ validator ∈ ready.validators.data,
           ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point)
@@ -512,7 +512,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- No bound on the state makes a draw end, so that is assumed.
     --
     -- Each draw also needs a validator at its cap, which the steps take as an assumption.
-    (syncEnds : fork < .pq →
+    (syncEnds : fork < .izar →
       (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       ∀ ready, run (action config checks) readyStages state = .ok ready →
         (∀ validator ∈ ready.validators.data,
@@ -1086,9 +1086,9 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
           have fewFlagged : flagged.validators.data.size ≤ 2 ^ 40 := by
             rw [validatorsFlagged]
             omega
-          refine ⟨keys (Nat.lt_trans during.2 (by decide)) boundary flagged ran, fewFlagged, ?_⟩
+          refine ⟨keys during.2 boundary flagged ran, fewFlagged, ?_⟩
           rw [currentEpochFlagged]
-          exact syncEnds (Nat.lt_trans during.2 (by decide)) boundary flagged ran
+          exact syncEnds during.2 boundary flagged ran
             (by rw [validatorsFlagged]; exact capped10)
             fewFlagged
             (by
@@ -1417,7 +1417,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     -- When the next epoch starts a sync committee period, take the state reached before that draw.
     --
     -- Every key of that state must pass validation.
-    (keys : (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
+    (keys : fork < .izar → (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       ∀ ready, run (action config checks) readyStages state = .ok ready →
         ∀ validator ∈ ready.validators.data,
           ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point)
@@ -1428,7 +1428,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     -- Each draw also needs a validator at its cap, which the steps take as an assumption.
     --
     -- The sync committees, which PQ removes, are drawn only before PQ.
-    (syncEnds : fork < .pq →
+    (syncEnds : fork < .izar →
       (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       ∀ ready, run (action config checks) readyStages state = .ok ready →
         (∀ validator ∈ ready.validators.data,
@@ -1460,8 +1460,8 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
       have before : ¬ .pq ≤ fork := Nat.not_le_of_lt beforePq
       simp only [before, ↓reduceIte]
       exact supply)
-    (active := active) (weighed := weighed) (keys := fun _ => keys)
-    (syncEnds := fun _ => syncEnds beforePq) (members := fun _ => members)
+    (active := active) (weighed := weighed) (keys := keys)
+    (syncEnds := syncEnds) (members := fun _ => members)
     (syncRoom := fun _ => syncRoom) (ptcEnd := fun gloas => ptcEnd gloas.1)
     (capFits := fun validator => capBoundAt_of_lt_pq beforePq validator ▸ capFits validator)
     (capped := fun validator member =>
@@ -1608,8 +1608,8 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     (participating := fun _ => participating)
     (supply := by simp only [pq, ↓reduceIte]; exact supply)
     (active := active) (weighed := weighed)
-    (keys := fun early => absurd pq (Nat.not_le_of_lt early))
-    (syncEnds := fun early => absurd pq (Nat.not_le_of_lt early))
+    (keys := fun early => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
+    (syncEnds := fun early => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
     (members := fun early => absurd pq (Nat.not_le_of_lt early))
     (syncRoom := fun early => absurd pq (Nat.not_le_of_lt early))
     (ptcEnd := fun gloas => absurd pq (Nat.not_le_of_lt gloas.2))
