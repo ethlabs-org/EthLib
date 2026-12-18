@@ -274,14 +274,14 @@ theorem blsAggregateSignatures_eq_error_iff {signatures : Array BLSSignature} {e
   | error other => simp [bind, Except.bind]
   | ok joint => simp [bind, Except.bind, pure, Except.pure]
 
-/-- Before PQ, the BLS signature of an attestation signature made of it is that signature. -/
-@[simp] theorem AttestationSignature.bls_ofBls (before : fork < .pq) (signature : BLSSignature) :
+/-- Before Izar, the BLS signature of an attestation signature made of it is that signature. -/
+@[simp] theorem AttestationSignature.bls_ofBls (before : fork < .izar) (signature : BLSSignature) :
     (AttestationSignature.ofBls (preset := preset) before signature).bls before = signature := by
   unfold AttestationSignature.bls AttestationSignature.ofBls
   exact cast_cast _ _ signature
 
-/-- Before PQ, keys that signed a message, one for each attestation, give their signatures. -/
-theorem mapM_sign_eq_of_forall₂ (before : fork < .pq)
+/-- Before Izar, keys that signed a message, one for each attestation, give their signatures. -/
+theorem mapM_sign_eq_of_forall₂ (before : fork < .izar)
     {attestations : List (Attestation preset fork)}
     {keys : List Signatures.SecretKey} {message : ByteArray}
     (signed : List.Forall₂ (fun attestation key =>
@@ -290,12 +290,12 @@ theorem mapM_sign_eq_of_forall₂ (before : fork < .pq)
       .ok (attestations.map (·.signature.bls before)) :=
   List.mapM_eq_ok_iff_forall₂.mpr (List.forall₂_map_right_iff.mpr signed.flip)
 
-/-- Before PQ, honest signatures of attestations on one message aggregate to one that verifies.
+/-- Before Izar, honest signatures of attestations on one message aggregate to one that verifies.
 
 Each attestation carries the signature of the message by its key, in the order of the keys.
 
 The signatures of the keys must not aggregate to the point at infinity. -/
-theorem fastAggregateVerify_getAggregateSignature (before : fork < .pq)
+theorem fastAggregateVerify_getAggregateSignature (before : fork < .izar)
     {attestations : List (Attestation preset fork)} {keys : List Signatures.SecretKey}
     {message : ByteArray}
     (signed : List.Forall₂ (fun attestation key =>
@@ -687,7 +687,7 @@ A bit of the aggregate is set at each seat whose member is the attester of one o
 
 The committee bits mark the index alone, and the aggregate holds the data and their signature. -/
 theorem constructAggregateOfSingleAttestations_spec {state : BeaconState preset fork}
-    {before : fork < .pq} {data : AttestationData} {committeeIndex : CommitteeIndex}
+    {before : fork < .izar} {data : AttestationData} {committeeIndex : CommitteeIndex}
     {singles : List SingleAttestation}
     {aggregate : Attestation preset fork}
     (built : constructAggregateOfSingleAttestations state before data committeeIndex singles =
@@ -738,7 +738,7 @@ theorem constructAggregateOfSingleAttestations_spec {state : BeaconState preset 
 
 /-- From Electra, the committee bits of the aggregate of single attestations name its committee. -/
 theorem getCommitteeIndices_constructAggregateOfSingleAttestations
-    {state : BeaconState preset fork} {before : fork < .pq} {data : AttestationData}
+    {state : BeaconState preset fork} {before : fork < .izar} {data : AttestationData}
     {committeeIndex : CommitteeIndex} {singles : List SingleAttestation}
     {aggregate : Attestation preset fork}
     (electra : .pectra ≤ fork)
@@ -754,7 +754,7 @@ theorem getCommitteeIndices_constructAggregateOfSingleAttestations
 
 They are the attesters of the single attestations with the data and the committee index. -/
 theorem mem_getAttestingIndices_constructAggregateOfSingleAttestations
-    {state : BeaconState preset fork} {before : fork < .pq} {data : AttestationData}
+    {state : BeaconState preset fork} {before : fork < .izar} {data : AttestationData}
     {committeeIndex : CommitteeIndex} {singles : List SingleAttestation}
     {aggregate : Attestation preset fork}
     (electra : .pectra ≤ fork)
@@ -806,7 +806,7 @@ Aggregating the signatures of those single attestations fails, or gives the poin
 
 When no such single attestation exists, the fifth fault occurs: an empty list has no aggregate. -/
 theorem exists_constructAggregateOfSingleAttestations_eq_error_iff
-    {state : BeaconState preset fork} {before : fork < .pq} {data : AttestationData}
+    {state : BeaconState preset fork} {before : fork < .izar} {data : AttestationData}
     {committeeIndex : CommitteeIndex} {singles : List SingleAttestation} :
     (∃ fault, constructAggregateOfSingleAttestations state before data committeeIndex singles =
       .error fault) ↔

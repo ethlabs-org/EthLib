@@ -191,12 +191,12 @@ So an honest validator active at `x` in each such epoch is active in the epoch o
 
 That epoch must be at most two after that of `x`, and the seed lookahead must reach two epochs.
 
-The run does not cross the upgrade to PQ.
+The run ends before Izar, whose upgrade can lower exits, or starts at PQ.
 
 From PQ no epoch transition of the run may overwrite the ring slot read at its end. -/
 theorem active_of_run {x w : ForkedBeaconState preset} {honest : Finset ValidatorIndex}
     (lookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (run : Run config checks x w)
-    (noCrossing : w.fork < .pq ∨ .pq ≤ x.fork)
+    (noCrossing : w.fork < .izar ∨ .pq ≤ x.fork)
     (apart : .pq ≤ x.fork → RingApart x.state w.state (getCurrentEpoch w.state))
     (high : (getCurrentEpoch w.state).toNat ≤ (getCurrentEpoch x.state).toNat + 2)
     (active : ∀ i ∈ honest, ∀ epoch : Epoch,
@@ -213,10 +213,10 @@ theorem active_of_run {x w : ForkedBeaconState preset} {honest : Finset Validato
   have listed := active i member _ high
     (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps run.chainSteps))
   rcases noCrossing with early | pq
-  · -- Before PQ the run keeps activity up to the fixed epoch of `x`.
+  · -- Before Izar the run keeps activity up to the fixed epoch of `x`.
     have xEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) early
     rw [(activeKept_of_chainSteps_of_beforePq run.chainSteps early).getActiveValidatorIndices_eq
-      fixed xEarly early]
+      fixed (Nat.lt_trans xEarly (by decide)) (Nat.lt_trans early (by decide))]
     exact listed
   · -- From PQ the run stays on the fork of `x`, and the queried ring slot survives.
     obtain ⟨fork, s⟩ := x
@@ -309,7 +309,8 @@ theorem exists_counted_quorum {g x z : ForkedBeaconState preset}
   have early : z.fork < .pq := Nat.lt_trans beforeGloas (by decide)
   have xEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
   obtain ⟨fixed, activeZ⟩ := active_of_run lookahead tail
-    (.inl early) (fun pq => absurd pq (Nat.not_le_of_lt xEarly)) high active
+    (.inl (Nat.lt_trans beforeGloas (by decide))) (fun pq => absurd pq (Nat.not_le_of_lt xEarly))
+    high active
   have unslashedZ : ∀ i ∈ honest,
       (z.state.validators.data[i.toNat]?).map (·.slashed) = some false :=
     fun i member => unslashed_of_honestRun honestTail (activeZ i member) (unslashed i member)

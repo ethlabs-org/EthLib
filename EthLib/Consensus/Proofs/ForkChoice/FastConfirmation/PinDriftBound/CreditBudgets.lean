@@ -1263,7 +1263,7 @@ theorem debit_keys_le (h : Setting config checks g split fin pulled anc counted 
   have inj : Function.Injective fun v : ValidatorIndex => v.toNat := fun a b same =>
     UInt64.toNat_inj.mp same
   have union := Internal.seat_union_card h fromFin tail tailC high high replayed replayedF replayedC
-    ⟨Nat.le_trans (by decide) h.electra, h.beforePq⟩ (A.image fun v => v.toNat)
+    ⟨Nat.le_trans (by decide) h.electra, h.beforeIzar⟩ (A.image fun v => v.toNat)
     (B.image fun v => v.toNat)
     (fun i hi => by
       obtain ⟨v, hv, rfl⟩ := Finset.mem_image.mp hi
@@ -2076,7 +2076,7 @@ private theorem activated_ordered (h : Setting config checks g split fin pulled 
   · rw [exit]
     omega
   · have gap := (toFin.append (fromFin.append tailC)).exit_activation_gap h.genesis v.toNat vy
-      found exit |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
+      found exit |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforeIzar)
     omega
 
 /-- A key activated by C and absent at the split holds the activation reserve on C's run. -/
@@ -2124,7 +2124,7 @@ theorem created_start (h : Setting config checks g split fin pulled anc counted 
     simp only [splitAbsent] at found
     cases found
   obtain ⟨z, pre, post, v0, vy, splitEq, found0, foundY, sameAct, actEq, -⟩ :=
-    Internal.Run.start_state tailC (.inl h.beforePq) h.window v.toNat pending
+    Internal.Run.start_state tailC h.window v.toNat pending
       ⟨w, foundC, neFar, lowC⟩ ordered
   obtain rfl := Option.some.inj (foundY.symm.trans foundC)
   have actNeFar : v0.activationEpoch ≠ FAR_FUTURE_EPOCH := fun same =>
@@ -2708,7 +2708,7 @@ private theorem withdrawable_of_clean_run (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) (i : ℕ)
     {c : BeaconState preset fork} (inside : i < c.validators.data.size)
     (clean : ∀ u, c.validators.data[i]? = some u → u.slashed = false)
-    (start : SlashedActivated c ∧ ∀ (heze : .hegota ≤ fork) (before : fork < .pq),
+    (start : SlashedActivated c ∧ ∀ (heze : .hegota ≤ fork) (before : fork < .izar),
       RegisteredValidatorsEligible c ⟨heze, before⟩)
     {a : ForkedBeaconState preset} (run : Run config checks ⟨fork, c⟩ a)
     (u : Validator)
@@ -2936,7 +2936,7 @@ theorem late_of_withdrawable (h : Setting config checks g split fin pulled anc c
   obtain ⟨shared⟩ := h.toFin
   have far := getCurrentEpoch_succ_lt_farFuture h.twoSlots pulled
   rcases Run.withdrawable_eq_exit_delay_of_lt_pq (shared.append (fromFin.append tail)) h.genesis
-    h.beforePq i w found clean with ⟨exitFar, -⟩ | eq
+    h.beforeIzar i w found clean with ⟨exitFar, -⟩ | eq
   · have := congrArg UInt64.toNat exitFar
     have farEq : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
     omega
@@ -3083,7 +3083,7 @@ theorem slash_floor_across (h : Setting config checks g split fin pulled anc cou
       intro m1 toM1 toM u foundU
       have low : m1.fork < .glamsterdam :=
         Nat.lt_of_le_of_lt (fork_le_of_chainSteps toM.chainSteps) h.early
-      have m1Before : m1.fork < .pq := Nat.lt_trans low (by decide)
+      have m1Before : m1.fork < .izar := Nat.lt_trans low (by decide)
       have reach : (getCurrentEpoch mS).toNat ≤ (getCurrentEpoch pulled).toNat := by omega
       by_cases flag : u.slashed = true
       · have := slashed_beyond_horizon h v toC inside clean toM1 u foundU flag
@@ -3098,13 +3098,13 @@ theorem slash_floor_across (h : Setting config checks g split fin pulled anc cou
           · rw [assigned] at eqW
             omega
           · obtain ⟨mm, foundMM, life⟩ :=
-              (toM.registryLifecycle h.beforePq).validators v.toNat u foundU
+              (toM.registryLifecycle h.beforeIzar).validators v.toNat u foundU
             have mmEq : mm = valM := Option.some.inj (foundMM.symm.trans foundM)
             have exM : valM.exitEpoch = u.exitEpoch := by
               rw [← mmEq]
               exact life.exitEpoch assigned
             rcases (shared.append (toC.append (pre.append pre')))
-              |>.withdrawable_eq_exit_delay_of_lt_pq h.genesis h.beforePq v.toNat valM foundM cleanM
+              |>.withdrawable_eq_exit_delay_of_lt_pq h.genesis h.beforeIzar v.toNat valM foundM cleanM
               with ⟨farM, -⟩ | exactM
             · exact absurd (exM.symm.trans farM) assigned
             · have lower := (shared.append (toC.append toM1)).exit_withdrawable_delay_of_lt_pq
@@ -3653,13 +3653,13 @@ private theorem chargedNewlySlashed_not_exited
     have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
     omega
   obtain ⟨at_split, foundSplit, life⟩ :=
-    (fromFin.registryLifecycle h.beforePq).validators v.toNat u foundFin
+    (fromFin.registryLifecycle h.beforeIzar).validators v.toNat u foundFin
   have keptSplit := life.exitEpoch assigned
   obtain ⟨a, b, front, step, post, -, vv, w2, found, foundB, unset, set, amount, epoch⟩ :=
     tailC.departure_charge_site c cMember
   rw [cIndex] at found foundB
   obtain ⟨at_a, foundA, lifeA⟩ := (front.registryLifecycle (Nat.lt_of_le_of_lt
-    (fork_le_of_chainSteps ((Run.nil.snoc step).append post).chainSteps) h.beforePq)).validators
+    (fork_le_of_chainSteps ((Run.nil.snoc step).append post).chainSteps) h.beforeIzar)).validators
       v.toNat at_split foundSplit
   have same : at_a = vv := Option.some.inj (foundA.symm.trans found)
   have assignedSplit : at_split.exitEpoch ≠ FAR_FUTURE_EPOCH := by
@@ -3703,7 +3703,7 @@ private theorem pre_credit_seat (genesis : Genesis config checks g)
         w.pubkey ∈
           (split.currentSyncCommittee ⟨Nat.le_trans (by decide) electra,
             Nat.lt_trans early (by decide)⟩).value.pubkeys.toList := by
-  have altair : .altair ≤ fork ∧ fork < .pq :=
+  have altair : .altair ≤ fork ∧ fork < .izar :=
     ⟨Nat.le_trans (by decide) electra, Nat.lt_trans early (by decide)⟩
   have samePeriod : (getCurrentEpoch split).toNat /
       max 1 preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD.toNat =
@@ -3861,7 +3861,7 @@ theorem bands_seats (h : Setting config checks g split fin pulled anc counted V)
   obtain ⟨B, cardB, creditB⟩ := pre_credit_seat h.genesis h.parameters.lookahead h.electra h.early
     (Internal.Setting.delay h) (by have := h.twoSlots; omega) toB pre sameEpoch highC
   have electra : .pectra ≤ fork := h.electra
-  have altairF : .altair ≤ fork ∧ fork < .pq :=
+  have altairF : .altair ≤ fork ∧ fork < .izar :=
     ⟨Nat.le_trans (by decide) electra, Nat.lt_trans h.early (by decide)⟩
   have whistleblower := h.facts.whistleblower fork
   -- the charged newly slashed keys that were credited on `pre`

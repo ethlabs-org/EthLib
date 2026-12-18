@@ -61,7 +61,8 @@ theorem refKeys_position {x a : ForkedBeaconState preset} (left : Run config che
     List.mem_filterMap, Option.map_eq_some_iff] at member
   obtain ⟨⟨j, -, old, found, key⟩, -⟩ := member
   obtain ⟨current, at', same⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps left.chainSteps (.of_pq_le pq)).1 found
+    (validatorKeys_prefix_and_distinct_of_chainSteps left.chainSteps (.of_izar_le (Nat.le_trans
+      (by decide) pq))).1 found
   exact ⟨j, old, current, found, key, at', same.trans key⟩
 
 /-- From PQ, each accountable key is unwithdrawn or exited at the left end. -/
@@ -318,7 +319,8 @@ theorem exit_after_lookahead (window : RingWindow preset)
   have fixed : e ≤ activityFixedEpoch x := by
     rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
     omega
-  have kept := activeKept_of_chainSteps_of_pq tail.chainSteps pq e fixed j
+  have kept := activeKept_of_chainSteps_of_pq tail.chainSteps (Nat.le_trans (by decide) pq) e
+    fixed j
   have atX : isActiveAt x e j = true := by
     refine isActiveAt_of_unexited found unset ?_ ?_
     · rw [UInt64.le_iff_toNat_le]
@@ -376,13 +378,17 @@ theorem exitedKey_cases (window : RingWindow preset) (twoSlots : 2 ≤ preset.SL
   have room := getCurrentEpoch_succ_lt_farFuture twoSlots x
   have pqEpoch := UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
   change config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at pqEpoch
+  have izarEpoch := UInt64.le_iff_toNat_le.mp
+    (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
+  change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at izarEpoch
   -- A reference key is active at `x`'s epoch, and the left tail keeps that activity.
   have listedO : old ∈ x.validators.data.toList := by simpa using Array.mem_of_getElem? found
   have voter : old.pubkey ∈ keysAt x (justificationVoters x (getCurrentEpoch x)) := by
     rw [key]
     exact (Finset.mem_filter.mp reference).1
   have activeX := active_of_mem_keysAt_voters pq sets uniqueX listedO voter
-  have kept := activeKept_of_chainSteps_of_pq left.chainSteps pq (getCurrentEpoch x)
+  have kept := activeKept_of_chainSteps_of_pq left.chainSteps (Nat.le_trans (by decide) pq)
+    (getCurrentEpoch x)
     (getCurrentEpoch_le_activityFixedEpoch x) j.toNat
   obtain ⟨w, foundW, activeA⟩ := isActiveAt_eq_true_iff.mp
     (kept.trans (isActiveAt_eq_true_iff.mpr ⟨old, found, activeX⟩))
@@ -435,7 +441,8 @@ theorem exitedKey_cases (window : RingWindow preset) (twoSlots : 2 ≤ preset.SL
   · -- `x` queued the exit; it stays, and the tail charges no booking for it.
     refine .inl ⟨unset, ?_, ?_⟩
     · obtain ⟨later, laterFound, life⟩ :=
-        (left.registryKept_of_sides (.inr pq)).life.validators j.toNat old found
+        (left.registryKept_of_sides (.inr (Nat.le_trans (by decide) pq))).life.validators j.toNat
+          old found
       rw [foundA] at laterFound
       cases laterFound
       have same := life.exitEpoch unset
@@ -453,7 +460,8 @@ theorem exitedKey_cases (window : RingWindow preset) (twoSlots : 2 ≤ preset.SL
       obtain ⟨m, pre, -, -, v', read, far, -⟩ := Run.departureCharge_at left member
       rw [hitIndex, position] at read
       obtain ⟨later, laterFound, life⟩ :=
-        (pre.registryKept_of_sides (.inr pq)).life.validators j.toNat old found
+        (pre.registryKept_of_sides (.inr (Nat.le_trans (by decide) pq))).life.validators j.toNat
+          old found
       rw [read] at laterFound
       cases laterFound
       exact unset ((life.exitEpoch unset).symm.trans far)
@@ -494,7 +502,7 @@ theorem exitedAccountable_le {g x a b : ForkedBeaconState preset}
       (fork_eq_pq pq).symm
   have uniqueX := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
   have uniqueA := Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append left) genesis
-    (noLegacyKeyCollision_append_of_pq shared left pq keys)
+    (noLegacyKeyCollision_append_of_pq shared left (Nat.le_trans (by decide) pq) keys)
   have sets := (Run.attestingSetsWellFormed window.seedRoom shared
     (.of_lt (by rw [genesis.phase0]; decide) _)).active
   set X := exitedAccountableKeys shared left right E with Xeq

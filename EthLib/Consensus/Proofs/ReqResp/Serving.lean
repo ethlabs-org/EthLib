@@ -259,9 +259,9 @@ theorem requiredEarliestSlot_toNat {config : Config} {fork : Base.Fork}
 
 Unless it is the genesis block, the signature of its proposer verifies.
 
-Before PQ the signature is BLS, under the key of the proposer in the anchor state.
+Before Izar the signature is BLS, under the key of the proposer in the anchor state.
 
-From PQ it is leanXMSS, under the XMSS key that the anchor state registers for the proposer index.
+From Izar it is leanXMSS, under the XMSS key that the anchor state registers for the proposer index.
 
 An anchor state before Heze has no such key, so it rejects a PQ block.
 
@@ -277,7 +277,7 @@ theorem backfillBlock_ok {blockFork : Base.Fork} {config : Config} {checks : Sig
           (config.computeForkVersion (computeEpochAtSlot preset signed.message.slot))
           anchorState.genesisValidatorsRoot = .ok domain ∧
         computeSigningRoot signed.message domain = .ok signingRoot ∧
-        if pq : .pq ≤ blockFork then ∃ heze : .hegota ≤ fork,
+        if pq : .izar ≤ blockFork then ∃ heze : .hegota ≤ fork,
           checks.xmssVerify (getValidatorXmssPubkey anchorState heze signed.message.proposerIndex)
             (pqSigningMessage signingRoot) (signed.xmssSignature pq) = true
         else checks.verify proposer.pubkey (packBytes signingRoot)
@@ -312,7 +312,7 @@ theorem backfillBlock_ok {blockFork : Base.Fork} {config : Config} {checks : Sig
               | ok signingRoot =>
                 simp only [signedRoot] at computed
                 -- The check accepted the signature of the scheme of the fork of the block.
-                by_cases pq : .pq ≤ blockFork
+                by_cases pq : .izar ≤ blockFork
                 · by_cases heze : .hegota ≤ fork
                   · simp only [pq, heze, ↓reduceDIte] at computed
                     split at computed
@@ -336,13 +336,13 @@ theorem backfillBlock_ok {blockFork : Base.Fork} {config : Config} {checks : Sig
       · simp [throw, throwThe, MonadExceptOf.throw] at computed
     · simp [throw, throwThe, MonadExceptOf.throw] at computed
 
-/-- Before PQ, a backfilled block other than genesis carries a BLS signature of its proposer.
+/-- Before Izar, a backfilled block other than genesis carries a BLS signature of its proposer.
 
-This is `backfillBlock_ok` with the fork of the block before PQ. -/
+This is `backfillBlock_ok` with the fork of the block before Izar. -/
 theorem backfillBlock_ok_of_lt_pq {blockFork : Base.Fork} {config : Config}
     {checks : SignatureChecks} {anchorState : BeaconState preset fork} {expected : Root}
     {childSlot : Slot} {signed : SignedBeaconBlock preset blockFork} {block : ResponseBlock}
-    (before : blockFork < .pq)
+    (before : blockFork < .izar)
     (computed : backfillBlock config checks anchorState expected childSlot signed = .ok block) :
     ResponseBlock.ofSigned signed = .ok block ∧ block.root = expected ∧ block.slot < childSlot ∧
       (block.slot ≠ GENESIS_SLOT → ∃ proposer domain signingRoot,
@@ -469,9 +469,9 @@ variable {blockFork : Base.Fork} {config : Config} {checks : SignatureChecks}
   {gloas : .glamsterdam ≤ blockFork} {block : BeaconBlock preset blockFork}
   {signed : SignedExecutionPayloadEnvelope preset blockFork}
 
-/-- A block before `PQ_FORK_EPOCH` is not checked by a PQ node, whose state holds no BLS keys. -/
-theorem verifyBackfilledExecutionPayloadEnvelopeSignature_of_before_pq (pq : .pq ≤ fork)
-    (before : computeEpochAtSlot preset block.slot < config.PQ_FORK_EPOCH) :
+/-- A block before `IZAR_FORK_EPOCH` is not checked by an Izar node, whose state holds no BLS keys. -/
+theorem verifyBackfilledExecutionPayloadEnvelopeSignature_of_before_pq (pq : .izar ≤ fork)
+    (before : computeEpochAtSlot preset block.slot < config.IZAR_FORK_EPOCH) :
     verifyBackfilledExecutionPayloadEnvelopeSignature config checks state later gloas block
       signed = .ok () := by
   simp [verifyBackfilledExecutionPayloadEnvelopeSignature, pq, before, pure, Except.pure]
@@ -486,11 +486,11 @@ theorem verifyBackfilledExecutionPayloadEnvelopeSignature_of_unknown
     verifyBackfilledExecutionPayloadEnvelopeSignature config checks state later gloas block
       signed = .ok () := by
   unfold verifyBackfilledExecutionPayloadEnvelopeSignature
-  by_cases pq : .pq ≤ fork <;>
+  by_cases pq : .izar ≤ fork <;>
     simp [pq, other, unknown, bind, Except.bind, pure, Except.pure]
 
-/-- Before PQ, a self-build whose proposer the state lacks is an error of the accessor. -/
-theorem verifyBackfilledExecutionPayloadEnvelopeSignature_of_signer_error (pq : ¬ .pq ≤ fork)
+/-- Before Izar, a self-build whose proposer the state lacks is an error of the accessor. -/
+theorem verifyBackfilledExecutionPayloadEnvelopeSignature_of_signer_error (pq : ¬ .izar ≤ fork)
     (self : signed.message.builderIndex = BUILDER_INDEX_SELF_BUILD) {e : AccessorError}
     (missing : getValidator state block.proposerIndex = .error e) :
     verifyBackfilledExecutionPayloadEnvelopeSignature config checks state later gloas block
@@ -498,8 +498,8 @@ theorem verifyBackfilledExecutionPayloadEnvelopeSignature_of_signer_error (pq : 
   simp [verifyBackfilledExecutionPayloadEnvelopeSignature, pq, self, missing, Except.mapError,
     Except.map, bind, Except.bind]
 
-/-- Before PQ, a backfilled envelope passes when its signer is unknown or its signature verifies. -/
-theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_not_pq (pq : ¬ .pq ≤ fork) :
+/-- Before Izar, a backfilled envelope passes when its signer is unknown or its signature verifies. -/
+theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_not_pq (pq : ¬ .izar ≤ fork) :
     verifyBackfilledExecutionPayloadEnvelopeSignature config checks state later gloas block
         signed = .ok () ↔
       -- The signer is unknown: a builder that did not already hold its index.
@@ -565,21 +565,21 @@ theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_not_pq (pq :
               Except.pure]
     · exact absurd ⟨self, by simpa using original⟩ unknown
 
-/-- From PQ, a backfilled envelope passes in one of three cases.
+/-- From Izar, a backfilled envelope passes in one of three cases.
 
-The block is before `PQ_FORK_EPOCH`, the signer is unknown, or the leanXMSS signature verifies. -/
-theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_pq (pq : .pq ≤ fork)
+The block is before `IZAR_FORK_EPOCH`, the signer is unknown, or the leanXMSS signature verifies. -/
+theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_pq (pq : .izar ≤ fork)
     (heze : .hegota ≤ fork) :
     verifyBackfilledExecutionPayloadEnvelopeSignature config checks state later gloas block
         signed = .ok () ↔
-      -- The state holds no BLS key for a block before `PQ_FORK_EPOCH`, so it is not checked.
-      computeEpochAtSlot preset block.slot < config.PQ_FORK_EPOCH ∨
+      -- The state holds no BLS key for a block before `IZAR_FORK_EPOCH`, so it is not checked.
+      computeEpochAtSlot preset block.slot < config.IZAR_FORK_EPOCH ∨
       -- The signer is unknown: a builder that did not already hold its index.
       (signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
         isOriginalBuilder state (Nat.le_trans gloas later) signed.message.builderIndex
           block.slot = false) ∨
       -- Or the XMSS key of the state verifies the signature under the builder domain.
-      ∃ xmss : .pq ≤ blockFork, ∃ key,
+      ∃ xmss : .izar ≤ blockFork, ∃ key,
         ((signed.message.builderIndex = BUILDER_INDEX_SELF_BUILD ∧
           key = getValidatorXmssPubkey state heze block.proposerIndex) ∨
         (signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
@@ -593,7 +593,7 @@ theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_pq (pq : .pq
           computeSigningRoot signed.message domain = .ok signingRoot ∧
           checks.xmssVerify key (pqSigningMessage signingRoot) (signed.xmssSignature xmss) =
             true := by
-  by_cases before : computeEpochAtSlot preset block.slot < config.PQ_FORK_EPOCH
+  by_cases before : computeEpochAtSlot preset block.slot < config.IZAR_FORK_EPOCH
   · rw [verifyBackfilledExecutionPayloadEnvelopeSignature_of_before_pq pq before]
     exact iff_of_true rfl (Or.inl before)
   by_cases unknown : signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
@@ -613,7 +613,7 @@ theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_pq (pq : .pq
       cases rooted : computeSigningRoot signed.message domain with
       | error e => simp [Except.mapError, rooted]
       | ok root =>
-        by_cases xmss : .pq ≤ blockFork
+        by_cases xmss : .izar ≤ blockFork
         · by_cases valid : checks.xmssVerify (getValidatorXmssPubkey state heze block.proposerIndex)
               (pqSigningMessage root) (signed.xmssSignature xmss) = true <;>
             simp [Except.mapError, rooted, xmss, valid, throw, throwThe, MonadExceptOf.throw]
@@ -634,7 +634,7 @@ theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_pq (pq : .pq
         cases rooted : computeSigningRoot signed.message domain with
         | error e => simp [rooted, self]
         | ok root =>
-          by_cases xmss : .pq ≤ blockFork
+          by_cases xmss : .izar ≤ blockFork
           · by_cases valid : checks.xmssVerify key (pqSigningMessage root)
                 (signed.xmssSignature xmss) = true <;>
               simp [rooted, xmss, valid, self, throw, throwThe, MonadExceptOf.throw]

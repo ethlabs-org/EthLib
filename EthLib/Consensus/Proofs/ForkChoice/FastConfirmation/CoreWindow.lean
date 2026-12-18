@@ -117,7 +117,8 @@ theorem Run.sourceValidator_kept {config : Config} {checks : SignatureChecks}
     ∃ later, state.validators.data[v.toNat]? = some later ∧
       later.activationEpoch = validator.activationEpoch ∧
       (validator.exitEpoch ≠ FAR_FUTURE_EPOCH → later.exitEpoch = validator.exitEpoch) := by
-  obtain ⟨later, found, step⟩ := (run.registryLifecycle_of_pq pq).validators _ _ read
+  obtain ⟨later, found, step⟩ := (run.registryLifecycle_of_pq
+    (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).validators _ _ read
   exact ⟨later, found, step.activationEpoch assigned, step.exitEpoch⟩
 
 /-- From PQ, source validators activated by the source's epoch stay activated along a run.
@@ -399,7 +400,8 @@ theorem Run.exit_of_exitedBy {config : Config} {checks : SignatureChecks}
     omega
   obtain ⟨kept, found, sameActivation, -⟩ := Run.sourceValidator_kept pq run read assigned
   -- The later state shows the validator inactive at the epoch, so the source does too.
-  have keptActivity := activeKept_of_chainSteps_of_pq run.chainSteps pq epoch fixed v.toNat
+  have keptActivity := activeKept_of_chainSteps_of_pq run.chainSteps
+    (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) epoch fixed v.toNat
   unfold exitedBy at exited
   rw [found] at exited
   have exitLe := of_decide_eq_true exited

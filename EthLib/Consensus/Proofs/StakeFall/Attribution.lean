@@ -61,7 +61,8 @@ theorem exit_after {s y : ForkedBeaconState preset} (run : Run config checks s y
     (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch)
     {w : Validator} (found : s.state.validators.data[i]? = some w) :
     getCurrentEpoch y.state < w.exitEpoch := by
-  obtain ⟨later, laterFound, life⟩ := (run.registryLifecycle_of_pq pq).validators i w found
+  obtain ⟨later, laterFound, life⟩ :=
+    (run.registryLifecycle_of_pq (Nat.le_trans (by decide) pq)).validators i w found
   have after := stays later laterFound
   by_cases far : w.exitEpoch = FAR_FUTURE_EPOCH
   · rw [far]
@@ -85,7 +86,7 @@ theorem unwithdrawn_after {s y : ForkedBeaconState preset} (run : Run config che
     {w : Validator} (found : s.state.validators.data[i]? = some w) :
     getCurrentEpoch y.state < w.withdrawableEpoch ∧
       (w.slashed = true → getCurrentEpoch y.state < w.exitEpoch) := by
-  have kept := run.registryKept_of_sides (.inr pq)
+  have kept := run.registryKept_of_sides (.inr (Nat.le_trans (by decide) pq))
   obtain ⟨later, laterFound, life⟩ := kept.life.validators i w found
   obtain ⟨wdY, exitY⟩ := unwithdrawn later laterFound
   have order := ordered w (Array.mem_of_getElem? found)
@@ -504,7 +505,8 @@ theorem leaver_exit {R y : ForkedBeaconState preset} (run : Run config checks R 
     | none => simp [found] at activeR
     | some v => exact ⟨v, rfl, by simpa [found] using activeR⟩
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActive
-  obtain ⟨w, foundY, life⟩ := (run.registryLifecycle_of_pq pq).validators i v foundR
+  obtain ⟨w, foundY, life⟩ :=
+    (run.registryLifecycle_of_pq (Nat.le_trans (by decide) pq)).validators i v foundR
   have epochs := currentEpoch_le_of_chainSteps run.chainSteps
   have activationSet : v.activationEpoch ≠ FAR_FUTURE_EPOCH := by
     intro far
@@ -553,7 +555,8 @@ theorem bookedPrice_spec_of_leaver {x m R y : ForkedBeaconState preset}
     cases found : R.state.validators.data[i]? with
     | none => simp [found] at activeR
     | some u => exact ⟨u, rfl, by simpa [found] using activeR⟩
-  exact bookedPrice_spec _ i ((tail.snoc (.slot entry)).chargesExact_of_active seg pq active)
+  exact bookedPrice_spec _ i
+    ((tail.snoc (.slot entry)).chargesExact_of_active seg (Nat.le_trans (by decide) pq) active)
 
 /-- From PQ, every fall in the raw sum of active effective stake over one epoch is attributed.
 

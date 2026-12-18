@@ -12,7 +12,7 @@ public import EthLib.Serialization.Proofs.Ssz.Codec.JsonLaws
 
 Each identifier reads back from its text, and a text that is no identifier gives code 400.
 
-A validator index or a 48-byte key reads back at every fork, and a 40-byte key only from PQ.
+A validator index or a 48-byte key reads back at every fork, and a 40-byte key only from Izar.
 
 The head that the API names is the head of the fork choice.
 
@@ -131,9 +131,9 @@ theorem parseBlockId_print (id : BlockId) : parseBlockId (printBlockId id) = .ok
 
 /-- A validator identifier reads back from its text, at a fork whose width its key has.
 
-A 48-byte key reads back at every fork; a 40-byte key from PQ. -/
+A 48-byte key reads back at every fork; a 40-byte key from Izar. -/
 theorem parseValidatorId_print {fork : Base.Fork} (id : ValidatorId)
-    (width : ∀ key, id = .pubkey (.xmss key) → .pq ≤ fork) :
+    (width : ∀ key, id = .pubkey (.xmss key) → .izar ≤ fork) :
     parseValidatorId fork (printValidatorId id) = .ok id := by
   cases id with
   | index index => simp only [printValidatorId, parseValidatorId, parseUInt64_print]
@@ -143,19 +143,19 @@ theorem parseValidatorId_print {fork : Base.Fork} (id : ValidatorId)
       simp only [printValidatorId, ValidatorKey.bytes, parseValidatorId, parseUInt64_toHex,
         parseHexBytes_toHex]
     | xmss key =>
-      -- Forty bytes are not a BLS key, so from PQ the text reads back as the XMSS key.
+      -- Forty bytes are not a BLS key, so from Izar the text reads back as the XMSS key.
       have notBls : parseHexBytes 48 (toHex ⟨key.toArray⟩) = none := by
         simp only [parseHexBytes, ofHex_toHex]
         exact Base.exactBytes?_of_size_ne (by simp)
       simp only [printValidatorId, ValidatorKey.bytes, parseValidatorId, parseUInt64_toHex,
         notBls, width key rfl, ↓reduceIte, parseHexBytes_toHex]
 
-/-- Before PQ, the text of a 40-byte key is no validator identifier: code 400. -/
-theorem parseValidatorId_xmss_of_lt_pq {fork : Base.Fork} (before : fork < .pq)
+/-- Before Izar, the text of a 40-byte key is no validator identifier: code 400. -/
+theorem parseValidatorId_xmss_of_lt_pq {fork : Base.Fork} (before : fork < .izar)
     (key : XMSSPubkey) :
     parseValidatorId fork (printValidatorId (.pubkey (.xmss key))) =
       .error (invalidId "validator" (printValidatorId (.pubkey (.xmss key)))) := by
-  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬ .izar ≤ fork := Nat.not_le_of_lt before
   have notBls : parseHexBytes 48 (toHex ⟨key.toArray⟩) = none := by
     simp only [parseHexBytes, ofHex_toHex]
     exact Base.exactBytes?_of_size_ne (by simp)

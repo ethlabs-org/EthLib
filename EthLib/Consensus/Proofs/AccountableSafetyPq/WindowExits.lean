@@ -813,7 +813,8 @@ theorem coreLedger_joined_key (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) {fork 
   rcases coreLedger_joined lookahead ledger held with old | admitted
   · refine .inl ⟨old, fun old' found => ?_⟩
     -- The run keeps each position's key, since it stays at PQ.
-    have kept := (validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps (.inr pq)).1
+    have kept := (validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps (.inr
+      (Nat.le_trans (by decide) pq))).1
     obtain ⟨current, currentRead, key⟩ := validators_getElem?_of_validatorKeys_prefix kept found
     obtain rfl := Option.some.inj (currentRead.symm.trans read)
     exact key.symm
@@ -978,7 +979,8 @@ theorem activated_of_heldCore (window : RingWindow preset)
         Nat.mod_eq_of_lt (by omega)]
       have : (1 : UInt64).toNat = 1 := rfl
       omega
-    have kept := activeKept_of_chainSteps_of_pq run.chainSteps pq _ fixed v.toNat
+    have kept := activeKept_of_chainSteps_of_pq run.chainSteps (Nat.le_trans (by decide) pq) _
+      fixed v.toNat
     obtain ⟨w', found', isActive⟩ := isActiveAt_eq_true_iff.mp (kept.trans activeSource)
     rw [read] at found'
     cases found'
@@ -1137,7 +1139,8 @@ theorem departed_booked_or_popped (window : RingWindow preset)
       rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, nextNat]
       have : (1 : UInt64).toNat = 1 := rfl
       omega
-    have kept := activeKept_of_chainSteps_of_pq rest.chainSteps pq _ fixed v.toNat
+    have kept := activeKept_of_chainSteps_of_pq rest.chainSteps (Nat.le_trans (by decide) pq) _
+      fixed v.toNat
     have inactiveY : isActiveValidator w (getCurrentEpoch z + 1) = false := by
       cases h : isActiveValidator w (getCurrentEpoch z + 1)
       · rfl
@@ -1188,7 +1191,8 @@ theorem refKeys_mem_of_sameEpoch {fork : Fork} (pq : .pq ≤ fork)
     rw [same, heldCore_congr setEq]
     exact held
   obtain ⟨current, read, key⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).1 found
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le (Nat.le_trans
+      (by decide) pq))).1 found
   unfold refKeys
   refine Finset.mem_filter.mpr ⟨?_, unslashed⟩
   unfold justificationKeys
@@ -1237,7 +1241,8 @@ theorem departedKey_booked_or_popped (window : RingWindow preset) (caps : CapOrd
   refine ⟨v, start, old, found, key, ?_⟩
   -- The member keeps its key to `y`.
   obtain ⟨w, read, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).1 found
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le (Nat.le_trans
+      (by decide) pq))).1 found
   -- Split the tail at its last epoch before `y`'s.
   obtain ⟨z', pre', rest', epochZ, split⟩ :=
     Run.exists_epoch_split tail ((getCurrentEpoch y).toNat - 1)
@@ -1260,7 +1265,8 @@ theorem departedKey_booked_or_popped (window : RingWindow preset) (caps : CapOrd
   · exact .inl ⟨w, read, unset, assigned, landed, charge, split ▸ charged, index⟩
   · -- From PQ an assigned exit epoch is kept, so `x` stores the same landing.
     obtain ⟨set, landed⟩ := set
-    obtain ⟨later, atY, life⟩ := (tail.registryLifecycle_of_pq pq).validators _ old found
+    obtain ⟨later, atY, life⟩ := (tail.registryLifecycle_of_pq (Nat.le_trans (by decide)
+      pq)).validators _ old found
     rw [read] at atY
     cases atY
     exact .inr (.inl ⟨set, life.exitEpoch set ▸ landed⟩)
@@ -1303,7 +1309,8 @@ theorem Run.booked_held_or_popped (window : RingWindow preset) (caps : CapOrder 
   -- The position keeps its key from `x` to `ms`.
   have key : w.pubkey = old.pubkey := by
     obtain ⟨current, at', same⟩ := validators_getElem?_of_validatorKeys_prefix
-      (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_pq_le pq)).1 found
+      (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_izar_le (Nat.le_trans
+        (by decide) pq))).1 found
     rw [read] at at'
     cases at'
     exact same
@@ -1507,6 +1514,9 @@ private theorem Run.windowExitsPartials_le_open_carry {g : ForkedBeaconState pre
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
   have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
+  have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
+    UInt64.le_iff_toNat_le.mp
+      (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
   obtain ⟨exitsBefore, exitsAfter, consolidations, matched, exitCases, consolidationTrace,
       exitCallRates, consolidationCallRates⟩ :=
     DirectSafety.Run.departureCallTraces_seatsLowered tail electra consolidationCap exitCap
@@ -1516,7 +1526,7 @@ private theorem Run.windowExitsPartials_le_open_carry {g : ForkedBeaconState pre
       exitRates consolidationRates
   -- The tail stays at PQ, so one exit trace runs from `x`.
   obtain ⟨-, empty, exitTrace⟩ := exitCases.resolve_right fun ⟨early, _⟩ =>
-    absurd (Nat.lt_of_lt_of_le early pq) (Nat.lt_irrefl _)
+    absurd (Nat.lt_of_lt_of_le early (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _)
   subst empty
   rw [List.append_nil] at exitCallRates matched
   -- Each key has a call of its own, which its charge matches.
@@ -2038,6 +2048,9 @@ theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
       -- A charge at the PQ fork epoch lands no later than `x`, before the window.
       have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
         UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
+      have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
+        UInt64.le_iff_toNat_le.mp
+          (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
       have epochEq : charge.epoch = w.exitEpoch.toNat :=
         epoch.resolve_right fun ⟨_, atFork⟩ => by
           rw [atFork] at landed
@@ -2286,7 +2299,7 @@ theorem minWeight_le_updateRead (window : RingWindow preset)
   have held : v ∈ heldCore pq n (getCurrentEpoch n) := coreEq ▸ inRead
   -- Slashing persists, so the key is unslashed at `n` too.
   have unslashedN : ¬ SlashedAt n w.pubkey := fun slashed =>
-    unslashed (slashedAt_forward post (.of_pq_le pq) slashed)
+    unslashed (slashedAt_forward post (.of_izar_le (Nat.le_trans (by decide) pq)) slashed)
   have recent : w.pubkey ∈ recentRefKeys n := by
     unfold recentRefKeys
     exact Finset.mem_filter.mpr
@@ -2403,7 +2416,7 @@ theorem slashedIn_eq_false_of_update (window : RingWindow preset) {fork : Fork} 
   · simp [slashedIn, found, flag]
   · exfalso
     have atN : n.validators.data[v.toNat]? = some w := by rw [validatorsEq]; exact found
-    exact unslashed (slashedAt_forward post (.of_pq_le pq)
+    exact unslashed (slashedAt_forward post (.of_izar_le (Nat.le_trans (by decide) pq))
       ⟨w, Array.mem_toList_iff.mpr (Array.mem_of_getElem? atN), rfl, flag⟩)
 
 /-- **Departed keys popped by a ledger of the tail cost at most its unslashed popped stake.**
@@ -2537,7 +2550,7 @@ theorem minWeight_le_updateWritten (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNa
     exact inWritten
   -- Slashing persists, so the key is unslashed at `n` too.
   have unslashedN : ¬ SlashedAt n w.pubkey := fun slashed =>
-    unslashed (slashedAt_forward post (.of_pq_le pq) slashed)
+    unslashed (slashedAt_forward post (.of_izar_le (Nat.le_trans (by decide) pq)) slashed)
   have priced := minWeight_le_of_held pre post
     (Finset.mem_union_right _ (mem_nextRefKeys_of_held pq held foundN unslashedN))
   rw [split] at priced
@@ -2665,7 +2678,8 @@ private theorem popped_key (window : RingWindow preset) {fork : Fork} {pq : .pq 
   obtain ⟨mid, onRun, -, -⟩ := ledger.onRun i h
   obtain ⟨n, validatorsEq, -, -, toN, -, -⟩ := Run.UpdateAt.post window pq onRun
   obtain ⟨atN, readN, keyN⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps toN.chainSteps (.of_pq_le pq)).1 found
+    (validatorKeys_prefix_and_distinct_of_chainSteps toN.chainSteps (.of_izar_le (Nat.le_trans (by
+      decide) pq))).1 found
   rw [validatorsEq, atU] at readN
   cases readN
   exact ⟨validator, atU, keyN⟩
@@ -2731,7 +2745,8 @@ theorem departedNext_sum_le (window : RingWindow preset) (caps : CapOrder preset
   obtain ⟨v, start, old, found, key⟩ :=
     mem_keysAt_justificationVoters pq (Finset.mem_filter.mp (sub inD)).1
   obtain ⟨w, read, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).1 found
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le (Nat.le_trans
+      (by decide) pq))).1 found
   -- A member popped by a ledger of a prefix of the tail is in the popped part.
   have poppedPart : ∀ {m : BeaconState preset fork} {pre' : Run config checks ⟨fork, x⟩ ⟨fork, m⟩}
       {rest' : Run config checks ⟨fork, m⟩ ⟨fork, y⟩} (_ : pre'.append rest' = tail) {c : ℕ}
@@ -2763,16 +2778,19 @@ theorem departedNext_sum_le (window : RingWindow preset) (caps : CapOrder preset
       rcases held_or_popped_at_booking window caps twoSlots genesis pq shared pre' start read'
           unexited' with ⟨-, inNext⟩ | ⟨short, ledger', i, h, popped⟩
       · obtain ⟨atMs, readMs, keyMs⟩ := validators_getElem?_of_validatorKeys_prefix
-          (validatorKeys_prefix_and_distinct_of_chainSteps pre'.chainSteps (.of_pq_le pq)).1 found
+          (validatorKeys_prefix_and_distinct_of_chainSteps pre'.chainSteps (.of_izar_le
+            (Nat.le_trans (by decide) pq))).1 found
         rw [read'] at readMs
         cases readMs
         refine absurd (Finset.mem_union_right _ ?_) missing
         rw [← key, ← keyMs]
         exact inNext fun slashed => unslashed
-          (slashedAt_forward rest' (.of_pq_le pq) (keyMs.trans key ▸ slashed))
+          (slashedAt_forward rest' (.of_izar_le (Nat.le_trans (by decide) pq)) (keyMs.trans key ▸
+            slashed))
       · exact Finset.mem_union_right _ (poppedPart split' ledger' i h popped)
   · -- From PQ an assigned exit epoch is kept, so `x` stores the same landing.
-    obtain ⟨later, atY, life⟩ := (tail.registryLifecycle_of_pq pq).validators _ old found
+    obtain ⟨later, atY, life⟩ := (tail.registryLifecycle_of_pq (Nat.le_trans (by decide)
+      pq)).validators _ old found
     rw [read] at atY
     cases atY
     refine Finset.mem_union_left _ (Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨inD, ?_⟩))
@@ -2831,7 +2849,8 @@ theorem booked_lands_late (window : RingWindow preset)
   have fixed : e ≤ activityFixedEpoch x := by
     rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
     omega
-  have kept := activeKept_of_chainSteps_of_pq tail.chainSteps pq e fixed v.toNat
+  have kept := activeKept_of_chainSteps_of_pq tail.chainSteps (Nat.le_trans (by decide) pq) e
+    fixed v.toNat
   have atX : isActiveAt x e v.toNat = true := by
     refine isActiveAt_of_unexited found unset ?_ ?_
     · rw [UInt64.le_iff_toNat_le]
@@ -3028,7 +3047,8 @@ theorem bookedHeld_sum_le (window : RingWindow preset) (caps : CapOrder preset)
       (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))).trans
         (fork_eq_pq pq).symm
     obtain ⟨atMs, readMs, keyMs⟩ := validators_getElem?_of_validatorKeys_prefix
-      (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_pq_le pq)).1
+      (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_izar_le (Nat.le_trans
+        (by decide) pq))).1
       (found k inB)
     rw [read'] at readMs
     cases readMs
@@ -3113,6 +3133,9 @@ theorem bookedHeld_charged (window : RingWindow preset)
   -- Each booking is a charge of the tail in the window.
   have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
+  have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
+    UInt64.le_iff_toNat_le.mp
+      (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
   have charges : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
       (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
       charge.epoch ≤ (getCurrentEpoch y).toNat := by
@@ -3149,7 +3172,8 @@ theorem bookedHeld_charged (window : RingWindow preset)
       (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))).trans
         (fork_eq_pq pq).symm
     obtain ⟨atMs, readMs, keyMs⟩ := validators_getElem?_of_validatorKeys_prefix
-      (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_pq_le pq)).1
+      (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_izar_le (Nat.le_trans
+        (by decide) pq))).1
       (found k inB)
     rw [read'] at readMs
     cases readMs
@@ -3165,7 +3189,8 @@ theorem bookedHeld_charged (window : RingWindow preset)
     intro v inPost
     obtain ⟨k, inB, rfl⟩ := Finset.mem_image.mp inPost
     obtain ⟨atY, readY, keyY⟩ := validators_getElem?_of_validatorKeys_prefix
-      (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).1
+      (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le (Nat.le_trans
+        (by decide) pq))).1
       (found k inB)
     exact ⟨atY, readY, by rw [keyY, key k inB]; exact inB⟩
   refine ⟨post, charges, keysY, fun price priced => ?_⟩
@@ -3400,12 +3425,13 @@ theorem boundary_subset_of_sameEpoch {fork : Fork} (pq : .pq ≤ fork)
   rw [heldCore_congr (kept.attesting pq _ apart), previousEq] at held
   obtain ⟨old, found⟩ := heldCores_registered inRange (heldCore_previous_subset pq x held)
   obtain ⟨current, readY, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).1 found
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le (Nat.le_trans
+      (by decide) pq))).1 found
   rw [read] at readY
   cases readY
   have oldKey : old.pubkey = k := sameKey.symm.trans key
   have unslashedX : ¬ SlashedAt x k := fun slashed =>
-    unslashed (slashedAt_forward tail (.of_pq_le pq) slashed)
+    unslashed (slashedAt_forward tail (.of_izar_le (Nat.le_trans (by decide) pq)) slashed)
   unfold recentRefKeys
   exact Finset.mem_filter.mpr
     ⟨Finset.mem_union_right _ (oldKey ▸ mem_keysAt_of_heldCore pq held found), unslashedX⟩
@@ -3510,7 +3536,8 @@ theorem joined_sum_le (window : RingWindow preset)
       have oldKey : old.pubkey = k := (sameKey old found).trans key
       -- Slashing persists, so the key is unslashed at `x` too.
       have unslashedX : ¬ SlashedAt x old.pubkey := fun slashed =>
-        unslashed (slashedAt_forward tail (.of_pq_le pq) (oldKey ▸ slashed))
+        unslashed (slashedAt_forward tail (.of_izar_le (Nat.le_trans (by decide) pq)) (oldKey ▸
+          slashed))
       exact Finset.mem_sdiff.mpr
         ⟨oldKey ▸ heldCores_key_mem window pq sets heldX found unslashedX, notRef⟩
     · refine Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨inJ, u, inLong, v, entered, ?_⟩)
@@ -3520,7 +3547,8 @@ theorem joined_sum_le (window : RingWindow preset)
       obtain ⟨n, validatorsEq, -, -, -, post, -⟩ := Run.UpdateAt.written pq onRun
       have atN : n.validators.data[v.toNat]? = some validator := by rw [validatorsEq]; exact atU
       obtain ⟨atY, readY, keyY⟩ := validators_getElem?_of_validatorKeys_prefix
-        (validatorKeys_prefix_and_distinct_of_chainSteps post.chainSteps (.of_pq_le pq)).1 atN
+        (validatorKeys_prefix_and_distinct_of_chainSteps post.chainSteps (.of_izar_le
+          (Nat.le_trans (by decide) pq))).1 atN
       rw [read] at readY
       cases readY
       exact ⟨validator, atU, keyY.symm.trans key⟩
@@ -3644,21 +3672,21 @@ theorem leaving_sum_le (window : RingWindow preset) (caps : CapOrder preset)
   simp only [f] at splitNext restLe heldPart inner queued popped admittedPart ⊢
   omega
 
-/-- **A run that starts at PQ derives no legacy key.**
+/-- **A run that starts at Izar derives no legacy key.**
 
-A slot derives keys only when it crosses into PQ, and a run from PQ never crosses. -/
+A slot derives keys only when it crosses into Izar, and a run from Izar never crosses. -/
 theorem Run.legacyKeys_eq_nil_of_pq {first last : ForkedBeaconState preset}
-    (run : Run config checks first last) (pq : .pq ≤ first.fork) : run.legacyKeys = [] := by
+    (run : Run config checks first last) (pq : .izar ≤ first.fork) : run.legacyKeys = [] := by
   induction run with
   | nil => rfl
   | snoc pre step ih =>
     have middle := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-    have notEarly : ¬ (_ < Fork.pq) := Nat.not_lt_of_le middle
+    have notEarly : ¬ (_ < Fork.izar) := Nat.not_lt_of_le middle
     cases step <;> simp [Run.legacyKeys, Step.legacyKeys, ih, notEarly]
 
-/-- **No legacy key collision in a prefix that reaches PQ means none in its extension.** -/
+/-- **No legacy key collision in a prefix that reaches Izar means none in its extension.** -/
 theorem noLegacyKeyCollision_append_of_pq {g x y : ForkedBeaconState preset}
-    (shared : Run config checks g x) (tail : Run config checks x y) (pq : .pq ≤ x.fork)
+    (shared : Run config checks g x) (tail : Run config checks x y) (pq : .izar ≤ x.fork)
     (clear : ¬ LegacyKeyCollision shared.legacyKeys) :
     NoLegacyKeyCollision (shared.append tail) := by
   unfold NoLegacyKeyCollision
@@ -3795,6 +3823,9 @@ theorem admitted_booked_or_popped (window : RingWindow preset)
     assigned
   have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch n).toNat :=
     UInt64.le_iff_toNat_le.mp (toN.pqForkEpoch_le genesis pq)
+  have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch n).toNat :=
+    UInt64.le_iff_toNat_le.mp
+      (toN.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
   have epochEq : charge.epoch = w.exitEpoch.toNat := epoch.resolve_right fun ⟨_, atFork⟩ => by
     rw [atFork] at late
     omega
@@ -3805,9 +3836,10 @@ theorem admitted_booked_or_popped (window : RingWindow preset)
   -- Held: at each later state with no exit, the member is in its next core, or popped.
   intro ms pre'' rest'' w' split read' unexited lateMs
   have unslashedMs : ¬ SlashedAt ms w.pubkey := fun slashed =>
-    unslashed (slashedAt_forward rest'' (.of_pq_le pq) slashed)
+    unslashed (slashedAt_forward rest'' (.of_izar_le (Nat.le_trans (by decide) pq)) slashed)
   obtain ⟨atY, readY, keyY⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps rest''.chainSteps (.of_pq_le pq)).1 read'
+    (validatorKeys_prefix_and_distinct_of_chainSteps rest''.chainSteps (.of_izar_le (Nat.le_trans
+      (by decide) pq))).1 read'
   rw [read] at readY
   cases readY
   rcases Run.split_order preN postN pre'' rest'' (splitN.trans split.symm) with
@@ -4190,7 +4222,8 @@ theorem Run.UpdateAt.setExit_later (window : RingWindow preset) {fork : Fork} (p
     ⟨R, -, -⟩ | ⟨R, joined, -⟩
   · -- The step comes before `n`: the exit it sets stays set there.
     have aPq : .pq ≤ a.fork := Nat.le_trans pq (fork_le_of_chainSteps (pre.snoc step).chainSteps)
-    obtain ⟨later, atN', life⟩ := (R.registryLifecycle_of_pq aPq).validators _ wa atA
+    obtain ⟨later, atN', life⟩ := (R.registryLifecycle_of_pq (Nat.le_trans (by decide)
+      aPq)).validators _ wa atA
     rw [atN] at atN'
     cases atN'
     exact absurd ((life.exitEpoch setA).symm.trans unsetU) setA
@@ -4253,7 +4286,8 @@ theorem admitted_held_at_step (window : RingWindow preset)
   let restRun := (Run.nil.snoc step).append rest
   have splitM : pre.append restRun = tail := by rw [← split, Run.snoc_append_eq]
   obtain ⟨current, readY, key⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps restRun.chainSteps (.of_pq_le pq)).1 atM
+    (validatorKeys_prefix_and_distinct_of_chainSteps restRun.chainSteps (.of_izar_le (Nat.le_trans
+      (by decide) pq))).1 atM
   rw [read] at readY
   cases readY
   refine ⟨key.symm, ?_, heldAfter ms pre restRun w splitM atM unexited later⟩
@@ -4406,12 +4440,14 @@ theorem boundaryAdmitted_cases (window : RingWindow preset) (caps : CapOrder pre
   have notHeld : v ∉ heldCores pq x := fun held => by
     obtain ⟨old, found⟩ := heldCores_registered sets.inRange held
     obtain ⟨current, readY, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
-      (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).1 found
+      (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le (Nat.le_trans
+        (by decide) pq))).1 found
     rw [read] at readY
     cases readY
     have oldKey : old.pubkey = k := sameKey.symm.trans key
     have unslashedX : ¬ SlashedAt x old.pubkey := fun slashed =>
-      unslashed (slashedAt_forward tail (.of_pq_le pq) (oldKey ▸ slashed))
+      unslashed (slashedAt_forward tail (.of_izar_le (Nat.le_trans (by decide) pq)) (oldKey ▸
+        slashed))
     exact fresh (oldKey ▸ heldCores_key_mem window pq sets held found unslashedX)
   -- `y` is in a later epoch: `x`'s own epoch keeps its previous core, which `x` holds.
   have later : (getCurrentEpoch x).toNat < (getCurrentEpoch y).toNat := by
@@ -4447,7 +4483,8 @@ theorem boundaryAdmitted_cases (window : RingWindow preset) (caps : CapOrder pre
     obtain ⟨n, validatorsEq, -, -, -, post, -⟩ := Run.UpdateAt.written pq onRun
     have atN : n.validators.data[v.toNat]? = some validator := by rw [validatorsEq]; exact atU
     obtain ⟨atY, readY, keyY⟩ := validators_getElem?_of_validatorKeys_prefix
-      (validatorKeys_prefix_and_distinct_of_chainSteps post.chainSteps (.of_pq_le pq)).1 atN
+      (validatorKeys_prefix_and_distinct_of_chainSteps post.chainSteps (.of_izar_le (Nat.le_trans
+        (by decide) pq))).1 atN
     rw [read] at readY
     cases readY
     exact ⟨validator, atU, keyY.symm.trans key⟩
@@ -5333,7 +5370,8 @@ theorem coreMembershipLawPqNet :
   obtain rfl : uf = fork :=
     (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps))).trans
       (fork_eq_pq pq).symm
-  have clear := noLegacyKeyCollision_append_of_pq shared tail pq clearShared
+  have clear := noLegacyKeyCollision_append_of_pq shared tail (Nat.le_trans (by decide) pq)
+    clearShared
   obtain ⟨long, ledgerTail, -⟩ :=
     Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared tail
   change (getCurrentEpoch u).toNat ≤ high + 1 at within
@@ -5456,7 +5494,8 @@ theorem coreMembershipLawPqAt :
   obtain rfl : uf = fork :=
     (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps))).trans
       (fork_eq_pq pq).symm
-  have clear := noLegacyKeyCollision_append_of_pq shared tail pq clearShared
+  have clear := noLegacyKeyCollision_append_of_pq shared tail (Nat.le_trans (by decide) pq)
+    clearShared
   obtain ⟨long, ledgerTail, -⟩ :=
     Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared tail
   change (getCurrentEpoch u).toNat ≤ high + 1 at within

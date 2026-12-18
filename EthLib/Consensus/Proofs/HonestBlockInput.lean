@@ -58,9 +58,9 @@ The restrictions are these, both from Gloas:
   On a full parent, that parent payload must then have had no request.
   A full parent with requests is not covered.
 
-From PQ the RANDAO reveal is a VRF reveal, not a BLS signature, as EIP-8530 asks.
+From Izar the RANDAO reveal is a VRF reveal, not a BLS signature, as EIP-8530 asks.
 
-From PQ the body has no exits, changes of credentials, sync aggregate or payload votes.
+From Izar the body has no exits, changes of credentials, sync aggregate or payload votes.
 -/
 structure HonestBlock (config : Config) (state : BeaconState preset fork)
     (key : Signatures.SecretKey) (block : BeaconBlock preset fork) : Prop where
@@ -70,13 +70,13 @@ structure HonestBlock (config : Config) (state : BeaconState preset fork)
   proposer : getBeaconProposerIndex state = .ok block.proposerIndex
   /-- Its parent is the latest block header of the state. -/
   parent : hashTreeRoot state.latestBlockHeader = .ok block.parentRoot
-  /-- Before PQ its RANDAO reveal is the signature of the epoch of its slot by the key. -/
-  reveal : ∀ before : fork < .pq,
+  /-- Before Izar its RANDAO reveal is the signature of the epoch of its slot by the key. -/
+  reveal : ∀ before : fork < .izar,
     getEpochSignature config state block key = .ok (block.body.randaoReveal before)
-  /-- From PQ its reveal is the honest VRF reveal of its slot, from a seed.
+  /-- From Izar its reveal is the honest VRF reveal of its slot, from a seed.
 
   The proposer's registration commits to the VRF root of that seed. -/
-  vrfReveal : ∀ pq : .pq ≤ fork, ∃ seed,
+  vrfReveal : ∀ pq : .izar ≤ fork, ∃ seed,
     getValidatorVrfRoot state (Nat.le_trans (by decide) pq) block.proposerIndex =
         computeVrfRoot seed ∧
       block.body.vrfReveal pq = computeVrfProof seed block.slot
@@ -89,7 +89,7 @@ structure HonestBlock (config : Config) (state : BeaconState preset fork)
   /-- Before Heze it carries as many deposits as the state expects. -/
   deposits : ∀ before : fork < .hegota,
     expectedDepositCount state before = .ok (block.body.deposits before).data.size
-  /-- It carries no voluntary exit; from PQ its body has no place for one. -/
+  /-- It carries no voluntary exit; from Izar its body has no place for one. -/
   voluntaryExits : block.body.exits = #[]
   /-- It carries no change of withdrawal credentials; only Capella to Heze have a place. -/
   changes : block.body.credentialChanges = #[]
@@ -99,16 +99,16 @@ structure HonestBlock (config : Config) (state : BeaconState preset fork)
       (block.body.executionRequests electra).withdrawals.data = #[] ∧
       (block.body.executionRequests electra).consolidations.data = #[]
   /-- From Altair to Heze its sync aggregate sets no bit. -/
-  syncBits : ∀ altair : .altair ≤ fork ∧ fork < .pq,
+  syncBits : ∀ altair : .altair ≤ fork ∧ fork < .izar,
     ∀ bit ∈ (block.body.syncAggregate altair).syncCommitteeBits.bits.toList, bit = false
   /-- From Altair to Heze its sync aggregate carries the signature of the point at infinity. -/
-  syncSignature : ∀ altair : .altair ≤ fork ∧ fork < .pq,
+  syncSignature : ∀ altair : .altair ≤ fork ∧ fork < .izar,
     (block.body.syncAggregate altair).syncCommitteeSignature = Signatures.G2_POINT_AT_INFINITY
   /-- From Gloas the proposer builds its own payload: its bid names the reserved builder index.
 
   It has no value, and the empty signature of a self-build.
 
-  That is the BLS point at infinity before PQ, and the leanXMSS signature of zero bytes from PQ. -/
+  That is the BLS point at infinity before Izar, and the leanXMSS signature of zero bytes from Izar. -/
   selfBuilt : ∀ gloas : .glamsterdam ≤ fork,
     (block.body.signedExecutionPayloadBid gloas).message.builderIndex = BUILDER_INDEX_SELF_BUILD ∧
       (block.body.signedExecutionPayloadBid gloas).message.value = 0 ∧
@@ -202,7 +202,7 @@ structure AttestationReadsKept (state input : BeaconState preset fork) : Prop wh
 
 /-- The fields of a state that the header and the execution part of a block keep.
 
-From Heze they include the PQ registrations, whose VRF roots the reveal reads from PQ. -/
+From Heze they include the PQ registrations, whose VRF roots the reveal reads from Izar. -/
 private def keptOf (state : BeaconState preset fork) :=
   (state.slot, state.validators, state.previousJustifiedCheckpoint,
     state.currentJustifiedCheckpoint, state.blockRoots, state.previousEpochParticipation,
@@ -325,11 +325,11 @@ private theorem processParentExecutionPayload_honest (gloas : .glamsterdam ≤ f
     requests
   -- The empty payload passes the count checks, and no PQ fold changes the state.
   --
-  -- From Heze the two registration lists are empty, and from PQ the exits and preregistrations.
+  -- From Heze the two registration lists are empty, and from Izar the exits and preregistrations.
   have pqEmpty (heze : .hegota ≤ fork) :
       ((block.body.parentExecutionRequests gloas).validatorPqRegistrations heze).data = #[] ∧
       ((block.body.parentExecutionRequests gloas).builderPqRegistrations heze).data = #[] ∧
-      ∀ pq : .pq ≤ fork,
+      ∀ pq : .izar ≤ fork,
         ((block.body.parentExecutionRequests gloas).voluntaryExits pq).data = #[] ∧
         ((block.body.parentExecutionRequests gloas).validatorPreregistrations pq).data = #[] ∧
         ((block.body.parentExecutionRequests gloas).builderPreregistrations pq).data = #[] := by
@@ -351,8 +351,8 @@ private theorem processParentExecutionPayload_honest (gloas : .glamsterdam ≤ f
     full.symm⟩
   -- A full parent checks the root of its requests, which are empty, then settles its payment.
   · unfold processParentExecutionPayload applyParentExecutionPayload processParentRequests
-    by_cases pq : .pq ≤ fork
-    · -- From PQ the preregistrations and the exits run on empty lists.
+    by_cases pq : .izar ≤ fork
+    · -- From Izar the preregistrations and the exits run on empty lists.
       have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
       obtain ⟨-, -, later⟩ := pqEmpty heze
       obtain ⟨exitRequests, preregistrations, builderPreregistrations⟩ := later pq
@@ -450,10 +450,10 @@ private theorem processRandao_honest {state : BeaconState preset fork}
     Except.pure, ensure, ↓reduceIte, nonzero, ↓reduceDIte]
   exact ⟨_, rfl⟩
 
-/-- Before PQ the reveal of an honest proposer is valid: its BLS signature of the current epoch.
+/-- Before Izar the reveal of an honest proposer is valid: its BLS signature of the current epoch.
 
 The block must be for a slot of the current epoch, and the proposer must have the public key. -/
-private theorem randaoRevealValid_honest_bls (before : fork < .pq)
+private theorem randaoRevealValid_honest_bls (before : fork < .izar)
     {state : BeaconState preset fork} {block : BeaconBlock preset fork}
     {key : Signatures.SecretKey} {proposerIndex : ValidatorIndex} {proposer : Validator}
     (owned : proposer.pubkey = Signatures.skToPk key)
@@ -469,12 +469,12 @@ private theorem randaoRevealValid_honest_bls (before : fork < .pq)
   simp only [liftAccessor, liftSsz, domainDefault, rooted, Except.mapError, bind, Except.bind,
     pure, Except.pure, owned, SignatureChecks.bls, verifies]
 
-/-- From PQ the reveal of an honest proposer is valid: the reveal of its slot from its seed.
+/-- From Izar the reveal of an honest proposer is valid: the reveal of its slot from its seed.
 
 The registration of the proposer must commit to the VRF root of the seed.
 
 The slot must be a leaf of the tree, below `2 ^ VRF_TREE_DEPTH`. -/
-private theorem randaoRevealValid_honest_vrf (pq : .pq ≤ fork)
+private theorem randaoRevealValid_honest_vrf (pq : .izar ≤ fork)
     {state : BeaconState preset fork} {body : BeaconBlockBody preset fork}
     {proposerIndex : ValidatorIndex} {proposer : Validator} {seed : Bytes32}
     (root : getValidatorVrfRoot state (Nat.le_trans (by decide) pq) proposerIndex =
@@ -575,9 +575,9 @@ private theorem withinBudget_kept {state input : BeaconState preset fork} {budge
 They need these facts:
 
 - The proposer must be in the registry and not slashed.
-  Before PQ it must hold the public key of the secret key.
+  Before Izar it must hold the public key of the secret key.
 - The state must hold no block at its slot yet.
-- From PQ the slot must be a leaf of the VRF tree, below `2 ^ VRF_TREE_DEPTH`.
+- From Izar the slot must be a leaf of the VRF tree, below `2 ^ VRF_TREE_DEPTH`.
   The honest reveal of a later slot opens no leaf, so it cannot pass.
 - Before Heze the votes on the deposit contract must leave room for one more in the period.
 - Before Gloas the execution part of the block must pass after its header, an assumption.
@@ -600,9 +600,9 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
     {block : BeaconBlock preset fork} {engine : ExecutionEngine preset fork}
     (honest : HonestBlock config state key block)
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
-      (fork < .pq → validator.pubkey = Signatures.skToPk key) ∧ validator.slashed = false)
+      (fork < .izar → validator.pubkey = Signatures.skToPk key) ∧ validator.slashed = false)
     (fresh : state.latestBlockHeader.slot < state.slot)
-    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
+    (inTree : .izar ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat)
     (periodFits :
@@ -749,17 +749,17 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
   have current : computeEpochAtSlot preset block.slot = getCurrentEpoch executed := by
     rw [epochE, honest.slot]
     rfl
-  -- Before PQ the reveal is the BLS signature of the epoch, from PQ the VRF reveal of the slot.
+  -- Before Izar the reveal is the BLS signature of the epoch, from Izar the VRF reveal of the slot.
   have valid : randaoRevealValid config .bls executed block.body block.proposerIndex validator =
       .ok true := by
-    by_cases before : fork < .pq
+    by_cases before : fork < .izar
     · have signed : getEpochSignature config executed block key =
           .ok (block.body.randaoReveal before) := by
         rw [← honest.reveal before]
         unfold getEpochSignature signAtEpoch getDomain
         rw [versionsE, rootE, epochE]
       exact randaoRevealValid_honest_bls before (pubkey before) current signed
-    · have pq : .pq ≤ fork := Nat.le_of_not_lt before
+    · have pq : .izar ≤ fork := Nat.le_of_not_lt before
       obtain ⟨seed, root, reveal⟩ := honest.vrfReveal pq
       refine randaoRevealValid_honest_vrf pq (seed := seed) ?_ ?_ ?_
       · unfold getValidatorVrfRoot at root ⊢
@@ -871,9 +871,9 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
 They need these facts:
 
 - The proposer must be in the registry and not slashed.
-  Before PQ it must hold the public key of the secret key.
+  Before Izar it must hold the public key of the secret key.
 - The state must hold no block at its slot yet.
-- From PQ the slot must be a leaf of the VRF tree, below `2 ^ VRF_TREE_DEPTH`.
+- From Izar the slot must be a leaf of the VRF tree, below `2 ^ VRF_TREE_DEPTH`.
   The honest reveal of a later slot opens no leaf, so it cannot pass.
 - Before Heze the votes on the deposit contract must leave room for one more in the period.
   That holds on every state reached from genesis, since the votes restart with each period.
@@ -900,9 +900,9 @@ theorem stateBeforeOperations_honestBlock [LawfulSszType (BeaconBlockBody preset
     {block : BeaconBlock preset fork} {engine : ExecutionEngine preset fork}
     (honest : HonestBlock config state key block)
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
-      (fork < .pq → validator.pubkey = Signatures.skToPk key) ∧ validator.slashed = false)
+      (fork < .izar → validator.pubkey = Signatures.skToPk key) ∧ validator.slashed = false)
     (fresh : state.latestBlockHeader.slot < state.slot)
-    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
+    (inTree : .izar ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat)
     (periodFits :
