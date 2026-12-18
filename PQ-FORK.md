@@ -5695,9 +5695,9 @@ new: … + pinConsolidationInflow (3 + 6) state fin
 - **The term.** `pinInflowEntryCount` counts the entries that `pinConsolidationInflow` charges, chosen by the same `pinInflowEntries` (`PinConsolidationInflow.lean`). Each entry has one target, so it adds at most one band of slack, and no new count bound is needed. Option (b), raising `pinDepartedRise`'s count by the same entries, would route the same charge through a second statement and was not ruled.
 - **Cost.** `9 × 1.25 = 11.25 ETH` per charged entry on mainnet. **On the capped ring (the headline basis) it is 0**, because the capped ring holds no pending consolidation at `fin`, as in the other allowance rows. It is also 0 on the steady rows, which charge no entries.
 
-### Part 2b's hypothesis `PinDeepOutsideRiseWithin`: one obligation fixed, one open
+### Part 2b's hypothesis `PinDeepOutsideRiseWithin`: both obligations fixed
 
-**Status: new definition in part 2a of pq-orbit-swarm task 350, with no proof; task 517 takes it, and task 350 proves it (C2). The cross-family review of PR 147 raised both points below.**
+**Status: new definition in part 2a of pq-orbit-swarm task 350; task 517 takes it. C2 proves it from named per-end premises (`pinDeepOutsideRiseWithin_of_ends`), listed below. The cross-family review of PR 147 raised points (a) and (b). The statement below is the form after the B-cutoff commit; PR 147's form charged all nine consolidation shares at `pulled` (the table in the next section).**
 
 ```text
 PinDeepOutsideRiseWithin pq g b split pulled counted fin voters updatesA updatesB toSplit runA runB :=
@@ -5705,18 +5705,39 @@ PinDeepOutsideRiseWithin pq g b split pulled counted fin voters updatesA updates
   3 * runA.endAmount (Σ v ∈ deepKeys …, if 0 < riseWeightA … then outsideRise deepUp v z w else 0)
     + 6 * runB.endAmount (Σ v ∈ deepKeys …, if 0 < riseWeightB … then outsideRise deepUp v z w else 0)
   ≤ pinDepartedRise config preset (pinDepth pulled fin) + (3 + 6) * pinDepositCarry fin
-    + pinConsolidationInflow (3 + 6) pulled fin
-    + (3 + 6) * preset.upwardBand * pinInflowEntryCount pulled fin
+    + 3 * (pinConsolidationInflow 1 pulled fin
+        + preset.upwardBand * pinInflowEntryCount pulled fin)
+    + 6 * (pinConsolidationInflowAt (getCurrentEpoch counted) 1 fin
+        + preset.upwardBand * pinInflowEntryCountAt (getCurrentEpoch counted) fin)
     + (3 + 6) * ((toSplit.append runA).slashedProposerCharge
         + (toSplit.append runB).slashedProposerCharge)
 ```
 
 - **(b) A mid-epoch split: fixed.** The charge reads the run from `b`, the start of the split's epoch, prepended to each branch run (`toSplit`). `b` carries its boundary facts, `PinEpochStart`: it is the output of the slot step into the split's epoch, from a state a run from genesis reaches, so it comes before every block of that epoch. It is at the epoch's first slot, keeps its bands (`Hysteresis`), and has a run from genesis. So every block of that epoch before the split counts, and the quiet-key band lemma starts at `b`. `PinDeepBalanceDriftWithinCharged` names the same witnessed `b`, and `PinDeepOutsideRiseWithin` takes it as a premise. The producer gets it from `boundary_crossing_of_run` on the run from genesis to the split.
-- **(a) B's last end: open.** When the counted state is at the call's epoch plus one, B's last end, at the call's epoch, processes every source withdrawable by the call's epoch plus one. `pinInflowCutoff` is the call's epoch, for both the mass and the count, and the left side has no exception for that end. A target of such a source can have a positive B weight, because the end's epoch is before the counted state's. No term on the right pays its gain and band.
+- **(a) B's last end: fixed by the last commit of the C2 PR, for the owners.** When the counted state is at the call's epoch plus one, B's last end, at the call's epoch, processes every source withdrawable by the call's epoch plus one. `pinInflowCutoff` is the call's epoch, for both the mass and the count, and the left side has no exception for that end. A target of such a source can have a positive B weight, because the end's epoch is before the counted state's. No term on the right pays its gain and band.
   - **The amended right side**, which task 517 builds against: B's share reads the cutoff at `counted`, one epoch later. It replaces the two consolidation terms with `3 * (pinConsolidationInflow 1 pulled fin + preset.upwardBand * pinInflowEntryCount pulled fin) + 6 * (pinConsolidationInflow 1 counted fin + preset.upwardBand * pinInflowEntryCount counted fin)`.
   - **Its cost.** The allowance would charge B's six at the cutoff one epoch later, which is a statement change of `pinDeepAllowance` for the owners. Observed at head slot 15,889,401, the one-epoch slice that maximizes its measure plus its bands holds 2,398.573 ETH in 13 entries, so the extra charge there is 6 × (2,398.573 + 13 × 1.25) = 14,488.94 ETH. That is one snapshot, not a mainnet bound. It is 0 on the capped ring, which holds no queued consolidation.
   - **Branch A needs no move.** A ends at the call, so its last crossing leaves the call's epoch minus one, and processes sources withdrawable by the call's epoch, which is A's cutoff. B's run ends at `counted`, at most the call's epoch plus one, so its crossings never leave that epoch, and the one extra slice is the call's epoch plus one.
   - C2 proves the amended form, under task 350.
+- **C2's proof and its open premises.** `pinDeepOutsideRiseWithin_of_ends` (`PinDeepTransport.lean`) proves the definition from named per-end premises. `pinDeepOutsideRiseWithin_of_clip` (`PinDeepOutsideRiseProof.lean`) discharges A's targets with PR 286's `pinEndTargets` and leaves these open:
+  - **`PinSwitchClip`, per end: open, owned by task 532 (A2).** A key whose cap changes within the end's epoch, by a switch to compounding credentials, or that is absent from the epoch's first state, has at most the upward band and its own blocks' gains as slack at the end. The switch clips the balance to the activation balance, its old cap. The follow-up moves `actualBalanceAt_le_of_converted` and its conversion-excess helpers out of `HonestCoreQuorumRiseFall`, which `ForkChoice` cannot import, and discharges it. Keys below their cap at the epoch's start need no premise, and a key at its kept cap does not rise (`effectiveAt_end_le_of_atCap`).
+  - **Each branch's inflow mass (`massA`, `massB`): open.** Each end's inflow `I` bounds the gains of its risen keys, and the run's `I` must fit `pinConsolidationInflow 1`. PR 286 gives no run sum of the mass. `Run.pinInflowBefore_le_share_of_split` with `pinInflowShare_sum_le` covers only keys outside `pinInflowCharged`.
+  - **B's target count: closed by the B-cutoff commit.** `Run.crossSum_pinEndTargets_le_of_split` bounds it at `counted`, which B's share now reads. B's inflow mass (`massB`) is read at `counted`'s epoch too.
+
+### B's consolidation share reads one epoch later: `PinDeepOutsideRiseWithin` and `pinDeepAllowance`
+
+**Status: statement change in pq-orbit-swarm task 350 (C2 PR, last commit), for the owners. It lands only on their go. It fixes obligation (a) of `PinDeepOutsideRiseWithin`.**
+
+B's run ends at `counted`, at most one epoch after the call (`near`). So B's last end can process a source withdrawable at the call's epoch plus one, which the call's cutoff does not charge. A's run ends at the call, so A's cutoff stays.
+
+| Statement | Old | New |
+| --- | --- | --- |
+| `PinDeepOutsideRiseWithin`, right side | `pinConsolidationInflow (3 + 6) pulled fin + (3 + 6) * band * pinInflowEntryCount pulled fin` | `3 * (pinConsolidationInflow 1 pulled fin + band * pinInflowEntryCount pulled fin) + 6 * (pinConsolidationInflowAt (getCurrentEpoch counted) 1 fin + band * pinInflowEntryCountAt (getCurrentEpoch counted) fin)` |
+| `pinDeepAllowance` | `pinConsolidationInflow (3 + 6) state fin + (3 + 6) * band * pinInflowEntryCount state fin` | `3 * (pinConsolidationInflow 1 state fin + band * pinInflowEntryCount state fin) + 6 * (pinConsolidationInflowAt (getCurrentEpoch state + 1) 1 fin + band * pinInflowEntryCountAt (getCurrentEpoch state + 1) fin)` |
+
+- **New definitions.** `pinConsolidationInflowAt` and `pinInflowEntryCountAt` (`PinConsolidationInflow.lean`) are the charge and count at an explicit cutoff epoch. The old definitions equal them at the call's epoch (`pinConsolidationInflow_eq_at`, `pinInflowEntryCount_eq_at`, both `rfl`).
+- **The bridge.** Both are monotone in the cutoff (`pinConsolidationInflowAt_mono`, `pinInflowEntryCountAt_mono`). With `epoch(counted) ≤ epoch(call) + 1` from the producer's `near`, C2's B share is at most the allowance's. The producer's final match in `pinDeepBalanceDriftWithinCharged_of_transport` (PR 287) reads both forms this way.
+- **Cost.** It is 0 on the capped ring, the headline basis, which holds no queued consolidation at `fin`. On mainnet, in one observed snapshot at head slot 15,889,401, the one-epoch slice that maximizes its mass plus 1.25 ETH per entry holds 2,398.573 ETH in 13 entries. The extra charge there is 6 × (2,398.573 + 13 × 1.25) = 14,488.94 ETH. That is one snapshot, not a mainnet bound. `review/pq-ring-fcr-l8-depth2/deep_pin2.py` still models both shares at the call's cutoff, so its observed row does not include this charge.
 
 ### OPEN: the PQ pin confirms nothing past depth 40
 
