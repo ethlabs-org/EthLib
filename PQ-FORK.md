@@ -31,7 +31,7 @@ The Izar rewrite caps the withdrawable epoch of each unslashed validator whose e
 
 A larger D beats any fixed date. Moving the split to the first Izar state needs a premise on Izar's total, since Izar's churn reads the whole registry. A separate bound on this carry is the queue epoch at the split, which is task 408's wait W. Task 408 prices this span. The baseline is the same as for W: the owners' own consolidations.
 
-**Controls.** The separator for distinct fork epochs is not yet written. It will be checked at the step level only, not as a run.
+**Controls.** `KernelControls/IzarSpanSeparatorControl.lean` checks the sketch for distinct fork epochs at the step level only, not as a run. It takes F_I = 1,000, F = 1,010 and a queue epoch of 17,395, and a source booked at epoch 1,009 is placed at 17,399 by `churnQueue`. The Izar rewrite would have capped that source at 17,384 by `upgradePqValidator`. Booked after the rewrite, it keeps withdrawable epoch 17,655 and is charged at `fin` = 17,654, past both the cap and `late`.
 
 ## The task 350 chain reads the Izar rewrite (pq-orbit-swarm task 536)
 
