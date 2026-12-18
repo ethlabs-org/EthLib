@@ -274,6 +274,57 @@ theorem churnQueue_foldlM_le {firstEpoch perEpochChurn earliestEpoch churnLeft e
   rw [same] at spent
   omega
 
+/-- Calls placed in a window of epochs from `a` to `b` spend at most `b + 1 - a` full churns.
+
+The queue starts inside the window with at most a full churn left, and each rate is at most `cap`.
+
+The amount of a call that enters the window from an earlier epoch is the spill, not counted here.
+-/
+theorem churnQueue_window_from (cap : Nat) {a b : Nat}
+    {calls : List (UInt64 × UInt64 × UInt64)} {earliest available epoch left : UInt64}
+    (rates : ∀ call ∈ calls, call.2.1.toNat ≤ cap)
+    (start : a ≤ earliest.toNat) (full : available.toNat ≤ cap)
+    (computed : calls.foldlM (fun (queue : UInt64 × UInt64) call =>
+        churnQueue queue.1 call.1 call.2.1 queue.2 call.2.2) (earliest, available) =
+          .ok (epoch, left))
+    (horizon : epoch.toNat ≤ b) :
+    (calls.map fun c => c.2.2.toNat).sum ≤ (b + 1 - a) * cap := by
+  obtain ⟨later, spent⟩ := churnQueue_window_le cap calls earliest available epoch left rates
+    computed
+  have distance : epoch.toNat - earliest.toNat + 1 ≤ b + 1 - a := by omega
+  have product := Nat.mul_le_mul_right cap distance
+  rw [Nat.add_mul, Nat.one_mul] at product
+  omega
+
+/-- Calls placed from `a` to `b` spend at most `b + 1 - a` full churns and the first call's amount.
+
+The first call may take churn of epochs before `a`; it is the window's one spill.
+
+The queue starts with at most a full churn left, and each rate is at most `cap`. -/
+theorem churnQueue_window_spill (cap : Nat) {a b : Nat} {first : UInt64 × UInt64 × UInt64}
+    {calls : List (UInt64 × UInt64 × UInt64)} {earliest available middle remaining epoch left :
+      UInt64}
+    (rates : ∀ call ∈ first :: calls, call.2.1.toNat ≤ cap) (full : available.toNat ≤ cap)
+    (placed : churnQueue earliest first.1 first.2.1 available first.2.2 = .ok (middle, remaining))
+    (enters : a ≤ middle.toNat)
+    (computed : calls.foldlM (fun (queue : UInt64 × UInt64) call =>
+        churnQueue queue.1 call.1 call.2.1 queue.2 call.2.2) (middle, remaining) =
+          .ok (epoch, left))
+    (horizon : epoch.toNat ≤ b) :
+    ((first :: calls).map fun c => c.2.2.toNat).sum ≤ first.2.2.toNat + (b + 1 - a) * cap := by
+  obtain ⟨-, spent, last⟩ := churnQueue_spend placed
+  have rate := rates first (by simp)
+  -- The churn left after the first call is below its rate, or within the churn available then.
+  have kept : remaining.toNat ≤ cap := by
+    rcases last with same | below
+    · rw [same, Nat.sub_self, Nat.zero_mul, Nat.add_zero] at spent
+      split at spent <;> omega
+    · omega
+  have rest := churnQueue_window_from cap (fun c hc => rates c (List.mem_cons_of_mem _ hc))
+    enters kept computed horizon
+  simp only [List.map_cons, List.sum_cons]
+  omega
+
 /-- From Electra, the churn of the epoch succeeds exactly with a total and a nonzero quotient.
 
 It is then the share of the total, raised to the least churn and rounded down to an increment. -/

@@ -359,6 +359,7 @@ public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.Transition.PartialsActivated
 public import EthLib.Consensus.Proofs.Transition.EffectiveRise
 public import EthLib.Consensus.Proofs.Transition.EffectiveRiseCredits
+public import EthLib.Consensus.Proofs.Transition.DepositsAppended
 public import EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 public import EthLib.Consensus.Proofs.Transition.EligibilityPrePq
 public import EthLib.Consensus.Proofs.Transition.EligibilityAppended
@@ -371,6 +372,7 @@ public import EthLib.Consensus.Proofs.Transition.EpochReads
 public import EthLib.Consensus.Proofs.Transition.EpochRewards
 public import EthLib.Consensus.Proofs.Transition.EpochUpdates
 public import EthLib.Consensus.Proofs.Transition.Execution
+public import EthLib.Consensus.Proofs.Transition.ExitsLate
 public import EthLib.Consensus.Proofs.Transition.FfgFinality
 public import EthLib.Consensus.Proofs.Transition.FfgFinalityChain
 public import EthLib.Consensus.Proofs.Transition.FfgFinalityMonotonicity

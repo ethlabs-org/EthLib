@@ -1821,10 +1821,41 @@ def pinDueMember (state finalizedState : BeaconState preset fork) (i : ℕ) : Bo
     (finalizedState.validators.data[i]?).any fun v =>
       !v.slashed && decide (getCurrentEpoch finalizedState < v.exitEpoch)
 
-/-- The caps of the validators with a partial due in the window, outside the cohort. -/
+/-- The caps of the validators with a partial due in the window, outside the cohort.
+
+It prices the repricing of post-split bookings, which applies only outside the cohort. -/
 def pinDueCaps (state finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range state.validators.data.size with pinDueMember state finalizedState i,
     PinTerms.capAt ⟨fork, state⟩ i
+
+/-- Whether a validator of the finalized state is idle there.
+
+It was not active in the finalized state's previous epoch, and it is unslashed and exits later.
+
+Such a key can still be paid a queued partial earlier in that epoch, before the finalized state. -/
+def pinFinIdleMember (_state finalizedState : BeaconState preset fork) (i : ℕ) : Bool :=
+  !isActiveAt finalizedState (getPreviousEpoch finalizedState) i &&
+    (finalizedState.validators.data[i]?).any fun v =>
+      !v.slashed && decide (getCurrentEpoch finalizedState < v.exitEpoch)
+
+/-- The effective balances at the finalized state of its idle keys.
+
+It bounds their falls at the end of the finalized state's own epoch. -/
+def pinFinIdleFalls (state finalizedState : BeaconState preset fork) : ℕ :=
+  ∑ i ∈ Finset.range finalizedState.validators.data.size with
+      pinFinIdleMember state finalizedState i,
+    balanceAt finalizedState i
+
+/-- The partials due in the window, over every validator of the call's state.
+
+The cohort is included: a cohort key that just activated can carry a queued partial. -/
+def pinDueAmounts (state finalizedState : BeaconState preset fork) : ℕ :=
+  ∑ i ∈ Finset.range state.validators.data.size, pinPartialDueAmount state finalizedState i
+
+/-- The number of validators of the call's state with a partial due in the window. -/
+def pinDueCount (state finalizedState : BeaconState preset fork) : ℕ :=
+  ((Finset.range state.validators.data.size).filter
+    fun i => pinPartialDueAmount state finalizedState i ≠ 0).card
 
 /-- A validator is in at most one of the two uplift classes. -/
 theorem pinDueMember_disjoint {state finalizedState : BeaconState preset fork} {i : ℕ}
@@ -1962,6 +1993,97 @@ The branches need not land the same entries, since one branch can slash a source
 theorem pinDueReachOf_landed_once :
     pinDueReachOf 0 0 0 0 (2048 * 10 ^ 9) = 2048 * 10 ^ 9 := by decide
 
+/-! ### The due keys' repricing weight on the capped ring, in the kernel
+
+The capped ring holds 7,168 keys at the 2,048 ETH cap, with an 80% margin of 5,872,025.6 ETH.
+
+Its reserves at depths 40, 115 and 116 are `deep_pin2.py`'s, in Gwei, with no due key.
+
+Its rows hold no due key, so the repricing part `5 * pinDueCaps` adds nothing there.
+
+One due key at the cap would add five caps, 10,240 ETH. -/
+
+/-- With no due key the term adds nothing: d40 uses 34.26% and depth 115 is the deepest that fits.
+-/
+theorem pinDueRepricing_ring_mainnet :
+    2011828299382784 + (12 + 5) * 0 < 5872025600000000 ∧
+      5865716130627584 + (12 + 5) * 0 < 5872025600000000 ∧
+      ¬ 5917101301710848 + (12 + 5) * 0 < 5872025600000000 := by decide
+
+/-- One due key at the cap adds 10,240 ETH of repricing; at depth 115 that no longer fits.
+
+It is five caps, the difference between `(12 + 5)` and `12` caps. -/
+theorem pinDueRepricing_one_key_mainnet :
+    (12 + 5) * (2048 * 10 ^ 9) - 12 * (2048 * 10 ^ 9) = 10240 * 10 ^ 9 ∧
+      ¬ 5865716130627584 + 5 * (2048 * 10 ^ 9) < 5872025600000000 := by decide
+
+/-! ### The idle keys at the finalized state's own epoch end, in the kernel
+
+The joint bound charges such a key at `7` and `5` there, as a due key, and the repricing at `5`.
+
+The capped ring's rows hold no idle key at the finalized state, so the term adds nothing there.
+
+One idle key at the 2,048 ETH cap would add seventeen caps, 34,816 ETH. -/
+
+/-- With no idle key the term adds nothing: d40 still uses 34.26%, and depth 115 still fits. -/
+theorem pinFinIdle_ring_mainnet :
+    2011828299382784 + (12 + 5) * 0 < 5872025600000000 ∧
+      5865716130627584 + (12 + 5) * 0 < 5872025600000000 ∧
+      ¬ 5917101301710848 + (12 + 5) * 0 < 5872025600000000 := by decide
+
+/-- One idle key at the cap adds 34,816 ETH, and depth 115 then no longer fits. -/
+theorem pinFinIdle_one_key_mainnet :
+    (12 + 5) * (2048 * 10 ^ 9) = 34816 * 10 ^ 9 ∧
+      ¬ 5865716130627584 + (12 + 5) * (2048 * 10 ^ 9) < 5872025600000000 := by decide
+
+/-! ### The due keys' term per charged end, in the kernel
+
+A due key's idle falls sum to at most its due amount and one band and one increment per end.
+
+The call's branch charges at most `d - 2` ends at weight 7, and the counted one `d - 1` at 5.
+
+The capped ring's rows hold no due key, so the term adds nothing there.
+
+On mainnet the band and the increment are 0.25 and 1 ETH. -/
+
+/-- On mainnet a charged end adds 1.25 ETH to a due key's idle falls. -/
+theorem pinDueEnds_band_mainnet :
+    Preset.mainnet.downwardBand + Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat =
+      1250000000 := by decide
+
+/-- With no due key the term adds nothing: d40 still uses 34.26%, and depth 115 still fits. -/
+theorem pinDueEnds_ring_mainnet :
+    2011828299382784 + 7 * (0 + 38 * 1250000000 * 0) + 5 * (0 + 39 * 1250000000 * 0) +
+        5 * 0 < 5872025600000000 ∧
+      5865716130627584 + 7 * (0 + 113 * 1250000000 * 0) + 5 * (0 + 114 * 1250000000 * 0) +
+        5 * 0 < 5872025600000000 := by
+  decide
+
+/-- One due key of 2,016 ETH costs 24,768.25 ETH at d40 in the per-end term.
+
+With its repricing at the cap, depth 114 fits and depth 115 does not. -/
+theorem pinDueEnds_one_key_mainnet :
+    7 * (2016000000000 + 38 * 1250000000 * 1) + 5 * (2016000000000 + 39 * 1250000000 * 1) =
+        24768250000000 ∧
+      5814330959544320 + 7 * (2016000000000 + 112 * 1250000000 * 1) +
+          5 * (2016000000000 + 113 * 1250000000 * 1) + 5 * (2048 * 10 ^ 9) <
+        5872025600000000 ∧
+      ¬ 5865716130627584 + 7 * (2016000000000 + 113 * 1250000000 * 1) +
+          5 * (2016000000000 + 114 * 1250000000 * 1) + 5 * (2048 * 10 ^ 9) <
+        5872025600000000 := by decide
+
+/-- Charging the call's branch `d - 2` ends saves 8.75 ETH per due key at d40.
+
+That is one band and one increment at weight 7, against `d - 1` ends for both branches.
+
+Swapping the two counts, `d - 1` at 7 and `d - 2` at 5, would charge 2.5 ETH more. -/
+theorem pinDueEnds_branchA_mainnet :
+    12 * (2016000000000 + 39 * 1250000000 * 1) -
+        (7 * (2016000000000 + 38 * 1250000000 * 1) + 5 * (2016000000000 + 39 * 1250000000 * 1)) =
+      8750000000 ∧
+      7 * (2016000000000 + 39 * 1250000000 * 1) + 5 * (2016000000000 + 38 * 1250000000 * 1) =
+        24770750000000 := by decide
+
 /-- The consolidation inflow's coefficient at depth `d`: `6` at depths 3 and 4, `0` at depth 2.
 
 The integrator ruled these values on pq-orbit-swarm task 349.
@@ -2021,11 +2143,15 @@ At every depth `keyBridge_le` bounds one key's events by `3` per branch (`PinDee
 def pinDeepBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
   8 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i
 
-/-- The rise of keys that the branches fund past their fixed epochs, at depth `d`.
+/-- The rise of keys that the branches fund outside the kept rise, at depth `d`.
 
-Each branch crosses `d - (MAX_SEED_LOOKAHEAD + 1)` ends whose fixed epoch the window passes.
+Each branch crosses at most `d - 1` ends, and each end is charged.
 
-A key funded at such an end is no riser there, so its rise is a processed deposit.
+Past the fixed epochs a funded key is no riser, so its rise is a processed deposit.
+
+Early ends can fund a deep key not yet activated by their fixed epoch (pq-orbit-swarm task 350).
+
+The kept rise covers only risers, so that key's deposit is charged here too.
 
 Those are at most `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` per end, besides the split's carry.
 
@@ -2039,23 +2165,49 @@ It stays separate until a joint form with `keptRise`'s deposit term lands (task 
 def pinDepartedRise (config : Config) (preset : Preset) (depth : ℕ) : ℕ :=
   (3 + 6) * (config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat +
       preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * preset.upwardBand) *
-    (depth - (preset.MAX_SEED_LOOKAHEAD.toNat + 1))
+    (depth - 1)
 
 /-- From PQ past depth 4, the call's allowance for its balance drift since the split.
 
 It has the shape of `pinCallAllowance`, with the deep weights `pinDeepWeightedEnds` on its parts.
 
-It adds the bridge's exposure, the cohort's caps at 11, the due keys' caps at 12 and the separator.
+It adds the bridge's exposure, the cohort's caps at 11 and the separator.
 
-Those are the uplift bounds at every depth (`PinDeepGeneric.uplift_le`).
+The cohort's 11 is its uplift bound at every depth (`PinDeepGeneric.uplift_le`).
+
+It adds the idle falls of keys with a partial due, at 7 and 5 per end: due amounts, and bands.
+
+Each charged end adds the downward band and one increment per key.
+
+The call's branch ends at the call, so it charges at most `d - 2` ends; the counted one `d - 1`.
+
+The cohort may be charged twice, in `11 * pinCohort` and in these idle falls.
+
+Both charges are needed until task 496's queue invariant, so neither is dropped without proof.
 
 It adds the rise of keys funded past the fixed epochs, `pinDepartedRise`.
 
 It adds the counted branch's repricing of its bookings: five times the falls of each of its ends.
 
+A booked key that joined after the split can be pending at an end, where only its due bounds it.
+
+That repricing is five times the due keys' caps, `5 * pinDueCaps`.
+
+`pinDueMember` is enough there: the repricing applies only outside the cohort.
+
+A key idle at the end of `fin`'s own epoch can be paid before `fin`.
+
+Its fall there weighs `12 + 5`, `pinFinIdleFalls`.
+
 It adds the deposit carry at the finalized state, at the largest rise coefficients `3 + 6`.
 
 It bounds the carry at the split together with the slack of `pinDepartedRise`.
+
+It adds the consolidations that land before the call's epoch end, `pinConsolidationInflow`.
+
+Their coefficient `3 + 6` is A's and B's rise maxima at one end (`PinDeepGeneric.riseShared_le`).
+
+Each charged entry's target can also round up by one upward band, at the same `3 + 6`.
 
 The outer `max` keeps the call's own quorum reserve. -/
 def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
@@ -2064,10 +2216,21 @@ def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconSt
       (pinDeepWeightedEnds (pinCallParts config state finalizedState)
         (pinDepth state finalizedState)) +
     pinDeepBridgeBound state finalizedState + 11 * pinCohort state finalizedState +
-    12 * pinDueCaps state finalizedState + pinSeparatorTerm state finalizedState +
+    7 * (pinDueAmounts state finalizedState +
+      (pinDepth state finalizedState - 2) *
+        (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+        pinDueCount state finalizedState) +
+    5 * (pinDueAmounts state finalizedState +
+      (pinDepth state finalizedState - 1) *
+        (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+        pinDueCount state finalizedState) +
+    5 * pinDueCaps state finalizedState + pinSeparatorTerm state finalizedState +
     pinDepartedRise config preset (pinDepth state finalizedState) +
     5 * (pinDepth state finalizedState - 1) * (pinCallParts config state finalizedState).falls +
-    (3 + 6) * pinDepositCarry finalizedState
+    (3 + 6) * pinDepositCarry finalizedState +
+    pinConsolidationInflow (3 + 6) state finalizedState +
+    (3 + 6) * preset.upwardBand * pinInflowEntryCount state finalizedState +
+    (12 + 5) * pinFinIdleFalls state finalizedState
 
 /-- The reserve of a call for a counting state that may be on another branch.
 
