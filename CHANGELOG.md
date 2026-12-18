@@ -13,6 +13,19 @@ pq-orbit-swarm task 479, item 5. No existing statement changes.
 
 - New: `formBWindowRows_mainnet` (`Proofs/AccountableSafetyPq/QuorumCreditPriced.lean`): at W = 256 and 1,575 epochs with every epoch a leak epoch, form B's leak takes 0.1344 and 4.8851 points of the core, against 0.2690 and 9.9100 without the credit.
 
+### Heze consolidation registrations, and only self-registrations keyed at the upgrade
+
+pq-orbit-swarm task 526, porting pq-orbit 9950691c4 (consensus-specs PR 5987).
+
+- Changed: `ValidatorPQRegistrationRequest` adds `sweepThreshold` (150 bytes), and `ValidatorPQRegistration` adds `targetIndex` and `sweepThreshold`.
+- Changed: `processValidatorPqRegistrationRequest` registers a consolidation for a request whose first 32 bytes of PQ data are zero, into another validator that is active and registered for itself, with a zero threshold; it stores zero data.
+- Changed: `getValidatorPqRegistrations` keeps only self-registrations, so the upgrade to PQ keys only them.
+- Changed: `validatorPqKeys`, so `PqKeysDistinct`, `PqRegistrationsDistinct` and the `_keys_nodup` lemmas, read the keys of self-registrations only.
+- Changed: `getValidatorPqRegistrations_eq_filter` and `upgradePqData_eq_some` gain the self-registration conjunct; `upgradeToPqMerged_pubkeysDistinct` takes `validatorPqKeys` for its `keys` premise.
+- New: `pqTargetPubkey`, `pqConsolidation`, `writeValidatorPqRegistration`, `processValidatorPqRegistrationRequest_cases`, `writeValidatorPqRegistration_keys_nodup`, `writeValidatorPqRegistration_indices_nodup` and `mem_writeValidatorPqRegistration`.
+- Ring: H3 (`registration_crossing`) and `lateWrite_or_derived_of_upgradeLegacy` gain the cause `consolidationRegistered`; `hezePqData_eq_regsNaming` filters self-registrations; `NoMergeControl.prefix_request_accepted` is now `prefix_request_ignored`.
+- Known answers: the pin's 52 Heze validator registration cases; the sixteen PQ fork cases' Heze pre-states re-encoded at the new record.
+
 ### `notify_ptc_messages` drops its unreachable slot 0 check
 
 pq-orbit-swarm task 523, porting pq-orbit b157da784.

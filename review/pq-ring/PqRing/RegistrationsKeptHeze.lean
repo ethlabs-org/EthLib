@@ -295,7 +295,7 @@ private theorem held_registrationRequest {heze : .hegota ≤ fork ∧ fork < .pq
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
-  unfold processValidatorPqRegistrationRequest at computed
+  unfold processValidatorPqRegistrationRequest writeValidatorPqRegistration at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
   repeat' split at computed
   all_goals cases computed
@@ -1427,7 +1427,7 @@ def start : BeaconState Preset.mainnet .hegota where
   payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun _ =>
-    ⟨(Array.range keys).map fun i => ⟨i.toUInt64, Vector.replicate 80 3, 0⟩⟩
+    ⟨(Array.range keys).map fun i => ⟨i.toUInt64, Vector.replicate 80 3, i.toUInt64, 0, 0⟩⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun h => absurd h (by decide)
   builderPreregistrations := fun h => absurd h (by decide)
@@ -1507,7 +1507,7 @@ theorem ejectedControl :
   have nodup : RegsNodup start := by
     intro _
     show (((Array.range keys).map fun i =>
-      (⟨i.toUInt64, Vector.replicate 80 3, 0⟩ : ValidatorPQRegistration)).toList.map
+      (⟨i.toUInt64, Vector.replicate 80 3, i.toUInt64, 0, 0⟩ : ValidatorPQRegistration)).toList.map
         (·.validatorIndex)).Nodup
     rw [Array.toList_map, Array.toList_range, List.map_map]
     refine (List.nodup_range).map_on fun a member b member' same => ?_
@@ -1549,7 +1549,7 @@ theorem ejectedControl :
     simpa using later
   have registered (i : Nat) (inside : i < keys) :
       RegisteredAt start (i.toUInt64 : ValidatorIndex) :=
-    ⟨by decide, Array.any_eq_true'.mpr ⟨⟨i.toUInt64, Vector.replicate 80 3, 0⟩,
+    ⟨by decide, Array.any_eq_true'.mpr ⟨⟨i.toUInt64, Vector.replicate 80 3, i.toUInt64, 0, 0⟩,
       Array.mem_map.mpr ⟨i, Array.mem_range.mpr inside, rfl⟩, by simp⟩⟩
   have lost (i : Nat) (inside : i < keys) :
       (i.toUInt64 : ValidatorIndex) ∈ lostRegistrations start pre := by
@@ -1605,7 +1605,14 @@ def derivedKeyRegistered (pre : BeaconState preset .hegota) (i : ValidatorIndex)
     (pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
       (pqKey r.pqData) = true
 
-/-- A registered index that the upgrade puts in `L₀` has a late write or a derived key.
+/-- A registration of `i` at the Heze state is a consolidation into another validator.
+
+From spec af30c331f `getValidatorPqRegistrations` keeps only self-registrations (task 526). -/
+def consolidationRegistered (pre : BeaconState preset .hegota) (i : ValidatorIndex) : Prop :=
+  ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex = i ∧
+    r.targetIndex ≠ r.validatorIndex
+
+/-- A registered index that the upgrade puts in `L₀` has a late write, derived key or consolidation.
 
 Every other registration survives both filters of the upgrade.
 
@@ -1613,7 +1620,7 @@ They are `removeUnfinalizedPqRegistrations` and `getValidatorPqRegistrations`. -
 theorem lateWrite_or_derived_of_upgradeLegacy {pre : BeaconState preset .hegota}
     {i : ValidatorIndex} (registered : RegisteredAt pre i)
     (legacy : upgradeLegacy (removeUnfinalizedPqRegistrations pre) i) :
-    lateWrite pre i ∨ derivedKeyRegistered pre i := by
+    lateWrite pre i ∨ derivedKeyRegistered pre i ∨ consolidationRegistered pre i := by
   obtain ⟨_, any⟩ := registered
   obtain ⟨r, member, named⟩ := Array.any_eq_true'.mp any
   have same : r.validatorIndex = i := by simpa using named
@@ -1623,14 +1630,16 @@ theorem lateWrite_or_derived_of_upgradeLegacy {pre : BeaconState preset .hegota}
   by_cases derived :
       (pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
         (pqKey r.pqData) = true
-  · exact .inr ⟨r, member, same, derived⟩
+  · exact .inr (.inl ⟨r, member, same, derived⟩)
+  by_cases target : r.targetIndex ≠ r.validatorIndex
+  · exact .inr (.inr ⟨r, member, same, target⟩)
   exfalso
   -- The registration survives both filters, so the upgrade registers its index.
   have kept : r ∈ getValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre) := by
     rw [getValidatorPqRegistrations_eq_filter]
     refine Array.mem_filter.mpr ⟨Array.mem_filter.mpr ⟨member, ?_⟩, ?_⟩
     · simpa using Nat.le_of_not_lt late
-    · simpa using derived
+    · simpa [not_not.mp target] using derived
   have named := pqRegisteredIndices_contains kept
   rw [same, legacy.2] at named
   cases named
@@ -1659,6 +1668,8 @@ Then a registration of the index was last written after the finalized slot (`lat
 
 Or it names a derived key (`derivedKeyRegistered`).
 
+Or it is a consolidation into another validator (`consolidationRegistered`, task 526).
+
 Only the address in the validator's credentials can write it (r2180); this file does not prove it.
 
 Its validator is in `L₀`, and the upgrade exits it without exit churn (`upgradeToPq_exited`).
@@ -1673,7 +1684,7 @@ theorem registration_crossing {f : Fork} {x : BeaconState preset f}
       i ∈ lostRegistrations x pre ∨
       i ∉ (Consensus.getActiveValidatorIndices pre (getCurrentEpoch pre)).toFinset ∨
       (RegisteredAt pre i ∧ upgradeLegacy (removeUnfinalizedPqRegistrations pre) i ∧
-        (lateWrite pre i ∨ derivedKeyRegistered pre i)) := by
+        (lateWrite pre i ∨ derivedKeyRegistered pre i ∨ consolidationRegistered pre i)) := by
   classical
   by_cases active : i ∈ (Consensus.getActiveValidatorIndices pre (getCurrentEpoch pre)).toFinset
   swap
@@ -1701,7 +1712,7 @@ It was written at slot 1, one past the finalized slot 0. -/
 def EjectControl.lateState : BeaconState Preset.mainnet .hegota :=
   { EjectControl.start with
     slot := 1
-    validatorPqRegistrations := fun _ => ⟨#[⟨0, Vector.replicate 80 3, 1⟩]⟩ }
+    validatorPqRegistrations := fun _ => ⟨#[⟨0, Vector.replicate 80 3, 0, 0, 1⟩]⟩ }
 
 /-- **The control of H3's fourth arm (r2180).** A registration one slot past the finalized slot.
 
@@ -1726,8 +1737,8 @@ theorem lateWriteControl :
     rw [getValidatorPqRegistrations_eq_filter, dropped]
     rfl
   refine ⟨⟨by decide, by decide +kernel⟩,
-    ⟨⟨0, Vector.replicate 80 3, 1⟩, ?_, rfl, by decide +kernel⟩, empty, ?_, ?_⟩
-  · show _ ∈ (#[⟨0, Vector.replicate 80 3, 1⟩] : Array ValidatorPQRegistration)
+    ⟨⟨0, Vector.replicate 80 3, 0, 0, 1⟩, ?_, rfl, by decide +kernel⟩, empty, ?_, ?_⟩
+  · show _ ∈ (#[⟨0, Vector.replicate 80 3, 0, 0, 1⟩] : Array ValidatorPQRegistration)
     simp
   · show 0 < (Array.replicate EjectControl.keys EjectControl.key).size
     rw [Array.size_replicate]

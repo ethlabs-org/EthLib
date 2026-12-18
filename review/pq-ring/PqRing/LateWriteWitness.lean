@@ -58,7 +58,7 @@ def heze : BeaconState Preset.minimal .hegota :=
     inactivityScores := fun _ => ⟨Array.replicate 9 0, fun h => absurd h (by decide)⟩
     validatorPqRegistrations := fun _ => ⟨#[registration 0, registration 1, registration 2,
       registration 3, registration 4, registration 5, registration 6, registration 7,
-      ⟨8, Vector.replicate 80 108, 1⟩]⟩ }
+      ⟨8, Vector.replicate 80 108, 8, 0, 1⟩]⟩ }
 
 /-- What the upgrade reads of the state after the registration filter.
 
@@ -208,9 +208,9 @@ theorem index8_facts :
       RegisteredAt heze 8 ∧ lateWrite heze 8 ∧
       upgradeLegacy (removeUnfinalizedPqRegistrations heze) 8 := by
   refine ⟨by decide +kernel, ⟨by decide, by decide +kernel⟩,
-    ⟨⟨8, Vector.replicate 80 108, 1⟩, ?_, rfl, by decide +kernel⟩, by decide +kernel, ?_⟩
+    ⟨⟨8, Vector.replicate 80 108, 8, 0, 1⟩, ?_, rfl, by decide +kernel⟩, by decide +kernel, ?_⟩
   · show _ ∈ (#[registration 0, registration 1, registration 2, registration 3, registration 4,
-      registration 5, registration 6, registration 7, ⟨8, Vector.replicate 80 108, 1⟩] :
+      registration 5, registration 6, registration 7, ⟨8, Vector.replicate 80 108, 8, 0, 1⟩] :
         Array ValidatorPQRegistration)
     simp
   · decide +kernel

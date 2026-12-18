@@ -28,12 +28,13 @@ open Base Uint64
 
 /-- The registrations that the upgrade keeps, as `get_validator_pq_registrations` scans them.
 
-They are those whose key is the derived key of no validator. -/
+They are the self-registrations whose key is the derived key of no validator. -/
 theorem getValidatorPqRegistrations_eq_filter (pre : BeaconState preset .hegota) :
     getValidatorPqRegistrations pre =
       (pre.validatorPqRegistrations (by decide)).data.filter fun r =>
-        !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
-          (pqKey r.pqData) := by
+        r.targetIndex == r.validatorIndex &&
+          !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
+            (pqKey r.pqData) := by
   simp [getValidatorPqRegistrations, Std.TreeSet.contains_ofList]
 
 /-- A fold of first positions from `start` adds the first position of each key that it lacks. -/

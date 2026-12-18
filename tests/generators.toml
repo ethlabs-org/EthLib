@@ -94,6 +94,11 @@ computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchange
 version = "ethlabs-org/consensus-specs pq-orbit eda0e51e7, package eth-consensus-specs 1.7.0-beta.6, py-lean-pq 0.24.0b1, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 
+[generators."pq pyspec Heze registrations"]
+computes = "the Heze Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its validator PQ registration request tests"
+version = "ethlabs-org/consensus-specs pq-orbit 9950691c4, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md"
+
 [generators."pyspec v1.7.0-alpha.12"]
 computes = "the consensus-specs Python specification, run by its reference-test plugin, with BLS in py_arkworks_bls12381 and SSZ in eth-remerkleable"
 version = "consensus-specs v1.7.0-alpha.12 (84454a9d), py_arkworks_bls12381 0.5.0, eth-remerkleable 0.1.31, python-snappy 0.7.3 on cramjam 2.11.0"
@@ -370,8 +375,21 @@ cases = ["minimal/pq/ssz_static/**"]
 generator = "pq pyspec signature lists"
 
 [[directories."tests/consensus/pq"]]
-cases = ["minimal/pq/**/pyspec_tests/**", "minimal/heze/**/pyspec_tests/**"]
+cases = ["minimal/pq/**/pyspec_tests/**", "minimal/heze/operations/builder_pq_registration_request/pyspec_tests/**"]
+subset = "every byte, except the registrations of the fork cases' Heze pre-states"
 generator = "pq pyspec reftests"
+
+# pq-orbit-swarm task 526 re-encodes the registrations of these Heze pre-states at the 106-byte
+# record (previously 96), with `generator/convert_heze_registrations.py`; every other state field
+# value is the generator's, and only the SSZ offsets of the later fields move.
+[[directories."tests/consensus/pq"]]
+cases = ["minimal/pq/fork/fork/pyspec_tests/*/pre.ssz_snappy"]
+subset = "the registrations of the Heze state, each given its own index as target and a zero threshold"
+generator = "ethlib"
+
+[[directories."tests/consensus/pq"]]
+cases = ["minimal/heze/operations/validator_pq_registration_request/pyspec_tests/**"]
+generator = "pq pyspec Heze registrations"
 
 [[directories."tests/consensus/pq"]]
 cases = ["mainnet/pq/weak_subjectivity/**"]

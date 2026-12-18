@@ -59,7 +59,11 @@ abbrev removeUnfinalizedPqRegistrations (pre : BeaconState preset .hegota) :
     validatorPqRegistrations := fun _ => ⟨kept⟩
     builderPqRegistrations := fun _ => ⟨builders⟩ }
 
-/-- PQ `get_validator_pq_registrations`: the registrations without a validator's derived key.
+/-- PQ `get_validator_pq_registrations`: the self-registrations without a validator's derived key.
+
+A consolidation holds zero PQ data, so only a self-registered validator gets a key.
+
+Izar does the same (izar/fork.md:164-179 at b73d7584e; pq-orbit-swarm task 526).
 
 A derived key is the XMSS key derived from the BLS key of a validator.
 
@@ -72,7 +76,8 @@ def getValidatorPqRegistrations (pre : BeaconState preset .hegota) :
     Array ValidatorPQRegistration :=
   let legacy : Std.TreeSet (XMSSPubkey) :=
     .ofList (pre.validators.data.toList.map fun v => computeLegacyXmssPubkey v.pubkey.bytes)
-  (pre.validatorPqRegistrations (by decide)).data.filter fun r => !legacy.contains (pqKey r.pqData)
+  (pre.validatorPqRegistrations (by decide)).data.filter fun r =>
+    r.targetIndex == r.validatorIndex && !legacy.contains (pqKey r.pqData)
 
 /-- PQ `get_builder_pq_registrations`: the builder registrations without a builder's derived key. -/
 def upgradeBuilderRegistrations (pre : BeaconState preset .hegota) :
