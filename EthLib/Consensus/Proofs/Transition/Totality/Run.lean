@@ -187,12 +187,13 @@ theorem RunHolds.advanceSlotAcross_exists_ok
     -- At the end of an epoch, the draws of the epoch transition end.
     (draws : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → EpochDrawsEnd config checks cached)
-    -- The draws of the upgrades due at the next slot end, except the upgrade to PQ.
+    -- The draws of the upgrades due at the next slot end, except the upgrades to Izar and to PQ.
     (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true → upgrading.fork ≠ .izar →
+        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+          upgrading.fork ≠ .izar →
           UpgradeDrawsEnd upgrading)
-    -- The upgrade to PQ, when due, succeeds in the context of the run.
+    -- The upgrades to Izar and to PQ, when due, succeed in the context of the run.
     (pqOk : PqUpgradeOkAt config checks forked)
     -- Before Altair, the epoch is within the limit before Altair.
     (limit : forked.fork < .altair →
@@ -328,7 +329,8 @@ private theorem advanceSlotsAcross_run
         ∀ cached, processSlot f.state = .ok cached → EpochDrawsEnd config checks cached) ∧
       (∀ advanced, advanceSlot config checks f.state = .ok advanced →
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
-          upgradeDue config upgrading = true → upgrading.fork ≠ .izar →
+          upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+            upgrading.fork ≠ .izar →
             UpgradeDrawsEnd upgrading) ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
       PqUpgradeOkAt config checks f ∧

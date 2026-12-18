@@ -83,45 +83,18 @@ private def LiveFrom {fork : Fork} (epoch : Epoch) (state : BeaconState preset f
 
 /-- The upgrade to PQ leaves the validators of `PqUpgradeLiveAt` in its epoch active, with no exit.
 
-Each is registered, so it had no exit at Heze, and the upgrade changes only its keys. -/
-private theorem upgradeToPq_liveFrom {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
-    (registered : RegisteredValidatorsEligible.Eligible pre (by decide))
+It carries the registry of the Izar state. -/
+private theorem upgradeToPq_liveFrom {pre : BeaconState preset .izar}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (draws : PqUpgradeDrawsEnd config pre) : LiveFrom (getCurrentEpoch pre) post := by
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
-  have computed := upgradeToPq_validators ok merge
-  obtain ⟨indices, nodup, many, each⟩ := (draws merged merge).1 0 (Nat.zero_le _)
-  -- The merge and the filter keep the slot.
-  obtain ⟨vs, bs, regs, _, cons, ws, shape⟩ := removeUnfinalizedPqRegistrations_shape merge
-  have epochEq : getCurrentEpoch merged = getCurrentEpoch pre := by
-    rw [shape]
-    rfl
-  have kept := registered.removeUnfinalizedPqRegistrations
+  have validators := (upgradeToPq_carry ok).1
+  obtain ⟨indices, nodup, many, each⟩ := draws.1 0 (Nat.zero_le _)
   refine ⟨indices, nodup, many, fun i member => ?_⟩
-  obtain ⟨v, found, isRegistered, unslashed, active⟩ := each i member
-  have zero : getCurrentEpoch merged + (0 : Nat).toUInt64 = getCurrentEpoch pre := by
-    rw [epochEq]
-    exact UInt64.add_zero _
-  simp only [computeRegisteredValidator, zero, isActiveValidator, Bool.and_eq_true,
-    decide_eq_true_eq] at active
-  -- The registration of `i` was a registration before the filter, so `i` had no exit there.
-  obtain ⟨r, listed, named⟩ := mem_pqRegisteredIndices isRegistered
-  obtain ⟨u, uFound, far, -⟩ :=
-    kept r (by rw [← merge] at listed; exact listed)
-  rw [named] at uFound
-  obtain ⟨w, wFound, exits⟩ := removeUnfinalizedPqRegistrations_exits merge i u uFound
-  rw [Option.some.inj (wFound.symm.trans found)] at exits
-  -- An exit at the upgrade epoch would end the activity in it.
-  have exitFar : v.exitEpoch = FAR_FUTURE_EPOCH := by
-    rcases exits with ⟨same, -⟩ | ⟨-, fell, -⟩
-    · exact same.trans far
-    · have lt := active.2
-      rw [fell] at lt
-      exact absurd lt (UInt64.lt_irrefl _)
-  refine ⟨_, computeValidators_registered computed found isRegistered, ?_, ?_, ?_⟩
-  · simpa [computeRegisteredValidator] using active.1
-  · simpa [computeRegisteredValidator] using exitFar
-  · simpa [computeRegisteredValidator] using unslashed
+  obtain ⟨v, found, unslashed, far, active⟩ := each i member
+  have zero : getCurrentEpoch pre + (0 : Nat).toUInt64 = getCurrentEpoch pre := UInt64.add_zero _
+  rw [zero] at active
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+  exact ⟨v, by rw [validators]; exact found, active.1, far, unslashed⟩
 
 /-- The upgrades that a slot passes through, then one more due upgrade, are upgrades it passes. -/
 private theorem UpgradesPass.snoc' {first reached : ForkedBeaconState preset}
@@ -137,38 +110,26 @@ private theorem UpgradesPass.snoc' {first reached : ForkedBeaconState preset}
 private theorem advanceSlotAcross_liveFrom {first after : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks first = .ok after) (early : first.fork ≠ .pq)
     (pq : after.fork = .pq)
-    (registered : ∀ (heze : .hegota ≤ first.fork) (before : first.fork < .izar),
-      RegisteredValidatorsEligible first.state ⟨heze, before⟩)
     (draws : ∀ advanced, advanceSlot config checks first.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨first.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true →
         ∀ pre : BeaconState preset .izar, upgrading = ⟨.izar, pre⟩ →
-          PqUpgradeDrawsEnd config (izarAsHeze pre)) :
+          PqUpgradeDrawsEnd config pre) :
     LiveFrom config.PQ_FORK_EPOCH after.state := by
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
   have held := processUpgrades_induction_due (forked := ⟨first.fork, advanced⟩)
     (property := fun z =>
       UpgradesPass config checks ⟨first.fork, advanced⟩ z ∧
-      (∀ (heze : .hegota ≤ z.fork) (before : z.fork < .izar),
-        RegisteredValidatorsEligible z.state ⟨heze, before⟩) ∧
       (z.fork = .pq → LiveFrom config.PQ_FORK_EPOCH z.state))
-    (fun {pre post} due ⟨pass, eligible, _⟩ stepOk => by
-      refine ⟨pass.snoc' due stepOk,
-        fun heze before => upgradeNext_registeredEligible stepOk eligible heze before,
-        fun reached => ?_⟩
-      obtain ⟨heze, upgraded, rfl, same, upgradeOk⟩ :=
+    (fun {pre post} due ⟨pass, _⟩ stepOk => by
+      refine ⟨pass.snoc' due stepOk, fun reached => ?_⟩
+      obtain ⟨izar, upgraded, rfl, same, upgradeOk⟩ :=
         upgradeNext_toPq stepOk (by rw [reached]; decide)
       rw [same]
-      -- The upgrade reads the Izar state as a Heze state, at the same epoch.
-      have epoch : getCurrentEpoch (izarAsHeze heze) = config.PQ_FORK_EPOCH :=
-        upgradeDue_pq_epoch due
-      rw [← epoch]
-      exact upgradeToPq_liveFrom upgradeOk
-        (eligible (show Fork.hegota ≤ .izar by decide) (show Fork.izar < .pq by decide)).eligible
-        (draws advanced slotOk _ pass due heze rfl))
-    ⟨.refl _, fun heze before => advanceSlot_registeredEligible slotOk
-      (registered heze before), fun same => absurd same early⟩ upgrades
-  exact held.2.2 pq
+      rw [← upgradeDue_pq_epoch due]
+      exact upgradeToPq_liveFrom upgradeOk (draws advanced slotOk _ pass due izar rfl))
+    ⟨.refl _, fun same => absurd same early⟩ upgrades
+  exact held.2 pq
 
 /-- A run of slots splits at any count of slots within it. -/
 private theorem advanceSlotsAcross_split :
@@ -233,7 +194,7 @@ A run of slots from a Heze state before `F`, the first epoch of PQ, to the first
 
 At the ends of `F`, `F + 1` and `F + 2` it draws for `F + 2`, `F + 3` and `F + 4` (spec 196f71028).
 
-The validators of `PqUpgradeLiveAt` in `F` are registered, so they have no exit at the upgrade.
+The validators of `PqUpgradeLiveAt` in `F` have no exit at the upgrade.
 
 A slot books an exit after its epoch plus `MAX_SEED_LOOKAHEAD`, after `F + 4` with `exits`.
 
@@ -246,7 +207,6 @@ theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
     (exits : preset.MIN_SEED_LOOKAHEAD.toNat + 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (room : config.PQ_FORK_EPOCH.toNat + 3 + preset.MIN_SEED_LOOKAHEAD.toNat < 2 ^ 64 - 1)
     (before : pre.slot.toNat < config.PQ_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat)
-    (registered : RegisteredValidatorsEligible pre (by decide))
     (upgrades : PqUpgradesDrawEnd config checks ⟨.hegota, pre⟩
       ((config.PQ_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat)) :
     CandidatesFillAtEnds config checks ⟨.hegota, pre⟩
@@ -294,21 +254,9 @@ theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
     simp only [computeEpochAtSlot, UInt64.toNat_div]
     rw [Nat.le_div_iff_mul_le positive]
     omega
-  -- The registrations are eligible at the last Heze slot.
-  have eligible := fun (heze : .hegota ≤ last.fork) (early : last.fork < .izar) =>
-    (show ∀ {a b : ForkedBeaconState preset},
-        Relation.ReflTransGen (ChainStep config checks) a b →
-        (∀ (heze : .hegota ≤ a.fork) (before : a.fork < .izar),
-          RegisteredValidatorsEligible a.state ⟨heze, before⟩) →
-        ∀ (heze : .hegota ≤ b.fork) (before : b.fork < .izar),
-          RegisteredValidatorsEligible b.state ⟨heze, before⟩ from by
-      intro a b chain start
-      induction chain with
-      | refl => exact start
-      | tail _ step more => exact step.registeredEligible more)
-      (advanceSlotsAcross_chainSteps lastOk) (fun _ _ => registered) heze early
   obtain ⟨indices, nodup, many, each⟩ := advanceSlotAcross_liveFrom stepOk' lastEarly firstPq
-    eligible (upgrades _ (by omega) last lastOk)
+    fun advanced slotOk upgrading pass due pre same =>
+      (upgrades _ (by omega) last lastOk advanced slotOk upgrading pass due).2 pre same
   -- Activity up to `F + MAX_SEED_LOOKAHEAD` and the slashed flags stay to the reached state.
   have active := activeKept_of_chainSteps_of_pq (advanceSlotsAcross_chainSteps restOk)
     (by rw [firstPq]; decide)
@@ -418,7 +366,7 @@ theorem ChainHolds.processSlotsAcross_upgradeToPq
       have := conditions.run.epochRoom
       have := conditions.run.apart
       omega)
-    before (holds.registrations (by decide) (by decide)) upgrades
+    before upgrades
   obtain ⟨after, ok, afterHolds⟩ := holds.processSlotsAcross_exists_ok_of_candidates
     (forked := ⟨.hegota, pre⟩) conditions fits delays pq debt later slotWithin
     (fun steps lt => signers steps (lt.trans_le shorter))

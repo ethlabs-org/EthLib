@@ -99,13 +99,14 @@ def IzarUpgradeDrawsEnd (config : Config) (pre : BeaconState preset .hegota) : P
         post.validators.data.size ≤ 2 ^ 40 →
         PtcDrawsEndOfMembers post (getCurrentEpoch m + offset.toUInt64)
 
-/-- At least `SLOTS_PER_EPOCH` unslashed validators of an Izar state are active at an epoch.
+/-- At least `SLOTS_PER_EPOCH` unslashed validators of an Izar state are active at an epoch, with no
+exit.
 
 The indices are distinct positions of the registry. -/
 def PqUpgradeLiveAt (pre : BeaconState preset .izar) (epoch : Epoch) : Prop :=
   ∃ indices : List Nat, indices.Nodup ∧ preset.SLOTS_PER_EPOCH.toNat ≤ indices.length ∧
     ∀ i ∈ indices, ∃ v : Validator, pre.validators.data[i]? = some v ∧ v.slashed = false ∧
-      isActiveValidator v epoch = true
+      v.exitEpoch = FAR_FUTURE_EPOCH ∧ isActiveValidator v epoch = true
 
 /-- The draws of the upgrade to PQ end, on the PQ state that it makes from an Izar state.
 
@@ -544,7 +545,7 @@ theorem slots_le_active_of_upgradeToPqLookahead {pre : BeaconState preset .izar}
   obtain ⟨indices, unique, enough, each⟩ := live
   have inside : ∀ i ∈ indices, i ∈ candidates.map UInt64.toNat := by
     intro i member
-    obtain ⟨v, found, unslashed, active⟩ := each i member
+    obtain ⟨v, found, unslashed, -, active⟩ := each i member
     exact mem_toNat_getAttestingCandidates listed (by exact found) active unslashed
   have counted : indices.length ≤ candidates.length := by
     have := (unique.subperm inside).length_le
@@ -795,6 +796,46 @@ theorem upgradeToPqLookahead_validators {pre : BeaconState preset .izar}
   rw [liftAccessor, mapError_ok_iff] at setsOk
   rw [upgradeAttestingSets_frame setsOk]
   exact ⟨rfl, rfl⟩
+
+/-- The liveness of the upgrade to Izar gives that of the upgrade to PQ on the Izar state it makes.
+
+A registered validator keeps its activation, exit and slashing through `compute_validators`, so
+the `SLOTS_PER_EPOCH` registered, unslashed, active validators of each epoch stay so on the Izar
+state.
+
+A registration is only eligible for a validator with no exit, so none of them has one.
+
+When `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` the upgrade to PQ reads that state at the same slot, so the
+first part of `PqUpgradeDrawsEnd` follows from `IzarUpgradeDrawsEnd`. -/
+theorem PqUpgradeLiveAt.of_upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide))
+    (live : ∀ m, removeUnfinalizedPqRegistrations pre = m → PqUpgradeReady m) :
+    ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+      PqUpgradeLiveAt post (getCurrentEpoch post + offset.toUInt64) := by
+  intro offset within
+  obtain ⟨m, mid, merge, mok, rfl⟩ := upgradeToIzar_merged ok
+  obtain ⟨-, -, computed, -, -, -, slot, -⟩ := upgradeToIzarMerged_steps mok
+  have epoch : getCurrentEpoch mid = getCurrentEpoch m := by simp only [getCurrentEpoch, slot]
+  have kept := registered.removeUnfinalizedPqRegistrations
+  obtain ⟨indices, unique, enough, each⟩ := live m merge offset within
+  refine ⟨indices, unique, enough, fun i member => ?_⟩
+  obtain ⟨v, found, isRegistered, unslashed, active⟩ := each i member
+  -- The registration of `i` was a registration before the filter, so `i` had no exit there.
+  obtain ⟨r, listed, named⟩ := mem_pqRegisteredIndices isRegistered
+  obtain ⟨u, uFound, far, -⟩ := kept r (by rw [← merge] at listed; exact listed)
+  rw [named] at uFound
+  obtain ⟨w, wFound, same⟩ := removeUnfinalizedPqRegistrations_exit merge u uFound
+  rw [Option.some.inj (wFound.symm.trans found)] at same
+  refine ⟨_, computeValidators_registered computed found isRegistered, ?_, ?_, ?_⟩
+  · rw [upgradePqKeys_slashed]
+    exact unslashed
+  · rw [upgradePqKeys_exitEpoch]
+    exact same.trans far
+  · -- The keys are fields that activity does not read.
+    rw [epoch]
+    simp only [isActiveValidator, upgradePqKeys_activationEpoch, upgradePqKeys_exitEpoch] at active ⊢
+    exact active
 
 /-- On a run, the upgrade to PQ draws its proposers and payload timeliness committees.
 

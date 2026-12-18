@@ -493,7 +493,6 @@ public import EthLib.Consensus.Proofs.Transition.Totality.FlagsAttesting
 public import EthLib.Consensus.Proofs.Transition.Totality.Genesis
 public import EthLib.Consensus.Proofs.Transition.Totality.Horizon
 public import EthLib.Consensus.Proofs.Transition.Totality.Inactivity
-public import EthLib.Consensus.Proofs.Transition.Totality.IzarPremises
 public import EthLib.Consensus.Proofs.Transition.Totality.Justification
 public import EthLib.Consensus.Proofs.Transition.Totality.OrbitRewards
 public import EthLib.Consensus.Proofs.Transition.Totality.OrbitScaleRun
