@@ -34,6 +34,42 @@ def instruction (fork : Fork) (op : Op) :
     environmentStep fork op <|> accountStep fork op <|> storageStep op <|>
     transientStorageStep fork op <|> logOpStep op <|> selfdestructOpStep fork op
 
+/-- A goal holds for the instruction of an opcode when it holds for each of the ten groups.
+
+Each case assumes that its group gives that instruction. -/
+theorem instruction_rec {op : Op} {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    {goal : Prop} (hrun : instruction fork op = some run)
+    (stackOnly : stackOnlyStep fork op = some run → goal)
+    (controlFlow : controlFlowStep op = some run → goal)
+    (memoryData : memoryDataStep op = some run → goal)
+    (returnOp : returnOpStep fork op = some run → goal)
+    (environment : environmentStep fork op = some run → goal)
+    (account : accountStep fork op = some run → goal)
+    (storage : storageStep op = some run → goal)
+    (transientStorage : transientStorageStep fork op = some run → goal)
+    (logOp : logOpStep op = some run → goal)
+    (selfdestructOp : selfdestructOpStep fork op = some run → goal) : goal := by
+  unfold instruction at hrun
+  rcases orElse_eq_some hrun with hf | hrun
+  · exact stackOnly hf
+  rcases orElse_eq_some hrun with hf | hrun
+  · exact controlFlow hf
+  rcases orElse_eq_some hrun with hf | hrun
+  · exact memoryData hf
+  rcases orElse_eq_some hrun with hf | hrun
+  · exact returnOp hf
+  rcases orElse_eq_some hrun with hf | hrun
+  · exact environment hf
+  rcases orElse_eq_some hrun with hf | hrun
+  · exact account hf
+  rcases orElse_eq_some hrun with hf | hrun
+  · exact storage hf
+  rcases orElse_eq_some hrun with hf | hrun
+  · exact transientStorage hf
+  rcases orElse_eq_some hrun with hf | hf
+  · exact logOp hf
+  · exact selfdestructOp hf
+
 /-- Run the opcode at the program counter, with the given result and message handlers. -/
 @[inline]
 def stepWith {α : Type} (fork : Fork)
@@ -105,24 +141,15 @@ theorem instruction_measure_lt [LawfulGasMeter Meter] {op : Op}
     {run : Evm fork Meter → Except EvmError (Evm fork Meter)} {evm after : Evm fork Meter}
     (hrun : instruction fork op = some run) (h : run evm = .ok after)
     (running : evm.running = true) : measure after < measure evm := by
-  unfold instruction at hrun
-  rcases orElse_eq_some hrun with hf | hrun
+  apply instruction_rec hrun <;> intro hf
   · exact stackOnlyStep_measure_lt hf h running
-  rcases orElse_eq_some hrun with hf | hrun
   · exact controlFlowStep_measure_lt hf h running
-  rcases orElse_eq_some hrun with hf | hrun
   · exact memoryDataStep_measure_lt hf h running
-  rcases orElse_eq_some hrun with hf | hrun
   · exact returnOpStep_measure_lt hf h running
-  rcases orElse_eq_some hrun with hf | hrun
   · exact environmentStep_measure_lt hf h running
-  rcases orElse_eq_some hrun with hf | hrun
   · exact accountStep_measure_lt hf h running
-  rcases orElse_eq_some hrun with hf | hrun
   · exact storageStep_measure_lt hf h running
-  rcases orElse_eq_some hrun with hf | hrun
   · exact transientStorageStep_measure_lt hf h running
-  rcases orElse_eq_some hrun with hf | hf
   · exact logOpStep_measure_lt hf h running
   · exact selfdestructOpStep_measure_lt hf h running
 

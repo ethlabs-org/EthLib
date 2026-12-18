@@ -122,24 +122,15 @@ theorem errorsMeet_instruction [LawfulGasMeter Meter] {P : EvmError → Prop}
   -- Each other instruction halts only the frame.
   have halts {r : Except EvmError (Evm fork Meter)} (h : ErrorsMeet (·.aborts = false) r) :
       ErrorsMeet P r := fun e he => noAbort e (h e he)
-  unfold Evm.instruction at hrun
-  rcases orElse_eq_some hrun with hf | hrun
+  apply instruction_rec hrun <;> intro hf
   · exact halts (errorsMeet_stackOnlyStep hf evm)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact halts (errorsMeet_controlFlowStep hf evm)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact halts (errorsMeet_memoryDataStep hf evm)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact halts (errorsMeet_returnOpStep hf evm)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact environment hf
-  rcases orElse_eq_some hrun with hf | hrun
   · exact account hf
-  rcases orElse_eq_some hrun with hf | hrun
   · exact storage hf
-  rcases orElse_eq_some hrun with hf | hrun
   · exact halts (errorsMeet_transientStorageStep hf evm)
-  rcases orElse_eq_some hrun with hf | hf
   · exact halts (errorsMeet_logOpStep hf evm)
   · exact selfdestruct hf
 
