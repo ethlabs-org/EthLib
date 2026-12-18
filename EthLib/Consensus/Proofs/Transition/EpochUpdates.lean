@@ -992,6 +992,7 @@ theorem applySlashingPenalty_rel
     {total adjusted : Gwei} {index : Nat}
     -- The penalty step at position `index` takes `state` to `after`.
     (computed : applySlashingPenalty state total adjusted index = .ok after) :
+    -- The relation holds from `state` to `after`.
     R state after := by
   simp only [applySlashingPenalty, bind_ok_iff, liftAccessor_ok] at computed
   obtain ⟨_, _, computed⟩ := computed
@@ -1022,6 +1023,7 @@ theorem applySlashingPenaltyElectra_rel
     {perIncrement : Gwei} {index : Nat}
     -- The penalty step at position `index` takes `state` to `after`.
     (computed : applySlashingPenaltyElectra state perIncrement index = .ok after) :
+    -- The relation holds from `state` to `after`.
     R state after := by
   simp only [applySlashingPenaltyElectra, bind_ok_iff, liftAccessor_ok] at computed
   obtain ⟨_, _, computed⟩ := computed
@@ -1051,6 +1053,7 @@ theorem processSlashings_rel
       decreaseBalance s position delta = .ok t → R s t)
     -- The slashings take `state` to `after`.
     (computed : processSlashings state = .ok after) :
+    -- The relation holds from `state` to `after`.
     R state after := by
   unfold processSlashings at computed
   simp only [bind_ok_iff] at computed

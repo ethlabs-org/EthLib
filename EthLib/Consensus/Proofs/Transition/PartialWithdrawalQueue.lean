@@ -145,7 +145,8 @@ theorem slashingPenalties_departureQueues {fork : Fork} {s t : BeaconState prese
     (electra : .pectra ≤ fork) (ok : processSlashings s = .ok t) :
     departureQueues electra t = departureQueues electra s :=
   processSlashings_rel
-    (fun first last => departureQueues electra last = departureQueues electra first) (fun _ => rfl) (fun one two => two.trans one) (departureQueues_decrease electra) ok
+    (fun first last => departureQueues electra last = departureQueues electra first)
+    (fun _ => rfl) (fun one two => two.trans one) (departureQueues_decrease electra) ok
 
 /-- Adding a validator keeps both departure queues. -/
 theorem addValidator_departureQueues {fork : Fork} {s t : BeaconState preset fork}
