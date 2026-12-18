@@ -72,7 +72,7 @@ theorem Run.pinInflowCharged_exit_gt_of_clamp {g : ForkedBeaconState preset}
       v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ config.IZAR_FORK_EPOCH.toNat < v.exitEpoch.toNat := by
   intro i chargedI v read
   obtain ⟨w, read', unslashed, -, assigned, after⟩ :=
-    history.pinInflowCharged_withdrawable genesis delays withdrawDelay i chargedI
+    Run.pinInflowCharged_withdrawable genesis delays withdrawDelay history i chargedI
   obtain rfl : w = v := Option.some.inj (read'.symm.trans read)
   have usual := delays.delay
   refine ⟨assigned, ?_⟩
@@ -96,7 +96,7 @@ theorem Run.pinInflowDrained_of_clamp {g : ForkedBeaconState preset}
       v.exitEpoch ≠ config.IZAR_FORK_EPOCH := by
   intro i chargedI v read same
   have after :=
-    (history.pinInflowCharged_exit_gt_of_clamp genesis delays withdrawDelay clamped i chargedI v
+    (Run.pinInflowCharged_exit_gt_of_clamp genesis delays withdrawDelay history clamped i chargedI v
       read).2
   rw [same] at after
   exact Nat.lt_irrefl _ after
@@ -152,7 +152,8 @@ theorem Run.pinInflowPost_eq_of_clamp {g : ForkedBeaconState preset}
       sources.filter fun v => v.toNat < split.validators.data.size := by
   intro sources
   have history := toSplit.append tail
-  have kept := Run.registryKept (Run.invariant genesis.invariant toSplit) tail (.inr (by decide))
+  have kept := Run.registryKept (Run.invariant genesis.invariant toSplit) tail
+    (.inr (show Fork.izar ≤ Fork.pq by decide))
   refine Finset.filter_congr fun v member => ?_
   -- Each source in the queue's sources is charged.
   have chargedV : pinInflowCharged call fin v.toNat := by
@@ -171,8 +172,8 @@ theorem Run.pinInflowPost_eq_of_clamp {g : ForkedBeaconState preset}
       obtain ⟨w, read, life⟩ := kept.life.validators _ _ atSplit
       have same := life.exitEpoch exited
       have after :=
-        (history.pinInflowCharged_exit_gt_of_clamp genesis delays withdrawDelay clamped _ chargedV
-          w read).2
+        (Run.pinInflowCharged_exit_gt_of_clamp genesis delays withdrawDelay history clamped _
+          chargedV w read).2
       rw [same] at after
       omega
     rw [atSplit]
