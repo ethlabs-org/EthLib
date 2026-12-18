@@ -1601,15 +1601,16 @@ theorem block_balances {engine : ExecutionEngine preset fork}
         (∀ v, sync v ≤ syncSeats t altair v.toNat * syncRewardAt s) ∧
         share ≤ preset.SYNC_COMMITTEE_SIZE.toNat * (syncRewardAt s * PROPOSER_WEIGHT.toNat /
           (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat)) ∧
-        (fork < .pq → SyncRewardRead s)) ∧
-      (¬.altair ≤ fork ∨ .pq ≤ fork → sync = 0 ∧ share = 0) := by
+        (fork < .izar → SyncRewardRead s)) ∧
+      (¬.altair ≤ fork ∨ .izar ≤ fork → sync = 0 ∧ share = 0) := by
     split at synced
     · rename_i during
       have altair := during.1
       obtain ⟨proposer', reward, share, sync, rewardOk, read', shareBound, seats, syncLedger⟩ :=
         ledger_processSyncAggregate synced
       have totalSame : activeBalanceTotal operated = activeBalanceTotal s :=
-        (steadyVoted.trans ops.kept.steady).activeBalanceTotal during.2
+        (steadyVoted.trans ops.kept.steady).activeBalanceTotal
+          (Nat.lt_trans during.2 (by decide))
       obtain ⟨rewardValue, syncRead⟩ := syncRewardRead_of_ok rewardOk
       rw [syncRewardAt, totalSame, ← syncRewardAt] at rewardValue
       refine ⟨proposer', share, sync, read', syncLedger, kept_processSyncAggregate synced,
@@ -1620,7 +1621,8 @@ theorem block_balances {engine : ExecutionEngine preset fork}
       refine ⟨fun v => by simpa using seats v, shareBound, fun _ => ?_⟩
       obtain ⟨reward', rewardOk'⟩ := syncRead
       exact ⟨reward', (syncParticipantReward_congr
-        ((steadyVoted.trans ops.kept.steady).total during.2).symm).trans rewardOk'⟩
+        ((steadyVoted.trans ops.kept.steady).total (Nat.lt_trans during.2 (by decide))).symm).trans
+        rewardOk'⟩
     · rename_i notDuring
       cases synced
       -- From PQ no sync aggregate runs, and before Altair none exists.
@@ -1656,7 +1658,8 @@ theorem block_balances {engine : ExecutionEngine preset fork}
     0 + other + fun v => if v = proposer' then share else 0, 0 + slash + 0, deposit,
     if 0 < share then proposer' else proposer, credit, share,
     whole, by simpa using paidCount, ?_, ?_, ops.deposited, keysCount, ?_, ?_, ?_, ?_, ?_,
-    fun pq => (syncEarly (.inr pq)).2, fun during => (syncBound during.1).2.2 during.2,
+    fun pq => (syncEarly (.inr (Nat.le_trans (by decide) pq))).2,
+    fun during => (syncBound during.1).2.2 during.2,
     ?_, ?_, ?_, ?_⟩
   · -- Before Gloas the conversions come from the operations.
     -- From Gloas they come from the payload of the parent, which runs first.

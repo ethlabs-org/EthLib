@@ -68,10 +68,11 @@ theorem honestSlotAggregate_eq_of_kept (electra : .pectra ≤ fork)
     (high : computeEpochAtSlot preset data.slot ≤ getCurrentEpoch state) :
     honestSlotAggregate electra config input honest key data =
       honestSlotAggregate electra config state honest key data := by
-  -- From PQ no message is aggregated, on either state.
-  by_cases pq : .pq ≤ fork
-  · simp only [honestSlotAggregate, pq, ↓reduceDIte]
-  -- Before PQ the count of committees reads only the registry.
+  -- From Izar no message is aggregated, on either state.
+  by_cases izar : .izar ≤ fork
+  · simp only [honestSlotAggregate, izar, ↓reduceDIte]
+  have pq : ¬ .pq ≤ fork := fun pq => izar (Nat.le_trans (by decide) pq)
+  -- Before Izar the count of committees reads only the registry.
   have count : ∀ epoch, getCommitteeCountPerSlot input epoch =
       getCommitteeCountPerSlot state epoch := by
     intro epoch
@@ -388,7 +389,7 @@ private theorem processOperations_honest
   have beforeGloas : fork < .glamsterdam := Nat.lt_of_not_le gloas
   have beforePq : fork < .pq := Nat.lt_trans beforeGloas (by decide)
   -- Before PQ the body holds its exits, and the honest block carries none.
-  have noExits : ∀ before : fork < .pq, (block.body.voluntaryExits before).data = #[] := by
+  have noExits : ∀ before : fork < .izar, (block.body.voluntaryExits before).data = #[] := by
     intro before
     have exits := honestBlock.voluntaryExits
     unfold BeaconBlockBody.exits at exits
@@ -451,9 +452,9 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
     {block : BeaconBlock preset fork} {engine : ExecutionEngine preset fork}
     (honestBlock : HonestBlock config state proposerKey block)
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
-      (fork < .pq → validator.pubkey = Signatures.skToPk proposerKey) ∧ validator.slashed = false)
+      (fork < .izar → validator.pubkey = Signatures.skToPk proposerKey) ∧ validator.slashed = false)
     (fresh : state.latestBlockHeader.slot < state.slot)
-    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
+    (inTree : .izar ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat)
     (periodFits :
@@ -657,14 +658,15 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
     · rw [ite_eq_right currentEpoch] at found ⊢
       rw [same.1]
       exact found
-  -- From PQ the block has no sync aggregate, so the operations end the block.
-  by_cases pq : .pq ≤ fork
+  -- From Izar the block has no sync aggregate, so the operations end the block.
+  by_cases izar : .izar ≤ fork
   · refine ⟨deposited, attested, marked, ?_, flagsD⟩
-    have notBefore : ¬fork < .pq := Nat.not_lt.mpr pq
+    have notBefore : ¬fork < .izar := Nat.not_lt.mpr izar
     simp only [processBlock, altair, ↓reduceDIte, processBlockAltair, computed, operated,
       bind, Except.bind, pure, Except.pure]
     rw [dite_eq_right notBefore]
-  have during : .altair ≤ fork ∧ fork < .izar := ⟨altair, Nat.lt_of_not_le pq⟩
+  have during : .altair ≤ fork ∧ fork < .izar := ⟨altair, Nat.lt_of_not_le izar⟩
+  have pq : ¬ .pq ≤ fork := fun pq => izar (Nat.le_trans (by decide) pq)
   -- The deposits keep the slot, the roots and the sync committee.
   have slotD : deposited.slot = state.slot := frameD.slot.trans slotA
   have rootsD : deposited.blockRoots = state.blockRoots := frameD.blockRoots.trans rootsA
@@ -693,8 +695,9 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
       have := roots.twoSlots
       rw [zero] at this
       simp at this
-    have := room during.2
-    exact syncParticipantReward_exists during.2 holds increment scaled incrementLe slots
+    have := room (Nat.lt_trans during.2 (by decide))
+    exact syncParticipantReward_exists (Nat.lt_trans during.2 (by decide)) holds increment scaled
+      incrementLe slots
       Uint64.ne_zero_of_neZero_toNat (by omega) (by omega)
   -- Each key of the sync committee stays the key of a validator, since the registry only grows.
   have keysD : ∀ pubkey ∈ (deposited.currentSyncCommittee during).value.pubkeys.toList,
@@ -798,11 +801,11 @@ theorem processBlock_honestBlock [LawfulSszType (BeaconBlockBody preset fork)]
     (honestBlock : HonestBlock config state (key block.proposerIndex) block)
     (registered : ∀ index ∈ insert block.proposerIndex honest, ∃ validator,
       getValidator state index = .ok validator ∧
-        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
+        (fork < .izar → validator.pubkey = Signatures.skToPk (key index)))
     (unslashed : ∀ validator, getValidator state block.proposerIndex = .ok validator →
       validator.slashed = false)
     (fresh : state.latestBlockHeader.slot < state.slot)
-    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
+    (inTree : .izar ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat)
     (periodFits :
@@ -892,7 +895,8 @@ theorem processBlock_honestBlock [LawfulSszType (BeaconBlockBody preset fork)]
     cases built with
     | nil => exact ⟨rfl, rfl⟩
     | cons head _ =>
-      simp [honestAttestation, pq, throw, throwThe, MonadExceptOf.throw] at head
+      have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+      simp [honestAttestation, izar, throw, throwThe, MonadExceptOf.throw] at head
   -- So the block carries no signature to count.
   have signedPq : .pq ≤ fork → getAttestationSignatureCount block.body ≤
       preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := fun pq => by
@@ -1057,11 +1061,11 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
     (honestBlock : HonestBlock config state (key block.proposerIndex) block)
     (registered : ∀ index ∈ insert block.proposerIndex honest, ∃ validator,
       getValidator state index = .ok validator ∧
-        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
+        (fork < .izar → validator.pubkey = Signatures.skToPk (key index)))
     (unslashed : ∀ validator, getValidator state block.proposerIndex = .ok validator →
       validator.slashed = false)
     (fresh : state.latestBlockHeader.slot < state.slot)
-    (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
+    (inTree : .izar ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
       preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat)
     (periodFits :
@@ -1154,7 +1158,8 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
     cases built with
     | nil => exact ⟨rfl, rfl⟩
     | cons head _ =>
-      simp [honestSlotAggregate, pq, throw, throwThe, MonadExceptOf.throw] at head
+      have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+      simp [honestSlotAggregate, izar, throw, throwThe, MonadExceptOf.throw] at head
   have noPq : ∀ data ∈ datas, ¬.pq ≤ fork := fun data member pq => by
     simp [(emptyPq pq).1] at member
   -- So the block carries no signature to count.
@@ -1528,7 +1533,7 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
       exact flag
   exact ⟨after, processed, fun g member rooted m mIn => carried _ _ (marked g member rooted m mIn)⟩
 
-/-- Before PQ, a block at the slot of a state that passes its steps passes them with both checks.
+/-- Before Izar, a block at the slot of a state that passes its steps passes them with both checks.
 
 The proposer sets its state root to the root of the state after it, then signs it.
 
@@ -1540,13 +1545,13 @@ The encoding of a beacon state must be lawful, so that the state after the block
 
 From Gloas that state must also be sized.
 
-From PQ the proposer signs its block with leanXMSS instead.
+From Izar the proposer signs its block with leanXMSS instead.
 
 See `applySignedBlock_of_processBlock_pq`. -/
 theorem applySignedBlock_of_processBlock [LawfulSszProjection (BeaconState preset fork)]
     {state after : BeaconState preset fork} {key : Signatures.SecretKey}
     {block : BeaconBlock preset fork} {engine : ExecutionEngine preset fork}
-    (before : fork < .pq) (slot : block.slot = state.slot)
+    (before : fork < .izar) (slot : block.slot = state.slot)
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.pubkey = Signatures.skToPk key)
     (processed : processBlock config .bls engine state block = .ok after)
@@ -1583,7 +1588,7 @@ theorem applySignedBlock_of_processBlock [LawfulSszProjection (BeaconState prese
       .ok signature := by
     rw [getBlockSignature, signAtEpoch, domained, mapError_ok_bind, signingOk, mapError_ok_bind,
       made]
-    simp only [show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
+    simp only [show ¬Fork.izar ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
     rfl
   -- The proposer verifies the signature, at the epoch of the state.
   have verified := verifyBlockSignature_of_getBlockSignature
@@ -1599,7 +1604,7 @@ theorem applySignedBlock_of_processBlock [LawfulSszProjection (BeaconState prese
     { signatureOk := fun _ => verified, processed := after, processedOk := same.trans processed,
       rootOk := fun _ => rooted }
 
-/-- From PQ, a block at the slot of a state that passes its steps passes them with both checks.
+/-- From Izar, a block at the slot of a state that passes its steps passes them with both checks.
 
 This holds when its proposer signs it with leanXMSS.
 
@@ -1610,7 +1615,7 @@ That its signature verifies is an assumption about the honest signer, not a proo
 The encoding of a beacon state must be lawful, and the state after the block must be sized. -/
 theorem applySignedBlock_of_processBlock_pq [LawfulSszProjection (BeaconState preset fork)]
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
-    {engine : ExecutionEngine preset fork} (pq : .pq ≤ fork)
+    {engine : ExecutionEngine preset fork} (pq : .izar ≤ fork)
     (processed : processBlock config .bls engine state block = .ok after)
     (sized : Sized after)
     (signs : ∀ root, hashTreeRoot after = .ok root → ∃ signature,

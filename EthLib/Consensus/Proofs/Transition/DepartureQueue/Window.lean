@@ -121,9 +121,10 @@ private theorem partials_entries_sum (calls : List (IndexedDepartureCall preset 
 
 /-- The departure calls in the window fit the queue budget with exit churn at most `exitCap`.
 
-The run ends before PQ, whose deposits, upgrade and reserve exits move the queues otherwise. -/
+The run ends before Izar, whose upgrade exits validators outside the queues, as PQ's deposits and
+reserve exits do. -/
 private theorem exit_calls_le_window_electra_cap {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (targetEarly : y.fork < .pq)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (targetEarly : y.fork < .izar)
     (high cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -258,11 +259,12 @@ The exit churn limit at the input of each step of the run is at most `exitCap`.
 
 The exit queue then adds at most `exitCap` for each epoch of the window.
 
-It holds at every fork from Electra before PQ when each step starts with 64-bit registry positions.
+It holds at every fork from Electra before Izar when each step starts with 64-bit registry
+positions.
 
 From PQ the upgrade and the reserve exits assign exits outside the queue. -/
 theorem departure_charges_le_window_electra_cap {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .pq)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .izar)
     (high cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -287,7 +289,7 @@ theorem departure_charges_le_window_electra_cap {x y : ForkedBeaconState preset}
   exact (departureCharges_le_calls (departureCharges_run_indices tail) matched (high + 1)).trans
     bound
 
-/-- The departure calls of a run from Electra to before PQ, with both queue traces.
+/-- The departure calls of a run from Electra to before Izar, with both queue traces.
 
 Each charge of the run is one of the calls, with its index, epoch and amount.
 
@@ -295,7 +297,7 @@ The exit calls trace the exit queue of `x`, and the other calls trace its consol
 
 Each exit call has rate at most `exitCap`, and each consolidation call at most `cap`. -/
 theorem Run.departureCallTraces {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .pq)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .izar)
     (cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -328,7 +330,7 @@ theorem Run.departureCallTraces {x y : ForkedBeaconState preset}
 
 A consolidation site reads the churn of the input of its step, so the step rates bound it. -/
 theorem Run.departureCallTraces_ofStepRates {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .pq)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .izar)
     (cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -534,7 +536,7 @@ private theorem queueCarry_electra {s : BeaconState preset .dencun}
     rw [← carry, UInt64.toNat_sub_of_le _ _ below]
 
 private theorem queueCarry_upgrades {s t : ForkedBeaconState preset}
-    (electra : .pectra ≤ s.fork) (early : t.fork < .pq)
+    (electra : .pectra ≤ s.fork) (early : t.fork < .izar)
     (ok : processUpgrades config checks s = .ok t) (targetElectra : .pectra ≤ t.fork)
     (initial : QueueCarry (config := config) s electra) :
     QueueCarry (config := config) t targetElectra := by
@@ -543,7 +545,8 @@ private theorem queueCarry_upgrades {s t : ForkedBeaconState preset}
     simp only [getCurrentEpoch, processUpgrades_slot ok]
   have sourceEarly := Nat.lt_of_le_of_lt (processUpgrades_fork_le ok) early
   have total := total_active_congr (ActiveKept.of_validators data _) epoch
-    (by intro i _; simp only [effectiveAt, data]) sourceEarly early
+    (by intro i _; simp only [effectiveAt, data]) (Nat.lt_trans sourceEarly (by decide))
+    (Nat.lt_trans early (by decide))
   have exitBalance := congrArg (fun q => q.2.1) fields
   have consolidationBalance := congrArg (fun q => q.2.2.2.1) fields
   change t.state.exitBalanceToConsume targetElectra = s.state.exitBalanceToConsume electra
@@ -561,7 +564,7 @@ private theorem queueCarry_upgrades {s t : ForkedBeaconState preset}
 
 private theorem crossing_upgrades_queueCarry {s t : ForkedBeaconState preset}
     (before : s.fork < .pectra) (electra : .pectra ≤ t.fork)
-    (early : t.fork < .pq) (ok : processUpgrades config checks s = .ok t) :
+    (early : t.fork < .izar) (ok : processUpgrades config checks s = .ok t) :
     QueueCarry (config := config) t electra := by
   fun_induction processUpgrades config checks s generalizing t with
   | case1 s due ih =>
@@ -592,11 +595,11 @@ The exit carry is at most the activation and exit churn.
 
 The consolidation carry is at most the rest of the balance churn.
 
-Later upgrades before PQ in the same slot keep both.
+Later upgrades before Izar in the same slot keep both.
 
 They also keep the registry and so the total active balance. -/
 theorem crossing_queueCarry {s t : ForkedBeaconState preset} (step : Step config checks s t)
-    (before : s.fork < .pectra) (electra : .pectra ≤ t.fork) (early : t.fork < .pq) :
+    (before : s.fork < .pectra) (electra : .pectra ≤ t.fork) (early : t.fork < .izar) :
     ∃ balance exit : Gwei, getBalanceChurnLimit config t.state = .ok balance ∧
       getActivationExitChurnLimit config t.state = .ok exit ∧
       (t.state.exitBalanceToConsume electra).toNat ≤ exit.toNat ∧
@@ -774,7 +777,8 @@ theorem reachable_electra_epoch {g y : ForkedBeaconState preset}
       have slot := (frame_processBlock blockRun.processedOk).slot
       simpa only [getCurrentEpoch, slot] using previous
 
-/-- At every fork before PQ, the queues carry bounded capacity at the end `y` of a run from Electra.
+/-- At every fork before Izar, the queues carry bounded capacity at the end `y` of a run from
+Electra.
 
 The exit capacity at `y` is at most the larger of its capacity at `x` and `exitCap`.
 
@@ -788,7 +792,7 @@ Each step starts with 64-bit registry positions.
 
 From PQ an admission or a refill books consolidation churn at a rate outside `rates`. -/
 theorem queueCarry_le_of_tail {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .pq)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .izar)
     (cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
