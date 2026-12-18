@@ -14,6 +14,9 @@ FORKS = {
     "pq": "pq",
 }
 
+# The forks whose cases the release archive holds; the release has no PQ ssz_static cases.
+RELEASE = tuple(fork for fork in FORKS if fork != "pq")
+
 # Each container that EthLib defines, with the first fork at which EthLib holds it.
 # It also gives the first fork at which EthLib does not hold it.
 # At that fork, the fork drops it, or EthLib does not hold its form yet.

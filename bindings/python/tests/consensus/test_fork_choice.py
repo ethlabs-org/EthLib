@@ -46,7 +46,10 @@ GLOAS_HANDLERS = (
     "payload_timeliness",
     "should_apply_proposer_boost",
 )
-SPECIFIED = ("altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas", "pq")
+# The forks whose cases the release archives hold.
+RELEASE = ("altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
+# The release forks and PQ, whose cases the suite vendors.
+SPECIFIED = (*RELEASE, "pq")
 
 # The suites of the fast confirmation cases, which EthLib runs at every fork above.
 FAST_CONFIRMATION = (
@@ -373,13 +376,13 @@ def _archive_cases() -> list[pytest.ParameterSet]:
     disagreements = archives.disagreements("consensus-spec-tests")
     cases = []
     for preset, name in ARCHIVES.items():
-        paths = [f"tests/{preset}/{fork}/fork_choice" for fork in SPECIFIED]
+        paths = [f"tests/{preset}/{fork}/fork_choice" for fork in RELEASE]
         # The optimistic sync cases run from Bellatrix to Fulu.
-        sync = [fork for fork in SPECIFIED if fork not in ("altair", "gloas")]
+        sync = [fork for fork in RELEASE if fork not in ("altair", "gloas")]
         paths += [f"tests/{preset}/{fork}/sync" for fork in sync]
         # The fast confirmation cases are minimal only.
         if preset == "minimal":
-            paths += [f"tests/{preset}/{fork}/fast_confirmation" for fork in SPECIFIED]
+            paths += [f"tests/{preset}/{fork}/fast_confirmation" for fork in RELEASE]
         base = archives.unpack(name, *paths) / "tests" / preset
         found = [
             *base.glob("*/fork_choice/*/*/*/steps.yaml"),

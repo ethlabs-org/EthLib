@@ -12,7 +12,7 @@ from ethlib.errors import SszError
 from ethlib.networking import snappy
 from raising import raises
 
-from .containers import CONTAINERS, FORKS, case_forks
+from .containers import CONTAINERS, FORKS, RELEASE, case_forks
 from .ssz_bytes import fixed_size
 
 FILES = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "ssz_static"
@@ -196,9 +196,9 @@ def _archive_cases() -> list[pytest.ParameterSet]:
         return []
     cases = []
     for preset, name in ARCHIVES.items():
-        root = archives.unpack(name, *(f"tests/{preset}/{fork}/ssz_static" for fork in FORKS))
+        root = archives.unpack(name, *(f"tests/{preset}/{fork}/ssz_static" for fork in RELEASE))
         base = root / "tests" / preset
-        for fork in FORKS:
+        for fork in RELEASE:
             for roots in sorted((base / fork / "ssz_static").glob("*/*/*/roots.yaml")):
                 case = roots.parent
                 container = case.relative_to(base / fork / "ssz_static").parts[0]
@@ -231,7 +231,7 @@ def test_archive_case(preset, fork, container, case):
 def test_vendored_cases_are_copies(preset):
     # Each vendored file is the file of the release, byte for byte.
     name = ARCHIVES[preset]
-    root = archives.unpack(name, *(f"tests/{preset}/{fork}/ssz_static" for fork in FORKS))
+    root = archives.unpack(name, *(f"tests/{preset}/{fork}/ssz_static" for fork in RELEASE))
     vendored = [path for path in (FILES / preset).rglob("*") if path.is_file()]
     assert vendored
     for path in vendored:
