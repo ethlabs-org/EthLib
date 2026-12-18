@@ -21,6 +21,9 @@ pq-orbit-swarm task 525, stage 2. Breaking: three signed headlines change, pendi
 - Changed: `ForkEpochsSeparated` asks for Electra before Izar, not before PQ.
 - Changed: the statements listed in PQ-FORK move from PQ to Izar, give up the span from Izar to before PQ (empty under equal epochs), or ask `UpgradeDelayFits` from Izar.
 - PqRing review controls: the ring mirror runs `upgradeToIzarRing`, then `upgradeToPqRing` on the Izar state; every control runs both upgrades. None is removed, and no pinned value changes.
+- Removed: `HasBuilderApi.lt_pq`, which no caller reads; `HasBuilderApi.lt_izar` replaces it.
+- Known answers: the PQ fork runner decodes the Heze pre-state of each vector and runs the upgrade to Izar, then the upgrade to PQ. The vectors predate Izar, so the runner sets the Izar version to Heze's. No vector changes.
+- Python: the duty-signature errors say "from Izar", where they said "from PQ".
 
 ### The fork-choice and gossip gates read Izar
 
