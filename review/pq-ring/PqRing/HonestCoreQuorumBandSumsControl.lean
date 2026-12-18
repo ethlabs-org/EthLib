@@ -85,19 +85,28 @@ theorem table :
   rw [hB, hPen]
   decide +kernel
 
-/-- **A sensitivity assuming `BlockCreditWithin x 379501674496`: a 32 ETH core needs 75.93%.**
+/-- **The price at which `blockCreditWithin_of_attesting` gives `BlockCreditWithin` on mainnet.**
 
-The figure is `Run.proposerCredits_le_attesting_cap` over two epochs at `U = 1,036`, 379.50 ETH.
+The base-reward floor is `T` = 34,000,000 ETH and the orbit uplift `U` = 1,036.
 
-That bounds actual reward events, while `BlockCreditWithin` bounds task 457's `flagCredit`.
+It is the `B` of `table_492`: 379,501,674,496 Gwei, task 492's two-epoch attesting price. -/
+theorem price_492 :
+    4 * ((Config.mainnet.CORE_SIZE.toNat * capRewardAt Preset.mainnet (34000000 * 10 ^ 9) +
+        Config.mainnet.ORBIT_SIZE.toNat *
+          (max 1036 1 * capRewardAt Preset.mainnet (34000000 * 10 ^ 9))) *
+        flagWeightTotal Fork.pq) / 448 =
+      4 * proposerAttestingList (2048 * 10 ^ 9) (2048 * 10 ^ 9) 1036 / 448 := by
+  decide +kernel
 
-The proved comparison is `credit ≤ flagCredit`, so this price is not yet a producer of the premise.
+/-- **With task 492's proposer price, a 32 ETH core needs 75.93% honest stake at no carry.**
 
-It assumes the premise directly, so it does not use task 459's four-orbit coverage.
+`blockCreditWithin_of_attesting` gives `BlockCreditWithin` at this `B` (`price_492`), 379.50 ETH.
 
-Read as a proposer price alone, it takes no position newly slashed.
+It holds under task 492's `floor` (`T` = 34,000,000 ETH) and `uplift` (`U` = 1,036) on the tail.
 
-The bound of `flagCredit` by this price is task 504's.
+It also needs `RingWindow` and no position newly slashed, so the whistleblower part is zero.
+
+It does not need task 459's four-orbit coverage.
 
 The 32 ETH core needs 5,443, 5,453 and 5,569 members at carry 0, 512 ETH and 6,144 ETH.
 
@@ -123,5 +132,6 @@ theorem table_492 :
 #print axioms sources
 #print axioms table
 #print axioms table_492
+#print axioms price_492
 
 end EthLib.Consensus.HonestCoreQuorumBandSumsControl
