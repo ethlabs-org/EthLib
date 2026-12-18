@@ -41,7 +41,8 @@ theorem forkAtEpoch_started {config : Config} {epoch : Epoch}
       config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
       config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
       config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH ∧
-      config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH) :
+      config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH ∧
+      config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH) :
     (.glamsterdam ≤ fork → config.GLOAS_FORK_EPOCH ≤ epoch) ∧
       (.dencun ≤ fork → config.DENEB_FORK_EPOCH ≤ epoch) ∧
       (.shapella ≤ fork → config.CAPELLA_FORK_EPOCH ≤ epoch) := by
@@ -87,7 +88,8 @@ theorem blockToLightClientHeader_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat
       config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
       config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
       config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH ∧
-      config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH) :
+      config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH ∧
+      config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH) :
     isValidLightClientHeader config header = .ok true := by
   obtain ⟨gloasStarted, denebStarted, capellaStarted⟩ := forkAtEpoch_started scheduled ordered
   unfold blockToLightClientHeader at made
@@ -209,7 +211,7 @@ From Gloas the body must be sized, so that it has a root. -/
 theorem blockToLightClientHeader_exists [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat]
     [NeZero preset.PTC_SIZE.toNat]
-    {config : Config} (altair : .altair ≤ fork) (pq : fork < .pq)
+    {config : Config} (altair : .altair ≤ fork) (pq : fork < .izar)
     (block : SignedBeaconBlock preset fork)
     (sized : .glamsterdam ≤ fork → SszType.Sized block.message.body) :
     ∃ header, blockToLightClientHeader config block = .ok header := by
@@ -274,8 +276,8 @@ theorem createLightClientBootstrap_exists [NeZero preset.BYTES_PER_LOGS_BLOOM.to
     (layout : currentSyncCommitteeGindexAtSlot (preset := preset) (fork := fork) config
       state.slot = .ok (currentSyncCommitteeGindex fork)) :
     ∃ bootstrap, createLightClientBootstrap config state block = .ok bootstrap := by
-  -- The layout has an index only at a fork with a light client, so the fork is before PQ.
-  have before : fork < .pq := by
+  -- The layout has an index only at a fork with a light client, so the fork is before Izar.
+  have before : fork < .izar := by
     unfold currentSyncCommitteeGindexAtSlot stateForkAtSlot at layout
     by_contra pq
     simp [LightClientError.requireFork, pq, bind, Except.bind, Functor.map, Except.map] at layout
@@ -342,7 +344,8 @@ theorem bootstrapFor_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
       config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
       config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
       config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH ∧
-      config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH)
+      config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH ∧
+      config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH)
     (served : bootstrapFor config store root = .ok bootstrap) :
     ∃ lightClient, initializeLightClientStore config root bootstrap = .ok lightClient := by
   unfold bootstrapFor at served
@@ -487,7 +490,7 @@ theorem bootstrapFor_of_lt_altair {config : Config} {store : Store preset fork}
     have notStarted : ¬config.ALTAIR_FORK_EPOCH ≤ computeEpochAtSlot preset state.slot :=
       UInt64.not_le.mpr early
     by_cases scheduled : config.forkAtEpoch (computeEpochAtSlot preset block.slot) = fork
-    · by_cases altair : .altair ≤ fork ∧ fork < .pq
+    · by_cases altair : .altair ≤ fork ∧ fork < .izar
       · simp [bootstrapFor, held, heldState, scheduled, createLightClientBootstrap,
           LightClientError.specifiedFork, altair, Base.ensure, notStarted, bind,
           Except.bind, Except.mapError]

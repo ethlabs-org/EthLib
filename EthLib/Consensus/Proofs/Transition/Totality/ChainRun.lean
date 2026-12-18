@@ -93,7 +93,7 @@ theorem ChainHolds.of_chainReaches {start : RunStart} {step : BlockStep} {limits
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     -- Only a chain that reaches PQ needs the delays of the upgrade to PQ to fit.
-    (delays : .pq ≤ reached.fork → config.UpgradeDelayFits)
+    (delays : .izar ≤ reached.fork → config.UpgradeDelayFits)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (reaches : ChainReaches config checks limits budget orbit epochOrbit forked count spent reached)
     (spentLe : spent ≤ step.allowance)
@@ -172,6 +172,7 @@ private theorem advanceSlotsAcross_chain
       (∀ advanced, advanceSlot config checks f.state = .ok advanced →
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
           upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+            upgrading.fork ≠ .izar →
             UpgradeDrawsEnd upgrading) ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
       PqUpgradeOkAt config checks f ∧

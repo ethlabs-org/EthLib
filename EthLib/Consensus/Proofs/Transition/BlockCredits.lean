@@ -656,7 +656,7 @@ theorem Kept.membersActive (kept : Kept s t) (held : MembersActive s) :
   kept.steady.membersActive kept.sets held
 
 /-- A kept step keeps the proposer of the slot. -/
-private theorem Kept.proposer (kept : Kept s t) :
+theorem Kept.proposer (kept : Kept s t) :
     getBeaconProposerIndex t = getBeaconProposerIndex s :=
   getBeaconProposerIndex_of_kept kept.keeps kept.inputs kept.effective
 
@@ -988,9 +988,10 @@ private theorem effectiveAt_eq_of_found {validator : Validator}
     effectiveAt ⟨fork, s⟩ i = validator.effectiveBalance.toNat := by
   simp [effectiveAt, found]
 
-theorem credited_processProposerSlashing {slashing : ProposerSlashing fork}
+/-- A proposer slashing credits like operations, with no attestation credit. -/
+private theorem credited_processProposerSlashing_zero {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks s slashing = .ok t) :
-    ∃ p c sl o sh, Credited s t p c sl ∅ o sh ∅ 0 := by
+    ∃ p sl o sh, Credited s t p 0 sl ∅ o sh ∅ 0 := by
   obtain ⟨proposer, slashed, validator, read, found, unslashed, ⟨later, laterFound, marked⟩,
     ledger, eligible⟩ := ledger_processProposerSlashing computed
   have kept := kept_processProposerSlashing computed
@@ -998,7 +999,7 @@ theorem credited_processProposerSlashing {slashing : ProposerSlashing fork}
   have effective : effectiveAt ⟨fork, t⟩ slashed.toNat = validator.effectiveBalance.toNat :=
     (effectiveAt_of_kept kept found).trans (effectiveAt_eq_of_found found)
   have index := (indexKept_processProposerSlashing computed).depositIndexAt
-  refine ⟨proposer, 0, {slashed}, _, _, (Ledger.addZero ledger), kept, grow, fun _ => read,
+  refine ⟨proposer, {slashed}, _, _, (Ledger.addZero ledger), kept, grow, fun _ => read,
     fun v => ?_, fun v => ?_, fun v member => ?_, fun altair base count _ _ _ support => ?_,
     fun v member => ?_, fun _ _ => rfl, fun _ => rfl, fun _ => by simp [index], fun _ => rfl⟩
   · simp only [Finset.sum_singleton, effective, zero_add]; exact le_rfl
@@ -1012,9 +1013,10 @@ theorem credited_processProposerSlashing {slashing : ProposerSlashing fork}
   · rw [Finset.mem_singleton.mp member]
     exact ⟨validator, found, eligible⟩
 
-theorem credited_processAttesterSlashing {slashing : AttesterSlashing preset fork}
+/-- An attester slashing credits like operations, with no attestation credit. -/
+private theorem credited_processAttesterSlashing_zero {slashing : AttesterSlashing preset fork}
     (computed : processAttesterSlashing config checks s slashing = .ok t) :
-    ∃ p c sl o sh, Credited s t p c sl ∅ o sh ∅ 0 := by
+    ∃ p sl o sh, Credited s t p 0 sl ∅ o sh ∅ 0 := by
   obtain ⟨proposer, slashed, read, newly, eligibles, ledger⟩ :=
     ledger_processAttesterSlashing computed
   have kept := kept_processAttesterSlashing computed
@@ -1024,7 +1026,7 @@ theorem credited_processAttesterSlashing {slashing : AttesterSlashing preset for
       obtain ⟨validator, _, found, _⟩ := newly v member
       exact effectiveAt_of_kept kept found
   have index := (indexKept_processAttesterSlashing computed).depositIndexAt
-  refine ⟨proposer, 0, slashed, _, _, (Ledger.addZero ledger), kept, grow,
+  refine ⟨proposer, slashed, _, _, (Ledger.addZero ledger), kept, grow,
     fun hyp => read (by simpa using hyp), fun v => ?_, fun v => ?_, fun v member => ?_,
     fun altair base count _ _ _ support => ?_, eligibles, fun _ _ => rfl, fun _ => rfl,
     fun _ => by simp [index], fun _ => rfl⟩
@@ -1041,6 +1043,18 @@ theorem credited_processAttesterSlashing {slashing : AttesterSlashing preset for
     exact ⟨fun other found' => by rw [found] at found'; cases found'; exact unslashed,
       later, laterFound, marked⟩
   · simpa using recentFlagSum_mono_below grow altair base count support
+
+theorem credited_processProposerSlashing {slashing : ProposerSlashing fork}
+    (computed : processProposerSlashing config checks s slashing = .ok t) :
+    ∃ p c sl o sh, Credited s t p c sl ∅ o sh ∅ 0 :=
+  let ⟨p, sl, o, sh, credited⟩ := credited_processProposerSlashing_zero computed
+  ⟨p, 0, sl, o, sh, credited⟩
+
+theorem credited_processAttesterSlashing {slashing : AttesterSlashing preset fork}
+    (computed : processAttesterSlashing config checks s slashing = .ok t) :
+    ∃ p c sl o sh, Credited s t p c sl ∅ o sh ∅ 0 :=
+  let ⟨p, sl, o, sh, credited⟩ := credited_processAttesterSlashing_zero computed
+  ⟨p, 0, sl, o, sh, credited⟩
 
 /-- From Altair an attestation credits the proposer its reward.
 
@@ -1417,7 +1431,7 @@ private theorem steady_processBlockExecution {engine : ExecutionEngine preset fo
   refine ⟨stepKeeps_processBlockExecution computed, ?_⟩
   exact effectiveKept_data (congrArg (·.data) (processBlockExecution_validators computed))
 
-private theorem kept_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .pq}
+private theorem kept_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks s altair aggregate = .ok t) : Kept s t :=
   ⟨(frame_processSyncAggregate computed).toFrame, payloadInputsLaws.processSyncAggregate computed,
@@ -1496,8 +1510,8 @@ theorem block_balances {engine : ExecutionEngine preset fork}
       -- Before Altair no sync committee moves a balance, and no attestation credits the proposer.
       (¬.altair ≤ fork → sync = 0 ∧ share = 0 ∧ credit = 0) ∧
       -- From PQ no sync aggregate runs, so it pays no proposer share.
-      (.pq ≤ fork → share = 0) ∧
-      (.altair ≤ fork ∧ fork < .pq → SyncRewardRead s) ∧
+      (.izar ≤ fork → share = 0) ∧
+      (.altair ≤ fork ∧ fork < .izar → SyncRewardRead s) ∧
       (∀ (altair : .altair ≤ fork) (base : ℕ → ℕ) (count : ℕ), 2 ^ 64 ≤ count → Reads s base →
         (∀ i, s.validators.data.size ≤ i → base i = 0) →
         credit * proposerDenominator + recentFlagSum s altair base count ≤
@@ -1601,15 +1615,16 @@ theorem block_balances {engine : ExecutionEngine preset fork}
         (∀ v, sync v ≤ syncSeats t altair v.toNat * syncRewardAt s) ∧
         share ≤ preset.SYNC_COMMITTEE_SIZE.toNat * (syncRewardAt s * PROPOSER_WEIGHT.toNat /
           (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat)) ∧
-        (fork < .pq → SyncRewardRead s)) ∧
-      (¬.altair ≤ fork ∨ .pq ≤ fork → sync = 0 ∧ share = 0) := by
+        (fork < .izar → SyncRewardRead s)) ∧
+      (¬.altair ≤ fork ∨ .izar ≤ fork → sync = 0 ∧ share = 0) := by
     split at synced
     · rename_i during
       have altair := during.1
       obtain ⟨proposer', reward, share, sync, rewardOk, read', shareBound, seats, syncLedger⟩ :=
         ledger_processSyncAggregate synced
       have totalSame : activeBalanceTotal operated = activeBalanceTotal s :=
-        (steadyVoted.trans ops.kept.steady).activeBalanceTotal during.2
+        (steadyVoted.trans ops.kept.steady).activeBalanceTotal
+          (Nat.lt_trans during.2 (by decide))
       obtain ⟨rewardValue, syncRead⟩ := syncRewardRead_of_ok rewardOk
       rw [syncRewardAt, totalSame, ← syncRewardAt] at rewardValue
       refine ⟨proposer', share, sync, read', syncLedger, kept_processSyncAggregate synced,
@@ -1620,7 +1635,8 @@ theorem block_balances {engine : ExecutionEngine preset fork}
       refine ⟨fun v => by simpa using seats v, shareBound, fun _ => ?_⟩
       obtain ⟨reward', rewardOk'⟩ := syncRead
       exact ⟨reward', (syncParticipantReward_congr
-        ((steadyVoted.trans ops.kept.steady).total during.2).symm).trans rewardOk'⟩
+        ((steadyVoted.trans ops.kept.steady).total (Nat.lt_trans during.2 (by decide))).symm).trans
+        rewardOk'⟩
     · rename_i notDuring
       cases synced
       -- From PQ no sync aggregate runs, and before Altair none exists.
@@ -1656,7 +1672,8 @@ theorem block_balances {engine : ExecutionEngine preset fork}
     0 + other + fun v => if v = proposer' then share else 0, 0 + slash + 0, deposit,
     if 0 < share then proposer' else proposer, credit, share,
     whole, by simpa using paidCount, ?_, ?_, ops.deposited, keysCount, ?_, ?_, ?_, ?_, ?_,
-    fun pq => (syncEarly (.inr pq)).2, fun during => (syncBound during.1).2.2 during.2,
+    fun izar => (syncEarly (.inr izar)).2,
+    fun during => (syncBound during.1).2.2 during.2,
     ?_, ?_, ?_, ?_⟩
   · -- Before Gloas the conversions come from the operations.
     -- From Gloas they come from the payload of the parent, which runs first.
@@ -1749,6 +1766,120 @@ theorem block_balances {engine : ExecutionEngine preset fork}
     exact livesVoted.back lifeVoted (.of_frame frameVoted) found eligible
 
 end Block
+
+/-! ### A block up to its attestations -/
+
+section BeforeAttestations
+
+variable {fork : Fork} {s u t : BeaconState preset fork}
+
+/-- Two steps that credit like operations with no attestation credit do so in sequence. -/
+private theorem Credited.trans_zero {o u t : BeaconState preset fork} {p p' : ValidatorIndex}
+    {sl sl' : Finset ValidatorIndex} {o1 o2 sh sh' : ValidatorIndex → ℕ}
+    (one : Credited o u p 0 sl ∅ o1 sh ∅ 0) (two : Credited u t p' 0 sl' ∅ o2 sh' ∅ 0) :
+    ∃ q, Credited o t q 0 (sl ∪ sl') ∅ (o1 + o2) (sh + sh') ∅ 0 := by
+  have joined := one.trans two
+  simp only [Finset.empty_union, add_zero] at joined
+  exact ⟨_, joined⟩
+
+/-- A fold of slashings credits like operations, with no attestation credit. -/
+private theorem credited_foldlM_zero {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
+    (each : ∀ a x b, step a x = .ok b → ∃ p sl o sh, Credited a b p 0 sl ∅ o sh ∅ 0)
+    {items : List α} (computed : items.foldlM step u = .ok t) :
+    ∃ p sl o sh, Credited u t p 0 sl ∅ o sh ∅ 0 := by
+  refine foldlM_ok_invariant (fun b => ∃ p sl o sh, Credited u b p 0 sl ∅ o sh ∅ 0)
+    (fun a x b ⟨_, _, _, _, before⟩ ok => ?_)
+    ⟨0, ∅, 0, 0, Credited.of_ledger (Ledger.refl u) (Kept.refl u) (FlagKeeps.refl u)
+      (IndexKept.refl u)⟩
+    computed
+  obtain ⟨_, _, _, _, next⟩ := each a x b ok
+  obtain ⟨_, joined⟩ := before.trans_zero next
+  exact ⟨_, _, _, _, joined⟩
+
+/-- The steps of a block before its operations move balances only as a ledger with no credit.
+
+They are the parent payload from Gloas, the header, the execution, the reveal and the vote. -/
+theorem ledger_operationsInput {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork}
+    (started : OperationsInput config checks engine s block u) :
+    ∃ paid conv : Finset ValidatorIndex, Ledger s u paid conv 0 0 0 := by
+  obtain ⟨run, rfl⟩ := started.exists_run
+  obtain ⟨conv, parentLedger⟩ : ∃ conv : Finset ValidatorIndex,
+      Ledger s run.parented ∅ conv 0 0 0 := by
+    by_cases gloas : .glamsterdam ≤ fork
+    · obtain ⟨conv, ledger, -⟩ := ledger_processParentExecutionPayload (run.parentedOk gloas)
+      exact ⟨conv, ledger⟩
+    · rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
+      exact ⟨∅, Ledger.refl s⟩
+  obtain ⟨paid, executedLedger⟩ : ∃ paid : Finset ValidatorIndex,
+      Ledger run.headed run.executed paid ∅ 0 0 0 := by
+    by_cases bellatrix : .bellatrix ≤ fork
+    · obtain ⟨paid, ledger, -⟩ := ledger_processBlockExecution (run.executedOk bellatrix)
+      exact ⟨paid, ledger⟩
+    · rw [run.executedBefore (Nat.lt_of_not_le bellatrix)]
+      exact ⟨∅, Ledger.refl _⟩
+  have votedLedger : Ledger run.revealed run.result ∅ ∅ 0 0 0 := by
+    by_cases early : fork < .hegota
+    · exact ledger_processEth1Data (run.votedOk early)
+    · rw [StateBeforeOperationsRun.result, run.votedSkipped (Nat.le_of_not_lt early)]
+      exact Ledger.refl _
+  refine ⟨paid, conv, ?_⟩
+  simpa only [Finset.empty_union, Finset.union_empty, add_zero] using
+    (((parentLedger.zero_right (ledger_processBlockHeader run.headedOk)).trans
+      executedLedger).zero_right (ledger_processRandao run.revealedOk)).zero_right votedLedger
+
+/-- A block's balances from its start to the state before its attestations, read at each validator.
+
+The steps are those before the operations, then the proposer and the attester slashings. -/
+theorem ledger_beforeAttestations {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} {proposed attested : BeaconState preset fork}
+    (started : OperationsInput config checks engine s block u)
+    (proposedOk : block.body.proposerSlashings.data.toList.foldlM
+      (processProposerSlashing config checks) u = .ok proposed)
+    (attestedOk : block.body.attesterSlashings.data.toList.foldlM
+      (processAttesterSlashing config checks) proposed = .ok attested) :
+    ∃ (paid conv slashed : Finset ValidatorIndex) (other slash : ValidatorIndex → ℕ)
+      (proposer : ValidatorIndex),
+      Ledger s attested paid conv 0 other slash ∧
+      -- The only credits go to the proposer: the whistleblower rewards of the slashings.
+      (∀ v, other v ≤ if v = proposer then ∑ x ∈ slashed, effectiveAt ⟨fork, attested⟩ x.toNat /
+          (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat else 0) ∧
+      -- When any slashing ran, that proposer is the one the state before the attestations reads.
+      (slashed.Nonempty → getBeaconProposerIndex attested = .ok proposer) ∧
+      -- The slashed validators were not slashed at the block's start, and are slashed after.
+      (∀ v ∈ slashed, (∀ validator, s.validators.data[v.toNat]? = some validator →
+          validator.slashed = false) ∧
+        ∃ later, attested.validators.data[v.toNat]? = some later ∧ later.slashed = true) ∧
+      -- The slashings keep what a block step keeps.
+      Kept u attested := by
+  obtain ⟨paid, conv, toVoted⟩ := ledger_operationsInput started
+  have frameVoted : Frame s u := (frame_operationsInput started).toFrame
+  obtain ⟨_, sl1, _, _, one⟩ := credited_foldlM_zero
+    (fun _ _ _ ok => credited_processProposerSlashing_zero ok) proposedOk
+  obtain ⟨_, sl2, _, _, two⟩ := credited_foldlM_zero
+    (fun _ _ _ ok => credited_processAttesterSlashing_zero ok) attestedOk
+  obtain ⟨q, ops⟩ := one.trans_zero two
+  have whole := toVoted.trans ops.ledger
+  refine ⟨_, _, sl1 ∪ sl2, _, _, q, whole, fun v => ?_, fun nonempty => ?_, fun v member => ?_,
+    ops.kept⟩
+  · have := ops.credited v
+    simp only [Pi.add_apply, Pi.zero_apply, add_zero, zero_add] at this ⊢
+    exact this
+  · rw [ops.kept.proposer]
+    exact ops.read (.inr nonempty)
+  · obtain ⟨unslashed, later, found, marked⟩ := ops.newly v member
+    refine ⟨fun validator found' => ?_, later, found, marked⟩
+    have inside := (Array.getElem?_eq_some_iff.mp found').1
+    have middle : v.toNat < u.validators.data.size :=
+      Nat.lt_of_lt_of_le inside frameVoted.registryGrows
+    have clear := unslashed _ (Array.getElem?_eq_getElem middle)
+    cases flag : validator.slashed
+    · rfl
+    · have := frameVoted.slashed v.toNat validator _ found' (Array.getElem?_eq_getElem middle) flag
+      rw [clear] at this
+      cases this
+
+end BeforeAttestations
 
 /-- The steps of a block before its operations keep effective balances and activity.
 

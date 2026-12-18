@@ -66,7 +66,7 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
       step.orbit) :
     ∀ {y : ForkedBeaconState preset} (run : Run config checks x y),
       (∀ fork, fork ≤ y.fork → step.Covers preset limits start budget epochs fork) →
-      (.pq ≤ y.fork → config.UpgradeDelayFits) →
+      (.izar ≤ y.fork → config.UpgradeDelayFits) →
       y.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
       run.DepositBudget limits step.allowance → run.SignersAtEnds →
       run.PqSupplyOpenAtEnds budget step.epochOrbit → run.PqBlocksFloored config →

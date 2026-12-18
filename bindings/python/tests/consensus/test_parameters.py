@@ -19,13 +19,25 @@ FILES = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "parameter
 
 PRESETS = ("mainnet", "minimal")
 
-# The forks of the beacon chain up to Heze, in order, as consensus-specs names them.
-FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas", "heze")
+# The forks of the beacon chain up to Izar, in order, as consensus-specs names them.
+FORKS = (
+    "phase0",
+    "altair",
+    "bellatrix",
+    "capella",
+    "deneb",
+    "electra",
+    "fulu",
+    "gloas",
+    "heze",
+    "izar",
+)
 
 # The forks whose preset files EthLib holds.
 # The Heze preset of the pinned release holds only values of EIP-7805.
 # Heze dropped EIP-7805 after that release, so EthLib holds none of them.
-PRESET_FORKS = tuple(fork for fork in FORKS if fork != "heze")
+# Izar runs the rules of Heze in EthLib, and the pinned release has no Izar preset.
+PRESET_FORKS = tuple(fork for fork in FORKS if fork not in ("heze", "izar"))
 
 # These keys in the pinned release are absent from presets/{mainnet,minimal}/gloas.yaml.
 # They are absent at the PQ spec pin 6a1619b43.
@@ -45,6 +57,9 @@ HEZE_PRESET: dict[str, JsonValue] = {
 # From configs/{name}.yaml of pq-fast/gloas-min-ring at bc90a2e25.
 def pq_config(name: str) -> dict[str, JsonValue]:
     return {
+        # From configs/{name}.yaml of pq-orbit at 707e09e5f.
+        "IZAR_FORK_VERSION": {"mainnet": "0x09000000", "minimal": "0x09000001"}[name],
+        "IZAR_FORK_EPOCH": "18446744073709551615",
         "PQ_FORK_VERSION": {"mainnet": "0xef000000", "minimal": "0xef000001"}[name],
         "PQ_FORK_EPOCH": "18446744073709551615",
         "UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY": "16384",
@@ -97,6 +112,7 @@ TIMELINE = {
     "bpo2": "fulu",
     "glamsterdam": "gloas",
     "hegota": "heze",
+    "izar": "izar",
 }
 
 # The preset values that a fork replaces.

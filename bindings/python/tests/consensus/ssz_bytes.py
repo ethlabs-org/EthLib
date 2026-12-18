@@ -1,5 +1,6 @@
 """The SSZ bytes that the consensus tests build or read by hand."""
 
+import re
 import struct
 from collections.abc import Mapping, Sequence
 
@@ -7,6 +8,21 @@ from eth_typing import BLSSignature
 from py_ecc.bls import G2ProofOfPossession
 from py_ecc.bls.g2_primitives import G2_to_signature, signature_to_G2
 from py_ecc.optimized_bls12_381 import neg
+
+from ethlib import consensus
+from ethlib.errors import SszError
+
+
+def fixed_size(fork: str, type_name: str, name: str = "minimal") -> int:
+    """The size that Lean gives a fixed-size container, read from its decoder of no bytes."""
+    try:
+        consensus.ssz_static(name, fork, type_name, b"")
+    except SszError as error:
+        found = re.search(r"Err\.scope (\d+) 0\b", str(error))
+        if found:
+            return int(found.group(1))
+        raise
+    raise ValueError(f"{type_name} at {fork} decodes from no bytes")
 
 
 def container(fields: Sequence[tuple[str, int | None]], values: Mapping[str, bytes]) -> bytes:

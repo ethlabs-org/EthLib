@@ -84,7 +84,7 @@ theorem names_nodup : (names fork).Nodup := by
 instance : LawfulSszType (ExecutionRequests preset fork) :=
   .forkContainer
     (fun gloas => by
-      by_cases pq : Fork.pq ≤ fork
+      by_cases pq : Fork.izar ≤ fork
       · have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) pq
         exact ⟨by simp [activeFields, pq], by simp [activeFields, pq, maxActiveFields],
           by simp [activeFields, SszFields.descs, gloas, heze, pq]⟩
@@ -93,7 +93,8 @@ instance : LawfulSszType (ExecutionRequests preset fork) :=
           by simp [activeFields, SszFields.descs, gloas, heze, pq]⟩)
     ⟨by
       by_cases gloas : Fork.glamsterdam ≤ fork <;> by_cases heze : Fork.hegota ≤ fork <;>
-        by_cases pq : Fork.pq ≤ fork <;> simp [names, sinceNames, SszFields.descs, gloas, heze, pq],
+        by_cases pq : Fork.izar ≤ fork <;>
+          simp [names, sinceNames, SszFields.descs, gloas, heze, pq],
      by simp [names],
      names_nodup⟩
     (fun _ => rfl) (fun _ => rfl)
@@ -102,7 +103,7 @@ instance : LawfulSszType (ExecutionRequests preset fork) :=
 theorem sized_empty : SszType.Sized (empty preset fork) := by
   unfold SszType.Sized SszType.desc SszType.toValue instSszType SszType.forkContainer
   by_cases gloas : Fork.glamsterdam ≤ fork <;> by_cases heze : Fork.hegota ≤ fork <;>
-    by_cases pq : Fork.pq ≤ fork <;>
+    by_cases pq : Fork.izar ≤ fork <;>
     simp [gloas, heze, pq, SszType.progressiveContainer, SszType.container, SszFields.descs,
       SszFields.toValues, empty]
   -- Each list holds no element, so its count is zero, at every fork.
@@ -129,7 +130,7 @@ theorem typedLists_types (requests : ExecutionRequests preset fork) :
         (if .hegota ≤ fork then
           [VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, BUILDER_PQ_REGISTRATION_REQUEST_TYPE]
         else []) ++
-        if .pq ≤ fork then
+        if .izar ≤ fork then
           [VALIDATOR_PREREGISTRATION_REQUEST_TYPE, BUILDER_PREREGISTRATION_REQUEST_TYPE,
             VOLUNTARY_EXIT_REQUEST_TYPE]
         else [] := by
@@ -259,7 +260,7 @@ theorem getExecutionRequestsList_exists_ok {preset : Preset} {fork : Fork}
     by_cases gloas : Fork.glamsterdam ≤ fork
     · simp only [gloas, ↓reduceIte, SszType.progressiveContainer] at sized
       obtain ⟨sizes, each⟩ := progressiveContainer_of_representable sized
-      by_cases pq : Fork.pq ≤ fork
+      by_cases pq : Fork.izar ≤ fork
       · have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) pq
         simp only [SszFields.descs, SszFields.toValues, gloas, heze, pq, ↓reduceIte, ↓reduceDIte,
           List.zip_cons_cons, List.forall_mem_cons] at each
@@ -303,7 +304,7 @@ theorem getExecutionRequestsList_exists_ok {preset : Preset} {fork : Fork}
         List.zip_cons_cons, List.forall_mem_cons] at each
       obtain ⟨deposits, withdrawals, consolidations, -⟩ := each
       have heze : ¬Fork.hegota ≤ fork := fun heze => gloas (Nat.le_trans (by decide) heze)
-      have pq : ¬Fork.pq ≤ fork := fun pq => gloas (Nat.le_trans (by decide) pq)
+      have pq : ¬Fork.izar ≤ fork := fun pq => gloas (Nat.le_trans (by decide) pq)
       simp only [ExecutionRequests.typedLists, gloas, heze, pq, ↓reduceDIte, List.append_nil,
         List.forall_mem_cons]
       exact ⟨SszType.serialize_exists_ok_of_representable deposits,
@@ -332,8 +333,8 @@ theorem getExecutionRequestsList_glamsterdam {preset : Preset}
     serialize_limitedForkList_across (by decide) (by decide) withdrawals,
     serialize_limitedForkList_across (by decide) (by decide) consolidations, List.filter_cons,
     (by decide : ¬Fork.glamsterdam ≤ Fork.pectra), (by decide : ¬Fork.hegota ≤ Fork.glamsterdam),
-    (by decide : ¬Fork.hegota ≤ Fork.pectra), (by decide : ¬Fork.pq ≤ Fork.glamsterdam),
-    (by decide : ¬Fork.pq ≤ Fork.pectra)]
+    (by decide : ¬Fork.hegota ≤ Fork.pectra), (by decide : ¬Fork.izar ≤ Fork.glamsterdam),
+    (by decide : ¬Fork.izar ≤ Fork.pectra)]
 
 /-- The nine request types through PQ have distinct type bytes. -/
 theorem requestTypes_nodup :

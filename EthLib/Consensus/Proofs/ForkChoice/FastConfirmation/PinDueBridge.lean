@@ -74,11 +74,13 @@ theorem not_pinDeparted_of_due {g : ForkedBeaconState preset}
   · -- An exit assigned at `fin` stays on both branches, and outside the cohort it is after the
     -- epoch after the call's, so after the branch's last epoch.
     obtain ⟨wl', readL, keptL⟩ :=
-      ((toSplit.append toLast).registryLifecycle_of_pq pq).validators _ w0 found0
+      ((toSplit.append toLast).registryLifecycle_of_pq (Nat.le_trans (by decide) pq)).validators _
+        w0 found0
     rw [foundL, Option.some.injEq] at readL
     subst readL
     obtain ⟨wp, readP, keptP⟩ :=
-      ((toSplit.append toPulled).registryLifecycle_of_pq pq).validators _ w0 found0
+      ((toSplit.append toPulled).registryLifecycle_of_pq (Nat.le_trans (by decide) pq)).validators
+        _ w0 found0
     have exitL := keptL.exitEpoch far
     have exitP := keptP.exitEpoch far
     simp only [pinCohortMember, readP, Option.any_some, Bool.and_eq_false_iff,
@@ -91,8 +93,9 @@ theorem not_pinDeparted_of_due {g : ForkedBeaconState preset}
   have fixedN := activityFixedEpoch_toNat fin
   have lookahead : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := exitWindow
   have smallL := PinBranchDrift.epoch_twice_lt twoSlots last
-  have keptL := activeKept_of_chainSteps_of_pq (toSplit.append toLast).chainSteps pq
-  have keptS := activeKept_of_chainSteps_of_pq toSplit.chainSteps pq
+  have keptL := activeKept_of_chainSteps_of_pq (toSplit.append toLast).chainSteps (Nat.le_trans
+    (by decide) pq)
+  have keptS := activeKept_of_chainSteps_of_pq toSplit.chainSteps (Nat.le_trans (by decide) pq)
   have fixedX : wl.exitEpoch ≤ activityFixedEpoch fin := by
     rw [UInt64.le_iff_toNat_le, fixedN]
     omega

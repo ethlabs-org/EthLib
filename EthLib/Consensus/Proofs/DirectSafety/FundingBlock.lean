@@ -230,7 +230,7 @@ private theorem funding_block_deposit {fork : Fork} {s t : BeaconState preset fo
   have notElectra : ¬ .pectra ≤ fork := Nat.not_le_of_lt early
   simp only [notElectra, ↓reduceIte]
   -- Before Electra no PQ arm applies: a new key registers its validator and nothing else.
-  have before : fork < .pq := Nat.lt_of_lt_of_le early (by decide)
+  have before : fork < .izar := Nat.lt_of_lt_of_le early (by decide)
   rcases applyPendingDeposit_cases_of_lt_pq before applied with rfl | ⟨index, raised⟩ |
     ⟨-, added⟩
   · exact Nat.le_add_right _ _
@@ -318,7 +318,7 @@ private theorem funding_withdrawal_request {fork : Fork} {a b : BeaconState pres
 /-- From PQ an exit request by registered key keeps the balances and does not raise the potential.
 -/
 private theorem funding_exit_request {fork : Fork} {a b : BeaconState preset fork}
-    {pq : .pq ≤ fork} {request : VoluntaryExitRequest} (matched : BalancesMatch a)
+    {pq : .izar ≤ fork} {request : VoluntaryExitRequest} (matched : BalancesMatch a)
     (ok : processVoluntaryExitRequest config a pq request = .ok b) :
     BalancesMatch b ∧ fundingPotential b (fundingSources b ++ extra) ≤
       fundingPotential a (fundingSources a ++ extra) := by
@@ -561,7 +561,7 @@ private theorem funding_block_replay {fork : Fork} {s : BeaconState preset fork}
     · cases action; exact ⟨matched, Nat.le_refl _⟩
   -- The sync aggregate, which runs from Altair on, ends the replay.
   have synced {requested : BalanceReplay preset fork} (initial : FundingReplay extra s requested)
-      (ok : (if during : .altair ≤ fork ∧ fork < .pq then
+      (ok : (if during : .altair ≤ fork ∧ fork < .izar then
         recordBalance .sync syncAggregateLimits
           (processSyncAggregate config checks · during (block.body.syncAggregate during)) requested
         else pure requested) = .ok post) : FundingReplay extra s post := by

@@ -232,7 +232,7 @@ theorem validatePayloadAttestationMessage_of_seen
 
 /-- From Gloas, a vote whose slot is before the fork's epoch floor is rejected first.
 
-From PQ the floor is `PQ_FORK_EPOCH` (spec 476f6dc50).
+From Izar the floor is `IZAR_FORK_EPOCH`, also at PQ (izar p2p:358-360 at 9950691c4).
 
 So the clock disparity at the upgrade's first slot admits no vote for the slot before. -/
 theorem validatePayloadAttestationMessage_of_before_floor
@@ -344,5 +344,20 @@ theorem validatePayloadAttestationMessage_eq_accept
   all_goals omega
 
 end PayloadAttestation
+
+/-- **From Izar the floor of payload attestations is `IZAR_FORK_EPOCH`, also at PQ.**
+
+With `IZAR_FORK_EPOCH = 1` and `PQ_FORK_EPOCH = 2` on mainnet the floor is epoch 1 at both forks.
+
+At Heze it stays `GLOAS_FORK_EPOCH`. -/
+theorem payloadAttestationEpochFloor_mainnet :
+    payloadAttestationEpochFloor { Config.mainnet with IZAR_FORK_EPOCH := 1, PQ_FORK_EPOCH := 2 }
+        .pq = 1 ∧
+      payloadAttestationEpochFloor
+        { Config.mainnet with IZAR_FORK_EPOCH := 1, PQ_FORK_EPOCH := 2 } .izar = 1 ∧
+      payloadAttestationEpochFloor
+        { Config.mainnet with IZAR_FORK_EPOCH := 1, PQ_FORK_EPOCH := 2 } .hegota =
+        Config.mainnet.GLOAS_FORK_EPOCH := by
+  decide
 
 end EthLib.Consensus

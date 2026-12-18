@@ -182,17 +182,17 @@ noncomputable def keySplitKeys {g x a b : ForkedBeaconState preset}
 
 /-- When both runs end before PQ, no reference key voted under two different keys.
 
-A position of `x` keeps its key along a run that does not reach PQ.
+A position of `x` keeps its key along a run that does not reach Izar.
 
 So the split term of the stake form is then zero. -/
 theorem keySplitKeys_eq_empty_of_lt_pq {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a)
-    (right : Run config checks x b) (earlyA : a.fork < .pq) (earlyB : b.fork < .pq) :
+    (right : Run config checks x b) (earlyA : a.fork < .izar) (earlyB : b.fork < .izar) :
     keySplitKeys shared left right = ∅ := by
   classical
   -- A vote of either run at a position of `x` is cast under the key that `x` holds there.
   have keyAt {z : ForkedBeaconState preset} (tail : Run config checks x z)
-      (early : z.fork < .pq) {i : Nat} {v : Validator}
+      (early : z.fork < .izar) {i : Nat} {v : Validator}
       (found : x.state.validators.data[i]? = some v) {key : BLSPubkey}
       {data : AttestationData} (cast : (shared.append tail).AcceptedAt i key data) :
       key = v.pubkey := by
@@ -200,7 +200,7 @@ theorem keySplitKeys_eq_empty_of_lt_pq {g x a b : ForkedBeaconState preset}
     rcases (shared.contains_append tail step).mp member with inShared | inTail
     · -- The keys before a step of the prefix are a prefix of the keys at `x`.
       obtain ⟨-, post, -⟩ := shared.contains_split step inShared
-      have within : PqUncrossed before.fork x.fork :=
+      have within : IzarUncrossed before.fork x.fork :=
         .inl (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
       obtain ⟨current, currentFound, same⟩ := validators_getElem?_of_validatorKeys_prefix
         (validatorKeys_prefix_and_distinct_of_chainSteps
@@ -209,7 +209,7 @@ theorem keySplitKeys_eq_empty_of_lt_pq {g x a b : ForkedBeaconState preset}
       exact same.symm
     · -- The keys at `x` are a prefix of the keys before a step of the tail.
       obtain ⟨pre, post, -⟩ := tail.contains_split step inTail
-      have within : PqUncrossed x.fork before.fork :=
+      have within : IzarUncrossed x.fork before.fork :=
         .inl (Nat.lt_of_le_of_lt
           (fork_le_of_chainSteps ((Run.nil.snoc step).append post).chainSteps) early)
       obtain ⟨current, currentFound, same⟩ := validators_getElem?_of_validatorKeys_prefix
@@ -931,7 +931,7 @@ theorem accountable_safety_or_keySplit {g x a b : ForkedBeaconState preset}
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       -- Or the stake form holds: evidence under one key and votes under two keys reach the bound.
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
-  by_cases upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x
+  by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
   · rcases accountable_safety shared left right parameters genesis upgraded enoughA enoughB
       ordered conflict with result | collision
     · exact .inl result
@@ -970,7 +970,7 @@ theorem accountable_safety_third_or_keySplit {g x a b : ForkedBeaconState preset
       (LegacyKeyCollision (shared.append left).legacyKeys ∨
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
-  by_cases upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x
+  by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
   · rcases accountable_safety_third shared left right parameters genesis upgraded enoughA enoughB
       ordered conflict stableA stableB with bound | hashes | collision
     · exact .inl bound
@@ -996,6 +996,8 @@ theorem accountable_safety_signed_or_keySplit {g x a b : ForkedBeaconState prese
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    -- The shared prefix accepted no vote from Izar to PQ, where a vote carries no signature.
+    (votes : VoteChecksSigned shared)
     {signed : BLSPubkey → ByteArray → Prop}
     (aggregate : checks.AggregateSoundOn
       (· ∈ aggregateCalls (shared.append left) ∪ aggregateCalls (shared.append right)) signed)
@@ -1015,9 +1017,9 @@ theorem accountable_safety_signed_or_keySplit {g x a b : ForkedBeaconState prese
       (LegacyKeyCollision (shared.append left).legacyKeys ∨
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
-  by_cases upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x
+  by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
   · rcases accountable_safety_signed shared left right parameters genesis upgraded enoughA
-      enoughB ordered conflict aggregate xmss single pqHeaders with
+      enoughB ordered conflict votes aggregate xmss single pqHeaders with
       bound | hashes | signing | collision
     · exact .inl bound
     · exact .inr (.inl hashes)
@@ -1043,6 +1045,8 @@ theorem accountable_safety_signed_third_or_keySplit {g x a b : ForkedBeaconState
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    -- The shared prefix accepted no vote from Izar to PQ, where a vote carries no signature.
+    (votes : VoteChecksSigned shared)
     {signed : BLSPubkey → ByteArray → Prop}
     (aggregate : checks.AggregateSoundOn
       (· ∈ aggregateCalls (shared.append left) ∪ aggregateCalls (shared.append right)) signed)
@@ -1068,9 +1072,9 @@ theorem accountable_safety_signed_third_or_keySplit {g x a b : ForkedBeaconState
       (LegacyKeyCollision (shared.append left).legacyKeys ∨
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
-  by_cases upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x
+  by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
   · rcases accountable_safety_signed_third shared left right parameters genesis upgraded enoughA
-      enoughB ordered conflict aggregate xmss single pqHeaders stableA stableB with
+      enoughB ordered conflict votes aggregate xmss single pqHeaders stableA stableB with
       bound | hashes | signing | collision
     · exact .inl bound
     · exact .inr (.inl hashes)
@@ -1101,7 +1105,7 @@ theorem accountable_safety_justified_or_keySplit {g x a b : ForkedBeaconState pr
       (LegacyKeyCollision (shared.append left).legacyKeys ∨
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right j.epoch.toNat := by
-  by_cases upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x
+  by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
   · rcases accountable_safety_justified shared left right parameters genesis upgraded j enoughA
       enoughB field ordered conflict with result | collision
     · exact .inl result
@@ -1132,7 +1136,7 @@ theorem accountable_justified_unique_or_keySplit {g x a b : ForkedBeaconState pr
       (LegacyKeyCollision (shared.append left).legacyKeys ∨
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right j.epoch.toNat := by
-  by_cases upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x
+  by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
   · rcases accountable_justified_unique shared left right parameters genesis upgraded j k enoughA
       enoughB fieldA fieldB epoch starts with same | result | collision
     · exact .inl same

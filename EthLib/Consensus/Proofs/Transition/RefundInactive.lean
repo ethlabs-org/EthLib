@@ -205,7 +205,7 @@ theorem legacyRefund_neverActive {s : BeaconState preset .pq}
   -- The deposit adds the refund record at the end of the registry.
   obtain ⟨added, addedOk, ⟨notLegacy, -⟩ |
       ⟨-, index, validator, withdrawable, position, read, delay, written⟩⟩ :=
-    applyPendingDeposit_new_pq (Nat.le_refl _) new credentials created
+    applyPendingDeposit_new_pq (by decide) new credentials created
   · rw [legacy] at notLegacy
     cases notLegacy
   obtain ⟨pushed, -⟩ := exitAtOnce_spec addedOk position read written
@@ -233,7 +233,7 @@ theorem legacyRefund_neverActive {s : BeaconState preset .pq}
     (registryKept_applyPendingDeposits rest).trans
       ((RegistryKept.of_data (s := run.next) (t := run.result) rfl).trans
       (toEpoched.trans ((RegistryKept.of_data (s := slotRun.epoched) (t := slotRun.result)
-        rfl).trans (afterwards.registryKept_of_sides (.inr (Nat.le_refl _))))))
+        rfl).trans (afterwards.registryKept_of_sides (.inr (by dsimp only; decide))))))
   obtain ⟨final, foundY, life⟩ := toEnd.life.validators _ _ foundU'
   have finalExit : final.exitEpoch = refund.exitEpoch := life.exitEpoch set
   have finalWithdrawable := (toEnd.withdrawable _ _ _ foundU' foundY set).2
@@ -242,7 +242,7 @@ theorem legacyRefund_neverActive {s : BeaconState preset .pq}
     (activeKept_advanceSlot (advanceSlot_eq_result slotRun)).mono
       (getCurrentEpoch_le_activityFixedEpoch s)
   have keptRun : ActiveKept (getCurrentEpoch s) slotRun.result y.state :=
-    (activeKept_of_chainSteps_of_pq afterwards.chainSteps (Nat.le_refl _)).mono
+    (activeKept_of_chainSteps_of_pq afterwards.chainSteps (by dsimp only; decide)).mono
       (UInt64.le_trans slotRun.epoch_le (getCurrentEpoch_le_activityFixedEpoch _))
   have kept := keptSlot.trans keptRun
   have inactive : ∀ epoch, isActiveAt y.state epoch u.validators.data.size = false :=

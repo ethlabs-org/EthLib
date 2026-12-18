@@ -75,7 +75,7 @@ structure RegistryWrites (preset : Preset) (fork : Base.Fork) where
   pendingPartialWithdrawals : Since .pectra fork (PendingPartialWithdrawals preset fork)
   pendingConsolidations : Since .pectra fork (PendingConsolidations preset fork)
   builderPendingPayments : Since .glamsterdam fork (BuilderPendingPayments preset)
-  validatorPqRegistrations : During .hegota .pq fork ValidatorPQRegistrations
+  validatorPqRegistrations : During .hegota .izar fork ValidatorPQRegistrations
 
 /-- The written fields of a state. -/
 def RegistryWrites.of (state : BeaconState preset fork) : RegistryWrites preset fork :=

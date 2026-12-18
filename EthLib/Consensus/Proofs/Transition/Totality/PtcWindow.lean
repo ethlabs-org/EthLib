@@ -104,12 +104,13 @@ theorem slotCommitteeMembers_eq_of_eq {fork' : Fork}
 
 /-- The draws of the committees of an epoch still end on a state with the same registry and mixes.
 
-The two forks must be on the same side of Electra, and on the same side of PQ. -/
+The two forks must be on the same side of Electra, of Izar and of PQ. -/
 theorem PtcDrawsEnd.of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork)
+    (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (ends : PtcDrawsEnd state epoch)
     (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
       other.forkVersions.epoch = state.forkVersions.epoch ∧
@@ -118,19 +119,20 @@ theorem PtcDrawsEnd.of_eq {fork' : Fork}
   intro seed seedOk slot inEpoch members found
   rw [getSeed_eq_of_eq mixes] at seedOk
   rw [slotCommitteeMembers_eq_of_eq validators mixes pq records] at found
-  -- On the same side of PQ, the two forks draw committees of the same size.
-  have size : ptcSize preset fork' = ptcSize preset fork := by simp only [ptcSize, pq]
+  -- On the same side of Izar, the two forks draw committees of the same size.
+  have size : ptcSize preset fork' = ptcSize preset fork := by simp only [ptcSize, izar]
   rw [size, computeBalanceWeightedSelection_eq_of_eq validators electra]
   exact ends seed seedOk slot inEpoch members found
 
 /-- The committees of an epoch stay drawable on a state with the same registry and mixes.
 
-The two forks must be on the same side of Electra, and on the same side of PQ. -/
+The two forks must be on the same side of Electra, of Izar and of PQ. -/
 theorem PtcDrawable.of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork)
+    (pq : .pq ≤ fork' ↔ .pq ≤ fork)
     (drawable : PtcDrawable state epoch)
     (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
       other.forkVersions.epoch = state.forkVersions.epoch ∧
@@ -141,7 +143,7 @@ theorem PtcDrawable.of_eq {fork' : Fork}
     fun late' epoch => by
       obtain ⟨forkEpoch, sets⟩ := records (pq.mp late') late'
       simp only [getAttestingSet, sets]
-  ⟨drawable.ends.of_eq validators mixes electra pq records,
+  ⟨drawable.ends.of_eq validators mixes electra izar pq records,
     fun late' epoch set read => drawable.nodup (pq.mp late') epoch set (readEq late' epoch ▸ read),
     fun late' epoch set read => validators ▸ drawable.inRange (pq.mp late') epoch set
       (readEq late' epoch ▸ read),

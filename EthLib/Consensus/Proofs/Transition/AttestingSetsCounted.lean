@@ -200,35 +200,19 @@ theorem upgradeAttestingSets_attestingSetsCounted {p q : BeaconState preset .pq}
   exact counted.of_writeCircular ringOk setEpoch count
 
 /-- The upgrade to PQ gives attesting sets whose counts are within the registry. -/
-theorem upgradeToPq_attestingSetsCounted {pre : BeaconState preset .hegota}
+theorem upgradeToPq_attestingSetsCounted {pre : BeaconState preset .izar}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     AttestingSetsCounted post := by
-  unfold upgradeToPq at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, upgraded⟩ := ok
-  have held : AttestingSetsCounted post := by
-    replace upgraded := upgradeToPqMerged_redraw upgraded
-    obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-    unfold upgradeToPqMergedLookahead at upgraded
-    obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    dsimp only at upgraded
-    split at upgraded
-    case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-    simp only [pure, Except.pure, bind, Except.bind] at upgraded
-    split at upgraded
-    · cases upgraded
-    rename_i sets setsOk
-    split at upgraded
-    · cases upgraded
-    simp only [Except.ok.injEq] at upgraded
-    subst upgraded
-    rw [liftAccessor, mapError_ok_iff] at setsOk
-    -- The lookahead writes no read of a set and keeps the registry.
-    have sets := upgradeAttestingSets_attestingSetsCounted setsOk (fun _ => rfl)
-    exact fun pq epoch attestingSet readOk => sets pq epoch attestingSet readOk
-  exact held
+  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw ok
+  unfold upgradeToPqLookahead at midOk
+  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
+  obtain ⟨lookahead, -, midOk⟩ := bind_ok_iff.mp midOk
+  simp only [pure, Except.pure, Except.ok.injEq] at midOk
+  subst midOk
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  -- The lookahead writes no read of a set and keeps the registry.
+  have sets := upgradeAttestingSets_attestingSetsCounted setsOk (fun _ => rfl)
+  exact fun pq epoch attestingSet readOk => sets pq epoch attestingSet readOk
 
 /-- One step of a run keeps the counts within the registry.
 

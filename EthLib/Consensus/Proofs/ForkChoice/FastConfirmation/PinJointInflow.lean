@@ -111,7 +111,7 @@ theorem pinInflowCharged_exited {g fin x : ForkedBeaconState preset}
   have dueNat := UInt64.le_iff_toNat_le.mp due.2
   have orderedNat := ordered
   -- Along the run the source keeps its exit.
-  have kept := Run.registryKept invF pre (.inr pq)
+  have kept := Run.registryKept invF pre (.inr (Nat.le_trans (by decide) pq))
   obtain ⟨w, wFound, life⟩ := kept.life.validators _ v read
   have exit := life.exitEpoch assigned
   refine ⟨w, wFound, ?_⟩

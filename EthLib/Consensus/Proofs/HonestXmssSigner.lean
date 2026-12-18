@@ -6,7 +6,7 @@ public import EthLib.Cryptography.Proofs.Xmss.SingleTreeSigner
 /-!
 # The honest proposer's leanXMSS block signature verifies
 
-From PQ the proposer signs its block with `get_block_signature`.
+From Izar the proposer signs its block with `get_block_signature`.
 
 `getBlockXmssSignature` translates it.
 
@@ -60,7 +60,7 @@ theorem leanXmssVerify_xmssSign {leaves : KeyLeaves} {privkey : Bytes32} {leafIn
     · cases signed
   · cases signed
 
-/-- From PQ, the honest proposer's block signature verifies.
+/-- From Izar, the honest proposer's block signature verifies.
 
 This discharges `HonestXmssBlockSignature` for a block that `getBlockXmssSignature` signs.
 
@@ -69,7 +69,7 @@ The state must register the encoding of the signer's public key for the proposer
 The slot of the block must be in the epoch of the state. Any leaf of the key verifies. -/
 theorem honestXmssBlockSignature_of_getBlockXmssSignature {config : Config}
     {state : BeaconState preset fork} {block : BeaconBlock preset fork} {leaves : KeyLeaves}
-    {privkey : Bytes32} {leafIndex : UInt64} {signature : XMSSSignature} (pq : .pq ≤ fork)
+    {privkey : Bytes32} {leafIndex : UInt64} {signature : XMSSSignature} (pq : .izar ≤ fork)
     (registered : packBytes (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
       block.proposerIndex) = encodePublicKey (publicKey privkey leaves))
     (current : computeEpochAtSlot preset block.slot = getCurrentEpoch state)

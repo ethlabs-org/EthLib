@@ -108,8 +108,8 @@ private theorem same_withdrawalRequest {s t : BeaconState preset fork}
   · exact slashings_initiateValidatorExit exited
   · exact same_partialWithdrawal withdrawn
 
-/-- From PQ, an exit request keeps the state or starts an exit. -/
-private theorem same_voluntaryExitRequest {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+/-- From Izar, an exit request keeps the state or starts an exit. -/
+private theorem same_voluntaryExitRequest {s t : BeaconState preset fork} {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config s pq request = .ok t) :
     t.slashings = s.slashings := by

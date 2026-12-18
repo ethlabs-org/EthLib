@@ -156,9 +156,9 @@ structure BeaconState (preset : Preset) (fork : Fork) where
   /-- From Altair: the inactivity score of each validator. -/
   inactivityScores : Since .altair fork (InactivityScores preset fork)
   /-- From Altair: the sync committee of the current period, with its root. -/
-  currentSyncCommittee : During .altair .pq fork (Rooted (SyncCommittee preset))
+  currentSyncCommittee : During .altair .izar fork (Rooted (SyncCommittee preset))
   /-- From Altair: the sync committee of the next period, with its root. -/
-  nextSyncCommittee : During .altair .pq fork (Rooted (SyncCommittee preset))
+  nextSyncCommittee : During .altair .izar fork (Rooted (SyncCommittee preset))
   /-- From Bellatrix to Fulu: the header of the latest execution payload. -/
   latestExecutionPayloadHeader :
     During .bellatrix .glamsterdam fork (ExecutionPayloadHeader preset fork)
@@ -209,14 +209,14 @@ structure BeaconState (preset : Preset) (fork : Fork) where
   payloadExpectedWithdrawals : Since .glamsterdam fork (Withdrawals preset fork)
   /-- From Gloas: the payload committees of the previous, current and lookahead epochs. -/
   ptcWindow : Since .glamsterdam fork (PayloadTimelinessCommitteeWindow preset fork)
-  /-- In Heze: the PQ data that validators registered. PQ removes it (EIP-8530). -/
-  validatorPqRegistrations : During .hegota .pq fork ValidatorPQRegistrations
-  /-- In Heze: the PQ data that builders registered. PQ removes it (EIP-8530). -/
-  builderPqRegistrations : During .hegota .pq fork BuilderPQRegistrations
-  /-- From PQ: bindings waiting for a matching validator deposit. -/
-  validatorPreregistrations : Since .pq fork (ProgressiveList ValidatorPreregistration)
-  /-- From PQ: bindings waiting for a matching builder deposit. -/
-  builderPreregistrations : Since .pq fork (ProgressiveList BuilderPreregistration)
+  /-- In Heze: the PQ data that validators registered. Izar removes it (EIP-8530). -/
+  validatorPqRegistrations : During .hegota .izar fork ValidatorPQRegistrations
+  /-- In Heze: the PQ data that builders registered. Izar removes it (EIP-8530). -/
+  builderPqRegistrations : During .hegota .izar fork BuilderPQRegistrations
+  /-- From Izar: bindings waiting for a matching validator deposit. -/
+  validatorPreregistrations : Since .izar fork (ProgressiveList ValidatorPreregistration)
+  /-- From Izar: bindings waiting for a matching builder deposit. -/
+  builderPreregistrations : Since .izar fork (ProgressiveList BuilderPreregistration)
   /-- From PQ: the attesting sets of the previous, current and next epochs.
 
   Each sits at the position of its epoch modulo `ATTESTING_SET_EPOCHS`.
@@ -239,7 +239,7 @@ def names (fork : Fork) : List String :=
   ["justification_bits", "previous_justified_checkpoint", "current_justified_checkpoint",
     "finalized_checkpoint"] ++
   sinceNames .altair fork ["inactivity_scores"] ++
-  duringNames .altair .pq fork ["current_sync_committee", "next_sync_committee"] ++
+  duringNames .altair .izar fork ["current_sync_committee", "next_sync_committee"] ++
   duringNames .bellatrix .glamsterdam fork ["latest_execution_payload_header"] ++
   sinceNames .glamsterdam fork ["latest_block_hash"] ++
   sinceNames .shapella fork
@@ -254,28 +254,27 @@ def names (fork : Fork) : List String :=
     ["builders", "next_withdrawal_builder_index", "execution_payload_availability",
       "builder_pending_payments", "builder_pending_withdrawals", "latest_execution_payload_bid",
       "payload_expected_withdrawals", "ptc_window"] ++
-  duringNames .hegota .pq fork ["validator_pq_registrations", "builder_pq_registrations"] ++
-  sinceNames .pq fork
-    ["validator_preregistrations", "builder_preregistrations", "attesting_sets",
-      "core_entry_balance"]
+  duringNames .hegota .izar fork ["validator_pq_registrations", "builder_pq_registrations"] ++
+  sinceNames .izar fork ["validator_preregistrations", "builder_preregistrations"] ++
+  sinceNames .pq fork ["attesting_sets", "core_entry_balance"]
 
 /-- From Gloas: the layout of a state, forty-six places in their order.
 
 From Heze the places of the four removed fields stay empty, and two places for PQ data follow.
 
-From PQ the places of the two sync committees stay empty.
+From Izar the places of the two sync committees stay empty.
 
 So do those of the two PQ registration lists, 46 and 47 (3d396fa7a beacon-chain.md:659).
 
-Ring spec `b98ed259c` places builder preregistrations at 49 and leaves 50 free.
+Izar's layout ends with the two preregistration lists at 48 and 49 (izar beacon-chain.md:475).
 
-The attesting sets and core entry balance follow at 51 and 52.
+From PQ, 50 stays free, and the attesting sets and core entry balance follow at 51 and 52.
 -/
 def activeFields (fork : Fork) : List Bool :=
-  if .pq ≤ fork then
+  if .izar ≤ fork then
     List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 11 true ++ [false, false] ++
       List.replicate 4 true ++ [false] ++ List.replicate 17 true ++ [false, false, true, true] ++
-      [false, true, true]
+      (if .pq ≤ fork then [false, true, true] else [])
   else if .hegota ≤ fork then
     List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 17 true ++ [false] ++
       List.replicate 19 true

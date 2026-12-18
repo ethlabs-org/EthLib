@@ -572,7 +572,7 @@ Their effective balances at `x` are part of the scheduled departures `Sch`.
 
 The tail must not cross into PQ, whose upgrade rewrites the key of every validator. -/
 theorem ScheduledAllocation.ofReads {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (within : PqUncrossed x.fork y.fork) (high : Nat) :
+    (tail : Run config checks x y) (within : IzarUncrossed x.fork y.fork) (high : Nat) :
     Nonempty (ScheduledAllocation x y high) := by
   have kept := (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps within).1
   let scheduled := (Finset.range x.state.validators.data.size).filter fun i =>
@@ -791,8 +791,9 @@ private theorem stateDrift_scheduledReserve_le {x y : ForkedBeaconState preset}
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
   -- Before PQ the reference voters are the unslashed active keys.
   have xPq : x.fork < .pq := Nat.lt_trans xEarly (by decide)
+  have yIzar : y.fork < .izar := Nat.lt_trans early (by decide)
   have yPq : y.fork < .pq := Nat.lt_trans early (by decide)
-  have kept := (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl yPq)).1
+  have kept := (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl yIzar)).1
   have life := tail.registryLifecycle (Nat.lt_trans early (by decide))
   let U := unslashedKeys x.state
   let I := unslashedIndices x.state
@@ -1283,8 +1284,8 @@ theorem upgradeBalanceReplay_electra_nil {u v : ForkedBeaconState preset}
       intro dencun
       rw [dencun] at electra
       exact absurd electra (by decide)
-    -- The Hegota upgrade leads to PQ, which the upgrades do not cross into.
-    have notHegota : s.fork ≠ .hegota := by
+    -- The Izar upgrade leads to PQ, which the upgrades do not cross into.
+    have notHegota : s.fork ≠ .izar := by
       intro hegota
       rcases within with beforePq | late
       · have later := Nat.lt_of_lt_of_le next.property (processUpgrades_fork_le upgraded)
@@ -1301,19 +1302,19 @@ theorem upgradeBalanceReplay_electra_nil {u v : ForkedBeaconState preset}
 
 /-- From Electra, upgrades that cross into PQ record exactly the PQ crossing.
 
-The upgrades reach a Heze state by silent frame steps, and its upgrade to PQ ends them.
+The upgrades reach an Izar state by silent frame steps, and its upgrade to PQ ends them.
 
-The replay lists one crossing, from that Heze state to the PQ state, with limit 0.
+The replay lists one crossing, from that Izar state to the PQ state, with limit 0.
 
 From pq-orbit dcf80de99 the upgrade to PQ moves no balance. -/
 theorem upgradeBalanceReplay_electra_crossing {u v : ForkedBeaconState preset}
     {crossings : List (BalanceEvent preset)} (electra : .pectra ≤ u.fork)
     (ok : processUpgrades config checks u = .ok v) (crosses : ¬ PqUncrossed u.fork v.fork)
     (replayed : upgradeBalanceReplay (config := config) (checks := checks) u = .ok crossings) :
-    ∃ (heze : BeaconState preset .hegota) (upgraded : BeaconState preset .pq),
-      FramePath config checks u ⟨.hegota, heze⟩ ∧ upgradeToPq config heze = .ok upgraded ∧
+    ∃ (heze : BeaconState preset .izar) (upgraded : BeaconState preset .pq),
+      FramePath config checks u ⟨.izar, heze⟩ ∧ upgradeToPq config heze = .ok upgraded ∧
         v = ⟨.pq, upgraded⟩ ∧
-        crossings = [⟨.crossing, ⟨.hegota, heze⟩, v, 0, 0⟩] := by
+        crossings = [⟨.crossing, ⟨.izar, heze⟩, v, 0, 0⟩] := by
   fun_induction upgradeBalanceReplay (config := config) (checks := checks) u
     generalizing crossings with
   | case1 s due ih =>
@@ -1328,7 +1329,7 @@ theorem upgradeBalanceReplay_electra_crossing {u v : ForkedBeaconState preset}
       rw [dencun] at electra
       exact absurd electra (by decide)
     by_cases reach : .pq ≤ next.val.fork
-    · -- This upgrade is the one to PQ, so it starts at Heze and no upgrade follows.
+    · -- This upgrade is the one to PQ, so it starts at Izar and no upgrade follows.
       obtain ⟨heze, post, rfl, nextEq, upgradeOk⟩ := upgradeNext_toPq nextOk reach
       have same : v = next.val := processUpgrades_eq_of_pq reach upgraded
       have empty := upgradeBalanceReplay_electra_nil nextElectra upgraded
@@ -1337,12 +1338,12 @@ theorem upgradeBalanceReplay_electra_crossing {u v : ForkedBeaconState preset}
       simp only [reduceCtorEq, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
       rw [← same] at last
       exact ⟨heze, post, .nil, upgradeOk, same.trans nextEq, last.symm⟩
-    · -- This upgrade stays before PQ, so it is not the one from Heze and records nothing.
+    · -- This upgrade stays before PQ, so it is not the one from Izar and records nothing.
       have nextBefore : next.val.fork < .pq := Nat.lt_of_not_le reach
-      have notHegota : s.fork ≠ .hegota := by
+      have notHegota : s.fork ≠ .izar := by
         intro hegota
         have later : s.fork.ctorIdx < next.val.fork.ctorIdx := next.property
-        have start : s.fork.ctorIdx = Fork.hegota.ctorIdx := by rw [hegota]
+        have start : s.fork.ctorIdx = Fork.izar.ctorIdx := by rw [hegota]
         rw [start] at later
         revert later nextBefore
         generalize next.val.fork = f
@@ -1391,7 +1392,7 @@ From PQ no upgrade is due, so the state stays. -/
 private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high : Nat}
     {queue : List TaggedEntry} {owned : Ownership}
     (electra : .pectra ≤ u.fork)
-    (ok : processUpgrades config checks u = .ok v) (within : PqUncrossed u.fork v.fork)
+    (ok : processUpgrades config checks u = .ok v) (early : v.fork < .izar)
     (reserve : ReserveCut x high u (getCurrentEpoch u.state) (queue.map (·.entry)) owned)
     (erasure : QueueErasure queue (pendingQueue u))
     (retired : RetiredActivated u.state owned.retired)
@@ -1400,13 +1401,9 @@ private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high
       ReserveCut x high v (getCurrentEpoch v.state) (queue.map (·.entry)) owned ∧
       QueueErasure queue (pendingQueue v) ∧ RetiredActivated v.state owned.retired ∧
       EndpointCoverAll x v owned ∧ FutureEffectiveCover x v owned := by
-  -- From PQ no upgrade is due, so the state stays.
-  by_cases late : .pq ≤ u.fork
-  · obtain rfl := processUpgrades_eq_of_pq late ok
-    exact ⟨rfl, reserve, erasure, retired, cover, future⟩
-  have beforePq : v.fork < .pq := Or.resolve_right within late
+  have beforePq : v.fork < .pq := Nat.lt_trans early (by decide)
   have target : .pectra ≤ v.fork := Nat.le_trans electra (processUpgrades_fork_le ok)
-  obtain ⟨registry, balances, pending⟩ := processUpgrades_retained_data electra ok target beforePq
+  obtain ⟨registry, balances, pending⟩ := processUpgrades_retained_data electra ok target early
   have slot := processUpgrades_slot ok
   obtain ⟨f, s⟩ := u
   obtain ⟨g, t⟩ := v
@@ -1429,17 +1426,17 @@ private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high
   · simpa only [EndpointCoverAll, actualBalanceAt, registry, balances, cap, epoch] using cover
   · simpa only [FutureEffectiveCover, effectiveAt, registry, epoch] using future
 
-/-- From Electra, upgrades that do not cross into PQ record nothing and are one frame.
+/-- From Electra, upgrades that end before Izar record nothing and are one frame.
 
-Upgrades that end before PQ keep the registry, and from PQ no upgrade is due. -/
+They keep the registry, which the upgrade to Izar rewrites. -/
 theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {crossings : List (BalanceEvent preset)}
     {queue : List TaggedEntry} {owned : Ownership}
     {eventPosition paymentPosition callPosition : Nat}
     (ok : processUpgrades config checks u = .ok v)
     (electra : .pectra ≤ u.fork)
-    -- The crossing into PQ moves the balances, exits and caps that the reserve cut reads.
-    (within : PqUncrossed u.fork v.fork)
+    -- The crossing into Izar moves the exits and keys that the reserve cut reads.
+    (early : v.fork < .izar)
     (replayed : upgradeBalanceReplay (config := config) (checks := checks) u = .ok crossings)
     (frame : ReservedFrame (config := config) (checks := checks) x high rounding
       u u (getCurrentEpoch u.state) (getCurrentEpoch u.state) queue owned owned)
@@ -1455,10 +1452,11 @@ theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
         v v (getCurrentEpoch v.state) (getCurrentEpoch v.state) queue' owned' owned' ∧
       RetiredActivated v.state owned'.retired ∧
       EndpointCoverAll x v owned' ∧ FutureEffectiveCover x v owned' := by
+  have within : PqUncrossed u.fork v.fork := .inl (Nat.lt_trans early (by decide))
   obtain rfl := upgradeBalanceReplay_electra_nil electra ok within replayed
   obtain ⟨_, _, _, assignment, _, erasure, _, reserve, _⟩ := frame
   obtain ⟨epoch, reserveV, erasureV, retiredV, coverV, futureV⟩ :=
-    upgrades_reserved_facts electra ok within reserve erasure retired cover future
+    upgrades_reserved_facts electra ok early reserve erasure retired cover future
   have identity : OwnedFrame owned owned :=
     ⟨reserve.1, reserve.1, rfl, fun _ => Or.inl rfl, Finset.Subset.refl _, rfl,
       fun _ => Nat.le_refl _⟩
@@ -1544,7 +1542,7 @@ theorem ReservedReplay.fresh_not_initial {g x y : ForkedBeaconState preset} {hig
     (electra : .pectra ≤ x.fork)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- From PQ the withdrawability delays fit the upgrade.
-    (delays : .pq ≤ x.fork → config.UpgradeDelayFits)
+    (delays : .izar ≤ x.fork → config.UpgradeDelayFits)
     (history : ReservedReplay (config := config) (checks := checks) x high rounding
       x (getCurrentEpoch x.state) y (getCurrentEpoch y.state) 0 0 0
       events (initialTags (x.state.pendingConsolidations electra).data.toList) final

@@ -70,7 +70,8 @@ theorem Run.scheduledCap_kept {g : ForkedBeaconState preset} {s : BeaconState pr
       have outside : i ∉ conv := by
         intro member
         obtain ⟨w, written, compound⟩ := ledger.switched i member
-        obtain ⟨m', read', life⟩ := (path.registryLifecycle_of_pq pq).validators _ _ found
+        obtain ⟨m', read', life⟩ := (path.registryLifecycle_of_pq (Nat.le_trans (by decide)
+          pq)).validators _ _ found
         obtain rfl := Option.some.inj (read.symm.trans read')
         have frozen := (Internal.CapStep.block caps blockRun.processedOk).1.frozen
           _ _ _ read written (fun far => assigned ((life.exitEpoch assigned).symm.trans far))
@@ -215,7 +216,7 @@ theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Gene
       rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
       have := w.exitEpoch.toNat_lt
       omega
-    have kept := activeKept_of_chainSteps_of_pq toLast.chainSteps pq
+    have kept := activeKept_of_chainSteps_of_pq toLast.chainSteps (Nat.le_trans (by decide) pq)
     have someActive : ∃ e, e < w.exitEpoch ∧ isActiveAt split e i.toNat = true := by
       rcases Finset.mem_union.mp held with h | h
       · obtain ⟨e, small, act⟩ := held_active old h
@@ -242,9 +243,11 @@ theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Gene
         change _ ≤ 2^64-1
         have := w.exitEpoch.toNat_lt
         omega
-      obtain ⟨a, readA, life⟩ := (toLast.registryLifecycle_of_pq pq).validators _ _ read
+      obtain ⟨a, readA, life⟩ := (toLast.registryLifecycle_of_pq (Nat.le_trans (by decide)
+        pq)).validators _ _ read
       obtain rfl := Option.some.inj (readW.symm.trans readA)
-      obtain ⟨b, readB, other⟩ := (toPulled.registryLifecycle_of_pq pq).validators _ _ read
+      obtain ⟨b, readB, other⟩ := (toPulled.registryLifecycle_of_pq (Nat.le_trans (by decide)
+        pq)).validators _ _ read
       have exitEq := (other.exitEpoch set).trans (life.exitEpoch set).symm
       have cohort : pinCohortMember pulled fin i.toNat = true := by
         simp [pinCohortMember, readB, exitEq]; omega
@@ -332,7 +335,7 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
       rw [eq] at hi
       change 2^64-1 ≤ _ at hi
       omega
-    have kept := activeKept_of_chainSteps_of_pq toLast.chainSteps pq
+    have kept := activeKept_of_chainSteps_of_pq toLast.chainSteps (Nat.le_trans (by decide) pq)
     have someActive : ∃ e, e < w.exitEpoch ∧ isActiveAt split e i.toNat = true := by
       obtain ⟨mid, ⟨toMid⟩, ⟨midToLast⟩, member⟩ := held
       have midSets := ((pre.append toMid)).attestingSetsWellFormed lookahead (.of_lt beforeP _)
@@ -344,7 +347,8 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
         have := e.toNat_lt
         omega
       have act : isActiveAt last e i.toNat = true :=
-        (activeKept_of_chainSteps_of_pq midToLast.chainSteps pq e midFixed i.toNat).trans actMid
+        (activeKept_of_chainSteps_of_pq midToLast.chainSteps (Nat.le_trans (by decide) pq) e
+          midFixed i.toNat).trans actMid
       have bounds := act
       simp [isActiveAt, readW, isActiveValidator] at bounds
       have same := kept e (UInt64.le_trans (UInt64.le_of_lt bounds.2) fixed) i.toNat
@@ -369,9 +373,11 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
       (read : split.validators.data[i.toNat]? = some v) (set : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
       pinCohortMember pulled fin i.toNat = true := by
     obtain ⟨-, w, readW, _, lo, hi⟩ := departed i mem
-    obtain ⟨a, readA, life⟩ := (toLast.registryLifecycle_of_pq pq).validators _ _ read
+    obtain ⟨a, readA, life⟩ := (toLast.registryLifecycle_of_pq (Nat.le_trans (by decide)
+      pq)).validators _ _ read
     obtain rfl := Option.some.inj (readW.symm.trans readA)
-    obtain ⟨b, readB, other⟩ := (toPulled.registryLifecycle_of_pq pq).validators _ _ read
+    obtain ⟨b, readB, other⟩ := (toPulled.registryLifecycle_of_pq (Nat.le_trans (by decide)
+      pq)).validators _ _ read
     have exitEq := (other.exitEpoch set).trans (life.exitEpoch set).symm
     simp [pinCohortMember, readB, exitEq]; omega
   -- The bookings after the split: keys of the split outside the pulled cohort.

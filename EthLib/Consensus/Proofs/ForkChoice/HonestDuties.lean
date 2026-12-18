@@ -424,7 +424,8 @@ private theorem readsAttestation_firstSeat {config : Config} {store : Store pres
   have sortedOne : sortedSet [v] = [v] := by
     simp [sortedSet_eq, keepNew]
   have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans notGloas (by decide))
-  simp [isValidIndexedAttestation, single, sortedOne, notPq, getValidator, found,
+  have notIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt (Nat.lt_trans notGloas (by decide))
+  simp [isValidIndexedAttestation, single, sortedOne, notPq, notIzar, getValidator, found,
     getDomain, domainOk, rootOk, liftAccessor, liftSsz, SignatureChecks.acceptAll, bind,
     Except.bind, pure, Except.pure, Except.mapError]
 

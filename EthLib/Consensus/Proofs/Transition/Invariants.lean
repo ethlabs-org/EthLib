@@ -954,7 +954,8 @@ structure EpochStepLaws (R : BeaconState preset fork → BeaconState preset fork
   randaoMixes : ∀ state randaoMixes, R state { state with randaoMixes }
   proposerLookahead : ∀ state lookahead, R state { state with proposerLookahead := lookahead }
   -- PQ expiry only removes registrations due at the parent bid epoch.
-  preregistrationExpiry : ∀ state (pq : .pq ≤ fork), R state (processPreregistrationExpiry state pq)
+  preregistrationExpiry :
+    ∀ state (pq : .izar ≤ fork), R state (processPreregistrationExpiry state pq)
 
 /-- The base laws of the epoch steps, with new validators and the queue of pending deposits.
 
@@ -1168,7 +1169,7 @@ theorem applySyncReward {reward proposerReward : Gwei}
   · obtain ⟨run, rfl⟩ := applySyncReward_ok_of_signed signed computed
     exact laws.trans (laws.increaseBalance run.raisedOk) (laws.increaseBalance run.paidOk)
 
-theorem processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
+theorem processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     (computed : Consensus.processSyncAggregate config checks state during aggregate = .ok after) :
     R state after := by
@@ -1887,18 +1888,18 @@ theorem frame_settleParentPayment {gloas : .glamsterdam ≤ fork}
   rw [settleParentPayment_eq computed]
   exact BlockFrame.of_validators ⟨rfl, rfl⟩
 
-/-- From PQ, a voluntary exit request forms a block frame.
+/-- From Izar, a voluntary exit request forms a block frame.
 
 It keeps the state or starts an exit. -/
-theorem frame_processVoluntaryExitRequest {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+theorem frame_processVoluntaryExitRequest {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     BlockFrame state after := by
   rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
   · exact BlockFrame.refl _
   · exact (frame_initiateValidatorExit exited).toBlockFrame
 
-/-- From PQ, a voluntary exit request keeps the sizes of the registry and the balances. -/
-theorem sameSizes_processVoluntaryExitRequest {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+/-- From Izar, a voluntary exit request keeps the sizes of the registry and the balances. -/
+theorem sameSizes_processVoluntaryExitRequest {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     SameSizes state after := by
   rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
@@ -1909,7 +1910,7 @@ theorem sameSizes_processVoluntaryExitRequest {pq : .pq ≤ fork} {request : Vol
 
 The validator requests are the withdrawal requests and the consolidation requests.
 
-From PQ they also include the voluntary exit requests. -/
+From Izar they also include the voluntary exit requests. -/
 theorem processParentExecutionPayload_step_of
     (step : BeaconState preset fork → BeaconState preset fork → Prop)
     -- The relation must hold of each state to itself, and chain.
@@ -1928,7 +1929,7 @@ theorem processParentExecutionPayload_step_of
       processWithdrawalRequest config state electra request = .ok after → step state after)
     (consolidation : ∀ {state after} {electra : .pectra ≤ fork} {request : ConsolidationRequest},
       processConsolidationRequest config state electra request = .ok after → step state after)
-    (exit : ∀ {state after} {pq : .pq ≤ fork} {request : VoluntaryExitRequest},
+    (exit : ∀ {state after} {pq : .izar ≤ fork} {request : VoluntaryExitRequest},
       processVoluntaryExitRequest config state pq request = .ok after → step state after)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
@@ -2035,7 +2036,7 @@ theorem frame_applySyncReward {reward proposerReward : Gwei}
     BlockFrame state after :=
   blockEpochFrameLaws.applySyncReward computed
 
-theorem frame_processSyncAggregate {during : .altair ≤ fork ∧ fork < .pq}
+theorem frame_processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
     BlockFrame state after :=
@@ -2444,7 +2445,7 @@ theorem processBlock_operationsInput {block : BeaconBlock preset fork}
     ∃ input last, OperationsInput config checks engine state block input ∧
       processOperations config checks input block.body state.latestBlockHeader.slot = .ok last ∧
       BlockFrame last after ∧
-      (if during : .altair ≤ fork ∧ fork < .pq then
+      (if during : .altair ≤ fork ∧ fork < .izar then
           processSyncAggregate config checks last during (block.body.syncAggregate during)
         else pure last) = .ok after := by
   unfold processBlock at computed
@@ -2454,8 +2455,8 @@ theorem processBlock_operationsInput {block : BeaconBlock preset fork}
     simp only [bind_ok_iff] at computed
     obtain ⟨_, startedOk, _, operatedOk, synced⟩ := computed
     obtain ⟨run, rfl⟩ := stateBeforeOperations_ok startedOk
-    -- From PQ the block has no sync aggregate, so the operations end the block.
-    by_cases before : fork < .pq
+    -- From Izar the block has no sync aggregate, so the operations end the block.
+    by_cases before : fork < .izar
     · simp only [before, ↓reduceDIte] at synced
       refine ⟨_, _, .of_run run, operatedOk, frame_processSyncAggregate synced, ?_⟩
       simp only [altair, before, and_self, ↓reduceDIte]
@@ -2888,7 +2889,7 @@ theorem processParticipationRecordUpdates {before : fork < .altair}
   cases computed
   exact (laws.participationRecords _)
 
-theorem processSyncCommitteeUpdates {during : .altair ≤ fork ∧ fork < .pq}
+theorem processSyncCommitteeUpdates {during : .altair ≤ fork ∧ fork < .izar}
     (computed : Consensus.processSyncCommitteeUpdates state during = .ok after) :
     R state after := by
   unfold Consensus.processSyncCommitteeUpdates at computed
@@ -3259,7 +3260,7 @@ theorem frame_processHistoricalSummariesUpdate {capella : .shapella ≤ fork}
     MutatorFrame state after :=
   mutatorEpochFrameLaws.processHistoricalSummariesUpdate computed
 
-theorem frame_processSyncCommitteeUpdates {during : .altair ≤ fork ∧ fork < .pq}
+theorem frame_processSyncCommitteeUpdates {during : .altair ≤ fork ∧ fork < .izar}
     (computed : processSyncCommitteeUpdates state during = .ok after) :
     MutatorFrame state after :=
   mutatorEpochFrameLaws.processSyncCommitteeUpdates computed

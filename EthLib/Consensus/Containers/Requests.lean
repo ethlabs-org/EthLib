@@ -141,28 +141,37 @@ instance : SszType ConsolidationRequest :=
 
 /-- From Heze: a request, sent from the withdrawal address, to register PQ data for a validator.
 
-Its encoding is the 148-byte record of the validator predeploy contract.
+Its encoding is the 150-byte record of the predeploy contract (heze/beacon-chain.md:136-151).
 
-The data has 80 bytes, room for a post-quantum public key and a RANDAO commitment. -/
+The data has 80 bytes, room for a post-quantum public key and a RANDAO commitment.
+
+If its first 32 bytes are zero, it is a consolidation into the validator keyed by the last 48.
+
+The threshold sets the validator's sweep threshold; a consolidation's must be zero. -/
 structure ValidatorPQRegistrationRequest where
   /-- The address that sent the request. -/
   sourceAddress : ExecutionAddress
   /-- The key of the validator. -/
   validatorPubkey : BLSPubkey
-  /-- The PQ data to register. -/
+  /-- The PQ data to register, or 32 zero bytes and the key of a consolidation's target. -/
   pqData : PQData
+  /-- The sweep threshold to register, in the contract's units; zero for a consolidation. -/
+  sweepThreshold : UInt16
   deriving DecidableEq, Repr
 
 instance : SszType ValidatorPQRegistrationRequest :=
-  .container ["source_address", "validator_pubkey", "pq_data"]
-    (fun r => (r.sourceAddress, r.validatorPubkey, r.pqData))
-    (fun (sourceAddress, validatorPubkey, pqData) => ⟨sourceAddress, validatorPubkey, pqData⟩)
+  .container ["source_address", "validator_pubkey", "pq_data", "sweep_threshold"]
+    (fun r => (r.sourceAddress, r.validatorPubkey, r.pqData, r.sweepThreshold))
+    (fun (sourceAddress, validatorPubkey, pqData, sweepThreshold) =>
+      ⟨sourceAddress, validatorPubkey, pqData, sweepThreshold⟩)
 
 /-- From Heze: the PQ data that the state holds for a validator.
 
 From spec cf754297d it also holds the slot in which it was last written.
 
-Spec 621f48f1c gives that slot upstream's note (heze/beacon-chain.md:159–161).
+From spec af30c331f it also holds a target and a sweep threshold (heze/beacon-chain.md:153-170).
+
+A target other than the validator is a consolidation into it, and then the PQ data is zero.
 
 The upgrade to PQ applies only finalized registrations, as pending deposits wait for finality. -/
 structure ValidatorPQRegistration where
@@ -170,14 +179,19 @@ structure ValidatorPQRegistration where
   validatorIndex : ValidatorIndex
   /-- The registered PQ data. -/
   pqData : PQData
+  /-- The validator itself, or the target of a consolidation. -/
+  targetIndex : ValidatorIndex
+  /-- The registered sweep threshold, in the contract's units. -/
+  sweepThreshold : UInt16
   /-- The slot in which the registration was last written. -/
   slot : Slot
   deriving DecidableEq, Repr
 
 instance : SszType ValidatorPQRegistration :=
-  .container ["validator_index", "pq_data", "slot"]
-    (fun r => (r.validatorIndex, r.pqData, r.slot))
-    (fun (validatorIndex, pqData, slot) => ⟨validatorIndex, pqData, slot⟩)
+  .container ["validator_index", "pq_data", "target_index", "sweep_threshold", "slot"]
+    (fun r => (r.validatorIndex, r.pqData, r.targetIndex, r.sweepThreshold, r.slot))
+    (fun (validatorIndex, pqData, targetIndex, sweepThreshold, slot) =>
+      ⟨validatorIndex, pqData, targetIndex, sweepThreshold, slot⟩)
 
 /-- From Heze: a request, sent from the address of a builder, to register PQ data for it.
 
@@ -313,14 +327,15 @@ structure ExecutionRequests (preset : Preset) (fork : Fork) where
   validatorPqRegistrations : Since .hegota fork (ValidatorPQRegistrationRequests preset)
   /-- From Heze: the PQ registration requests of builders. -/
   builderPqRegistrations : Since .hegota fork (BuilderPQRegistrationRequests preset)
-  /-- From PQ: voluntary exits requested with a validator's XMSS key. -/
-  voluntaryExits : Since .pq fork (LimitedProgressiveList VoluntaryExitRequest
+  /-- From Izar: voluntary exits requested with a validator's XMSS key. -/
+  voluntaryExits : Since .izar fork (LimitedProgressiveList VoluntaryExitRequest
     preset.MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD.toNat)
-  /-- From PQ: bindings of validator keys for later deposits. -/
-  validatorPreregistrations : Since .pq fork (LimitedProgressiveList ValidatorPreregistrationRequest
-    preset.MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
-  /-- From PQ: bindings of builder keys for later deposits. -/
-  builderPreregistrations : Since .pq fork (LimitedProgressiveList BuilderPreregistrationRequest
+  /-- From Izar: bindings of validator keys for later deposits. -/
+  validatorPreregistrations : Since .izar fork
+    (LimitedProgressiveList ValidatorPreregistrationRequest
+      preset.MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
+  /-- From Izar: bindings of builder keys for later deposits. -/
+  builderPreregistrations : Since .izar fork (LimitedProgressiveList BuilderPreregistrationRequest
     preset.MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
 
 namespace ExecutionRequests
@@ -343,7 +358,8 @@ def names (fork : Fork) : List String :=
   ["deposits", "withdrawals", "consolidations"] ++
   sinceNames .glamsterdam fork ["builder_deposits", "builder_exits"] ++
   sinceNames .hegota fork ["validator_pq_registrations", "builder_pq_registrations"] ++
-  sinceNames .pq fork ["validator_preregistrations", "builder_preregistrations", "voluntary_exits"]
+  sinceNames .izar fork
+    ["validator_preregistrations", "builder_preregistrations", "voluntary_exits"]
 
 /-- From Gloas: the layout of the requests, their five fields in their order.
 
@@ -351,7 +367,7 @@ From Heze the two lists of PQ registrations follow them.
 
 Ring spec `b98ed259c` places builder preregistrations at position 8. -/
 def activeFields (fork : Fork) : List Bool :=
-  if .pq ≤ fork then List.replicate 10 true
+  if .izar ≤ fork then List.replicate 10 true
   else if .hegota ≤ fork then List.replicate 7 true else List.replicate 5 true
 
 instance {preset : Preset} {fork : Fork} : SszType (ExecutionRequests preset fork) :=
@@ -395,13 +411,13 @@ def typedLists {preset : Preset} {fork : Fork} (requests : ExecutionRequests pre
       ⟨BUILDER_PQ_REGISTRATION_REQUEST_TYPE, (requests.builderPqRegistrations heze).data.size,
         SszType.serialize (requests.builderPqRegistrations heze)⟩]
   else []) ++
-  if pq : .pq ≤ fork then
-    [⟨VALIDATOR_PREREGISTRATION_REQUEST_TYPE, (requests.validatorPreregistrations pq).data.size,
-      SszType.serialize (requests.validatorPreregistrations pq)⟩,
-     ⟨BUILDER_PREREGISTRATION_REQUEST_TYPE, (requests.builderPreregistrations pq).data.size,
-      SszType.serialize (requests.builderPreregistrations pq)⟩,
-     ⟨VOLUNTARY_EXIT_REQUEST_TYPE, (requests.voluntaryExits pq).data.size,
-      SszType.serialize (requests.voluntaryExits pq)⟩]
+  if izar : .izar ≤ fork then
+    [⟨VALIDATOR_PREREGISTRATION_REQUEST_TYPE, (requests.validatorPreregistrations izar).data.size,
+      SszType.serialize (requests.validatorPreregistrations izar)⟩,
+     ⟨BUILDER_PREREGISTRATION_REQUEST_TYPE, (requests.builderPreregistrations izar).data.size,
+      SszType.serialize (requests.builderPreregistrations izar)⟩,
+     ⟨VOLUNTARY_EXIT_REQUEST_TYPE, (requests.voluntaryExits izar).data.size,
+      SszType.serialize (requests.voluntaryExits izar)⟩]
   else []
 
 end ExecutionRequests

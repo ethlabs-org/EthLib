@@ -388,7 +388,7 @@ theorem Store.ForwardReachableWith.Internal.pubkeysDistinct_of_blockState {confi
     (reachable.linked_of_unknown anchorSlot unknownParent) forward.blockStatesFromParents early
     pre held
   exact (pre.append tail).pubkeysDistinct_of_keys genesis
-    (keys.append tail (PqUncrossed.refl _))
+    (keys.append tail (IzarUncrossed.refl _))
 
 /-- An index outside the registry has no key and contributes no balance. -/
 private theorem stake_keysAt_eq {fork : Fork} {state : BeaconState preset fork}
@@ -557,7 +557,7 @@ theorem Store.ForwardReachableWith.Internal.countedRun_enoughStake {config : Con
   -- The keys of a run from a genesis built from deposits are distinct.
   --
   -- With distinct keys, the stake of the active keys is that of the active indices.
-  have unique := call.pubkeysDistinct_of_keys genesis (keys.append tail (PqUncrossed.refl _))
+  have unique := call.pubkeysDistinct_of_keys genesis (keys.append tail (IzarUncrossed.refl _))
   rwa [stake_justificationKeys_eq unique] at floor
 
 /-- After the anchor epoch, a store checkpoint is a field of a terminal view of a held state.
@@ -747,7 +747,7 @@ private theorem Store.Reachable.finalized_ancestor_or_accountable_of_view {confi
       simpa only [DirectSafety.Conflict, UInt64.min_def, ite_eq_left ordered] using paths
     exact .inr ⟨stateA, left, va, ⟨rootA, heldA⟩, fieldA.symm,
       DirectSafety.Internal.accountable_safety_justified_terminal pre left right va vb parameters
-        genesis (PqUncrossed.refl _) (PqUncrossed.refl _) keys j (enough (.inl heldA) left)
+        genesis (IzarUncrossed.refl _) (IzarUncrossed.refl _) keys j (enough (.inl heldA) left)
         (enough (.inr heldB) right) terminalA terminalB (.inr fieldB) (fieldA ▸ ordered) conflict⟩
 
 
@@ -1286,7 +1286,7 @@ theorem Store.Reachable.justified_eq_or_accountable {config : Config}
     rw [getCurrentEpoch_toNat] at epochLt
     exact Nat.le_of_lt ((Nat.div_lt_iff_lt_mul positive).mp epochLt)
   rcases DirectSafety.Internal.accountable_justified_unique_terminal pre left right va vb parameters
-      genesis (PqUncrossed.refl _) (PqUncrossed.refl _) keys first second
+      genesis (IzarUncrossed.refl _) (IzarUncrossed.refl _) keys first second
       (enough (.inl heldA) left) (enough (.inr heldB) right) terminalA
       terminalB (.inr fieldA) (.inr fieldB) epoch starts with
     same | bound

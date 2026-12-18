@@ -183,3 +183,44 @@ def test_bpo_forks_are_specified(export: str, fork: str) -> None:
 def test_bpo_forks_keep_the_parameters_of_fulu(fork: str) -> None:
     # The preset and the configuration of the beacon chain change at no BPO fork.
     assert consensus.parameters("mainnet", fork) == consensus.parameters("mainnet", "fusaka")
+
+
+def _scheduled_forks() -> list[str]:
+    """The forks of EthLib's minimal schedule from Altair, in order, by the names EthLib gives."""
+    # Each fork epoch of the configuration starts at its own epoch, 1 for the first.
+    keys = [key for key in consensus.config("minimal") if key.endswith("_FORK_EPOCH")]
+    schedule = {key: epoch for epoch, key in enumerate(keys, start=1)}
+    root = bytes(32)
+    forks = []
+    for epoch in range(1, len(keys) + 1):
+        digest = consensus.compute_fork_digest("minimal", root, epoch, schedule)
+        found = consensus.fork_of_digest("minimal", root, digest, schedule)
+        assert found is not None and found[0] == epoch
+        forks.append(found[1])
+    return forks
+
+
+def test_schedule_ends_with_izar_then_pq() -> None:
+    assert _scheduled_forks()[-3:] == ["hegota", "izar", "pq"]
+
+
+# The transition exports, each called with an empty state at a fork.
+TRANSITIONS = {
+    "process_slots": lambda f: consensus.process_slots("minimal", f, b"", 1),
+    "state_transition": lambda f: consensus.state_transition("minimal", f, b"", b""),
+}
+
+
+@pytest.mark.parametrize("export", sorted(TRANSITIONS))
+def test_scheduled_forks_before_pq_reach_the_transition(export: str) -> None:
+    # Every fork of the schedule before PQ passes the fork check, then the empty state fails.
+    forks = _scheduled_forks()
+    for fork in forks[: forks.index("pq")]:
+        try:
+            TRANSITIONS[export](fork)
+        except EthLibError as error:
+            assert error.message.startswith("input rejected: "), (fork, error.message)
+        else:
+            raise AssertionError(f"an empty state passed at {fork}")
+    with raises(EthLibError, "fork pq not yet specified"):
+        TRANSITIONS[export]("pq")

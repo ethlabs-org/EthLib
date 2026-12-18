@@ -44,6 +44,20 @@ theorem validateGossipMessage_outcome {outcome : ValidationResult} {after : Seen
         simp_all [pure, Except.pure]
     · simp_all [pure, Except.pure]
 
+/-- **At Izar a subnet attestation follows the checks of Izar.**
+
+From Izar it carries an XMSS signature, so it is the XMSS form (izar beacon-chain.md:716–727).
+
+Its checks gate its target at `IZAR_FORK_EPOCH` and read the head state (izar p2p:678-683). -/
+theorem GossipMessage.validate_singleAttestation_izar {attestation : SingleAttestationPq}
+    {subnetId : UInt64} (izar : .izar ≤ fork) (notPq : fork < .pq) :
+    (GossipMessage.singleAttestationPq izar attestation subnetId).validate config checks setup
+        blockHashOf seen store statuses currentTimeMs =
+      validateSingleAttestationIzar config checks seen store statuses izar attestation
+        currentTimeMs subnetId := by
+  have pq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt notPq
+  simp [GossipMessage.validate, pq]
+
 /-- A message that its topic ignores or rejects leaves the messages seen as they were. -/
 theorem validateGossipMessage_of_not_accept {outcome : ValidationResult}
     (validated : message.validate config checks setup blockHashOf seen store statuses currentTimeMs

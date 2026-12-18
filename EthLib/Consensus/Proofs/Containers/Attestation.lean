@@ -38,34 +38,54 @@ theorem maxAttesters_of_le (after : .pectra ≤ fork) :
 
 /-- The field names of an attestation are distinct at every fork. -/
 theorem Attestation.names_nodup : (Attestation.names fork).Nodup := by
-  have all : (["aggregation_bits", "data", "signature", "committee_bits"] : List String).Nodup :=
-    by decide
-  exact all.sublist ((List.Sublist.refl _).append (sinceNames_sublist _))
+  by_cases signed : AttestationSigned fork <;>
+    by_cases electra : Fork.pectra ≤ fork <;>
+    simp [Attestation.names, sinceNames, signed, electra]
 
--- Before PQ the signature is a BLS signature, and from PQ a byte list; both are lawful.
-instance : LawfulSszType (AttestationSignature preset fork) :=
+-- Before Izar the signature is a BLS signature, and from PQ a byte list; both are lawful.
+instance : LawfulSszType (AttestationSignatureValue preset fork) :=
   inferInstanceAs (LawfulSszType (if .pq ≤ fork then _ else _))
+
+-- The signature is a field only where it is present (`AttestationSigned`), in front of others.
+instance {β : Type} [SszFields β] [LawfulSszFields β] :
+    LawfulSszFields (AttestationSignature preset fork × β) :=
+  lawful_presentFieldsProd (AttestationSigned fork) (AttestationSignatureValue preset fork) β
+
+-- The signature is a field only where it is present, as the last field.
+instance : LawfulSszFields (AttestationSignature preset fork) :=
+  lawful_presentFields (AttestationSigned fork) (AttestationSignatureValue preset fork)
 
 -- The bit vector of committees needs at least one committee in a slot.
 --
--- From Gloas the progressive layout holds every field, so it is lawful too.
+-- From Gloas the progressive layout holds every present field, so it is lawful too.
 instance [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat] :
     LawfulSszType (Attestation preset fork) :=
   .forkContainer
     (fun gloas => by
       have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) gloas
-      exact ⟨rfl, by decide, by simp [Attestation.activeFields, SszFields.descs, electra]⟩)
+      by_cases signed : AttestationSigned fork <;>
+        exact ⟨by simp [Attestation.activeFields, signed], by
+          simp [Attestation.activeFields, signed, maxActiveFields], by
+          simp [Attestation.activeFields, SszFields.descs, electra, signed]⟩)
     ⟨by
-      by_cases electra : Fork.pectra ≤ fork <;>
-        simp [Attestation.names, sinceNames, SszFields.descs, electra],
+      by_cases signed : AttestationSigned fork <;> by_cases electra : Fork.pectra ≤ fork <;>
+        simp [Attestation.names, sinceNames, SszFields.descs, electra, signed],
      by simp [Attestation.names],
      Attestation.names_nodup⟩
     (fun _ => rfl) (fun _ => rfl)
 
--- From Gloas the progressive layout holds every field, so it is lawful too.
+-- From Gloas the progressive layout holds every present field, so it is lawful too.
 instance : LawfulSszType (IndexedAttestation preset fork) :=
-  .forkContainer (fun _ => ⟨rfl, by decide, rfl⟩) ⟨rfl, by simp, by decide⟩ (fun _ => rfl)
-    (fun _ => rfl)
+  .forkContainer
+    (fun _ => by
+      by_cases signed : AttestationSigned fork <;>
+        exact ⟨by simp [IndexedAttestation.activeFields, signed], by
+          simp [IndexedAttestation.activeFields, signed, maxActiveFields], by
+          simp [IndexedAttestation.activeFields, SszFields.descs, signed]⟩)
+    ⟨by by_cases signed : AttestationSigned fork <;>
+        simp [SszFields.descs, signed],
+     by simp, by by_cases signed : AttestationSigned fork <;> simp [signed]⟩
+    (fun _ => rfl) (fun _ => rfl)
 
 instance : LawfulSszType (AttesterSlashing preset fork) :=
   .container ⟨rfl, by simp, by decide⟩ (fun _ => rfl) (fun _ => rfl)
@@ -83,7 +103,8 @@ instance : LawfulSszType SingleAttestation := .container (by decide) (fun _ => r
 /-- The upgrade of an attestation to Gloas keeps its bits, data, signature and committee bits. -/
 theorem Attestation.upgradeToGloas_spec (pre : Attestation preset .fusaka) :
     pre.upgradeToGloas.aggregationBits.bits = pre.aggregationBits.bits ∧
-      pre.upgradeToGloas.data = pre.data ∧ pre.upgradeToGloas.signature = pre.signature ∧
+      pre.upgradeToGloas.data = pre.data ∧
+      pre.upgradeToGloas.signature (.inl (by decide)) = pre.signature (.inl (by decide)) ∧
       pre.upgradeToGloas.committeeBits (by decide) = pre.committeeBits (by decide) :=
   ⟨rfl, rfl, rfl, rfl⟩
 
@@ -98,15 +119,18 @@ theorem Attestation.upgradeToGloas_injective :
   obtain ⟨⟨bitsA, boundA⟩, dataA, signatureA, committeesA⟩ := a
   obtain ⟨⟨bitsB, boundB⟩, dataB, signatureB, committeesB⟩ := b
   simp only [Attestation.upgradeToGloas] at bits data signature committees
-  subst bits data signature
+  subst bits data
+  have sameSignature : signatureA = signatureB :=
+    funext fun signed => by simpa using congrFun signature (.inl (by decide))
   have : committeesA = committeesB := funext fun _ => committees
-  subst this
+  subst sameSignature this
   rfl
 
 /-- The upgrade of an indexed attestation to Gloas keeps its indices, data and signature. -/
 theorem IndexedAttestation.upgradeToGloas_spec (pre : IndexedAttestation preset .fusaka) :
     pre.upgradeToGloas.attestingIndices.data = pre.attestingIndices.data ∧
-      pre.upgradeToGloas.data = pre.data ∧ pre.upgradeToGloas.signature = pre.signature :=
+      pre.upgradeToGloas.data = pre.data ∧
+      pre.upgradeToGloas.signature (.inl (by decide)) = pre.signature (.inl (by decide)) :=
   ⟨rfl, rfl, rfl⟩
 
 /-- Two indexed attestations with one upgrade are equal, so the upgrade loses nothing. -/
@@ -119,7 +143,10 @@ theorem IndexedAttestation.upgradeToGloas_injective :
   obtain ⟨⟨indicesA, boundA⟩, dataA, signatureA⟩ := a
   obtain ⟨⟨indicesB, boundB⟩, dataB, signatureB⟩ := b
   simp only [IndexedAttestation.upgradeToGloas] at indices data signature
-  subst indices data signature
+  subst indices data
+  have sameSignature : signatureA = signatureB :=
+    funext fun signed => by simpa using congrFun signature (.inl (by decide))
+  subst sameSignature
   rfl
 
 /-- The upgrade of an attester slashing to Gloas upgrades each of its two attestations. -/

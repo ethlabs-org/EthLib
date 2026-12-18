@@ -323,58 +323,21 @@ theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
     · exact same ▸ cached
   exact epoched
 
-/-- The upgrade to PQ writes a zero budget, and its writes of the attesting sets keep it. -/
-theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .hegota}
+/-- The upgrade from Izar to PQ writes a zero budget, and its writes of the sets keep it. -/
+theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .izar}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     CoreEntryWithin post := by
-  unfold upgradeToPq at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, upgraded⟩ := ok
-  have held : CoreEntryWithin post := by
-    replace upgraded := upgradeToPqMerged_redraw upgraded
-    obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-    unfold upgradeToPqMergedLookahead at upgraded
-    obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    dsimp only at upgraded
-    split at upgraded
-    case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-    simp only [pure, Except.pure, bind, Except.bind] at upgraded
-    split at upgraded
-    · cases upgraded
-    rename_i sets setsOk
-    split at upgraded
-    · cases upgraded
-    simp only [Except.ok.injEq] at upgraded
-    subst upgraded
-    rw [liftAccessor, mapError_ok_iff] at setsOk
-    -- The writes of the sets keep the budget that the upgrade set to zero.
-    rw [upgradeAttestingSets_eq (upgradeAttestingSets_next setsOk)] at setsOk
-    obtain ⟨middle, middleOk, setsOk⟩ := bind_ok_iff.mp setsOk
-    obtain ⟨next, -, folded⟩ := bind_ok_iff.mp setsOk
-    have start : middle.coreEntryBalance = fun _ => 0 := by
-      unfold writeUpgradePreviousSet at middleOk
-      dsimp only at middleOk
-      split at middleOk
-      · obtain ⟨ring, -, middleOk⟩ := bind_ok_iff.mp middleOk
-        simp only [pure, Except.pure, Except.ok.injEq] at middleOk
-        rw [← middleOk]
-      · cases middleOk
-        rfl
-    have kept := foldlM_ok_invariant
-      (fun s : BeaconState preset .pq => s.coreEntryBalance = fun _ => 0)
-      (fun s epoch t zero step => by
-        obtain ⟨attestingSet, -, step⟩ := bind_ok_iff.mp step
-        obtain ⟨ring, -, step⟩ := bind_ok_iff.mp step
-        simp only [pure, Except.pure, Except.ok.injEq] at step
-        rw [← step]
-        exact zero) start folded
-    intro pq
-    show (sets.coreEntryBalance pq).toNat < _ ∨ (sets.coreEntryBalance pq).toNat = 0
-    rw [kept]
-    exact .inr rfl
-  exact held
+  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw ok
+  unfold upgradeToPqLookahead at midOk
+  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
+  obtain ⟨lookahead, -, midOk⟩ := bind_ok_iff.mp midOk
+  simp only [pure, Except.pure, Except.ok.injEq] at midOk
+  subst midOk
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  -- The writes of the sets keep the budget that the upgrade set to zero.
+  rw [upgradeAttestingSets_frame setsOk]
+  intro _
+  exact .inr rfl
 
 
 end EthLib.Consensus

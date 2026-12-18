@@ -62,9 +62,22 @@ directories = ["tests/consensus/pq"]
 commit = "ca2ef0242a08c50e0cca85571d652130858fdae7"
 directories = ["tests/consensus/pq"]
 
+# The Heze validator PQ registration cases of tests/consensus/pq/minimal/heze, generated at pq-orbit
+# 9950691c4, which carries consensus-specs PR 5987's consolidation registrations (pq-orbit-swarm task 526).
+# The three builder cases are byte-identical there.
+[repositories."ethlabs-org/consensus-specs (Heze consolidation registrations)"]
+commit = "9950691c45feacf496351dd5f2710cb014d21669"
+directories = ["tests/consensus/pq"]
+
 # The PQ fork of the consensus specification, whose PQ known answers EthLib wrote.
 [repositories."ethlabs-org/consensus-specs"]
 commit = "bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590"
+directories = []
+
+# The Izar fork version and epoch of the configurations, which the Python tests expect
+# (pq-orbit-swarm task 525).
+[repositories."ethlabs-org/consensus-specs (Izar configuration)"]
+commit = "707e09e5f081b6c12173a15c9b326fd4863a524f"
 directories = []
 
 [repositories."ethlabs-org/consensus-specs (PQ flag weight and builder preregistration known answers)"]

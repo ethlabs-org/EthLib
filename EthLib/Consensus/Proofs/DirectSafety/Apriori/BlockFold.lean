@@ -465,7 +465,7 @@ private theorem guardedReplay_attestations {guard : Ownership → Prop}
 /-- The sync aggregate records one sync event. -/
 private theorem operationReplay_sync {x : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} (electra : .pectra ≤ fork)
-    {s t : BeaconState preset fork} {altair : .altair ≤ fork ∧ fork < .pq}
+    {s t : BeaconState preset fork} {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     {credit debit : Nat} (ok : processSyncAggregate config checks s altair aggregate = .ok t)
     (bounded : (⟨.sync, ⟨fork, s⟩, ⟨fork, t⟩, credit, debit⟩ : BalanceEvent preset).credits ≤
@@ -613,7 +613,7 @@ theorem blockReplay_proved :
   have before : fork < .hegota := Nat.lt_trans early (by decide)
   have notGloas : ¬ Fork.glamsterdam ≤ fork := Nat.not_le_of_lt early
   -- Before PQ the block carries credential changes and a sync aggregate.
-  have beforePq : fork < .pq := Nat.lt_trans early (by decide)
+  have beforePq : fork < .izar := Nat.lt_trans early (by decide)
   have whole := Step.balanceEvents_block (config := config) (checks := checks) early replayed
   have replay := whole
   simp only [blockBalanceReplay, altair, bellatrix, electra, capella, beforePq, and_self,

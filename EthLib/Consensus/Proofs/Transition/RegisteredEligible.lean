@@ -10,13 +10,13 @@ import EthLib.Consensus.Proofs.Transition.Upgrade
 import EthLib.Consensus.Proofs.Transition.Withdrawals
 
 /-!
-# Registered validators are eligible, from Heze until PQ
+# Registered validators are eligible, from Heze until Izar
 
 From genesis through Heze, every registered validator has execution credentials and no exit.
 
 From genesis through Heze, it also holds only one registration.
 
-The PQ state holds no registration list, so the property is stated only for states before PQ.
+The Izar state holds no registration list, so the property is stated only for states before Izar.
 -/
 
 @[expose] public section
@@ -26,7 +26,7 @@ namespace EthLib.Consensus
 open Base
 
 variable {preset : Preset} {fork : Fork} {config : Config}
-  {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .pq}
+  {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .izar}
 
 /-- No registration is inherited from Gloas. -/
 theorem upgradeToHeze_registeredEligible {pre : BeaconState preset .glamsterdam}
@@ -36,7 +36,7 @@ theorem upgradeToHeze_registeredEligible {pre : BeaconState preset .glamsterdam}
   exact And.intro (fun r member => (Array.not_mem_empty r member).elim)
     (by simp [upgradeHezeFields])
 
-/-- Before PQ, queueing a consolidation removes the source and keeps every other registration. -/
+/-- Before Izar, queueing a consolidation removes the source and keeps every other registration. -/
 theorem queueConsolidation_registeredEligible {electra : .pectra ≤ fork}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
     (ok : queueConsolidation config state electra sourceIndex source targetIndex = .ok after)
@@ -197,7 +197,7 @@ private theorem eligible_parent {checks : SignatureChecks} {gloas : .glamsterdam
     ⟨_, -, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
       builders, exits, registrations, _, rfl⟩ | ⟨-, pq, -⟩
   · exact held
-  -- The PQ parent path is outside: the invariant is stated before PQ.
+  -- The PQ parent path is outside: the invariant is stated before Izar.
   rotate_left
   · exact absurd heze.2 (Nat.not_lt_of_ge pq)
   have zero : RegisteredValidatorsEligible settled heze := by
@@ -273,7 +273,7 @@ private theorem eligible_pendingDeposit {checks : SignatureChecks} {d : PendingD
     ⟨-, _, added, rfl | ⟨_, _, _, pq, -⟩⟩
   · exact held
   · rw [increaseBalance_frame raised]; exact held
-  -- An exit at once cannot happen before PQ.
+  -- An exit at once cannot happen before Izar.
   rotate_left
   · exact absurd pq (Nat.not_le_of_lt heze.2)
   have pushed := addValidatorToRegistry_validators_eq_push added
@@ -305,7 +305,7 @@ private theorem eligible_pendingConsolidations {electra : .pectra ≤ fork}
 private theorem eligible_epoch {checks : SignatureChecks}
     (ok : processEpoch config checks state = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
-  have before : fork < .pq := heze.2
+  have before : fork < .izar := heze.2
   let R := fun s t : BeaconState preset fork =>
     RegisteredValidatorsEligible s heze → RegisteredValidatorsEligible t heze
   apply (processEpoch_trace ok).transport R (fun _ => id) (fun a b => b ∘ a) _ held
@@ -334,10 +334,11 @@ private theorem eligible_epoch {checks : SignatureChecks}
   case attestingSetUpdate =>
     split at edge
     · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt before)
+      exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide : Fork.izar < .pq)))
     · exact edge ▸ h
   case pendingDeposits =>
-    rw [processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
+    rw [processPendingDepositsAtFork_of_before _ _ _ _
+      (Nat.lt_trans before (by decide : Fork.izar < .pq))] at edge
     exact processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a)
       (fun step => eligible_pendingDeposit step) (fun _ _ _ => id) edge h
   case pendingConsolidations => exact eligible_pendingConsolidations edge h
@@ -387,8 +388,11 @@ theorem advanceSlot_registeredEligible {checks : SignatureChecks}
 
 theorem upgradeNext_registeredEligible {checks : SignatureChecks} {x : ForkedBeaconState preset}
     {y : {post : ForkedBeaconState preset // x.fork < post.fork}}
-    (ok : upgradeNext config checks x = .ok y) (late : .hegota ≤ y.val.fork)
-    (before : y.val.fork < .pq) :
+    (ok : upgradeNext config checks x = .ok y)
+    -- The upgrade to Izar removes the registration lists, so only Heze holds them.
+    (holds : ∀ (late : .hegota ≤ x.fork) (before : x.fork < .izar),
+      RegisteredValidatorsEligible x.state ⟨late, before⟩)
+    (late : .hegota ≤ y.val.fork) (before : y.val.fork < .izar) :
     RegisteredValidatorsEligible y.val.state ⟨late, before⟩ := by
   obtain ⟨fork, s⟩ := x
   cases fork <;>
@@ -402,10 +406,10 @@ theorem upgradeNext_registeredEligible {checks : SignatureChecks} {x : ForkedBea
 
 /-- A Heze registration names a validator with execution credentials and no assigned exit.
 
-The PQ state holds no registration list, so the property is stated only before PQ. -/
+The Izar state holds no registration list, so the property is stated only before Izar. -/
 theorem Run.registeredEligible {g x : ForkedBeaconState preset} {checks : SignatureChecks}
     (run : Run config checks g x) (genesis : Genesis config checks g) :
-    ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩ := by
   induction run with
   | nil =>
@@ -419,9 +423,9 @@ theorem Run.registeredEligible {g x : ForkedBeaconState preset} {checks : Signat
     | slot ok =>
       obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
       exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
-        ∀ (h : .hegota ≤ z.fork) (early : z.fork < .pq),
+        ∀ (h : .hegota ≤ z.fork) (early : z.fork < .izar),
           RegisteredValidatorsEligible z.state ⟨h, early⟩)
-        (fun {_ post} _ step h early => upgradeNext_registeredEligible step h early)
+        (fun {_ post} held step h early => upgradeNext_registeredEligible step held h early)
         (fun h _ => advanceSlot_registeredEligible slot (ih h middle)) upgrades
         late before
     | block _ _ _ ok =>

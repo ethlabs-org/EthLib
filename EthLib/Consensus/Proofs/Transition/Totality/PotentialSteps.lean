@@ -690,11 +690,11 @@ theorem requestPartialWithdrawal_potential {s t : BeaconState preset fork}
   · cases ok
     exact ⟨rfl, rfl⟩
 
-/-- From PQ, an exit request keeps the state or starts an exit.
+/-- From Izar, an exit request keeps the state or starts an exit.
 
 Neither raises the potential. -/
 theorem potentialRise_voluntaryExitRequest {epoch : Nat} {s t : BeaconState preset fork}
-    {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processVoluntaryExitRequest config s pq request = .ok t) :
     PotentialRise epoch 0 s t := by
@@ -1161,7 +1161,7 @@ theorem potentialRise_deposit {epoch : Nat} {s t : BeaconState preset fork}
 /-- The sync aggregate raises the potential by at most its bound on the rewards.
 
 Each seat pays at most the participant reward to its member and a share to the proposer. -/
-theorem potentialRise_syncAggregate {epoch : Nat} {altair : .altair ≤ fork ∧ fork < .pq}
+theorem potentialRise_syncAggregate {epoch : Nat} {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset} {last after : BeaconState preset fork}
     (computed : processSyncAggregate config checks last altair aggregate = .ok after) :
     PotentialRise epoch (syncRewardCap preset last) last after := by
@@ -1173,7 +1173,7 @@ theorem potentialRise_syncAggregate {epoch : Nat} {altair : .altair ≤ fork ∧
   rw [Uint64.mulChecked_ok_iff] at scaledOk
   rw [Uint64.divChecked_ok_iff] at proposerRewardOk
   obtain ⟨total, perIncrement, totalOk, perIncrementOk, -, rewardValue⟩ :=
-    syncParticipantReward_ok altair.2 run.rewardOk
+    syncParticipantReward_ok (Nat.lt_trans altair.2 (by decide)) run.rewardOk
   have folded := run.nextOk
   rw [← Array.foldlM_toList] at folded
   -- Each member pays at most the reward to itself and the share to the proposer.

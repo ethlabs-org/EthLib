@@ -795,7 +795,7 @@ theorem block_rewards_le_flags_attesting {f : Fork} (pq : .pq ≤ f) {checks : S
   simp only [gloasBlockBalanceReplay, bind_ok_iff] at ok
   obtain ⟨paid, paidOk, headed, headedOk, executed, executedOk, randao, randaoOk, voted,
     votedOk, proposed, proposedOk, attested, attestedOk, rewarded, rewardedOk, rest⟩ := ok
-  have notEarly : ¬ f < .pq := Nat.not_lt_of_le pq
+  have notEarly : ¬ f < .izar := fun izar => Nat.not_lt_of_le pq (Nat.lt_trans izar (by decide))
   simp only [notEarly, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at rest
   subst rest
   have parent := parentBalanceReplay_parent paidOk

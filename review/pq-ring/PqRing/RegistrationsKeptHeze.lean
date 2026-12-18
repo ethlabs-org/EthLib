@@ -48,7 +48,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-- A PQ registration names the index. Before Heze no index is registered. -/
 def RegisteredAt (s : BeaconState preset fork) (i : ValidatorIndex) : Prop :=
-  ∃ during : .hegota ≤ fork ∧ fork < .pq,
+  ∃ during : .hegota ≤ fork ∧ fork < .izar,
     (s.validatorPqRegistrations during).data.any (·.validatorIndex == i) = true
 
 /-- The validator at the index has an assigned exit. -/
@@ -112,7 +112,7 @@ private theorem exit_ne_far_of_delay {exitEpoch withdrawable : Epoch}
   omega
 
 /-- Removing the registration of one index keeps the registrations of the others. -/
-private theorem registeredAt_removeValidatorPqRegistration (_before : fork < .pq)
+private theorem registeredAt_removeValidatorPqRegistration (_before : fork < .izar)
     {index i : ValidatorIndex} (other : i ≠ index)
     (registered : RegisteredAt state i) :
     RegisteredAt (removeValidatorPqRegistration state index) i := by
@@ -126,7 +126,7 @@ private theorem registeredAt_removeValidatorPqRegistration (_before : fork < .pq
     (by rw [equal]; exact other)
 
 /-- Starting an exit keeps every index held: the index it exits gets an assigned exit. -/
-private theorem held_initiateValidatorExit (before : fork < .pq)
+private theorem held_initiateValidatorExit (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) {index : ValidatorIndex}
     (computed : Consensus.initiateValidatorExit config state index = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
@@ -146,7 +146,7 @@ private theorem held_initiateValidatorExit (before : fork < .pq)
     · exact .inr exited
 
 /-- Queueing a consolidation keeps every index held: its source gets an assigned exit. -/
-private theorem held_queueConsolidation {electra : .pectra ≤ fork} (before : fork < .pq)
+private theorem held_queueConsolidation {electra : .pectra ≤ fork} (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
     (found : state.validators.data[sourceIndex.toNat]? = some source)
@@ -168,7 +168,7 @@ private theorem held_queueConsolidation {electra : .pectra ≤ fork} (before : f
     · exact .inr exited
 
 /-- Slashing starts an exit, then marks the validator and moves balances. -/
-private theorem held_slashValidator (before : fork < .pq)
+private theorem held_slashValidator (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) {index : ValidatorIndex}
     {whistleblower : Option ValidatorIndex}
     (ok : slashValidator config state index whistleblower = .ok after)
@@ -206,7 +206,7 @@ private theorem held_blsChange {signed : SignedBLSToExecutionChange}
 /-! ## Blocks -/
 
 private theorem held_operations {body : BeaconBlockBody preset fork} (heze : .hegota ≤ fork)
-    (before : fork < .pq) (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (before : fork < .izar) (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {parent : Slot} (ok : processOperations config checks state body parent = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
   let R := fun s t : BeaconState preset fork => Held s i → Held t i
@@ -238,7 +238,7 @@ private theorem held_operations {body : BeaconBlockBody preset fork} (heze : .he
   split <;> exact h
 
 private theorem held_withdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
-    (before : fork < .pq) (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (before : fork < .izar) (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processWithdrawalRequest config state electra request = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
   rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exit⟩ | ⟨_, _, _, _, partialOk⟩
@@ -254,7 +254,7 @@ private theorem held_withdrawalRequest {electra : .pectra ≤ fork} {request : W
   · cases rest
     exact held
 
-private theorem held_consolidationRequest {electra : .pectra ≤ fork} (before : fork < .pq)
+private theorem held_consolidationRequest {electra : .pectra ≤ fork} (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {request : ConsolidationRequest}
     (ok : processConsolidationRequest config state electra request = .ok after)
@@ -291,11 +291,11 @@ private theorem any_set_of_same {a : Array ValidatorPQRegistration} {j : Nat} (i
   · exact named
 
 /-- A Heze registration request replaces or appends a registration, by index. -/
-private theorem held_registrationRequest {heze : .hegota ≤ fork ∧ fork < .pq}
+private theorem held_registrationRequest {heze : .hegota ≤ fork ∧ fork < .izar}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
-  unfold processValidatorPqRegistrationRequest at computed
+  unfold processValidatorPqRegistrationRequest writeValidatorPqRegistration at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
   repeat' split at computed
   all_goals cases computed
@@ -311,7 +311,7 @@ private theorem held_registrationRequest {heze : .hegota ≤ fork ∧ fork < .pq
             simp) any
     · exact .inr exited
 
-private theorem held_parentRegistrations {heze : .hegota ≤ fork ∧ fork < .pq}
+private theorem held_parentRegistrations {heze : .hegota ≤ fork ∧ fork < .izar}
     {requests : ExecutionRequests preset fork}
     (computed : processParentPqRegistrations state requests = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
@@ -326,7 +326,7 @@ private theorem held_parentRegistrations {heze : .hegota ≤ fork ∧ fork < .pq
     exact old) first builders
 
 private theorem held_parent {gloas : .glamsterdam ≤ fork} (heze : .hegota ≤ fork)
-    (before : fork < .pq)
+    (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks state gloas body = .ok after)
@@ -357,7 +357,7 @@ private theorem held_parent {gloas : .glamsterdam ≤ fork} (heze : .hegota ≤ 
 
 /-- A Heze block keeps every index held. -/
 theorem processBlock_held {engine : ExecutionEngine preset fork} (heze : .hegota ≤ fork)
-    (before : fork < .pq) (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (before : fork < .izar) (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {block : BeaconBlock preset fork}
     (ok : processBlock config checks engine state block = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
@@ -382,7 +382,7 @@ theorem processBlock_held {engine : ExecutionEngine preset fork} (heze : .hegota
 /-! ## Epochs and slots -/
 
 /-- Registry updates activate, which keeps exits, or eject, which starts an exit. -/
-private theorem held_registryUpdates (heze : .hegota ≤ fork) (before : fork < .pq)
+private theorem held_registryUpdates (heze : .hegota ≤ fork) (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : Consensus.processRegistryUpdates config state = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
@@ -405,7 +405,7 @@ private theorem held_registryUpdates (heze : .hegota ≤ fork) (before : fork < 
     exact prior
 
 private theorem held_pendingDeposit {d : PendingDeposit} (heze : .hegota ≤ fork)
-    (before : fork < .pq) (ok : applyPendingDeposit config checks state d = .ok after)
+    (before : fork < .izar) (ok : applyPendingDeposit config checks state d = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
     ⟨-, _, added, rfl | ⟨_, _, _, pq, -⟩⟩
@@ -425,7 +425,7 @@ private theorem held_pendingDeposit {d : PendingDeposit} (heze : .hegota ≤ for
     rw [pushed, Array.getElem?_push, ite_eq_right (Nat.ne_of_lt inside)]
     exact found
 
-private theorem held_pendingConsolidations {electra : .pectra ≤ fork} (_before : fork < .pq)
+private theorem held_pendingConsolidations {electra : .pectra ≤ fork} (_before : fork < .izar)
     (ok : processPendingConsolidations state electra = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
   simp only [processPendingConsolidations, bind_ok_iff, pure, Except.pure] at ok
@@ -439,7 +439,7 @@ private theorem held_pendingConsolidations {electra : .pectra ≤ fork} (_before
       exact id)
     (fun _ _ => trivial) passed).2 held
 
-private theorem held_epoch (heze : .hegota ≤ fork) (before : fork < .pq)
+private theorem held_epoch (heze : .hegota ≤ fork) (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processEpoch config checks state = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
@@ -469,10 +469,10 @@ private theorem held_epoch (heze : .hegota ≤ fork) (before : fork < .pq)
   case attestingSetUpdate =>
     split at edge
     · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt before)
+      exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))
     · exact edge ▸ h
   case pendingDeposits =>
-    rw [processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
+    rw [processPendingDepositsAtFork_of_before _ _ _ _ (Nat.lt_trans before (by decide))] at edge
     exact processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a)
       (fun step => held_pendingDeposit heze before step) (fun _ _ _ => id) edge h
   case pendingConsolidations => exact held_pendingConsolidations before edge h
@@ -508,7 +508,7 @@ private theorem held_epoch (heze : .hegota ≤ fork) (before : fork < .pq)
     exact h
 
 /-- A Heze slot keeps every index held. -/
-theorem advanceSlot_held (heze : .hegota ≤ fork) (before : fork < .pq)
+theorem advanceSlot_held (heze : .hegota ≤ fork) (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : advanceSlot config checks state = .ok after)
     {i : ValidatorIndex} (held : Held state i) : Held after i := by
@@ -524,14 +524,26 @@ theorem advanceSlot_held (heze : .hegota ≤ fork) (before : fork < .pq)
 
 /-! ## Runs -/
 
-/-- Between Heze and PQ there is no other fork. -/
-private theorem fork_le_of_heze {f g : Fork} (low : .hegota ≤ g) (high : f < .pq) : f ≤ g := by
-  revert low high
-  cases f <;> cases g <;> decide
+/-- From Heze, every upgrade reaches Izar or later, so none stays before Izar.
 
-/-- A run that starts at Heze and stays before PQ keeps every index held. -/
+The upgrade to Izar drops the registration lists (izar fork.md, `upgrade_to_izar`).
+
+So `Held` is stated before Izar, and the upgrade is `registration_crossing`'s. -/
+private theorem upgradeNext_held {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (_computed : upgradeNext config checks pre = .ok post) (heze : .hegota ≤ pre.fork)
+    (early : post.val.fork < .izar) {i : ValidatorIndex} (_held : Held pre.state i) :
+    Held post.val.state i := by
+  have later : pre.fork.ctorIdx < post.val.fork.ctorIdx := post.property
+  have low : Fork.hegota.ctorIdx ≤ pre.fork.ctorIdx := heze
+  have high : post.val.fork.ctorIdx < Fork.izar.ctorIdx := early
+  have next : Fork.izar.ctorIdx = Fork.hegota.ctorIdx + 1 := by decide
+  exfalso
+  omega
+
+/-- A run that starts at Heze and stays before Izar keeps every index held. -/
 theorem _root_.EthLib.Consensus.Run.held {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .pq)
+    (run : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {i : ValidatorIndex} (held : Held x.state i) : Held y.state i := by
   induction run with
@@ -544,15 +556,19 @@ theorem _root_.EthLib.Consensus.Run.held {x y : ForkedBeaconState preset}
     | slot ok =>
       obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
       have adv := advanceSlot_held mHeze middle delay slot prior
-      have stays : n.fork ≤ m.fork := fork_le_of_heze mHeze before
-      rw [processUpgrades_eq_of_fork_le upgrades stays]
-      exact adv
+      -- Before Izar no upgrade from Heze is due.
+      exact (processUpgrades_induction (forked := ⟨m.fork, advanced⟩)
+        (property := fun z => .hegota ≤ z.fork ∧ (z.fork < .izar → Held z.state i))
+        (fun {_ post} ⟨low, held⟩ stepOk => ⟨Nat.le_trans low (Nat.le_of_lt post.property),
+          fun early => upgradeNext_held stepOk low early
+            (held (Nat.lt_trans post.property early))⟩)
+        ⟨mHeze, fun _ => adv⟩ upgrades).2 before
     | block _ _ _ ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       exact processBlock_held mHeze middle delay blockRun.processedOk prior
 
 open Classical in
-/-- **H1.** On a run from Heze that stays before PQ, a lost registration is an exit.
+/-- **H1.** On a run from Heze that stays before Izar, a lost registration is an exit.
 
 By `Run.registeredEligible` the index had no exit at `x`: a Heze registration names none.
 
@@ -561,14 +577,14 @@ At `y` it has an exit after the current epoch, since it is still active.
 So `Run.departure_charge_of_assigned` charges it in the run, at that exit epoch. -/
 theorem _root_.EthLib.Consensus.Run.lostRegistration_exit {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis config checks g)
-    (tail : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .pq)
+    (tail : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {i : ValidatorIndex} (lost : i ∈ lostRegistrations x.state y.state) :
     (∃ v, x.state.validators.data[i.toNat]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH) ∧
       ∃ w, y.state.validators.data[i.toNat]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
         getCurrentEpoch y.state < w.exitEpoch := by
   obtain ⟨active, registered, unregistered⟩ := Finset.mem_filter.mp lost
-  have xBefore : x.fork < .pq :=
+  have xBefore : x.fork < .izar :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before
   -- At `x` the registration names a validator with no exit.
   have unset : ∃ v, x.state.validators.data[i.toNat]? = some v ∧
@@ -586,10 +602,12 @@ theorem _root_.EthLib.Consensus.Run.lostRegistration_exit {g x y : ForkedBeaconS
   -- Active at `y`, it exits after the current epoch.
   have indexable := (Run.invariant genesis.invariant (shared.append tail)).registryIndexable
   obtain ⟨w', found', attesting⟩ :=
-    (mem_getActiveValidatorIndices_of_indexable indexable (AttestingSetsInRange.of_lt before _)).mp
+    (mem_getActiveValidatorIndices_of_indexable indexable
+      (AttestingSetsInRange.of_lt (Nat.lt_trans before (by decide)) _)).mp
       (List.mem_toFinset.mp active)
   obtain rfl := Option.some.inj (found'.symm.trans found)
-  have live := (isAttestingAtFork_of_lt before _ _ _ _).symm.trans attesting
+  have live :=
+    (isAttestingAtFork_of_lt (Nat.lt_trans before (by decide)) _ _ _ _).symm.trans attesting
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at live
   exact live.2
 
@@ -599,7 +617,7 @@ open Classical in
 The charge is the departure charge of the step that assigns the exit, from no exit at `x`. -/
 theorem _root_.EthLib.Consensus.Run.lostRegistration_charged {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis config checks g)
-    (tail : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .pq)
+    (tail : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {i : ValidatorIndex} (lost : i ∈ lostRegistrations x.state y.state) :
     ∃ w, y.state.validators.data[i.toNat]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
@@ -609,7 +627,7 @@ theorem _root_.EthLib.Consensus.Run.lostRegistration_charged {g x y : ForkedBeac
     Run.lostRegistration_exit shared genesis tail heze before delay lost
   obtain ⟨c, member, index, epoch⟩ :=
     tail.departure_charge_of_assigned i.toNat v w initial found unset assigned
-  -- Before PQ no exit is outside the queue.
+  -- Before Izar no exit is outside the queue.
   exact ⟨w, found, assigned, later, c, member, index,
     epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt before)⟩
 
@@ -627,13 +645,13 @@ noncomputable def lostHorizon {f g : Fork} (x : BeaconState preset f) (y : Beaco
     ((y.validators.data[i.toNat]?).map (·.exitEpoch.toNat)).getD 0 - (getCurrentEpoch y).toNat
 
 open Classical in
-/-- On a run from Heze that stays before PQ, the lost indices are in the exit window of `y`.
+/-- On a run from Heze that stays before Izar, the lost indices are in the exit window of `y`.
 
 The window is `lostHorizon` epochs long. -/
 theorem _root_.EthLib.Consensus.Run.lostRegistrations_subset_exitWindow
     {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis config checks g)
-    (tail : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .pq)
+    (tail : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     lostRegistrations x.state y.state ⊆
       Models.Network.exitWindow y.state (lostHorizon x.state y.state) := by
@@ -655,7 +673,7 @@ theorem _root_.EthLib.Consensus.Run.lostRegistrations_subset_exitWindow
   simp [found, assigned, after, within]
 
 open Classical in
-/-- **H2.** On a run from Heze that stays before PQ, the lost stake fits the exit reserve bound.
+/-- **H2.** On a run from Heze that stays before Izar, the lost stake fits the exit reserve bound.
 
 The lost indices are in the exit window of `y` (`Run.lostRegistrations_subset_exitWindow`).
 
@@ -663,11 +681,11 @@ So `Run.exitReserveWithin_le` bounds their stake, over `lostHorizon` epochs.
 
 `R` is the explicit excess of each charge (r489): the rise of an effective balance since its charge.
 
-Before PQ the PQ term of `Run.exitReserveWithin_le` is `0`, so it is dropped. -/
+Before Izar the PQ term of `Run.exitReserveWithin_le` is `0`, so it is dropped. -/
 theorem _root_.EthLib.Consensus.Run.lostStake_le {g x : ForkedBeaconState preset} {fork : Fork}
     {source : BeaconState preset fork}
     (genesis : Genesis config checks g) (shared : Run config checks g x)
-    (tail : Run config checks x ⟨fork, source⟩) (heze : .hegota ≤ x.fork) (before : fork < .pq)
+    (tail : Run config checks x ⟨fork, source⟩) (heze : .hegota ≤ x.fork) (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (separated : config.ForkEpochsSeparated) (caps : CapOrder preset)
     (order : Models.Network.ExitChurnOrder config)
@@ -694,7 +712,7 @@ theorem _root_.EthLib.Consensus.Run.lostStake_le {g x : ForkedBeaconState preset
     Nat.le_trans (by decide) (Nat.le_trans heze (fork_le_of_chainSteps tail.chainSteps))
   have reserve := Models.Network.Run.exitReserveWithin_le genesis (shared.append tail) electra
     separated caps order totals R rises (lostHorizon x.state source) finite
-  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
   simp only [notPq, ite_false, Nat.add_zero] at reserve
   refine le_trans ?_ reserve
   rw [Models.Network.exitReserveWithin_eq]
@@ -868,7 +886,7 @@ private theorem kept_registryEntry {good : Epoch → Gwei → Prop} {e0 : Gwei} 
 
 Two premises say how `good` meets the registry and the effective-balance update. -/
 private theorem kept_stage {good : Epoch → Gwei → Prop} {e0 : Gwei} {i : Nat}
-    (heze : .hegota ≤ fork) (before : fork < .pq) {stage : EpochStage}
+    (heze : .hegota ≤ fork) (before : fork < .izar) {stage : EpochStage}
     (ejects : stage = .registry →
       ∀ ep e, good ep e → e ≤ config.EJECTION_BALANCE → e0 ≤ config.EJECTION_BALANCE)
     (balances : stage = .effectiveBalances → ∀ ep e e', good ep e → good ep e')
@@ -899,10 +917,10 @@ private theorem kept_stage {good : Epoch → Gwei → Prop} {e0 : Gwei} {i : Nat
   case attestingSetUpdate =>
     split at edge
     · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt before)
+      exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))
     · exact edge ▸ held
   case pendingDeposits =>
-    rw [processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
+    rw [processPendingDepositsAtFork_of_before _ _ _ _ (Nat.lt_trans before (by decide))] at edge
     let R := fun a b : BeaconState preset fork =>
       Kept config good e0 i a → Kept config good e0 i b
     refine processPendingDeposits_of R (fun _ => id) (fun a b => b ∘ a) ?_ (fun _ _ _ => id)
@@ -972,7 +990,7 @@ private theorem kept_stage {good : Epoch → Gwei → Prop} {e0 : Gwei} {i : Nat
 The registry tests its effective balance at the start of the epoch against `EJECTION_BALANCE`.
 
 No stage before the registry writes an effective balance, so the tested balance is `v`'s. -/
-private theorem epoch_ejects (heze : .hegota ≤ fork) (before : fork < .pq)
+private theorem epoch_ejects (heze : .hegota ≤ fork) (before : fork < .izar)
     {s t : BeaconState preset fork} (ok : processEpoch config checks s = .ok t) {i : Nat}
     {v w : Validator} (initial : s.validators.data[i]? = some v)
     (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
@@ -1009,7 +1027,7 @@ private theorem epoch_ejects (heze : .hegota ≤ fork) (before : fork < .pq)
 /-- A Heze slot that assigns an exit to a key without one ejects it.
 
 It tests the effective balance at the start of the slot. -/
-theorem advanceSlot_ejects (heze : .hegota ≤ fork) (before : fork < .pq)
+theorem advanceSlot_ejects (heze : .hegota ≤ fork) (before : fork < .izar)
     (ok : advanceSlot config checks state = .ok after) {i : Nat}
     {v w : Validator} (initial : state.validators.data[i]? = some v)
     (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
@@ -1040,7 +1058,7 @@ The slot assigns that exit only by the ejection test (`advanceSlot_ejects`). -/
 theorem _root_.EthLib.Consensus.Run.ejected_exit {g : ForkedBeaconState preset}
     {s pre : BeaconState preset fork}
     (run : Run config checks g ⟨fork, s⟩) (genesis : Genesis config checks g)
-    (heze : .hegota ≤ fork) (before : fork < .pq)
+    (heze : .hegota ≤ fork) (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (slot : advanceSlot config checks s = .ok pre) {i : ValidatorIndex}
     (member : i ∈ ejected s pre) :
@@ -1067,7 +1085,7 @@ The registry tests the effective balance that the key has at `s` (`Run.ejected_e
 theorem _root_.EthLib.Consensus.Run.ejectedStake_le {g : ForkedBeaconState preset}
     {s pre : BeaconState preset fork}
     (run : Run config checks g ⟨fork, s⟩) (genesis : Genesis config checks g)
-    (heze : .hegota ≤ fork) (before : fork < .pq)
+    (heze : .hegota ≤ fork) (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (slot : advanceSlot config checks s = .ok pre) (R : ℕ)
     (rises : ∀ i ∈ ejected s pre, balanceAt pre i.toNat ≤ balanceAt s i.toNat + R) :
@@ -1084,7 +1102,7 @@ theorem _root_.EthLib.Consensus.Run.ejectedStake_le {g : ForkedBeaconState prese
   omega
 
 open Classical in
-/-- **H2 at `pre`.** Take a run from Heze to `s` before PQ, then the last Heze slot to `pre`.
+/-- **H2 at `pre`.** Take a run from Heze to `s` before Izar, then the last Heze slot to `pre`.
 
 The stake lost at `pre` fits H2's bound at `s` and three exact terms at `pre`.
 
@@ -1092,7 +1110,7 @@ They are the rise of the keys lost at `s`, the deleted keys, and the newly activ
 theorem _root_.EthLib.Consensus.Run.lostStake_pre_le {g x : ForkedBeaconState preset}
     {source pre : BeaconState preset fork}
     (genesis : Genesis config checks g) (shared : Run config checks g x)
-    (tail : Run config checks x ⟨fork, source⟩) (heze : .hegota ≤ x.fork) (before : fork < .pq)
+    (tail : Run config checks x ⟨fork, source⟩) (heze : .hegota ≤ x.fork) (before : fork < .izar)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (separated : config.ForkEpochsSeparated) (caps : CapOrder preset)
     (order : Models.Network.ExitChurnOrder config)
@@ -1147,7 +1165,7 @@ theorem ejectedArithmetic :
 
 The run keeps this (`RegisteredValidatorsEligible`), and a removal keeps it. -/
 private def RegsNodup (t : BeaconState preset fork) : Prop :=
-  ∀ during : .hegota ≤ fork ∧ fork < .pq,
+  ∀ during : .hegota ≤ fork ∧ fork < .izar,
     ((t.validatorPqRegistrations during).data.toList.map (·.validatorIndex)).Nodup
 
 /-- A removal keeps the registrations apart. -/
@@ -1427,7 +1445,7 @@ def start : BeaconState Preset.mainnet .hegota where
   payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun _ =>
-    ⟨(Array.range keys).map fun i => ⟨i.toUInt64, Vector.replicate 80 3, 0⟩⟩
+    ⟨(Array.range keys).map fun i => ⟨i.toUInt64, Vector.replicate 80 3, i.toUInt64, 0, 0⟩⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun h => absurd h (by decide)
   builderPreregistrations := fun h => absurd h (by decide)
@@ -1507,7 +1525,7 @@ theorem ejectedControl :
   have nodup : RegsNodup start := by
     intro _
     show (((Array.range keys).map fun i =>
-      (⟨i.toUInt64, Vector.replicate 80 3, 0⟩ : ValidatorPQRegistration)).toList.map
+      (⟨i.toUInt64, Vector.replicate 80 3, i.toUInt64, 0, 0⟩ : ValidatorPQRegistration)).toList.map
         (·.validatorIndex)).Nodup
     rw [Array.toList_map, Array.toList_range, List.map_map]
     refine (List.nodup_range).map_on fun a member b member' same => ?_
@@ -1549,7 +1567,7 @@ theorem ejectedControl :
     simpa using later
   have registered (i : Nat) (inside : i < keys) :
       RegisteredAt start (i.toUInt64 : ValidatorIndex) :=
-    ⟨by decide, Array.any_eq_true'.mpr ⟨⟨i.toUInt64, Vector.replicate 80 3, 0⟩,
+    ⟨by decide, Array.any_eq_true'.mpr ⟨⟨i.toUInt64, Vector.replicate 80 3, i.toUInt64, 0, 0⟩,
       Array.mem_map.mpr ⟨i, Array.mem_range.mpr inside, rfl⟩, by simp⟩⟩
   have lost (i : Nat) (inside : i < keys) :
       (i.toUInt64 : ValidatorIndex) ∈ lostRegistrations start pre := by
@@ -1605,7 +1623,14 @@ def derivedKeyRegistered (pre : BeaconState preset .hegota) (i : ValidatorIndex)
     (pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
       (pqKey r.pqData) = true
 
-/-- A registered index that the upgrade puts in `L₀` has a late write or a derived key.
+/-- A registration of `i` at the Heze state is a consolidation into another validator.
+
+From spec af30c331f `getValidatorPqRegistrations` keeps only self-registrations (task 526). -/
+def consolidationRegistered (pre : BeaconState preset .hegota) (i : ValidatorIndex) : Prop :=
+  ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex = i ∧
+    r.targetIndex ≠ r.validatorIndex
+
+/-- A registered index that the upgrade puts in `L₀` has a late write, derived key or consolidation.
 
 Every other registration survives both filters of the upgrade.
 
@@ -1613,7 +1638,7 @@ They are `removeUnfinalizedPqRegistrations` and `getValidatorPqRegistrations`. -
 theorem lateWrite_or_derived_of_upgradeLegacy {pre : BeaconState preset .hegota}
     {i : ValidatorIndex} (registered : RegisteredAt pre i)
     (legacy : upgradeLegacy (removeUnfinalizedPqRegistrations pre) i) :
-    lateWrite pre i ∨ derivedKeyRegistered pre i := by
+    lateWrite pre i ∨ derivedKeyRegistered pre i ∨ consolidationRegistered pre i := by
   obtain ⟨_, any⟩ := registered
   obtain ⟨r, member, named⟩ := Array.any_eq_true'.mp any
   have same : r.validatorIndex = i := by simpa using named
@@ -1623,21 +1648,25 @@ theorem lateWrite_or_derived_of_upgradeLegacy {pre : BeaconState preset .hegota}
   by_cases derived :
       (pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
         (pqKey r.pqData) = true
-  · exact .inr ⟨r, member, same, derived⟩
+  · exact .inr (.inl ⟨r, member, same, derived⟩)
+  by_cases target : r.targetIndex ≠ r.validatorIndex
+  · exact .inr (.inr ⟨r, member, same, target⟩)
   exfalso
   -- The registration survives both filters, so the upgrade registers its index.
   have kept : r ∈ getValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre) := by
     rw [getValidatorPqRegistrations_eq_filter]
     refine Array.mem_filter.mpr ⟨Array.mem_filter.mpr ⟨member, ?_⟩, ?_⟩
     · simpa using Nat.le_of_not_lt late
-    · simpa using derived
+    · simpa [not_not.mp target] using derived
   have named := pqRegisteredIndices_contains kept
   rw [same, legacy.2] at named
   cases named
 
-/-- **H3.** Across the upgrade to PQ, a registration at `x` ends in one of four ways (r2180).
+/-- **H3.** Across the upgrades to Izar and PQ, a registration at `x` has one of four ends (r2180).
 
-The PQ state holds no registration list: the key is in the record (`keyOf`).
+The upgrade to Izar places the keys in the records and drops the registration lists.
+
+The upgrade to PQ keeps the records, so the PQ state holds the key in the record (`keyOf`).
 
 So the first arm reads the legacy set of the segment (`PqRing.Keys`, K0).
 
@@ -1649,7 +1678,7 @@ It holds the key of its last registration that the upgrade keeps (`upgradeToPq_k
 
 That registration need not be the one at `x`.
 
-It is lost by the Heze state the upgrade reads, which H1 and H2 bound.
+It is lost by the Heze state the upgrade to Izar reads, which H1 and H2 bound.
 
 Its index is not active at that state.
 
@@ -1659,21 +1688,24 @@ Then a registration of the index was last written after the finalized slot (`lat
 
 Or it names a derived key (`derivedKeyRegistered`).
 
+Or it is a consolidation into another validator (`consolidationRegistered`, task 526).
+
 Only the address in the validator's credentials can write it (r2180); this file does not prove it.
 
-Its validator is in `L₀`, and the upgrade exits it without exit churn (`upgradeToPq_exited`).
+Its validator is in `L₀`, and the Izar upgrade exits it without exit churn (`upgradeToPq_exited`).
 
 No lemma here bounds that stake; H2 bounds only arm 2's pre-upgrade losses. -/
 theorem registration_crossing {f : Fork} {x : BeaconState preset f}
     {pre : BeaconState preset .hegota} {t z : BeaconState preset .pq} {L : ValidatorIndex → Prop}
-    (upgraded : upgradeToPq config pre = .ok t)
+    {mid : BeaconState preset .izar} (izar : upgradeToIzar config pre = .ok mid)
+    (upgraded : upgradeToPq config mid = .ok t)
     (segment : KChain t z (upgradeLegacy (removeUnfinalizedPqRegistrations pre)) L)
     {i : ValidatorIndex} (registered : RegisteredAt x i) :
     (¬ L i ∧ keyOf z i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i) ∨
       i ∈ lostRegistrations x pre ∨
       i ∉ (Consensus.getActiveValidatorIndices pre (getCurrentEpoch pre)).toFinset ∨
       (RegisteredAt pre i ∧ upgradeLegacy (removeUnfinalizedPqRegistrations pre) i ∧
-        (lateWrite pre i ∨ derivedKeyRegistered pre i)) := by
+        (lateWrite pre i ∨ derivedKeyRegistered pre i ∨ consolidationRegistered pre i)) := by
   classical
   by_cases active : i ∈ (Consensus.getActiveValidatorIndices pre (getCurrentEpoch pre)).toFinset
   swap
@@ -1689,11 +1721,11 @@ theorem registration_crossing {f : Fork} {x : BeaconState preset f}
     lt_size_of_mem_getActiveValidatorIndices (AttestingSetsInRange.of_lt (by decide) pre)
       (List.mem_toFinset.mp active)
   have atT : (keyOf t i).isSome := by
-    rw [upgradeToPq_keyOf upgraded, hezeKeyOf, Option.isSome_map]
+    rw [upgradeToPq_keyOf izar upgraded, hezeKeyOf, Option.isSome_map]
     exact Option.isSome_iff_exists.mpr ⟨_, Array.getElem?_eq_getElem inPre⟩
   have inside : i.toNat < t.validators.data.size := keyOf_isSome_iff.mp atT
   refine ⟨fun l => legacy ((segment.legacy_lt_size_iff inside).mp l), ?_⟩
-  rw [segment.keeps.kept i inside, upgradeToPq_keyOf upgraded]
+  rw [segment.keeps.kept i inside, upgradeToPq_keyOf izar upgraded]
 
 /-- The control's state at slot 1 with one registration, of index 0.
 
@@ -1701,7 +1733,7 @@ It was written at slot 1, one past the finalized slot 0. -/
 def EjectControl.lateState : BeaconState Preset.mainnet .hegota :=
   { EjectControl.start with
     slot := 1
-    validatorPqRegistrations := fun _ => ⟨#[⟨0, Vector.replicate 80 3, 1⟩]⟩ }
+    validatorPqRegistrations := fun _ => ⟨#[⟨0, Vector.replicate 80 3, 0, 0, 1⟩]⟩ }
 
 /-- **The control of H3's fourth arm (r2180).** A registration one slot past the finalized slot.
 
@@ -1726,8 +1758,8 @@ theorem lateWriteControl :
     rw [getValidatorPqRegistrations_eq_filter, dropped]
     rfl
   refine ⟨⟨by decide, by decide +kernel⟩,
-    ⟨⟨0, Vector.replicate 80 3, 1⟩, ?_, rfl, by decide +kernel⟩, empty, ?_, ?_⟩
-  · show _ ∈ (#[⟨0, Vector.replicate 80 3, 1⟩] : Array ValidatorPQRegistration)
+    ⟨⟨0, Vector.replicate 80 3, 0, 0, 1⟩, ?_, rfl, by decide +kernel⟩, empty, ?_, ?_⟩
+  · show _ ∈ (#[⟨0, Vector.replicate 80 3, 0, 0, 1⟩] : Array ValidatorPQRegistration)
     simp
   · show 0 < (Array.replicate EjectControl.keys EjectControl.key).size
     rw [Array.size_replicate]

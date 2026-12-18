@@ -667,7 +667,7 @@ Gloas onboards builders, which changes only the builders and the pending deposit
 private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
     (electra : .pectra ≤ s.fork)
     (ok : processUpgrades config checks s = .ok t) (targetElectra : .pectra ≤ t.fork)
-    (early : t.fork < .pq) :
+    (early : t.fork < .izar) :
     departureQueues targetElectra t.state = departureQueues electra s.state ∧
       t.state.validators.data = s.state.validators.data ∧
       t.state.balances.data = s.state.balances.data ∧
@@ -679,10 +679,16 @@ private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
     have nextElectra := Nat.le_trans electra (Nat.le_of_lt next.property)
     obtain ⟨queues, registry, balances, pending⟩ := ih next nextElectra rest targetElectra early
     rw [queues, registry, balances, pending]
-    have nextEarly : next.val.fork < .pq := Nat.lt_of_le_of_lt (processUpgrades_fork_le rest) early
+    have nextEarly : next.val.fork < .izar :=
+      Nat.lt_of_le_of_lt (processUpgrades_fork_le rest) early
     obtain ⟨fork, state⟩ := s
-    -- The run ends before PQ, so this is not the upgrade from Heze.
+    -- The run ends before Izar, so this is not the upgrade from Heze, which rewrites the registry.
     have notHeze : fork ≠ .hegota := by
+      rintro rfl
+      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+      obtain ⟨_, -, rfl⟩ := nextOk
+      exact absurd nextEarly (by dsimp only; decide)
+    have notIzar : fork ≠ .izar := by
       rintro rfl
       simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
       obtain ⟨_, -, rfl⟩ := nextOk
@@ -714,16 +720,16 @@ private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
       exact ⟨rfl, rfl, rfl, rfl⟩
   | case2 s notDue => cases ok; exact ⟨rfl, rfl, rfl, rfl⟩
 
-/-- From Electra, the upgrades of a slot that end before PQ keep the registry.
+/-- From Electra, the upgrades of a slot that end before Izar keep the registry.
 
 The upgrades to Fulu, Gloas and Heze carry the validators as they are.
 
-The upgrade to PQ assigns them by role.
+The upgrade to Izar assigns them by role.
 
 `computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept` state it. -/
 theorem processUpgrades_validators_of_electra {s t : ForkedBeaconState preset}
     (electra : .pectra ≤ s.fork)
-    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .pq) :
+    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .izar) :
     t.state.validators.data = s.state.validators.data :=
   (upgrades_departureQueues electra ok
     (Nat.le_trans electra (processUpgrades_fork_le ok)) early).2.1
@@ -923,18 +929,18 @@ theorem run_same_epoch_effective {x y : ForkedBeaconState preset}
     ∀ i, i < x.state.validators.data.size → effectiveAt y i = effectiveAt x i :=
   Run.effectiveKept_of_same_epoch tail epoch
 
-/-- Upgrades from Electra that end before PQ preserve the registry and the balances.
+/-- Upgrades from Electra that end before Izar preserve the registry and the balances.
 
 They also preserve the pending consolidations.
 
-The upgrade to PQ assigns the validators by role.
+The upgrade to Izar assigns the validators by role.
 
 `computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept` state it. -/
 theorem processUpgrades_retained_data {preset : Preset} {config : Config}
     {checks : SignatureChecks} {s t : ForkedBeaconState preset}
     (electra : .pectra ≤ s.fork)
     (ok : processUpgrades config checks s = .ok t) (targetElectra : .pectra ≤ t.fork)
-    (early : t.fork < .pq) :
+    (early : t.fork < .izar) :
     t.state.validators.data = s.state.validators.data ∧
       t.state.balances.data = s.state.balances.data ∧
       (t.state.pendingConsolidations targetElectra).data =

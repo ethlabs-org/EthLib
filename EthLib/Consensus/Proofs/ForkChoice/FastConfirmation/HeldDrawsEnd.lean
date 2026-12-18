@@ -65,7 +65,7 @@ theorem EpochDrawsEndOfCandidates.of_pq (pq : .pq ≤ fork) {state : BeaconState
     (draws : PqDrawsEndOfCandidates config checks state) :
     EpochDrawsEndOfCandidates config checks state where
   beforePq early := absurd pq (Nat.not_le_of_lt early)
-  keys during := absurd pq (Nat.not_le_of_lt during.2)
+  keys during := absurd pq (Nat.not_le_of_lt (Nat.lt_trans during.2 (by decide)))
   proposers := draws.proposers
   ptc := draws.ptc
 
