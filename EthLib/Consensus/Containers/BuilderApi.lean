@@ -52,10 +52,6 @@ variable {preset : Preset} {fork : Fork}
 /-- Whether a fork has the Builder API of registrations and bids: from Bellatrix to Fulu. -/
 abbrev HasBuilderApi (fork : Fork) : Prop := .bellatrix ≤ fork ∧ fork < .glamsterdam
 
-/-- A fork with the builder API is before PQ. -/
-theorem HasBuilderApi.lt_pq {fork : Fork} (range : HasBuilderApi fork) : fork < .pq :=
-  Nat.lt_trans range.2 (by decide)
-
 /-- A fork with the builder API is before Izar. -/
 theorem HasBuilderApi.lt_izar {fork : Fork} (range : HasBuilderApi fork) : fork < .izar :=
   Nat.lt_trans range.2 (by decide)
