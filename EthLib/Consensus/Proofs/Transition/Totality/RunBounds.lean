@@ -169,11 +169,11 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
 
   Each block adds at most one.
 
-  The upgrade to PQ adds at most twice `SLOTS_PER_EPOCH`, once. -/
+  The upgrade to Izar adds at most twice `SLOTS_PER_EPOCH`, once. -/
   builderWithdrawals : ∀ gloas : .glamsterdam ≤ fork,
     (state.builderPendingWithdrawals gloas).data.size ≤ start.builderWithdrawals.toNat +
       elapsed * preset.SLOTS_PER_EPOCH.toNat + (state.latestBlockHeader.slot.toNat + 1) +
-        if .pq ≤ fork then 2 * preset.SLOTS_PER_EPOCH.toNat else 0
+        if .izar ≤ fork then 2 * preset.SLOTS_PER_EPOCH.toNat else 0
   /-- From Gloas, the builders are at most their start, the load and the blocks' deposit requests.
 
   The upgrade to Gloas makes builders from pending deposits, which the load counts. -/
@@ -187,19 +187,19 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
   partialWithdrawals : ∀ electra : .pectra ≤ fork,
     (state.pendingPartialWithdrawals electra).data.size ≤
       preset.PENDING_PARTIAL_WITHDRAWALS_LIMIT.toNat
-  /-- From PQ, the validator preregistrations are at most their start or `PREREGISTRATIONS_LIMIT`.
+  /-- From Izar, the validator preregistrations are at most their start or `PREREGISTRATIONS_LIMIT`.
 
   They are at most whichever of the two is larger.
 
   A request joins them only while their number is below that limit. -/
-  validatorPreregistrations : ∀ pq : .pq ≤ fork,
-    (state.validatorPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size ≤
+  validatorPreregistrations : ∀ pq : .izar ≤ fork,
+    (state.validatorPreregistrations pq).data.size ≤
       max start.validatorPreregistrations.toNat preset.PREREGISTRATIONS_LIMIT.toNat
-  /-- From PQ, the builder preregistrations are at most their start or `PREREGISTRATIONS_LIMIT`.
+  /-- From Izar, the builder preregistrations are at most their start or `PREREGISTRATIONS_LIMIT`.
 
   They are at most whichever of the two is larger. -/
-  builderPreregistrations : ∀ pq : .pq ≤ fork,
-    (state.builderPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size ≤
+  builderPreregistrations : ∀ pq : .izar ≤ fork,
+    (state.builderPreregistrations pq).data.size ≤
       max start.builderPreregistrations.toNat preset.PREREGISTRATIONS_LIMIT.toNat
 
 /-- The consolidation churn a run carries fits the budget, when its start and the least churn do.
@@ -254,10 +254,10 @@ structure ListsKept (state after : BeaconState preset fork) : Prop where
   builders : after.builders = state.builders
   withdrawals : after.builderPendingWithdrawals = state.builderPendingWithdrawals
   partials : after.pendingPartialWithdrawals = state.pendingPartialWithdrawals
-  validatorPreregistrations : ∀ pq : .pq ≤ fork,
-    (after.validatorPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size ≤ (state.validatorPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size
-  builderPreregistrations : ∀ pq : .pq ≤ fork,
-    (after.builderPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size ≤ (state.builderPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size
+  validatorPreregistrations : ∀ pq : .izar ≤ fork,
+    (after.validatorPreregistrations pq).data.size ≤ (state.validatorPreregistrations pq).data.size
+  builderPreregistrations : ∀ pq : .izar ≤ fork,
+    (after.builderPreregistrations pq).data.size ≤ (state.builderPreregistrations pq).data.size
 
 theorem ListsKept.refl (state : BeaconState preset fork) : ListsKept state state :=
   ⟨rfl, rfl, rfl, rfl, fun _ => Nat.le_refl _, fun _ => Nat.le_refl _⟩
@@ -391,11 +391,11 @@ theorem processEpoch_lists {config : Config} {checks : SignatureChecks}
         (state.builderPendingWithdrawals gloas).data.size + preset.SLOTS_PER_EPOCH.toNat) ∧
     (∀ electra : .pectra ≤ fork,
       after.pendingPartialWithdrawals electra = state.pendingPartialWithdrawals electra) ∧
-    (∀ pq : .pq ≤ fork,
-      (after.validatorPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size ≤
-          (state.validatorPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size ∧
-        (after.builderPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size ≤
-          (state.builderPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size) ∧
+    (∀ pq : .izar ≤ fork,
+      (after.validatorPreregistrations pq).data.size ≤
+          (state.validatorPreregistrations pq).data.size ∧
+        (after.builderPreregistrations pq).data.size ≤
+          (state.builderPreregistrations pq).data.size) ∧
     (.altair ≤ fork → after.latestBlockHeader.slot = state.latestBlockHeader.slot) := by
   by_cases altair : .altair ≤ fork
   case neg =>
@@ -440,10 +440,10 @@ theorem processEpoch_lists {config : Config} {checks : SignatureChecks}
   · rcases paidKept with kept | ⟨gloas', ok⟩
     · rw [(before.trans (kept.trans after')).partials]
     · rw [after'.partials, (payments_lists (gloas := gloas') ok).2.2.1, before.partials]
-  · have paidPre : (paid.validatorPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size ≤
-          (pending.validatorPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size ∧
-        (paid.builderPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size ≤
-          (pending.builderPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size := by
+  · have paidPre : (paid.validatorPreregistrations pq).data.size ≤
+          (pending.validatorPreregistrations pq).data.size ∧
+        (paid.builderPreregistrations pq).data.size ≤
+          (pending.builderPreregistrations pq).data.size := by
       rcases paidKept with kept | ⟨gloas', ok⟩
       · exact ⟨kept.validatorPreregistrations pq, kept.builderPreregistrations pq⟩
       · obtain ⟨-, -, -, validators, builders, -⟩ := payments_lists (gloas := gloas') ok
@@ -474,14 +474,14 @@ structure ListsRise (w b : Nat) (state after : BeaconState preset fork) : Prop w
         preset.PENDING_PARTIAL_WITHDRAWALS_LIMIT.toNat →
       (after.pendingPartialWithdrawals electra).data.size ≤
         preset.PENDING_PARTIAL_WITHDRAWALS_LIMIT.toNat
-  validatorPreregistrations : ∀ (pq : .pq ≤ fork) (bound : Nat),
+  validatorPreregistrations : ∀ (pq : .izar ≤ fork) (bound : Nat),
     preset.PREREGISTRATIONS_LIMIT.toNat ≤ bound →
-    (state.validatorPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size ≤ bound →
-      (after.validatorPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size ≤ bound
-  builderPreregistrations : ∀ (pq : .pq ≤ fork) (bound : Nat),
+    (state.validatorPreregistrations pq).data.size ≤ bound →
+      (after.validatorPreregistrations pq).data.size ≤ bound
+  builderPreregistrations : ∀ (pq : .izar ≤ fork) (bound : Nat),
     preset.PREREGISTRATIONS_LIMIT.toNat ≤ bound →
-    (state.builderPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size ≤ bound →
-      (after.builderPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.size ≤ bound
+    (state.builderPreregistrations pq).data.size ≤ bound →
+      (after.builderPreregistrations pq).data.size ≤ bound
 
 namespace ListsRise
 
