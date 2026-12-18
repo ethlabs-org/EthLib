@@ -191,12 +191,12 @@ private theorem withdrawable_setValidatorAt {fork : Fork} {s t : BeaconState pre
   · exact ⟨u, by simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
       Array.getElem?_set, here, Ne.symm here] using read, rfl⟩
 
-/-- An upgrade to a fork before PQ keeps the registry.
+/-- An upgrade to a fork before Izar keeps the registry.
 
 The upgrade to Electra writes effective balances and eligibility epochs only. -/
 private theorem kept_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (ok : upgradeNext config checks pre = .ok post) (beforePq : post.val.fork < .pq) :
+    (ok : upgradeNext config checks pre = .ok post) (beforePq : post.val.fork < .izar) :
     RegistryKept pre.state post.val.state := by
   refine RegistryKept.of_withdrawable (registryLifecycle_upgradeNext ok beforePq)
     (.of_upgradeFrame (upgradeFrame_upgradeNext ok)) ?_
@@ -260,9 +260,25 @@ private theorem kept_upgradeNext {pre : ForkedBeaconState preset}
       first compounded
   all_goals exact absurd (by dsimp only; decide) electra
 
-/-- A slot that ends before PQ or starts from PQ keeps the registry. -/
+/-- From Izar an upgrade is the one to PQ, which carries the registry. -/
+private theorem kept_upgradeNext_of_izar {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (ok : upgradeNext config checks pre = .ok post) (izar : .izar ≤ pre.fork) :
+    RegistryKept pre.state post.val.state := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork <;>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+      throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
+  case izar =>
+    obtain ⟨_, upgraded, rfl⟩ := ok
+    exact RegistryKept.of_data (upgradeToPq_carry upgraded).1
+  all_goals first
+    | exact absurd izar (by dsimp only; decide)
+    | (cases ok)
+
+/-- A slot that ends before Izar or starts from Izar keeps the registry. -/
 private theorem kept_slot {u w : ForkedBeaconState preset}
-    (ok : advanceSlotAcross config checks u = .ok w) (sides : w.fork < .pq ∨ .pq ≤ u.fork) :
+    (ok : advanceSlotAcross config checks u = .ok w) (sides : w.fork < .izar ∨ .izar ≤ u.fork) :
     RegistryKept u.state w.state := by
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
   obtain ⟨run, afterEq⟩ := advanceSlot_steps slotOk
@@ -278,16 +294,20 @@ private theorem kept_slot {u w : ForkedBeaconState preset}
   have advancedKept : RegistryKept u.state advanced := by
     rw [afterEq]
     exact cachedKept.trans (epochKept.trans (RegistryKept.of_data rfl))
-  rcases sides with early | pq
-  -- Before PQ every upgrade on the way ends before PQ.
+  rcases sides with early | izar
+  -- Before Izar every upgrade on the way ends before Izar.
   · exact processUpgrades_induction (forked := ⟨u.fork, advanced⟩)
-      (property := fun z => z.fork < .pq → RegistryKept u.state z.state)
+      (property := fun z => z.fork < .izar → RegistryKept u.state z.state)
       (fun {_ post} held more before =>
         (held (Nat.lt_trans post.2 before)).trans (kept_upgradeNext more before))
       (fun _ => advancedKept) upgrades early
-  -- From PQ no upgrade is due.
-  · obtain rfl := processUpgrades_eq_of_pq (forked := ⟨u.fork, advanced⟩) pq upgrades
-    exact advancedKept
+  -- From Izar the only upgrade is the one to PQ, which carries the registry.
+  · exact (processUpgrades_induction (forked := ⟨u.fork, advanced⟩)
+      (property := fun z => .izar ≤ z.fork ∧ RegistryKept u.state z.state)
+      (fun {pre post} held more =>
+        ⟨Nat.le_trans held.1 (Nat.le_of_lt post.2),
+          held.2.trans (kept_upgradeNext_of_izar more held.1)⟩)
+      ⟨izar, advancedKept⟩ upgrades).2
 
 /-- A block keeps an assigned exit at its epoch and keeps a slashed key slashed.
 
@@ -299,30 +319,31 @@ private theorem kept_block {fork : Fork} {a t : BeaconState preset fork}
     {due : upgradeDue config ⟨fork, a⟩ = false}
     {ok : applySignedBlock config checks engine a signed true = .ok t} :
     RegistryKept a t := by
-  -- Before PQ and from PQ alike, the block keeps the lifecycle.
+  -- Before Izar and from Izar alike, the block keeps the lifecycle.
   have life : RegistryLifecycle a t := by
-    by_cases beforePq : fork < .pq
+    by_cases beforeIzar : fork < .izar
     · obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-      exact registryLifecycle_processBlock beforePq blockRun.processedOk
+      exact registryLifecycle_processBlock (Nat.lt_trans beforeIzar (by decide))
+        blockRun.processedOk
     · exact RegistryLifecycle.chainStep_of_pq (Step.block engine signed due ok).chainStep
-        (Nat.le_of_not_lt beforePq)
+        (Nat.le_of_not_lt beforeIzar)
   obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
   have processed := blockRun.processedOk
   have frame := frame_processBlock processed
   refine ⟨life, .of_frame frame, ?_⟩
   exact (livesStep_processBlock processed).1.withdrawableKept
 
-/-- A run that does not cross the upgrade to PQ keeps an assigned exit at its epoch.
+/-- A run that does not cross the upgrade to Izar keeps an assigned exit at its epoch.
 
 Such a run also keeps a slashed key slashed.
 
 The withdrawable epoch of a key with an assigned exit can only rise, and only for a slashed key.
 
-The run ends before PQ or starts from PQ, and it needs no premise on its first state.
+The run ends before Izar or starts from Izar, and it needs no premise on its first state.
 
-A run that crosses the upgrade to PQ can fail two fields.
+A run that crosses the upgrade to Izar can fail two fields.
 
-The upgrade lowers an unregistered key's assigned exit after the PQ fork epoch to that epoch.
+The upgrade lowers an unregistered key's assigned exit after the Izar fork epoch to that epoch.
 
 This is `upgradePqValidator_lowers_exit`, and it breaks `life`.
 
@@ -338,12 +359,12 @@ For example, take the fork at epoch 10 and a delay of 4.
 
 Then exit 20 and withdrawable 24 become exit 10 and withdrawable 14. -/
 theorem Run.registryKept_of_sides {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (sides : y.fork < .pq ∨ .pq ≤ x.fork) :
+    (tail : Run config checks x y) (sides : y.fork < .izar ∨ .izar ≤ x.fork) :
     RegistryKept x.state y.state := by
   induction tail with
   | nil => exact RegistryKept.of_data rfl
   | @snoc middle last pre step ih =>
-    have before : middle.fork < .pq ∨ .pq ≤ x.fork :=
+    have before : middle.fork < .izar ∨ .izar ≤ x.fork :=
       sides.imp_left (Nat.lt_of_le_of_lt step.chainStep.fork_le)
     refine (ih before).trans ?_
     cases step with
@@ -360,7 +381,7 @@ set_option linter.unusedVariables false in
 No step reads that invariant. -/
 theorem Run.registryKept {x y : ForkedBeaconState preset}
     (holds : Invariant x.state) (tail : Run config checks x y)
-    (sides : y.fork < .pq ∨ .pq ≤ x.fork) :
+    (sides : y.fork < .izar ∨ .izar ≤ x.fork) :
     RegistryKept x.state y.state :=
   tail.registryKept_of_sides sides
 

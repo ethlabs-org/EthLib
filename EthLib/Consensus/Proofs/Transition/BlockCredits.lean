@@ -1496,7 +1496,7 @@ theorem block_balances {engine : ExecutionEngine preset fork}
       -- Before Altair no sync committee moves a balance, and no attestation credits the proposer.
       (¬.altair ≤ fork → sync = 0 ∧ share = 0 ∧ credit = 0) ∧
       -- From PQ no sync aggregate runs, so it pays no proposer share.
-      (.pq ≤ fork → share = 0) ∧
+      (.izar ≤ fork → share = 0) ∧
       (.altair ≤ fork ∧ fork < .izar → SyncRewardRead s) ∧
       (∀ (altair : .altair ≤ fork) (base : ℕ → ℕ) (count : ℕ), 2 ^ 64 ≤ count → Reads s base →
         (∀ i, s.validators.data.size ≤ i → base i = 0) →
@@ -1658,7 +1658,7 @@ theorem block_balances {engine : ExecutionEngine preset fork}
     0 + other + fun v => if v = proposer' then share else 0, 0 + slash + 0, deposit,
     if 0 < share then proposer' else proposer, credit, share,
     whole, by simpa using paidCount, ?_, ?_, ops.deposited, keysCount, ?_, ?_, ?_, ?_, ?_,
-    fun pq => (syncEarly (.inr (Nat.le_trans (by decide) pq))).2,
+    fun izar => (syncEarly (.inr izar)).2,
     fun during => (syncBound during.1).2.2 during.2,
     ?_, ?_, ?_, ?_⟩
   · -- Before Gloas the conversions come from the operations.

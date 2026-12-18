@@ -1390,7 +1390,7 @@ theorem effectiveRise_le_pq_risers_split
     -- From PQ the attesting sets stay well formed, and the upgrade delays fit.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
+    (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The branch of `y` leaves the epoch at one slot, from its last state `z` in the epoch.
@@ -1593,19 +1593,19 @@ theorem effectiveRise_le_pq_risers_split
   --
   -- Each is elaborated without an expected type, so that the runs fix the states.
   have activeP : ActiveKept (activityFixedEpoch r) r q := by
-    by_cases early : F < .pq
+    by_cases early : F < .izar
     · have kept := activeKept_of_chainSteps_of_beforePq tailP.chainSteps early
       exact kept
     · have kept := activeKept_of_chainSteps_of_pq tailP.chainSteps (Nat.le_of_not_lt early)
       exact kept
   have activeZ : ActiveKept (activityFixedEpoch r) r zs := by
-    by_cases early : F < .pq
+    by_cases early : F < .izar
     · have kept := activeKept_of_chainSteps_of_beforePq toZ.chainSteps early
       exact kept
     · have kept := activeKept_of_chainSteps_of_pq toZ.chainSteps (Nat.le_of_not_lt early)
       exact kept
   have lifeP : RegistryLifecycle r q := by
-    by_cases early : F < .pq
+    by_cases early : F < .izar
     · have life := tailP.registryLifecycle early
       exact life
     · have life := tailP.registryLifecycle_of_pq (Nat.le_of_not_lt early)
@@ -1637,7 +1637,7 @@ theorem effectiveRise_le_pq_risers_split
       w.fork = F → PendingConsolidationInvariant config w.state :=
     fun pre same electra =>
       (history.append pre).pendingConsolidation_invariant genesis electra withdrawDelay
-        (fun pq => delays (show Fork.pq ≤ F by rw [← same]; exact pq))
+        (fun izar => delays (show Fork.izar ≤ F by rw [← same]; exact izar))
   have queueP := run_queueFrom tailP altair callEpoch withdrawDelay reachable
   have queueZ := run_queueFrom toZ altair zEpoch withdrawDelay reachable
   -- The attesting sets of every state of the run are well formed.
@@ -2119,9 +2119,9 @@ theorem effectiveRise_le_pq_risers_split
   have rewardZP : syncParticipantReward zs = syncParticipantReward q := by
     unfold syncParticipantReward
     rw [totalZR, totalPR]
-  -- From PQ the branch has no sync committee, so it credits no sync reward.
+  -- From Izar the branch has no sync committee, so it credits no sync reward.
   have syncProposerZle : syncProposerZ ≤ syncProposer := by
-    by_cases early : F < .pq
+    by_cases early : F < .izar
     · have seatRewardZeq : seatRewardZ = seatReward := by
         simp only [seatRewardZ, seatReward, stateZ, state, rewardZP, early, and_true]
       simp only [syncProposerZ, syncProposer, seatRewardZeq, early, and_true, le_refl]
@@ -2136,7 +2136,7 @@ theorem effectiveRise_le_pq_risers_split
     simp only [readZ, readP, Option.map_some, keyZ, keyP]
   have syncZeq : ∀ i < r.validators.data.size, syncZ i = sync i := by
     intro i inside
-    by_cases early : F < .pq
+    by_cases early : F < .izar
     swap
     · simp only [syncZ, seatRewardZ, sync, seats, early, and_false, ↓reduceIte, ↓reduceDIte,
         Nat.mul_zero, Nat.zero_mul]
@@ -2686,7 +2686,7 @@ theorem effectiveRise_le_pq_risers_inside
     -- From PQ the attesting sets stay well formed, and the upgrade delays fit.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
+    (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The premises read a block count `n` through the debited set and the sync amounts.
@@ -2868,7 +2868,7 @@ theorem effectiveRise_le_pq_risers
     -- From PQ the attesting sets stay well formed, and the upgrade delays fit.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
+    (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The premises read a block count `n` through the debited set and the sync amounts.
@@ -3042,7 +3042,7 @@ theorem effectiveRise_le_pq
     -- From PQ the attesting sets stay well formed, and the upgrade delays fit.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
+    (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The premises read a block count `n` through the debited set and the sync amounts.
@@ -3222,6 +3222,8 @@ theorem effectiveRise_le
     (altair : .altair ≤ P.fork)
     -- The epoch starts before PQ.
     (early : R.fork < .pq)
+    -- From Izar the upgrade delays fit.
+    (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The premises read a block count `n` through the debited set and the sync amounts.
@@ -3330,7 +3332,7 @@ theorem effectiveRise_le
   have notPq : ¬ Fork.pq ≤ P.fork := Nat.not_le_of_lt earlyP
   have bound := effectiveRise_le_pq genesis history tailP tailS caps withdrawDelay bands
     maxLookahead hysteresis within altair (fun pq => absurd pq (Nat.not_le_of_lt early))
-    (fun pq => absurd pq (Nat.not_le_of_lt early)) callEpoch next (n := n) debitedKeys
+    delays callEpoch next (n := n) debitedKeys
     (Finset.range P.state.validators.data.size) (scale := fun _ => 1)
     (attesterScale := fun _ => 1) (fun pq => absurd pq notPq) (fun pq => absurd pq notPq)
   -- Every position is in `keys`, so the sum runs over the validators active in the next epoch.

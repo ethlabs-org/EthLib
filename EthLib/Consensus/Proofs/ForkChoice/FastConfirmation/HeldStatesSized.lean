@@ -61,7 +61,6 @@ theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset for
   have n1 : ¬fork < Fork.altair := Nat.not_lt_of_le altair
   have n6 : ¬fork < Fork.glamsterdam := Nat.not_lt_of_le gloas
   have n7 : ¬fork < Fork.hegota := Nat.not_lt_of_le heze
-  have n8 : ¬fork < Fork.pq := Nat.not_lt_of_le pq
   have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
   have n9 : ¬fork < Fork.izar := Nat.not_lt_of_le izar
   have bound : ∀ x : UInt64, x.toNat <
@@ -80,7 +79,7 @@ theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset for
     · exact commitmentSized_of_countsBounded bounded (each pair member)
     · have fitted := each pair member
       simp only [SszFields.descs, SszFields.toValues, gloas, heze, pq, altair, bellatrix, capella,
-        electra, fulu, izar, n1, n6, n7, n8, n9, and_false, ↓reduceIte, ↓reduceDIte,
+        electra, fulu, izar, n1, n6, n7, n9, and_false, ↓reduceIte, ↓reduceDIte,
         List.zip_cons_cons, List.mem_cons] at member
       rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
         rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
@@ -99,9 +98,7 @@ theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset for
            · simpa using ‹_ < 2 ^ 256›
            · first
              | decide
-             | (rw [Validator.sszAt, ite_eq_left pq]; decide)
              | (rw [Validator.sszAt, ite_eq_left izar]; decide)
-             | (rw [Builder.sszAt, ite_eq_left pq]; decide)
              | (rw [Builder.sszAt, ite_eq_left izar]; decide))
 
 /-- **From PQ, a state of a chain is sized.**
