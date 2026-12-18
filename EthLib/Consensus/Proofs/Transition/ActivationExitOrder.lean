@@ -1038,8 +1038,8 @@ private theorem activateAtGenesis {index : Nat} (early : fork < .izar)
   · exact fun w => .inl (w.resolve_right none)
   · exact fun _ _ => by change (0 : UInt64) ≤ _; exact UInt64.zero_le
   · exact id
-  · exact fun ⟨one, two⟩ => ⟨one, fun u a => .inl ((two u a).resolve_right none)⟩
-  · exact fun ⟨one, two⟩ => ⟨one, fun u a => .inl ((two u a).resolve_right none)⟩
+  · exact fun ⟨one, two⟩ => ⟨one, fun u a => .inl ((two u a).resolve_right fun c => none c.1)⟩
+  · exact fun ⟨one, two⟩ => ⟨one, fun u a => .inl ((two u a).resolve_right fun c => none c.1)⟩
   · exact fun _ _ => ⟨.inl fun _ => by change (0 : UInt64) ≤ _; exact UInt64.zero_le,
       fun pq => absurd pq (Nat.not_le_of_lt early)⟩
   · exact fun _ w => ⟨.inl (w.1.resolve_right none), fun pq => absurd pq (Nat.not_le_of_lt early)⟩
@@ -1213,7 +1213,7 @@ private theorem foldActivateValidator (early : fork < .izar) :
       (fun w => .inl (w.resolve_right none))
       (fun w => .inl fun assigned => absurd (gap_far (w.resolve_right none) farOld) assigned)
       (fun _ _ => by subst equal; exact low)
-      (fun ⟨one, two⟩ => ⟨one, fun u a => .inl ((two u a).resolve_right none)⟩)
+      (fun ⟨one, two⟩ => ⟨one, fun u a => .inl ((two u a).resolve_right fun c => none c.1)⟩)
       (fun g _ => ⟨.inl fun assigned => absurd (gap_far (g.resolve_right none) farOld) assigned,
         fun pq => absurd pq (Nat.not_le_of_lt early)⟩)
     refine kept.trans (foldActivateValidator early restUnique (fun other member => ?_) tail)
