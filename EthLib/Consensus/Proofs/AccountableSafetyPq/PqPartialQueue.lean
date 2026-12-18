@@ -88,7 +88,7 @@ private theorem gloasBlock_partials_pq {fork : Fork} (pq : .pq ≤ fork)
   have notBefore : ¬ fork < .pq := Nat.not_lt_of_le pq
   have notIzar : ¬ fork < .izar := fun izar => notBefore (Nat.lt_trans izar (by decide))
   unfold gloasBlockBalanceReplay at replayed
-  simp only [bind_ok_iff, notHeze, notBefore, notIzar, ↓reduceDIte] at replayed
+  simp only [bind_ok_iff, notHeze, notIzar, ↓reduceDIte] at replayed
   obtain ⟨p1, p1ok, p2, p2ok, p3, p3ok, p4, p4ok, p5, p5ok, p6, p6ok, p7, p7ok, p8, p8ok,
     lastOk⟩ := replayed
   simp only [pure, Except.pure, Except.ok.injEq] at p5ok lastOk

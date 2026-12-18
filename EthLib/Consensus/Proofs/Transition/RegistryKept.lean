@@ -272,9 +272,7 @@ private theorem kept_upgradeNext_of_izar {pre : ForkedBeaconState preset}
   case izar =>
     obtain ⟨_, upgraded, rfl⟩ := ok
     exact RegistryKept.of_data (upgradeToPq_carry upgraded).1
-  all_goals first
-    | exact absurd izar (by dsimp only; decide)
-    | (cases ok)
+  all_goals exact absurd izar (by dsimp only; decide)
 
 /-- A slot that ends before Izar or starts from Izar keeps the registry. -/
 private theorem kept_slot {u w : ForkedBeaconState preset}

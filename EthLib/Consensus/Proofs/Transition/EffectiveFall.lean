@@ -742,7 +742,7 @@ theorem Step.hegota_le_of_izar {u w : ForkedBeaconState preset} (step : Step con
 
 /-- A step that reaches PQ from before PQ starts at Heze or Izar (`Step.hegota_le_of_izar`). -/
 theorem Step.hegota_le_of_pq {u w : ForkedBeaconState preset} (step : Step config checks u w)
-    (early : u.fork < .pq) (pq : .pq ≤ w.fork) : .hegota ≤ u.fork := by
+    (_early : u.fork < .pq) (pq : .pq ≤ w.fork) : .hegota ≤ u.fork := by
   by_cases izar : .izar ≤ u.fork
   · exact Nat.le_trans (by decide) izar
   · exact step.hegota_le_of_izar (Nat.lt_of_not_le izar) (Nat.le_trans (by decide) pq)
@@ -829,7 +829,7 @@ theorem Run.mergeLoss_eq_zero {x y : ForkedBeaconState preset} (run : Run config
 
 /-- A run that starts at PQ has no upgrade loss. -/
 theorem Run.mergeLoss_eq_zero_of_pq {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (late : .pq ≤ x.fork) (i : ℕ) : run.mergeLoss i = 0 := by
+    (run : Run config checks x y) (_late : .pq ≤ x.fork) (i : ℕ) : run.mergeLoss i = 0 := by
   induction run with
   | nil => rfl
   | snoc pre step ih => simp only [Run.mergeLoss, ih, step.mergeLoss_eq_zero, Nat.add_zero]

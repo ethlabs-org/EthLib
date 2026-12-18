@@ -1722,7 +1722,7 @@ theorem Run.upgradeCarries_le {g x p : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (order : ExitChurnOrder config)
     -- The upgrade to Electra and the upgrade to Izar are due at different slots.
     (separate : config.ELECTRA_FORK_EPOCH < config.IZAR_FORK_EPOCH)
-    (toX : Run config checks g x) (electra : .pectra ≤ x.fork) (early : x.fork < .pq)
+    (toX : Run config checks g x) (electra : .pectra ≤ x.fork) (_early : x.fork < .pq)
     (step : Step config checks x p) (pq : .pq ≤ p.fork) {T : Gwei}
     (totals : ∀ {u : ForkedBeaconState preset} (pre : Run config checks g u)
       (post : Run config checks u x), pre.append post = toX → .pectra ≤ u.fork →

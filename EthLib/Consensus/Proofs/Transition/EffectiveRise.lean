@@ -829,7 +829,7 @@ theorem Run.mergeGain_eq_zero {x y : ForkedBeaconState preset} (run : Run config
 
 /-- A run that starts at PQ has no upgrade gain. -/
 theorem Run.mergeGain_eq_zero_of_pq {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (late : .pq ≤ x.fork) (i : ℕ) : run.mergeGain i = 0 := by
+    (run : Run config checks x y) (_late : .pq ≤ x.fork) (i : ℕ) : run.mergeGain i = 0 := by
   induction run with
   | nil => rfl
   | snoc pre step ih => simp only [Run.mergeGain, ih, step.mergeGain_eq_zero, Nat.add_zero]
