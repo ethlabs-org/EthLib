@@ -160,7 +160,7 @@ private theorem IndexedPqPartialSites.withdrawalRequest {fork : Fork} (electra :
     calls, trace, appended, read⟩, (sameSizes_processWithdrawalRequest ok).1.trans_le indexable⟩
 
 /-- From PQ, slashings and exits record calls, and each other operation keeps the queues. -/
-private theorem pqPartialSitesLaws {fork : Fork} (pq : .pq ≤ fork) (electra : .pectra ≤ fork) :
+private theorem pqPartialSitesLaws {fork : Fork} (pq : .izar ≤ fork) (electra : .pectra ≤ fork) :
     BlockPreRequestLaws (preset := preset) config checks
       (IndexedPqPartialSites config electra) := by
   let sites := sitePrefixPreRequestLaws (preset := preset) (config := config)
@@ -230,7 +230,7 @@ private theorem IndexedPqPartialSites.exitRequest {fork : Fork} (pq : .izar ≤ 
 /-- From PQ, the parent payload's exit calls append their partial withdrawals to the queue.
 
 Each call reads the churn and the epoch of the state before the payload. -/
-private theorem parentPayload_partials_pq {fork : Fork} (pq : .pq ≤ fork)
+private theorem parentPayload_partials_pq {fork : Fork} (pq : .izar ≤ fork)
     (gloas : .glamsterdam ≤ fork) (electra : .pectra ≤ fork) {s parented : BeaconState preset fork}
     {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok parented) :
@@ -288,7 +288,7 @@ Its withdrawals remove a prefix of the queue after the parent payload, each entr
 Each call reads the churn and the epoch of the block's input.
 
 The read of the queue after the header pays each validator at most its removed entries. -/
-private theorem block_partials_pq {fork : Fork} (pq : .pq ≤ fork)
+private theorem block_partials_pq {fork : Fork} (pq : .izar ≤ fork)
     {engine : ExecutionEngine preset fork} {s t : BeaconState preset fork}
     {block : BeaconBlock preset fork} (indexable : s.RegistryIndexable)
     (ok : processBlock config checks engine s block = .ok t) :
@@ -313,8 +313,8 @@ private theorem block_partials_pq {fork : Fork} (pq : .pq ≤ fork)
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨_, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
-  -- From PQ no sync aggregate runs, so the block ends with its operations.
-  rw [dite_eq_right (fun during : .altair ≤ fork ∧ fork < .izar => Nat.not_le_of_lt (Nat.lt_trans during.2 (by decide)) pq)]
+  -- From Izar no sync aggregate runs, so the block ends with its operations.
+  rw [dite_eq_right (fun during : .altair ≤ fork ∧ fork < .izar => Nat.not_le_of_lt during.2 pq)]
     at synced
   simp only [pure, Except.pure, Except.ok.injEq] at synced
   subst synced
@@ -583,7 +583,7 @@ private theorem step_partials_pq {x y : ForkedBeaconState preset}
   | block engine signed due ok =>
     obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
     obtain ⟨exits, removed, trace, sites, queue, due, -⟩ :=
-      block_partials_pq pq indexable run.processedOk
+      block_partials_pq (Nat.le_trans (by decide) pq) indexable run.processedOk
     exact ⟨exits, removed, trace, sites, queue, due⟩
 
 /-- From PQ, a run's exit calls trace the exit queue and append their partial withdrawals.

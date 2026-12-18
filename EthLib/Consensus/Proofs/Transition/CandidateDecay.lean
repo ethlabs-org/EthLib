@@ -94,7 +94,8 @@ private theorem open_kept {x y : ForkedBeaconState preset} (tail : Run config ch
   simp only [isCandidateAt, slashedFlagAt, found, Option.map_some, Option.getD_some,
     Bool.and_eq_true, Bool.not_eq_true'] at candidate
   simp only [exitUnsetAt, found, Option.map_some, Option.getD_some, beq_iff_eq] at unset
-  have stays := activeKept_of_chainSteps_of_pq tail.chainSteps pq (getCurrentEpoch x.state)
+  have stays := activeKept_of_chainSteps_of_pq tail.chainSteps (Nat.le_trans (by decide) pq)
+    (getCurrentEpoch x.state)
     (getCurrentEpoch_le_activityFixedEpoch _) i
   rw [candidate.1] at stays
   obtain ⟨w, foundY, activeY⟩ := isActiveAt_eq_true_iff.mp stays
@@ -103,9 +104,9 @@ private theorem open_kept {x y : ForkedBeaconState preset} (tail : Run config ch
 
 /-- An open candidate of `x` whose exit `y` assigns has a charge at that exit epoch.
 
-The exit lies after the current epoch of `x`, which is at least the PQ fork epoch. -/
+The exit lies after the current epoch of `x`, which is at least the Izar fork epoch. -/
 private theorem open_charge {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (pq : .pq ≤ x.fork) (upgraded : config.PQ_FORK_EPOCH ≤ getCurrentEpoch x.state) {i : Nat}
+    (pq : .pq ≤ x.fork) (upgraded : config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state) {i : Nat}
     (member : i ∈ openCandidates x.state (getCurrentEpoch x.state)) {w : Validator}
     (foundY : y.state.validators.data[i]? = some w) (assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     ∃ charge ∈ tail.departureCharges, charge.index = i ∧ charge.epoch = w.exitEpoch.toNat ∧
@@ -166,7 +167,7 @@ private theorem trace_epoch_le_end {earliest epoch : Epoch} {available left : Gw
 
 The bound is the slashings, the cheap departures and the queue budgets divided by `p`. -/
 private theorem card_le_of_charged {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (pq : .pq ≤ x.fork) (upgraded : config.PQ_FORK_EPOCH ≤ getCurrentEpoch x.state)
+    (pq : .pq ≤ x.fork) (upgraded : config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state)
     (D : Finset Nat) (high p : Nat) (positive : 0 < p) (cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -192,7 +193,7 @@ private theorem card_le_of_charged {x y : ForkedBeaconState preset} (tail : Run 
       consolidationCalls⟩ :=
     Run.departureCallTraces_seatsLowered tail ex cap exitCap indexable exitRates rates
   obtain ⟨-, rfl, exitTrace⟩ := exitCases.resolve_right fun ⟨early, _⟩ =>
-    absurd (Nat.lt_of_lt_of_le early pq) (Nat.lt_irrefl _)
+    absurd (Nat.lt_of_lt_of_le early (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _)
   set calls := exits ++ consolidations
   set R := D.filter fun i => slashedFlagAt y.state i ≠ some true
   -- Each validator of `R` has its charge and the queue call behind it.
@@ -295,7 +296,7 @@ private theorem slashed_of_open {x y : ForkedBeaconState preset} {epoch : Epoch}
 
 /-- **Along a run from PQ, the candidates fall only as fast as the queues and slashings allow.**
 
-Take a run from a PQ state `x`, whose current epoch is at least the PQ fork epoch, to `y`.
+Take a run from a PQ state `x`, whose current epoch is at least the Izar fork epoch, to `y`.
 
 Count the candidates of `x` with no exit assigned that are not candidates of `high` at `y`.
 
@@ -317,7 +318,7 @@ A stored epoch can lie far before the current epoch of `x`, and then the budget 
 
 `exitCap` and `cap` bound the exit and the consolidation churn where each step starts. -/
 theorem Run.candidates_decay {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (pq : .pq ≤ x.fork) (upgraded : config.PQ_FORK_EPOCH ≤ getCurrentEpoch x.state)
+    (pq : .pq ≤ x.fork) (upgraded : config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state)
     (high : Epoch) (late : getCurrentEpoch x.state ≤ high) (finite : high < FAR_FUTURE_EPOCH)
     (p : Nat) (positive : 0 < p) (cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
@@ -376,7 +377,7 @@ Then the queue term of `Run.candidates_decay` is at most both carries and both c
 The epochs run from the current epoch of `x` to `high`. -/
 theorem Run.candidates_decay_elapsed {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (pq : .pq ≤ x.fork)
-    (upgraded : config.PQ_FORK_EPOCH ≤ getCurrentEpoch x.state)
+    (upgraded : config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state)
     (high : Epoch) (late : getCurrentEpoch x.state ≤ high) (finite : high < FAR_FUTURE_EPOCH)
     (p : Nat) (positive : 0 < p) (cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
@@ -433,7 +434,7 @@ theorem Run.candidates_kept_lookahead {x y : ForkedBeaconState preset}
     refine isActiveAt_eq_true_iff.mpr ⟨v, found, ?_⟩
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, unset]
     exact ⟨UInt64.le_trans candidate.1.1 late, finite⟩
-  have stays := activeKept_of_chainSteps_of_pq tail.chainSteps pq high soon i
+  have stays := activeKept_of_chainSteps_of_pq tail.chainSteps (Nat.le_trans (by decide) pq) high soon i
   rw [activeX] at stays
   -- So it is no longer a candidate only because it is slashed.
   have flagged : slashedFlagAt y.state i = some true := by
@@ -444,7 +445,7 @@ theorem Run.candidates_kept_lookahead {x y : ForkedBeaconState preset}
 
 /-- **Along a run from PQ, exits booked and slashings bound how many open candidates close.**
 
-Take a run from a PQ state `x`, whose current epoch is at least the PQ fork epoch, to `y`.
+Take a run from a PQ state `x`, whose current epoch is at least the Izar fork epoch, to `y`.
 
 Count the open candidates of `x` that are not open candidates of `epoch` at `y`.
 
@@ -456,7 +457,7 @@ That is the later of the two queue epochs at `y`.
 
 Every exit booked in the run completes by then. -/
 theorem Run.openCandidates_decay {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (pq : .pq ≤ x.fork) (upgraded : config.PQ_FORK_EPOCH ≤ getCurrentEpoch x.state)
+    (pq : .pq ≤ x.fork) (upgraded : config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state)
     (epoch : Epoch) (late : getCurrentEpoch x.state ≤ epoch) (finite : epoch < FAR_FUTURE_EPOCH)
     (p : Nat) (positive : 0 < p) (cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
@@ -481,7 +482,7 @@ theorem Run.openCandidates_decay {x y : ForkedBeaconState preset} (tail : Run co
   obtain ⟨exits, after, consolidations, covered, exitCases, consolidationTrace, -, -⟩ :=
     Run.departureCallTraces_seatsLowered tail ex cap exitCap indexable exitRates rates
   obtain ⟨-, rfl, exitTrace⟩ := exitCases.resolve_right fun ⟨early, _⟩ =>
-    absurd (Nat.lt_of_lt_of_le early pq) (Nat.lt_irrefl _)
+    absurd (Nat.lt_of_lt_of_le early (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _)
   apply card_le_of_charged tail pq upgraded _ high p positive cap exitCap indexable
     exitRates rates
   · intro i member flagged
@@ -554,7 +555,7 @@ Let `x` have at least `SLOTS_PER_EPOCH` open candidates more than `Run.candidate
 Then the candidates of `high` at `y` fill the slots. -/
 theorem Run.candidatesFill_of_decay {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (pq : .pq ≤ x.fork)
-    (upgraded : config.PQ_FORK_EPOCH ≤ getCurrentEpoch x.state)
+    (upgraded : config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state)
     (high : Epoch) (late : getCurrentEpoch x.state ≤ high) (finite : high < FAR_FUTURE_EPOCH)
     (p : Nat) (positive : 0 < p) (cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
@@ -595,7 +596,7 @@ Then any core of at most `CORE_SIZE` misses an open candidate of `epoch` at `y`.
 The core admits only such candidates. -/
 theorem Run.coreEntrant_of_decay {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (pq : .pq ≤ x.fork)
-    (upgraded : config.PQ_FORK_EPOCH ≤ getCurrentEpoch x.state)
+    (upgraded : config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state)
     (epoch : Epoch) (late : getCurrentEpoch x.state ≤ epoch) (finite : epoch < FAR_FUTURE_EPOCH)
     (p : Nat) (positive : 0 < p) (cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),

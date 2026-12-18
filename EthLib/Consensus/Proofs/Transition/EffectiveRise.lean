@@ -768,7 +768,7 @@ theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .altair ≤
       (setsKept_epochStage (stage := .slashings) nofun lA).trans
         (setsKept_epochStage (stage := .eth1Reset) nofun eA)
 
-/-- The effective balance that position `i` gains at a slot whose upgrades cross into PQ.
+/-- The effective balance that position `i` gains at a slot whose upgrades cross into Izar.
 
 It is the read after the upgrades, less the read after the slot's own transition.
 
@@ -779,7 +779,7 @@ noncomputable def Step.mergeGain {u w : ForkedBeaconState preset}
     (step : Step config checks u w) (i : ℕ) : ℕ :=
   match step with
   | .slot _ =>
-    if u.fork < .pq ∧ .pq ≤ w.fork then
+    if u.fork < .izar ∧ .izar ≤ w.fork then
       match advanceSlot config checks u.state with
       | .ok a => effectiveAt w i - effectiveAt ⟨u.fork, a⟩ i
       | .error _ => 0
@@ -801,42 +801,6 @@ theorem Run.mergeGain_append {x m y : ForkedBeaconState preset} (pre : Run confi
     change (_ : Run config checks _ _).mergeGain i + step.mergeGain i = _
     rw [ih, Run.mergeGain, Nat.add_assoc]
 
-/-- A run that ends before PQ has no upgrade gain. -/
-theorem Run.mergeGain_eq_zero {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (early : y.fork < .pq) (i : ℕ) : run.mergeGain i = 0 := by
-  induction run with
-  | nil => rfl
-  | snoc pre step ih =>
-    have zero := ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early)
-    cases step with
-    | slot ok =>
-      simp only [Run.mergeGain, Step.mergeGain, zero, Nat.zero_add]
-      rw [ite_eq_right_iff]
-      exact fun crossed => absurd crossed.2 (Nat.not_le_of_lt early)
-    | block engine signed due ok => simp [Run.mergeGain, Step.mergeGain, zero]
-
-/-- A run that starts at PQ has no upgrade gain. -/
-theorem Run.mergeGain_eq_zero_of_pq {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (late : .pq ≤ x.fork) (i : ℕ) : run.mergeGain i = 0 := by
-  induction run with
-  | nil => rfl
-  | snoc pre step ih =>
-    have zero := ih
-    have middle := Nat.le_trans late (fork_le_of_chainSteps pre.chainSteps)
-    cases step with
-    | slot ok =>
-      simp only [Run.mergeGain, Step.mergeGain, zero, Nat.zero_add]
-      rw [ite_eq_right_iff]
-      exact fun crossed => absurd middle (Nat.not_le_of_lt crossed.1)
-    | block engine signed due ok => simp [Run.mergeGain, Step.mergeGain, zero]
-
-/-- A run that keeps its fork has no upgrade gain. -/
-theorem Run.mergeGain_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeGain i = 0 := by
-  by_cases early : y.fork < .pq
-  · exact run.mergeGain_eq_zero early i
-  · exact run.mergeGain_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
-
 /-- No step gains effective balance at its upgrades, since no upgrade raises one. -/
 theorem Step.mergeGain_eq_zero {u w : ForkedBeaconState preset} (step : Step config checks u w)
     (i : ℕ) : step.mergeGain i = 0 := by
@@ -853,6 +817,29 @@ theorem Step.mergeGain_eq_zero {u w : ForkedBeaconState preset} (step : Step con
         exact Nat.sub_eq_zero_of_le (processUpgrades_effectiveAt_le upgraded i)
       · rfl
     · rfl
+
+/-- A run that ends before PQ has no upgrade gain. -/
+theorem Run.mergeGain_eq_zero {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (early : y.fork < .pq) (i : ℕ) : run.mergeGain i = 0 := by
+  induction run with
+  | nil => rfl
+  | snoc pre step ih =>
+    simp only [Run.mergeGain, ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early),
+      step.mergeGain_eq_zero, Nat.add_zero]
+
+/-- A run that starts at PQ has no upgrade gain. -/
+theorem Run.mergeGain_eq_zero_of_pq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (late : .pq ≤ x.fork) (i : ℕ) : run.mergeGain i = 0 := by
+  induction run with
+  | nil => rfl
+  | snoc pre step ih => simp only [Run.mergeGain, ih, step.mergeGain_eq_zero, Nat.add_zero]
+
+/-- A run that keeps its fork has no upgrade gain. -/
+theorem Run.mergeGain_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeGain i = 0 := by
+  by_cases early : y.fork < .pq
+  · exact run.mergeGain_eq_zero early i
+  · exact run.mergeGain_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
 
 /-- No run gains effective balance at its upgrades. -/
 theorem Run.mergeGain_eq_zero_always {x y : ForkedBeaconState preset}
@@ -940,17 +927,15 @@ theorem rise_edge {z z' : ForkedBeaconState preset}
   -- Off the crossing the upgrades raise no effective balance; at it the gain is charged.
   have upgradedLe : effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
       effectiveAt ⟨z.fork, run.result⟩ i := by
-    by_cases early : z.fork < .pq
+    by_cases early : z.fork < .izar
     swap
-    · -- From PQ no upgrade is due, so the slot ends at its own transition.
-      obtain rfl := processUpgrades_eq_of_pq (forked := ⟨z.fork, run.result⟩)
-        (Nat.le_of_not_lt early) upgraded
-      exact Nat.sub_le _ _
-    by_cases crossed : Fork.pq ≤ z'.fork
+    · -- From Izar the only upgrade is the one to PQ, which raises no effective balance.
+      exact (Nat.sub_le _ _).trans (processUpgrades_effectiveAt_le upgraded i)
+    by_cases crossed : Fork.izar ≤ z'.fork
     · simp only [Step.mergeGain, early, crossed, and_self, ↓reduceIte, advancedOk]
       omega
-    · exact (Nat.sub_le _ _).trans
-        (balanceDrift_upgrades_upper_of_lt_pq upgraded (Nat.lt_of_not_le crossed) i)
+    · exact (Nat.sub_le _ _).trans (balanceDrift_upgrades_upper_of_lt_pq upgraded
+        (Nat.lt_trans (Nat.lt_of_not_le crossed) (by decide)) i)
   rw [Step.mergeGain_eq_zero, Nat.sub_zero] at upgradedLe
   have endSame : effectiveAt ⟨z.fork, run.result⟩ i =
       effectiveAt ⟨z.fork, after⟩ i := by
