@@ -11,7 +11,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## The task 350 chain reads the Izar rewrite (pq-orbit-swarm task 536)
 
-**Status: proved on the merge of the task 350 chain (a348c7881) into the Izar port (d207f6638). Only one pricing change: the price lemma of the deep inflow drops the sources queued during Izar from its priced part. The crossing bound `Step.pqCrossing_exits_le` also narrows: it bounds the exits only when its step crosses into Izar too.**
+**Status: proved on the merge of the task 350 chain (9f610be81) into the Izar port (c3ab84b74). Only one pricing change: the price lemma of the deep inflow drops the sources queued during Izar from its priced part. The crossing bound `Step.pqCrossing_exits_le` also narrows: it bounds the exits only when its step crosses into Izar too.**
 
 Part 2a of task 350 read the exits of unregistered validators at the PQ upgrade, at `PQ_FORK_EPOCH`. In the Izar port the upgrade to Izar lowers them to `IZAR_FORK_EPOCH`, and the upgrade to PQ copies the validators. The statements below follow that. The run still splits at its first PQ state, and `drained` stays a hypothesis: tasks 407 and 408 discharge it, and no premise is added here.
 
@@ -238,7 +238,7 @@ The current spec sets it to exactly `F + D`, even for a validator that is alread
 So the statements below describe the `min` rule, and task 529 must restate them when it ports the exact date:
 
 - `upgradedValidator` and `upgradeToIzar_source_withdrawable`, which state `min W (F + D)`.
-- `Run.withdrawable_eq_exit_delay` (ActivationExitOrder).
+- `Run.withdrawable_eq_exit_delay` and `Run.withdrawable_eq_exit_delay_of_ne_fork` (ActivationExitOrder).
   Under the exact date it fails for an unregistered, unslashed validator that exited before `F` with `W = exit + MIN_VALIDATOR_WITHDRAWABILITY_DELAY < F + D`.
   The spec gives that validator `F + D`, which is not `exit + delay`.
   An activated validator whose exit is below `F` meets no case of `PqUnqueuedExit` either.
