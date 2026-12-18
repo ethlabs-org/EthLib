@@ -58,6 +58,7 @@ That span is empty when `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`, because then no state
 - **The gates move to Izar.** From Izar the attestation in a block carries no signature, and the single gossip attestation is XMSS-signed. The block header is XMSS-signed. Sync committees, the sync aggregate and its rewards end. Preregistrations, voluntary exit requests and the deposit key form start. The PQ registration lists end. The attesting sets, the block signature counts, the core and orbit and their weights stay at PQ.
 - **The registry rewrite is at Izar.** The upgrade to Izar gives each validator its XMSS key and VRF root and exits each unregistered one at its epoch. So exits that the upgrade lowers fall at `IZAR_FORK_EPOCH`, and the derived keys appear at the Izar crossing.
 - **The upgrade to Izar can fail on its draws.** The Heze arm of `UpgradeReady` stops being `True` (see the run premises below).
+- **The known answers keep their vectors.** The PQ fork vectors come from pq-orbit eda0e51e7, which upgrades Heze to PQ in one step and has no Izar version. The runner now decodes their Heze pre-state, sets the Izar version to Heze's, and runs the upgrade to Izar, then the upgrade to PQ. All 74 PQ known answers agree, and no vector changes.
 
 ### Gossip, req/resp and their exports at Izar
 

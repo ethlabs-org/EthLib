@@ -589,7 +589,8 @@ def test_duty_must_be_text():
 
 def test_leaf_index_signs_only_from_izar():
     with raises(
-        consensus.ValidatorDutyError, "a leaf index and key leaves sign only from Izar, not at phase0"
+        consensus.ValidatorDutyError,
+        "a leaf index and key leaves sign only from Izar, not at phase0",
     ) as info:
         consensus.get_validator_signature(
             "mainnet", "phase0", phase0_state(64), "randao", b"", SECRET_KEY, leaf_index=0
