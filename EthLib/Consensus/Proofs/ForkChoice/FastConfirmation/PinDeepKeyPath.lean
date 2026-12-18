@@ -671,7 +671,11 @@ Their rises less their inflow are at most `restPart`.
 
 Their falls less their due are at most `fallPart`.
 
-A key outside `up z` does not fall there, and its whole rise goes to the inflow side.
+A key outside `up z` with a positive fall weight there falls by at most its due.
+
+Its whole rise goes to the inflow side.
+
+Only keys with a positive weight are read, so a key with no positive weight needs no bound.
 
 The weights are at most `αR` and `αF` of the end's offset from the split. -/
 theorem deepEnds_le {split last fin : BeaconState preset .pq} {windowEnd : Epoch}
@@ -689,7 +693,8 @@ theorem deepEnds_le {split last fin : BeaconState preset .pq} {windowEnd : Epoch
         (∀ C ⊆ U, (∀ v ∈ C, up ⟨.pq, z⟩ v = true) →
           ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat - due v ⟨.pq, z⟩ w) ≤
             fallPart z (pinEndGainLoss config z fin windowEnd)) ∧
-        ∀ v ∈ U, (up ⟨.pq, z⟩ v = false → balanceAt z v.toNat ≤ effectiveAt w v.toNat) ∧
+        ∀ v ∈ U, (0 < φ v (getCurrentEpoch z).toNat → up ⟨.pq, z⟩ v = false →
+            balanceAt z v.toNat ≤ effectiveAt w v.toNat + due v ⟨.pq, z⟩ w) ∧
           ρ v (getCurrentEpoch z).toNat ≤
             αR ((getCurrentEpoch z).toNat - (getCurrentEpoch split).toNat) ∧
           φ v (getCurrentEpoch z).toNat ≤
@@ -720,8 +725,8 @@ theorem deepEnds_le {split last fin : BeaconState preset .pq} {windowEnd : Epoch
   let aIn := fun v (z w : ForkedBeaconState preset) =>
     if up z v = true then min (inflow v z w) (rise v z w) else rise v z w
   let dIn := fun v (z w : ForkedBeaconState preset) => min (due v z w) (fall v z w)
-  have bound := run.endAmount_keys_le U (fun _ _ => true) (fun _ _ => true)
-    (fun v z => ρ v (ep z)) (fun v z => φ v (ep z)) aIn
+  have bound := run.endAmount_keys_le U (fun v z => decide (0 < ρ v (ep z)))
+    (fun v z => decide (0 < φ v (ep z))) (fun v z => ρ v (ep z)) (fun v z => φ v (ep z)) aIn
     (fun v z w => rise v z w - aIn v z w) (fun v z w => fall v z w - dIn v z w)
     (fun z => αR (off z)) (fun z => αF (off z)) (partOf restPart) (partOf fallPart)
     (fun z w computed member crossing => by
@@ -731,12 +736,9 @@ theorem deepEnds_le {split last fin : BeaconState preset .pq} {windowEnd : Epoch
       dsimp only at zPq
       subst zPq
       obtain ⟨riseH, fallH, keys⟩ := ends zs w computed member crossing
-      have filterAll : ∀ (f : ValidatorIndex → ℕ),
-          ∑ k ∈ U with (fun _ => true) k = true, f k = ∑ k ∈ U, f k := fun f => by
-        simp
-      refine ⟨?_, ?_, fun v inside _ => (keys v inside).2.1, fun _ _ h => by simp at h,
-        fun v inside _ => (keys v inside).2.2, fun _ _ h => by simp at h⟩
-      · rw [filterAll]
+      refine ⟨?_, ?_, fun v inside _ => (keys v inside).2.1, fun v _ h => by
+          simpa using h, fun v inside _ => (keys v inside).2.2, fun v _ h => by simpa using h⟩
+      · -- A selected riser's rest is in `up`'s rise bound; outside `up` its rest is `0`.
         have split : ∑ v ∈ U, (rise v ⟨.pq, zs⟩ w - aIn v ⟨.pq, zs⟩ w) =
             ∑ v ∈ U.filter (fun v => up ⟨.pq, zs⟩ v = true),
               (effectiveAt w v.toNat - balanceAt zs v.toNat - inflow v ⟨.pq, zs⟩ w) := by
@@ -747,24 +749,29 @@ theorem deepEnds_le {split last fin : BeaconState preset .pq} {windowEnd : Epoch
             omega
           · simp [aIn, h]
         simp only [partOf, ↓reduceDIte]
+        refine (Finset.sum_le_sum_of_subset (Finset.filter_subset _ _)).trans ?_
         rw [split]
         exact riseH _ (Finset.filter_subset _ _) fun v member => (Finset.mem_filter.mp member).2
-      · rw [filterAll]
-        have split : ∑ v ∈ U, (fall v ⟨.pq, zs⟩ w - dIn v ⟨.pq, zs⟩ w) =
+      · -- A selected faller in `up` is in its fall bound; outside `up` its fall is its due.
+        have pointwise : ∑ v ∈ U with decide (0 < φ v (ep ⟨.pq, zs⟩)) = true,
+            (fall v ⟨.pq, zs⟩ w - dIn v ⟨.pq, zs⟩ w) ≤
             ∑ v ∈ U.filter (fun v => up ⟨.pq, zs⟩ v = true),
               (balanceAt zs v.toNat - effectiveAt w v.toNat - due v ⟨.pq, zs⟩ w) := by
-          rw [Finset.sum_filter]
-          refine Finset.sum_congr rfl fun v inside => ?_
-          by_cases h : up ⟨.pq, zs⟩ v = true
-          · simp only [dIn, fall, h, ↓reduceIte, effectiveAt, balanceAt]
-            omega
-          · have none := (keys v inside).1 (by simpa using h)
-            simp only [dIn, fall, h, Bool.false_eq_true, ↓reduceIte]
-            simp only [effectiveAt, balanceAt] at none ⊢
-            omega
+          rw [Finset.sum_filter, Finset.sum_filter]
+          refine Finset.sum_le_sum fun v inside => ?_
+          by_cases pos : 0 < φ v (ep ⟨.pq, zs⟩)
+          · by_cases h : up ⟨.pq, zs⟩ v = true
+            · simp only [decide_eq_true pos, h, ↓reduceIte, dIn, fall, effectiveAt, balanceAt]
+              omega
+            · have within := (keys v inside).1 pos (by simpa using h)
+              simp only [decide_eq_true pos, h, ↓reduceIte, Bool.false_eq_true, dIn, fall]
+              simp only [effectiveAt, balanceAt] at within ⊢
+              omega
+          · simp only [decide_eq_false pos, Bool.false_eq_true, ↓reduceIte]
+            exact Nat.zero_le _
         simp only [partOf, ↓reduceDIte]
-        rw [split]
-        exact fallH _ (Finset.filter_subset _ _) fun v member => (Finset.mem_filter.mp member).2)
+        exact pointwise.trans
+          (fallH _ (Finset.filter_subset _ _) fun v member => (Finset.mem_filter.mp member).2))
   -- The left side: each rise is its inflow side and the rest, each fall its due and the rest.
   have lhs : run.endAmount (fun z w => ∑ v ∈ U,
       (ρ v (ep z) * keyRise v.toNat z w + φ v (ep z) * keyFall v.toNat z w)) =
