@@ -11,6 +11,7 @@ import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 import EthLib.Consensus.Proofs.Transition.Slot
 import EthLib.Consensus.Proofs.UpgradeAttestingSets
 import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
+import EthLib.Consensus.Proofs.Transition.ActiveKeptPq
 
 /-!
 # Proofs: along a chain, the justified checkpoints are slack-justified for the active sets
@@ -105,15 +106,38 @@ def runVotes (config : Config) (checks : SignatureChecks)
     -- So the voters of a link are validators whose attestations a block of some run applied.
     vote ∈ blockStepVotes config checks forked after}
 
+/-- A run keeps activity up to an epoch it reads, from its first state to its last.
+
+The epoch is below the first epoch of Izar, whose upgrade lowers exits only to that epoch.
+
+Or the run does not cross into Izar. -/
+private theorem activeKept_read {one two : ForkedBeaconState preset}
+    (ordered : Relation.ReflTransGen (ChainStep config checks) one two) {read : Epoch}
+    (le : read ≤ activityFixedEpoch one.state)
+    (within : read < config.IZAR_FORK_EPOCH ∨ IzarUncrossed one.fork two.fork) :
+    ActiveKept read one.state two.state := by
+  rcases within with early | crossing
+  · have kept := activeKept_of_chainSteps ordered
+    exact fun epoch below position =>
+      kept.eq_of_lt (UInt64.le_trans below le) (UInt64.lt_of_le_of_lt below early) position
+  · rcases crossing with before | late
+    · exact (activeKept_of_chainSteps_of_beforePq ordered before).mono le
+    · exact (activeKept_of_chainSteps_of_pq ordered late).mono le
+
 /-- The active sets, the balances and the votes of a run meet the hypotheses of one of its steps.
 
 The step lies on a run from the first state to the last one.
 
 It must meet the bounds on the stake and the blocks.
 
-The run must end before PQ: from PQ a later ring write can overwrite the checkpoint's set. -/
+The run must end before PQ: from PQ a later ring write can overwrite the checkpoint's set.
+
+The step must read an epoch below the Izar fork epoch, or not cross into Izar on to the last
+state: the upgrade to Izar lowers exits only to its own epoch, which is that epoch or later. -/
 theorem SlackStepHypotheses.of_activeSetAt
     {first forked after last : ForkedBeaconState preset} (beforePq : last.fork < .pq)
+    (side : getCurrentEpoch forked.state < config.IZAR_FORK_EPOCH ∨
+      IzarUncrossed forked.fork last.fork)
     (reach : Relation.ReflTransGen (ChainStep config checks) first forked)
     (step : ChainStep config checks forked after)
     (rest : Relation.ReflTransGen (ChainStep config checks) after last)
@@ -128,10 +152,7 @@ theorem SlackStepHypotheses.of_activeSetAt
   have afterEarly : after.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest) beforePq
   have forkedEarly : forked.fork < .pq := Nat.lt_of_le_of_lt step.fork_le afterEarly
   have kept : ActiveKept (getCurrentEpoch forked.state) forked.state last.state :=
-    ((step.activeKept_of_beforePq afterEarly).trans
-      ((activeKept_of_chainSteps_of_beforePq rest beforePq).mono
-        (activityFixedEpoch_mono step.currentEpoch_le))).mono
-        (getCurrentEpoch_le_activityFixedEpoch _)
+    activeKept_read (.head step rest) (getCurrentEpoch_le_activityFixedEpoch _) side
   refine ⟨bounds, fun vote member => ⟨forked, after, reach, rest, member⟩,
     fun moved boundary current _ root rootOk => ?_⟩
   have previous := getPreviousEpoch_toNat forked.state
@@ -179,7 +200,7 @@ Each step on any run from the first state to the last one must meet the bounds o
 
 The run must end before PQ, as for one step. -/
 theorem SlackStepHypotheses.of_activeSetAt_of_chainSteps {first last : ForkedBeaconState preset}
-    (beforePq : last.fork < .pq)
+    (beforePq : last.fork < .pq) (within : IzarUncrossed first.fork last.fork)
     (meets : ∀ forked after,
       Relation.ReflTransGen (ChainStep config checks) first forked →
       ChainStep config checks forked after →
@@ -193,7 +214,60 @@ theorem SlackStepHypotheses.of_activeSetAt_of_chainSteps {first last : ForkedBea
       (fun c => activeSetAt last.state (c.epoch + 1))
       (justifyingBalances config checks block first last) (runVotes config checks first last)
       block forked after :=
-  .of_activeSetAt beforePq reach step rest (meets forked after reach step rest)
+  .of_activeSetAt beforePq (.inr (within.suffix (fork_le_of_chainSteps reach))) reach step rest
+    (meets forked after reach step rest)
+
+/-- A run that starts on the schedule reads, at each state before Izar, an epoch before Izar.
+
+The forks must start in order. -/
+theorem izarSide_of_onSchedule (ordered : config.ForkEpochsOrdered)
+    {first forked last : ForkedBeaconState preset} (on : OnSchedule config first)
+    (reach : Relation.ReflTransGen (ChainStep config checks) first forked) :
+    getCurrentEpoch forked.state < config.IZAR_FORK_EPOCH ∨
+      IzarUncrossed forked.fork last.fork := by
+  have scheduled : OnSchedule config forked := by
+    induction reach with
+    | refl => exact on
+    | tail _ step ih =>
+      cases step with
+      | slot ok => exact advanceSlotAcross_onSchedule ordered ih ok
+      | block engine signed _ ok =>
+        unfold OnSchedule at ih ⊢
+        obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+        rw [(frame_processBlock blockRun.processedOk).slot]
+        exact ih
+  by_cases izar : .izar ≤ forked.fork
+  · exact .inr (.inr izar)
+  · refine .inl (UInt64.not_le.mp fun late => izar ?_)
+    unfold OnSchedule at scheduled
+    rw [scheduled]
+    exact (Config.izar_le_forkAtEpoch_iff ordered _).mpr late
+
+/-- The active sets, the balances and the votes of a run meet the hypotheses of each of its steps.
+
+Each step on any run from the first state to the last one must meet the bounds of a step.
+
+The run must end before PQ and start on the schedule, with the forks starting in order.
+
+It may cross into Izar: each state before Izar then reads an epoch before the Izar fork epoch. -/
+theorem SlackStepHypotheses.of_activeSetAt_of_chainSteps_onSchedule
+    {first last : ForkedBeaconState preset} (ordered : config.ForkEpochsOrdered)
+    (on : OnSchedule config first) (beforePq : last.fork < .pq)
+    (meets : ∀ forked after,
+      Relation.ReflTransGen (ChainStep config checks) first forked →
+      ChainStep config checks forked after →
+      Relation.ReflTransGen (ChainStep config checks) after last →
+      SlackStepBounds block forked after)
+    (forked after : ForkedBeaconState preset)
+    (reach : Relation.ReflTransGen (ChainStep config checks) first forked)
+    (step : ChainStep config checks forked after)
+    (rest : Relation.ReflTransGen (ChainStep config checks) after last) :
+    SlackStepHypotheses config checks (fun c => activeSetAt last.state c.epoch)
+      (fun c => activeSetAt last.state (c.epoch + 1))
+      (justifyingBalances config checks block first last) (runVotes config checks first last)
+      block forked after :=
+  .of_activeSetAt beforePq (izarSide_of_onSchedule ordered on reach) reach step rest
+    (meets forked after reach step rest)
 
 /-- The roots ordered by the links of reached states meet the bounds of each step of a run.
 
@@ -241,10 +315,12 @@ theorem slackJustifiedCheckpoints_activeSetAt_of_chainSteps
         .ok state)
     {last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ last)
-    -- The run ends before PQ.
+    -- The run ends before Izar.
     --
     -- From PQ the last state no longer reads the attesting sets of old epochs.
-    (beforePq : last.fork < .pq)
+    --
+    -- The upgrade to Izar lowers exits, which changes the active sets of later epochs.
+    (beforePq : last.fork < .izar)
     -- The order of the blocks is an assumption on the map from roots to blocks.
     (meets : ∀ forked after,
       Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ forked →
@@ -269,7 +345,8 @@ theorem slackJustifiedCheckpoints_activeSetAt_of_chainSteps
   --
   -- Each step then asks only the stake, the order of the blocks and the preset.
   slackJustifiedCheckpoints_of_chainSteps positive window apart computed steps
-    (SlackStepHypotheses.of_activeSetAt_of_chainSteps beforePq meets)
+    (SlackStepHypotheses.of_activeSetAt_of_chainSteps (Nat.lt_trans beforePq (by decide))
+      (.inl beforePq) meets)
 
 /-- Along a run of steps of a chain from genesis, both justified checkpoints are slack-justified.
 
@@ -292,8 +369,8 @@ theorem slackJustifiedCheckpoints_chainRoot_of_chainSteps
         .ok state)
     {last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ last)
-    -- The run ends before PQ, as above.
-    (beforePq : last.fork < .pq)
+    -- The run ends before Izar, as above.
+    (beforePq : last.fork < .izar)
     -- Each step on any run between genesis and the last state must meet the bound on the stake.
     (large : ∀ forked after,
       Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ forked →
@@ -393,21 +470,20 @@ def JustifyingSetsAgree (config : Config) (checks : SignatureChecks) (block : Ro
 omit [Preorder β] in
 /-- Before PQ the justifying steps of a checkpoint read one set: that of the last state. -/
 theorem JustifyingSetsAgree.of_beforePq {first last : ForkedBeaconState preset}
-    (beforePq : last.fork < .pq) : JustifyingSetsAgree config checks block first last := by
+    (beforePq : last.fork < .pq) (within : IzarUncrossed first.fork last.fork) :
+    JustifyingSetsAgree config checks block first last := by
   -- Each justifying step reads the set of the last state at the epoch of the checkpoint.
   have reads : ∀ c forked current,
       JustifyingAt config checks block first last c forked current →
       (justificationVoters forked.state (if current then getCurrentEpoch forked.state
           else getPreviousEpoch forked.state)).toFinset = activeSetAt last.state c.epoch := by
-    rintro c forked current ⟨after, root, -, step, -, -, rest, -, rfl⟩
+    rintro c forked current ⟨after, root, reach, step, -, -, rest, -, rfl⟩
     have afterEarly : after.fork < .pq :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest) beforePq
     have forkedEarly : forked.fork < .pq := Nat.lt_of_le_of_lt step.fork_le afterEarly
     have kept : ActiveKept (getCurrentEpoch forked.state) forked.state last.state :=
-      ((step.activeKept_of_beforePq afterEarly).trans
-        ((activeKept_of_chainSteps_of_beforePq rest beforePq).mono
-          (activityFixedEpoch_mono step.currentEpoch_le))).mono
-          (getCurrentEpoch_le_activityFixedEpoch _)
+      activeKept_read (.head step rest) (getCurrentEpoch_le_activityFixedEpoch _)
+        (.inr (within.suffix (fork_le_of_chainSteps reach)))
     have below : (if current then getCurrentEpoch forked.state
         else getPreviousEpoch forked.state) ≤ getCurrentEpoch forked.state := by
       have previous := getPreviousEpoch_toNat forked.state
@@ -645,11 +721,12 @@ The last step before PQ reads every validator active at its epoch.
 The first PQ step reads the empty attesting set stored for the preceding epoch. -/
 theorem JustifyingSetsAgreeOn.of_noCrossing {block : Root → β}
     {first last : ForkedBeaconState preset}
-    (tail : Run config checks first last) (sides : last.fork < .pq ∨ .pq ≤ first.fork) :
+    (tail : Run config checks first last)
+    (sides : (last.fork < .pq ∧ IzarUncrossed first.fork last.fork) ∨ .pq ≤ first.fork) :
     JustifyingSetsAgreeOn block tail := by
   intro c one current₁ two current₂ atOne atTwo
-  rcases sides with beforePq | pq
-  · exact JustifyingSetsAgree.of_beforePq beforePq c one current₁ two current₂
+  rcases sides with ⟨beforePq, within⟩ | pq
+  · exact JustifyingSetsAgree.of_beforePq beforePq within c one current₁ two current₂
       atOne.justifyingAt atTwo.justifyingAt
   obtain ⟨_, _, _, memberOne, -⟩ := id atOne
   obtain ⟨_, _, _, memberTwo, -⟩ := id atTwo
@@ -699,7 +776,8 @@ private theorem justifyingAtOn_agree_of_beforePq {block : Root → β}
     (atOne : JustifyingAtOn block tail c one current₁)
     (atTwo : JustifyingAtOn block tail c two current₂)
     (ordered : Relation.ReflTransGen (ChainStep config checks) one two)
-    (early : two.fork < .pq) :
+    (early : two.fork < .pq)
+    (within : c.epoch < config.IZAR_FORK_EPOCH.toNat ∨ IzarUncrossed one.fork two.fork) :
     (justificationVoters one.state
         (if current₁ then getCurrentEpoch one.state else getPreviousEpoch one.state)).toFinset =
       (justificationVoters two.state
@@ -711,15 +789,19 @@ private theorem justifyingAtOn_agree_of_beforePq {block : Root → β}
   simp only at sameNat
   have same := UInt64.toNat_inj.mp sameNat
   have oneEarly : one.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps ordered) early
-  have kept := activeKept_of_chainSteps_of_beforePq ordered early
   have previous := getPreviousEpoch_toNat one.state
   have below : (if current₁ then getCurrentEpoch one.state else getPreviousEpoch one.state) ≤
       activityFixedEpoch one.state := by
     refine UInt64.le_trans (UInt64.le_iff_toNat_le.mpr ?_)
       (getCurrentEpoch_le_activityFixedEpoch _)
     cases current₁ <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+  -- The epoch read is that of the checkpoint.
+  have kept := activeKept_read ordered below (within.imp_left fun lt => by
+    rw [UInt64.lt_iff_toNat_lt]
+    simp only [sameOne] at lt
+    exact lt)
   simp only [justificationVoters, (show ¬ .pq ≤ one.fork from Nat.not_le_of_lt oneEarly), (show ¬ .pq ≤ two.fork from Nat.not_le_of_lt early), ↓reduceDIte]
-  rw [← same, kept.getActiveValidatorIndices_eq below oneEarly early]
+  rw [← same, kept.getActiveValidatorIndices_eq (UInt64.le_refl _) oneEarly early]
 
 omit [Preorder β] in
 /-- On a run on the schedule, the steps justifying a checkpoint read one set.
@@ -738,6 +820,14 @@ theorem JustifyingSetsAgreeOnAt.of_ne_upgrade {block : Root → β}
     (onSchedule : OnSchedule config first)
     (tail : Run config checks first last) {e : ℕ}
     (away : e + 1 ≠ config.PQ_FORK_EPOCH.toNat) : JustifyingSetsAgreeOnAt block tail e := by
+  -- A state of the run is at Izar or later exactly from the Izar fork epoch.
+  have izarOf : ∀ {u v} (step : Step config checks u v), tail.Contains step →
+      (.izar ≤ u.fork ↔ config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch u.state).toNat) := by
+    intro u v step member
+    obtain ⟨pre, -, -⟩ := tail.contains_split step member
+    have on : u.fork = config.forkAtEpoch (getCurrentEpoch u.state) :=
+      pre.onSchedule ordered onSchedule
+    rw [← UInt64.le_iff_toNat_le, ← Config.izar_le_forkAtEpoch_iff ordered, ← on]
   -- The fork of a state of the run follows its epoch.
   have forkOf : ∀ {u v} (step : Step config checks u v), tail.Contains step →
       (u.fork = .pq ↔ config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch u.state).toNat) := by
@@ -763,9 +853,15 @@ theorem JustifyingSetsAgreeOnAt.of_ne_upgrade {block : Root → β}
     obtain ⟨_, stepOne, _, memberOne, -⟩ := id atOne
     obtain ⟨_, stepTwo, _, memberTwo, -⟩ := id atTwo
     by_cases early : e + 1 < config.PQ_FORK_EPOCH.toNat
-    · refine justifyingAtOn_agree_of_beforePq atOne atTwo ordered (below _ fun pq => ?_)
-      have := (forkOf stepTwo memberTwo).mp pq
-      omega
+    · refine justifyingAtOn_agree_of_beforePq atOne atTwo ordered (below _ fun pq => ?_) ?_
+      · have := (forkOf stepTwo memberTwo).mp pq
+        omega
+      -- Below the Izar fork epoch the upgrade to Izar leaves the sets alone.
+      --
+      -- From it, both states are at Izar or later.
+      by_cases low : e < config.IZAR_FORK_EPOCH.toNat
+      · exact .inl (epoch ▸ low)
+      · exact .inr (.inr ((izarOf stepOne memberOne).mpr (by omega)))
     · have pqOne := (forkOf stepOne memberOne).mpr (by omega)
       exact justifyingAtOn_agree_of_pq (pqOne ▸ Nat.le_refl _) atOne atTwo ordered
   intro c one current₁ two current₂ epoch atOne atTwo
@@ -1297,11 +1393,31 @@ theorem JustifyingSetsCoverOn.of_genesis {block : Root → β} {fork : Fork}
         rfl
     rw [recentEq, voters]
     exact Finset.empty_subset _
-  · -- Two Heze steps read one set.
+  · -- Two steps before PQ read one set.
     have below : ∀ f : Fork, ¬ .pq ≤ f → f < .pq := fun _ late => Nat.lt_of_not_le late
+    -- A state of the run is at Izar or later exactly from the Izar fork epoch.
+    have izarOf : ∀ {u v} (step : Step config checks u v), tail.Contains step →
+        (.izar ≤ u.fork ↔ config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch u.state).toNat) := by
+      intro u v step member
+      obtain ⟨pre, -, -⟩ := tail.contains_split step member
+      have onU : u.fork = config.forkAtEpoch (getCurrentEpoch u.state) :=
+        pre.onSchedule separated.1 on
+      rw [← UInt64.le_iff_toNat_le, ← Config.izar_le_forkAtEpoch_iff separated.1, ← onU]
+    -- Below the Izar fork epoch the upgrade to Izar leaves the sets alone.
+    --
+    -- From it, both states are at Izar or later.
+    have within : ∀ {x x' y : ForkedBeaconState preset} {sx : Step config checks x x'}
+        {cx : Bool}, tail.Contains sx → JustifyingAtOn block tail c x cx →
+        c.epoch < config.IZAR_FORK_EPOCH.toNat ∨ IzarUncrossed x.fork y.fork := by
+      intro x x' y sx cx member at'
+      by_cases low : c.epoch < config.IZAR_FORK_EPOCH.toNat
+      · exact .inl low
+      · exact .inr (.inr ((izarOf sx member).mpr (by have := at'.epoch_bounds.1; omega)))
     rcases Run.contains_ordered memberOne memberTwo with ordered | ordered
-    · exact (justifyingAtOn_agree_of_beforePq atOne atTwo ordered (below _ pqTwo)).symm.subset
-    · exact (justifyingAtOn_agree_of_beforePq atTwo atOne ordered (below _ pqOne)).subset
+    · exact (justifyingAtOn_agree_of_beforePq atOne atTwo ordered (below _ pqTwo)
+        (within memberOne atOne)).symm.subset
+    · exact (justifyingAtOn_agree_of_beforePq atTwo atOne ordered (below _ pqOne)
+        (within memberTwo atTwo)).subset
 
 /-- Along one run from genesis, both justified checkpoints are slack-justified, at every fork.
 

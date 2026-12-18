@@ -190,8 +190,8 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
       (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
       SignersAtEnds config checks forked count →
       PqEpochSupplyOpen config checks budget step.epochOrbit forked count →
-      -- An upgrade to PQ on the way needs the delays to fit, so only a run that reaches PQ does.
-      (.pq ≤ next.fork → config.UpgradeDelayFits) →
+      -- An upgrade to Izar on the way needs the delays to fit, so only a run that reaches Izar does.
+      (.izar ≤ next.fork → config.UpgradeDelayFits) →
       advanceSlotsAcross config checks count forked = .ok next →
       ChainHolds config start step budget startEpoch blocks next.state
   | 0, forked, next, holds, _, _, _, _, computed => by
@@ -201,7 +201,7 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
   | count + 1, forked, next, holds, within, signers, pqOpen, delays, computed => by
     obtain ⟨reached, reachedOk, rest⟩ := bind_ok_iff.mp computed
     -- The rest of the run does not move the fork back, so a slot at PQ ends the run at PQ.
-    have reachedDelays : .pq ≤ reached.fork → config.UpgradeDelayFits := fun pq =>
+    have reachedDelays : .izar ≤ reached.fork → config.UpgradeDelayFits := fun pq =>
       delays (Nat.le_trans pq (fork_le_of_chainSteps (advanceSlotsAcross_chainSteps rest)))
     have stepWithin : (forked.state.slot.toNat + 1) / preset.SLOTS_PER_EPOCH.toNat ≤
         startEpoch + epochs :=
@@ -487,7 +487,7 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
         ((start.afterChain step (blocks + 1) elapsed).spend
             (blockSpend block.body)).builderWithdrawals.toNat +
           elapsed * preset.SLOTS_PER_EPOCH.toNat + (after.latestBlockHeader.slot.toNat + 1) +
-            if .pq ≤ fork then 2 * preset.SLOTS_PER_EPOCH.toNat else 0 := fun gloas => by
+            if .izar ≤ fork then 2 * preset.SLOTS_PER_EPOCH.toNat else 0 := fun gloas => by
     obtain ⟨rise, slotUp⟩ := processBlock_lists gloas computed
     have := rise.withdrawals gloas
     have := holds.builderWithdrawals gloas
@@ -521,14 +521,14 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
     · exact ((processBlock_lists gloas computed).1.partials electra)
         (holds.partialWithdrawals electra)
     · exact (after.pendingPartialWithdrawals electra).bound (Nat.lt_of_not_le gloas)
-  have validatorPreregistrationsField : ∀ pq : .pq ≤ fork,
+  have validatorPreregistrationsField : ∀ pq : .izar ≤ fork,
       (after.validatorPreregistrations pq).data.size ≤
         max ((start.afterChain step (blocks + 1) elapsed).spend
             (blockSpend block.body)).validatorPreregistrations.toNat
           preset.PREREGISTRATIONS_LIMIT.toNat := fun pq =>
     (processBlock_lists (Nat.le_trans (by decide) pq) computed).1.validatorPreregistrations
       pq _ (le_max_right _ _) (holds.validatorPreregistrations pq)
-  have builderPreregistrationsField : ∀ pq : .pq ≤ fork,
+  have builderPreregistrationsField : ∀ pq : .izar ≤ fork,
       (after.builderPreregistrations pq).data.size ≤
         max ((start.afterChain step (blocks + 1) elapsed).spend
             (blockSpend block.body)).builderPreregistrations.toNat
@@ -856,8 +856,8 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The increment is at most the least balance to activate.
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
-    -- Only for a PQ block, the upgrade on its slots needs the delays to fit.
-    (delays : .pq ≤ fork → config.UpgradeDelayFits)
+    -- Only for a block from Izar, the upgrade on its slots needs the delays to fit.
+    (delays : .izar ≤ fork → config.UpgradeDelayFits)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     -- A PQ block pays the orbit's uplift, which the orbit bound of the step must cover.
     (orbitCharge : PqBlockCharge config checks step.orbit forked signed after)
@@ -1399,8 +1399,8 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {advanced turn : BeaconState preset fork} {j : Nat}
-    -- Only for a block at PQ, the upgrade on its slots needs the delays to fit.
-    (delays : .pq ≤ fork → config.UpgradeDelayFits)
+    -- Only for a block from Izar, the upgrade on its slots needs the delays to fit.
+    (delays : .izar ≤ fork → config.UpgradeDelayFits)
     (advancedOk : advanceSlotsAcross config checks
       (block.slot.toNat - forked.state.slot.toNat) forked = .ok ⟨fork, advanced⟩)
     (later : forked.state.slot.toNat < block.slot.toNat)

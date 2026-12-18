@@ -264,29 +264,15 @@ theorem RingHolds.of_upgradeAttestingSets (three : preset.ATTESTING_SET_EPOCHS =
 
 /-- The upgrade to PQ fills the window of its epoch. -/
 theorem RingHolds.of_upgradeToPq (three : preset.ATTESTING_SET_EPOCHS = 3)
-    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPqFromHeze config pre = .ok post) :
+    {pre : BeaconState preset .izar} {post : BeaconState preset .pq}
+    (ok : upgradeToPq config pre = .ok post) :
     RingHolds post (getCurrentEpoch post).toNat := by
-  unfold upgradeToPqFromHeze at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, upgraded⟩ := ok
-  replace upgraded := upgradeToPqMerged_redraw upgraded
-  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-  unfold upgradeToPqMergedLookahead at upgraded
-  obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  dsimp only at upgraded
-  split at upgraded
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-  simp only [pure, Except.pure, bind, Except.bind] at upgraded
-  split at upgraded
-  · cases upgraded
-  rename_i sets setsOk
-  split at upgraded
-  · cases upgraded
-  simp only [Except.ok.injEq] at upgraded
-  subst upgraded
+  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw ok
+  unfold upgradeToPqLookahead at midOk
+  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
+  obtain ⟨lookahead, lookaheadOk, midOk⟩ := bind_ok_iff.mp midOk
+  simp only [pure, Except.pure, Except.ok.injEq] at midOk
+  subst midOk
   rw [liftAccessor, mapError_ok_iff] at setsOk
   -- The lookahead and the queues keep the slot and every set read.
   obtain ⟨-, slot, hold⟩ := RingHolds.of_upgradeAttestingSets three setsOk (fun _ => rfl)

@@ -187,10 +187,10 @@ theorem loadKept_processWithdrawalRequest {electra : .pectra ≤ fork}
   · exact (loadKeptLaws.initiateValidatorExit exited).2
   · exact (loadKept_requestPartialWithdrawal withdrawn).2
 
-/-- From PQ, an exit request keeps the count.
+/-- From Izar, an exit request keeps the count.
 
 It keeps the state or starts an exit. -/
-private theorem loadKept_processVoluntaryExitRequest {pq : .pq ≤ fork}
+private theorem loadKept_processVoluntaryExitRequest {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     LoadKept state after := by

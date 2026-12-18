@@ -224,7 +224,7 @@ private theorem marksKept_processBuilderExitRequest {gloas : .glamsterdam ≤ fo
     obtain ⟨_, rfl⟩ := setBuilder_ok set
     exact MarksKept.of_data
 
-private theorem marksKept_processValidatorPreregistrationRequest {pq : .pq ≤ fork}
+private theorem marksKept_processValidatorPreregistrationRequest {pq : .izar ≤ fork}
     {request : ValidatorPreregistrationRequest}
     (computed : processValidatorPreregistrationRequest state pq request = .ok after) :
     MarksKept state after := by
@@ -235,8 +235,8 @@ private theorem marksKept_processValidatorPreregistrationRequest {pq : .pq ≤ f
     | (cases computed; done)
     | (cases computed; exact MarksKept.of_data)
 
-/-- A PQ voluntary exit request keeps the marks. -/
-theorem marksKept_processVoluntaryExitRequest {pq : .pq ≤ fork}
+/-- From Izar, a voluntary exit request keeps the marks. -/
+theorem marksKept_processVoluntaryExitRequest {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     MarksKept state after := by
@@ -248,7 +248,7 @@ theorem marksKept_processVoluntaryExitRequest {pq : .pq ≤ fork}
     | (cases computed; exact MarksKept.refl _)
     | exact marksKept_liftInitiateValidatorExit computed
 
-private theorem marksKept_processValidatorPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .pq}
+private theorem marksKept_processValidatorPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .izar}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after) :
     MarksKept state after := by
@@ -259,7 +259,7 @@ private theorem marksKept_processValidatorPqRegistrationRequest {heze : .hegota 
     | (cases computed; done)
     | (cases computed; exact MarksKept.of_data)
 
-private theorem marksKept_processBuilderPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .pq}
+private theorem marksKept_processBuilderPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .izar}
     {request : BuilderPQRegistrationRequest}
     (computed : processBuilderPqRegistrationRequest state heze request = .ok after) :
     MarksKept state after := by

@@ -4,9 +4,9 @@ public import EthLib.Consensus.Proofs.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Transition.PqRegistrations
 
 /-!
-# What the registration filter keeps at the upgrade to PQ
+# What the registration filter keeps at the upgrade to Izar
 
-From pq-orbit dcf80de99 the upgrade to PQ removes the unfinalized registrations and nothing else.
+From pq-orbit dcf80de99 the upgrade to Izar removes the unfinalized registrations and nothing else.
 
 There is no consolidation merge: the filter keeps the validators, the balances and every queue.
 
@@ -124,18 +124,18 @@ theorem removeUnfinalizedPqRegistrations_shape {pre merged : BeaconState preset 
   exact ⟨pre.validators, pre.balances, _, _, pre.pendingConsolidations,
     pre.pendingPartialWithdrawals, rfl⟩
 
-/-- The upgrade to PQ carries the exit and consolidation queues of the Heze state.
+/-- The upgrade to Izar carries the exit and consolidation queues of the Heze state.
 
 So does `upgrade_to_pq` at spec 1747ff569 (fork.md); the filter before it writes neither queue. -/
-theorem upgradeToPq_departureQueues {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
+theorem upgradeToIzar_departureQueues {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
     post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
       post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
       post.consolidationBalanceToConsume (by decide) =
         pre.consolidationBalanceToConsume (by decide) ∧
       post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
-  obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
-  have carried := upgradeToPqMerged_queues upgraded
+  obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToIzar_merged ok
+  have carried := upgradeToIzarMerged_queues upgraded
   obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
   exact carried
 
@@ -151,12 +151,12 @@ theorem removeUnfinalizedPqRegistrations_queues {pre merged : BeaconState preset
   subst ok
   exact ⟨fun _ member => .inl member, fun _ member => .inl member⟩
 
-/-- The upgrade to PQ keeps the size of the registry. -/
-theorem upgradeToPq_validators_size {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
+/-- The upgrade to Izar keeps the size of the registry. -/
+theorem upgradeToIzar_validators_size {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
     post.validators.data.size = pre.validators.data.size := by
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
-  exact (computeValidators_spec (upgradeToPq_validators ok merge)).1.trans
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged ok
+  exact (computeValidators_spec (upgradeToIzar_validators ok merge)).1.trans
     (removeUnfinalizedPqRegistrations_positions merge).1
 
 /-- The far future is the latest epoch, so the earlier of it and an epoch is that epoch. -/
@@ -181,14 +181,14 @@ theorem upgradePqValidator_exit {v w : Validator} {epoch delay : Epoch}
   · exact .inl rfl
   · exact .inr rfl
 
-/-- At the upgrade to PQ, a validator with no exit gets none, or exits at the upgrade epoch. -/
-theorem upgradeToPq_exit_of_far {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) {i : Nat}
+/-- At the upgrade to Izar, a validator with no exit gets none, or exits at the upgrade epoch. -/
+theorem upgradeToIzar_exit_of_far {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) {i : Nat}
     {u w : Validator} (before : pre.validators.data[i]? = some u)
     (later : post.validators.data[i]? = some w) (far : u.exitEpoch = FAR_FUTURE_EPOCH) :
     w.exitEpoch = FAR_FUTURE_EPOCH ∨ w.exitEpoch = getCurrentEpoch pre := by
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
-  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged ok
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToIzar_validators ok merge)
   subst merge
   obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp before
   obtain ⟨inPost, rfl⟩ := Array.getElem?_eq_some_iff.mp later
@@ -265,13 +265,13 @@ private def ebAt {f : Fork} (s : BeaconState preset f) (i : Nat) : Nat :=
 private def balAt {f : Fork} (s : BeaconState preset f) (i : Nat) : Nat :=
   ((s.balances.data[i]?).map (·.toNat)).getD 0
 
-/-- The upgrade to PQ carries the effective balances and the balances of the filtered state. -/
+/-- The upgrade to Izar carries the effective balances and the balances of the filtered state. -/
 private theorem ebAt_balAt_upgradeToPq {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) (i : Nat) :
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) (i : Nat) :
     ebAt post i = ebAt pre i ∧ balAt post i = balAt pre i := by
-  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
-  have computed := upgradeToPq_validators ok mergeOk
-  have balances := upgradeToPq_balances ok mergeOk
+  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged ok
+  have computed := upgradeToIzar_validators ok mergeOk
+  have balances := upgradeToIzar_balances ok mergeOk
   subst mergeOk
   have sizes := (computeValidators_spec computed).1
   refine ⟨?_, by simp [balAt, balances]⟩
@@ -283,13 +283,38 @@ private theorem ebAt_balAt_upgradeToPq {config : Config} {pre : BeaconState pres
   · have outside : post.validators.data.size ≤ i := by omega
     simp [ebAt, Array.getElem?_eq_none outside, Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
 
-/-- The upgrade to PQ keeps every effective balance. -/
-theorem upgradeToPq_effectiveBalance {config : Config}
-    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPqFromHeze config pre = .ok post) (i : Nat) :
+/-- The upgrade to Izar keeps every effective balance. -/
+theorem upgradeToIzar_effectiveBalance {config : Config}
+    {pre : BeaconState preset .hegota} {post : BeaconState preset .izar}
+    (ok : upgradeToIzar config pre = .ok post) (i : Nat) :
     ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
       ((pre.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 :=
   (ebAt_balAt_upgradeToPq ok i).1
+
+/-- The upgrade to Izar keeps each validator's activation epoch. -/
+theorem upgradeToIzar_activationEpoch {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) {i : Nat}
+    {v : Validator} (before : pre.validators.data[i]? = some v) :
+    ∃ w, post.validators.data[i]? = some w ∧ w.activationEpoch = v.activationEpoch := by
+  have computed := upgradeToIzar_validators (merged := removeUnfinalizedPqRegistrations pre) ok rfl
+  generalize hm : removeUnfinalizedPqRegistrations pre = merged at computed
+  have same : merged.validators.data[i]? = some v := by
+    subst hm
+    exact before
+  obtain ⟨size, each⟩ := computeValidators_spec computed
+  obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp same
+  have ho : i < post.validators.data.size := size ▸ hi
+  obtain ⟨u, computedOne, eq⟩ := each i hi ho
+  refine ⟨_, Array.getElem?_eq_getElem ho, ?_⟩
+  rw [eq, upgradePqKeys_activationEpoch, upgradePqValidator_activationEpoch computedOne]
+
+/-- The upgrade from Izar to PQ keeps every effective balance: it carries the registry. -/
+theorem upgradeToPq_effectiveBalance {config : Config}
+    {pre : BeaconState preset .izar} {post : BeaconState preset .pq}
+    (ok : upgradeToPq config pre = .ok post) (i : Nat) :
+    ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
+      ((pre.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 := by
+  rw [(upgradeToPq_carry ok).1]
 
 /-- `mergedEffective` as a number. -/
 theorem mergedEffective_toNat (b : Gwei) :

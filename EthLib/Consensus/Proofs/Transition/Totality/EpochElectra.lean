@@ -351,7 +351,8 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
         (fun _ member => lt_size_of_mem_getActiveValidatorIndices
           (AttestingSetsInRange.of_lt before s) member)
         (AttestingSetHeld.of_lt before s _)
-        (fun pq => absurd pq (Nat.not_le_of_lt before))
+        -- From Izar the exit of a legacy deposit reads the room of the epoch.
+        (fun _ => by omega)
     refine ⟨deposited, action_cases.mpr (by
         simp only [Edge, electra, ↓reduceDIte,
           processPendingDepositsAtFork_of_before _ _ _ _ before]
@@ -502,7 +503,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- When the next epoch starts a sync committee period, take the state reached before that draw.
     --
     -- Every key of that state must pass validation.
-    (keys : fork < .pq → (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
+    (keys : fork < .izar → (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       ∀ ready, run (action config checks) readyStages state = .ok ready →
         ∀ validator ∈ ready.validators.data,
           ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point)
@@ -511,7 +512,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- No bound on the state makes a draw end, so that is assumed.
     --
     -- Each draw also needs a validator at its cap, which the steps take as an assumption.
-    (syncEnds : fork < .pq →
+    (syncEnds : fork < .izar →
       (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       ∀ ready, run (action config checks) readyStages state = .ok ready →
         (∀ validator ∈ ready.validators.data,
@@ -1074,9 +1075,9 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
   obtain ⟨synced, syncedOk, validatorsSyncedFlagged, slotSynced⟩ : ∃ synced,
       action config checks .syncCommittees flagged = .ok synced ∧
         synced.validators = flagged.validators ∧ synced.slot = flagged.slot := by
-    by_cases during : .altair ≤ fork ∧ fork < .pq
+    by_cases during : .altair ≤ fork ∧ fork < .izar
     · obtain ⟨synced, ok⟩ := processSyncCommitteeUpdates_ok during
-        (by rw [currentEpochFlagged]; omega) lookahead (members during.2)
+        (by rw [currentEpochFlagged]; omega) lookahead (members (Nat.lt_trans during.2 (by decide)))
         (fun boundary => by
           have boundary :
               (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 := by
@@ -1087,11 +1088,13 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
             omega
           refine ⟨keys during.2 boundary flagged ran, fewFlagged, ?_⟩
           rw [currentEpochFlagged]
-          exact syncEnds during.2 boundary flagged ran (by rw [validatorsFlagged]; exact capped10)
+          exact syncEnds during.2 boundary flagged ran
+            (by rw [validatorsFlagged]; exact capped10)
             fewFlagged
             (by
               rw [validatorsFlagged]
-              exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10) (syncRoom during.2)))
+              exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ size10)
+                (syncRoom (Nat.lt_trans during.2 (by decide)))))
       refine ⟨synced,
         action_cases.mpr (by simp only [Edge, during, and_self, ↓reduceDIte]; exact ok), ?_⟩
       unfold processSyncCommitteeUpdates at ok
@@ -1271,13 +1274,13 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
               committeeFits⟩)
       exact ⟨windowed, action_cases.mpr (by simp only [Edge, gloas, ↓reduceDIte]; exact ok)⟩
     · exact ⟨upd, action_cases.mpr (by simp only [Edge, gloas, ↓reduceDIte])⟩
-  -- From PQ the expired preregistrations are dropped; before PQ the stage keeps the state.
+  -- From Izar the expired preregistrations are dropped; before Izar the stage keeps the state.
   obtain ⟨expired, expiredOk⟩ : ∃ expired,
       action config checks .preregistrationExpiry windowed = .ok expired := by
-    by_cases pq : Fork.pq ≤ fork
-    · exact ⟨processPreregistrationExpiry windowed pq,
-        action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte])⟩
-    · exact ⟨windowed, action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte])⟩
+    by_cases izar : Fork.izar ≤ fork
+    · exact ⟨processPreregistrationExpiry windowed izar,
+        action_cases.mpr (by simp only [Edge, izar, ↓reduceDIte])⟩
+    · exact ⟨windowed, action_cases.mpr (by simp only [Edge, izar, ↓reduceDIte])⟩
   refine ⟨expired, ?_⟩
   have whole : epochStages = readyStages ++
       [.syncCommittees, .proposerLookahead, .attestingSetUpdate, .ptcWindow,
@@ -1414,7 +1417,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     -- When the next epoch starts a sync committee period, take the state reached before that draw.
     --
     -- Every key of that state must pass validation.
-    (keys : (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
+    (keys : fork < .izar → (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       ∀ ready, run (action config checks) readyStages state = .ok ready →
         ∀ validator ∈ ready.validators.data,
           ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point)
@@ -1425,7 +1428,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     -- Each draw also needs a validator at its cap, which the steps take as an assumption.
     --
     -- The sync committees, which PQ removes, are drawn only before PQ.
-    (syncEnds : fork < .pq →
+    (syncEnds : fork < .izar →
       (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
       ∀ ready, run (action config checks) readyStages state = .ok ready →
         (∀ validator ∈ ready.validators.data,
@@ -1457,8 +1460,8 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
       have before : ¬ .pq ≤ fork := Nat.not_le_of_lt beforePq
       simp only [before, ↓reduceIte]
       exact supply)
-    (active := active) (weighed := weighed) (keys := fun _ => keys)
-    (syncEnds := fun _ => syncEnds beforePq) (members := fun _ => members)
+    (active := active) (weighed := weighed) (keys := keys)
+    (syncEnds := syncEnds) (members := fun _ => members)
     (syncRoom := fun _ => syncRoom) (ptcEnd := fun gloas => ptcEnd gloas.1)
     (capFits := fun validator => capBoundAt_of_lt_pq beforePq validator ▸ capFits validator)
     (capped := fun validator member =>
@@ -1605,8 +1608,8 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     (participating := fun _ => participating)
     (supply := by simp only [pq, ↓reduceIte]; exact supply)
     (active := active) (weighed := weighed)
-    (keys := fun early => absurd pq (Nat.not_le_of_lt early))
-    (syncEnds := fun early => absurd pq (Nat.not_le_of_lt early))
+    (keys := fun early => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
+    (syncEnds := fun early => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
     (members := fun early => absurd pq (Nat.not_le_of_lt early))
     (syncRoom := fun early => absurd pq (Nat.not_le_of_lt early))
     (ptcEnd := fun gloas => absurd pq (Nat.not_le_of_lt gloas.2))

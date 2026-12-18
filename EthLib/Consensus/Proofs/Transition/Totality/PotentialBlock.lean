@@ -231,7 +231,7 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
   have sync : PotentialRise (getCurrentEpoch state).toNat (syncRewardCap preset state) last
       after := by
     -- From PQ there is no sync aggregate, as before Altair.
-    by_cases altair : .altair ≤ fork ∧ fork < .pq
+    by_cases altair : .altair ≤ fork ∧ fork < .izar
     · simp only [altair, and_self, ↓reduceDIte] at synced
       have same : syncRewardCap preset last = syncRewardCap preset state := by
         unfold syncRewardCap

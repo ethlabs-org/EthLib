@@ -16,7 +16,7 @@ Each key of its registry is the key of a deposit of the run.
 
 The deposit check accepts that deposit, with the signature that the deposit carries.
 
-From PQ a deposit of an XMSS key adds a validator without that check, so its key is an XMSS key.
+From Izar a deposit of an XMSS key adds a validator without that check, so its key is an XMSS key.
 
 From Electra each queued deposit is such a deposit, or it is for a key of the registry.
 -/
@@ -83,7 +83,7 @@ structure DepositsWitnessed (config : Config) (checks : SignatureChecks)
   -- At PQ `apply_pending_deposit` checks the credential prefix instead (spec 2f7a0fe35).
   keys : ∀ key ∈ validatorKeys state, ∃ data, inputs data ∧ data.pubkey = key ∧
     (isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
-      data.signature = .ok true ∨ (.pq ≤ fork ∧ data.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]))
+      data.signature = .ok true ∨ (.izar ≤ fork ∧ data.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]))
   -- From Electra each queued deposit is a deposit among the inputs, or for a key of the registry.
   queued : ∀ (electra : .pectra ≤ fork), ∀ deposit ∈ (state.pendingDeposits electra).data,
     inputs deposit.depositData ∨ deposit.pubkey ∈ validatorKeys state
@@ -101,11 +101,11 @@ theorem DepositsWitnessed.mono {inputs larger : DepositData → Prop}
 
 /-- The keys stay from one state to the next, and the fork does not move back.
 
-When the second state is before PQ, the witnesses of the first carry over. -/
+When the second state is before Izar, the witnesses of the first carry over. -/
 private def Kept (config : Config) (checks : SignatureChecks) (inputs : DepositData → Prop)
     {f g : Fork} (state : BeaconState preset f) (after : BeaconState preset g) : Prop :=
   (∀ key ∈ validatorKeys state, key ∈ validatorKeys after) ∧
-    (g < .pq →
+    (g < .izar →
       DepositsWitnessed config checks inputs state → DepositsWitnessed config checks inputs after) ∧
     f ≤ g
 
@@ -182,12 +182,12 @@ private theorem keptLaws :
 
 The deposit check accepts the deposit.
 
-Only a fork before PQ needs this witness. -/
+Only a fork before Izar needs this witness. -/
 private theorem Kept.addValidator {state after : BeaconState preset fork} {pubkey : BLSPubkey}
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {credentials : Bytes32} {amount : Gwei}
     (added : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot = .ok after)
-    (witness : fork < .pq → ∃ data, inputs data ∧ data.pubkey = pubkey ∧
+    (witness : fork < .izar → ∃ data, inputs data ∧ data.pubkey = pubkey ∧
       isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount
         data.signature = .ok true) :
     Kept config checks inputs state after := by
@@ -228,12 +228,12 @@ private theorem Kept.push {state after : BeaconState preset fork} {deposit : Pen
 
 /-- After a new validator, a pending deposit ends at the added state.
 
-From PQ it may instead start the exit of the new validator at once.
+From Izar it may instead start the exit of the new validator at once.
 
 Each end keeps the keys and the queue. -/
 private theorem pendingDeposit_tail {state added after : BeaconState preset fork}
     (arms : after = added ∨
-      ∃ (index : ValidatorIndex) (validator : Validator) (withdrawable : Epoch), .pq ≤ fork ∧
+      ∃ (index : ValidatorIndex) (validator : Validator) (withdrawable : Epoch), .izar ≤ fork ∧
         index.toNat = state.validators.data.size ∧ getValidator added index = .ok validator ∧
         Uint64.addChecked (getCurrentEpoch added) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
           .ok withdrawable ∧
@@ -252,7 +252,7 @@ private theorem pendingDeposit_tail {state added after : BeaconState preset fork
 
 With its data among the inputs or its key in the registry, it also keeps the relation.
 
-Before PQ a deposit to a new key needs a valid signature, and its key is the key of the deposit. -/
+Before Izar a deposit to a new key needs a valid signature, and its key is the key of the deposit. -/
 private theorem Kept.applyPendingDeposit {state after : BeaconState preset fork}
     {deposit : PendingDeposit}
     (computed : Consensus.applyPendingDeposit config checks state deposit = .ok after) :
@@ -266,7 +266,7 @@ private theorem Kept.applyPendingDeposit {state after : BeaconState preset fork}
       .of_validators (increaseBalance_validators raised) (loadKeptLaws.increaseBalance raised).2⟩
   · have tail := pendingDeposit_tail (checks := checks) (inputs := inputs) arms
     refine ⟨tail.1.trans (addValidatorToRegistry_pendingDeposits addedOk), fun source => ?_⟩
-    -- Before PQ no validator has the key.
+    -- Before Izar no validator has the key.
     --
     -- So the source of the deposit is its data among the inputs.
     refine (Kept.addValidator addedOk fun early => ?_).trans tail.2
@@ -308,7 +308,7 @@ private theorem Kept.processDepositRequest {electra : .pectra ≤ fork} {request
   have keys : validatorKeys after = validatorKeys state := by
     unfold validatorKeys
     rw [(processDepositRequest_registry_balances computed).1]
-  -- From PQ a request that its preregistration rejects leaves the state unchanged.
+  -- From Izar a request that its preregistration rejects leaves the state unchanged.
   rcases processDepositRequest_unchanged_or_push computed with rfl | pushed
   · exact .refl _
   · exact .push keys electra pushed (.inl source)
@@ -397,8 +397,8 @@ private theorem Kept.processExecutionRequests {body : BeaconBlockBody preset for
     (Kept.foldlM (fun _ _ _ _ ok => .processWithdrawalRequest ok) withdrawalsOk).trans
       (Kept.foldlM (fun _ _ _ _ ok => .processConsolidationRequest ok) consolidationsOk)
 
-/-- From PQ, an exit that a payload requests by an XMSS key keeps the keys and the queue. -/
-private theorem Kept.processVoluntaryExitRequest {pq : .pq ≤ fork}
+/-- From Izar, an exit that a payload requests by an XMSS key keeps the keys and the queue. -/
+private theorem Kept.processVoluntaryExitRequest {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest} {state after : BeaconState preset fork}
     (computed : Consensus.processVoluntaryExitRequest config state pq request = .ok after) :
     Kept config checks inputs state after := by
@@ -411,10 +411,10 @@ private theorem Kept.processVoluntaryExitRequest {pq : .pq ≤ fork}
     | (have kept := keptLaws.initiateValidatorExit (liftAccessor_ok.mp computed)
        exact .of_frame ⟨kept.1.toFrame, kept.2⟩)
 
-/-- From PQ, a preregistration that a payload requests writes only the preregistrations. -/
-private theorem Kept.processValidatorPreregistrationRequest {pq : .pq ≤ fork}
+/-- From Izar, a preregistration that a payload requests writes only the preregistrations. -/
+private theorem Kept.processValidatorPreregistrationRequest {izar : .izar ≤ fork}
     {request : ValidatorPreregistrationRequest} {state after : BeaconState preset fork}
-    (computed : Consensus.processValidatorPreregistrationRequest state pq request = .ok after) :
+    (computed : Consensus.processValidatorPreregistrationRequest state izar request = .ok after) :
     Kept config checks inputs state after := by
   unfold Consensus.processValidatorPreregistrationRequest at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
@@ -425,7 +425,7 @@ private theorem Kept.processValidatorPreregistrationRequest {pq : .pq ≤ fork}
 
 /-- From Gloas, the payload of the parent block, whose deposit requests are among the inputs.
 
-From PQ its preregistrations and exit requests keep the keys, as Heze's registrations do. -/
+From Izar its preregistrations and exit requests keep the keys, as Heze's registrations do. -/
 private theorem Kept.processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork} {state after : BeaconState preset fork}
     (computed : Consensus.processParentExecutionPayload config checks state gloas body = .ok after)
@@ -703,12 +703,12 @@ private theorem onboardBuildersFromPendingDeposits_kept
       all_goals exact prior d (same ▸ member))
     (fun _ empty => absurd empty (by simp)) foldedOk deposit member
 
-/-- Each upgrade before PQ keeps the relation.
+/-- Each upgrade before Izar keeps the relation.
 
 The upgrade to PQ rewrites every key field, so no key after it is the key of a deposit. -/
 private theorem Kept.upgradeNext {forked : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // forked.fork < post.fork}}
-    (computed : upgradeNext config checks forked = .ok next) (early : next.val.fork < .pq) :
+    (computed : upgradeNext config checks forked = .ok next) (early : next.val.fork < .izar) :
     Kept config checks inputs forked.state next.val.state := by
   have forward : forked.fork ≤ next.val.fork := Nat.le_of_lt next.property
   obtain ⟨fork, state⟩ := forked
@@ -747,26 +747,23 @@ private theorem Kept.upgradeNext {forked : ForkedBeaconState preset}
     obtain ⟨validators, -, -, -, -, queue, -⟩ := upgradeHezeFields_lists (config := config) state
     exact .of_carried forward validators fun _ =>
       ⟨(by decide : Fork.pectra ≤ .glamsterdam), queue⟩
-  · obtain ⟨_, upgraded, rfl⟩ := computed
-    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
-    obtain ⟨validators, -, -, -, -, queue, -⟩ := upgradeIzarFields_lists (config := config) state
-    exact .of_carried forward validators fun _ =>
-      ⟨(by decide : Fork.pectra ≤ .hegota), queue⟩
   · obtain ⟨_, -, rfl⟩ := computed
     exact absurd early (Nat.lt_irrefl _)
+  · obtain ⟨_, -, rfl⟩ := computed
+    exact absurd early (by dsimp only; decide)
 
 /-! ## Runs -/
 
-/-- A step of a run before PQ whose deposits are among the inputs. -/
+/-- A step of a run before Izar whose deposits are among the inputs. -/
 private theorem Kept.step {x y : ForkedBeaconState preset} (step : Step config checks x y)
-    (sub : ∀ data, step.Deposit data → inputs data) (early : y.fork < .pq) :
+    (sub : ∀ data, step.Deposit data → inputs data) (early : y.fork < .izar) :
     Kept config checks inputs x.state y.state := by
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
-    -- Each upgrade before PQ keeps the relation, and the upgrades only move the fork forward.
+    -- Each upgrade before Izar keeps the relation, and the upgrades only move the fork forward.
     exact (Kept.advanceSlot advancedOk).trans <| processUpgrades_induction
-      (property := fun u => u.fork < .pq → Kept config checks inputs advanced u.state)
+      (property := fun u => u.fork < .izar → Kept config checks inputs advanced u.state)
       (fun {_ post} held stepOk late =>
         (held (Nat.lt_trans post.property late)).trans (.upgradeNext stepOk late))
       (fun _ => .refl _) upgraded early
@@ -775,9 +772,9 @@ private theorem Kept.step {x y : ForkedBeaconState preset} (step : Step config c
     have blockOk := blockRun.processedOk
     exact .processBlock blockOk sub
 
-/-- A run before PQ whose deposits are among the inputs. -/
+/-- A run before Izar whose deposits are among the inputs. -/
 private theorem Kept.run {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (sub : ∀ data, run.Deposit data → inputs data) (early : y.fork < .pq) :
+    (sub : ∀ data, run.Deposit data → inputs data) (early : y.fork < .izar) :
     Kept config checks inputs x.state y.state := by
   induction run with
   | nil => exact .refl _
@@ -844,30 +841,30 @@ The deposit check accepts the deposit of each key.
 
 From Electra each queued deposit is one of them, or it is for a key of the registry.
 
-The run ends before PQ: the upgrade to PQ rewrites every key field to an XMSS key. -/
+The run ends before Izar: the upgrade to Izar rewrites every key field to an XMSS key. -/
 theorem Run.depositsWitnessed {g last : ForkedBeaconState preset} {eth1BlockHash : Hash32}
     {eth1Timestamp : UInt64} {deposits : Array Consensus.Deposit} {phase0 : g.fork = .phase0}
     (initialized :
       initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
         .ok g.state)
-    (run : Run config checks g last) (early : last.fork < .pq) :
+    (run : Run config checks g last) (early : last.fork < .izar) :
     DepositsWitnessed config checks
       (fun data => (∃ deposit ∈ deposits, deposit.data = data) ∨ run.Deposit data) last.state :=
   (Kept.run run (fun _ => .inr) early).2.1 early
     ((depositsWitnessed_genesis initialized).mono fun _ => .inl)
 
-/-- Before PQ, each key of a run from a genesis of deposits has a deposit that the check accepts.
+/-- Before Izar, each key of a run from a genesis of deposits has a deposit that the check accepts.
 
 The deposit is one of the genesis or one that a block of the run carries.
 
-Only from PQ can a deposit add a validator without the deposit check. -/
+Only from Izar can a deposit add a validator without the deposit check. -/
 theorem Run.depositsWitnessed_of_before {g last : ForkedBeaconState preset}
     {eth1BlockHash : Hash32} {eth1Timestamp : UInt64} {deposits : Array Consensus.Deposit}
     {phase0 : g.fork = .phase0}
     (initialized :
       initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
         .ok g.state)
-    (run : Run config checks g last) (early : last.fork < .pq) :
+    (run : Run config checks g last) (early : last.fork < .izar) :
     ∀ key ∈ validatorKeys last.state, ∃ data : DepositData,
       ((∃ deposit ∈ deposits, deposit.data = data) ∨ run.Deposit data) ∧ data.pubkey = key ∧
       isValidDepositSignature config checks data.pubkey data.withdrawalCredentials data.amount

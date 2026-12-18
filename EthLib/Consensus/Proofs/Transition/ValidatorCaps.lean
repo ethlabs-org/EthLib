@@ -31,7 +31,7 @@ Along a step, a validator with an assigned exit gains no compounding credentials
 
 Unlike `CapStep`, it holds along every run, from any start.
 
-The PQ upgrade keeps it without the start's registrations. -/
+The Izar upgrade keeps it without the start's registrations. -/
 private def CapsRise {f h : Fork} (s : BeaconState preset f) (t : BeaconState preset h) : Prop :=
   ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
     ∃ w, t.validators.data[i]? = some w ∧ capBoundAt preset f v ≤ capBoundAt preset h w ∧
@@ -60,29 +60,26 @@ private theorem CapsRise.of_capStep {f h : Fork} {s : BeaconState preset f}
   exact ⟨w, read, le, fun assigned =>
     ⟨step.unqueued i v w found read assigned, (step.frozen i v w found read assigned).2⟩⟩
 
-/-- The upgrade to PQ keeps `CapsRise` without the registrations of the Heze state.
+/-- The upgrade to Izar keeps `CapsRise` without the registrations of the Heze state.
 
 `MergeKeep` still allows a source to take the upgrade epoch as its exit; none does.
 
-That epoch is not `FAR`: a successful upgrade writes the set of the epoch after it. -/
-private theorem CapsRise.upgradeToPqFromHeze {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (caps : CapOrder preset)
-    (ok : upgradeToPqFromHeze config pre = .ok post) : CapsRise pre post := by
-  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
+That epoch is not `FAR`: a successful upgrade draws the proposers of its own epoch. -/
+private theorem CapsRise.upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (caps : CapOrder preset)
+    (ok : upgradeToIzar config pre = .ok post) : CapsRise pre post := by
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToIzar_merged ok
   have keeps := mergeCap_merge (Q := False) mergedOk
-  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToIzar_validators ok mergedOk)
   have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
-  -- The upgrade writes the set of the epoch after its own, so the upgrade epoch is not FAR.
-  have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
-    have fits := upgradeToPq_epoch_lt ok
-    intro far
-    rw [far] at fits
-    exact absurd fits (by change ¬ 18446744073709551615 + 1 < _; omega)
+  -- The upgrade draws the proposers of its own epoch, so the upgrade epoch is not FAR.
+  have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH :=
+    upgradeToIzar_epoch_ne_far ok (upgradeToIzar_slot ok)
   intro i v found
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
   have inPost : i < post.validators.data.size := size ▸ inMerged
-  have stepped := computeValidators_step (upgradeToPq_validators ok mergedOk) i inMerged inPost
+  have stepped := computeValidators_step (upgradeToIzar_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
   obtain ⟨_, credentials, effective, _, lower, _⟩ := upgradePqValidator_epochs stepped
   simp only [upgradePqKeys_withdrawalCredentials, upgradePqKeys_effectiveBalance,
@@ -110,13 +107,12 @@ private theorem CapsRise.upgradeNext {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}} (caps : CapOrder preset)
     (due : upgradeDue config s = true) (ok : upgradeNext config checks s = .ok t) :
     CapsRise s.state t.val.state := by
-  by_cases pq : Fork.pq ≤ t.val.fork
-  · obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ := upgradeNext_toPq ok pq
+  by_cases izar : t.val.fork = .izar
+  · obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ := upgradeNext_toIzar ok izar
     rw [reached]
-    exact CapsRise.upgradeToPqFromHeze caps upgradedOk
-  · have notPq (same : t.val.fork = .pq) : False := pq (by rw [same]; decide)
-    exact CapsRise.of_capStep (CapStep.upgrade caps ok
-      (fun same => (notPq same).elim)).1
+    exact CapsRise.upgradeToIzar caps upgradedOk
+  · exact CapsRise.of_capStep (CapStep.upgrade caps ok
+      (fun same => (izar same).elim)).1
 
 /-- Every run keeps `CapsRise`, from any start. -/
 private theorem Run.capsRise {x y : ForkedBeaconState preset} (run : Run config checks x y)
@@ -176,7 +172,7 @@ theorem Run.effectiveBalance_capped_of_lt_pq {g x : ForkedBeaconState preset}
   fun v member => capBoundAt_of_lt_pq early v ▸
     run.effectiveBalance_le_capBoundAt genesis caps v member
 
-/-- An existing validator's bound cannot decrease along a run, across the PQ upgrade too. -/
+/-- An existing validator's bound cannot decrease along a run, across the Izar upgrade too. -/
 theorem Run.validatorCap_mono {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)

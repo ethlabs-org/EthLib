@@ -187,6 +187,11 @@ theorem slackFinalized_activeSetAt_of_chainSteps
     --
     -- From PQ the last state no longer reads the attesting sets of old epochs.
     (beforePq : last.fork < .pq)
+    -- The forks start in order, and after genesis.
+    --
+    -- So a state before Izar reads an epoch before the Izar fork epoch, whose exits the upgrade
+    -- to Izar keeps.
+    (ordered : config.ForkEpochsOrdered) (altair : 0 < config.ALTAIR_FORK_EPOCH)
     -- Each step on any run between them must meet the bounds on the stake and the blocks.
     (meets : ∀ forked after,
       Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ forked →
@@ -208,7 +213,9 @@ theorem slackFinalized_activeSetAt_of_chainSteps
       (ffgVotes block (runVotes config checks ⟨fork, state⟩ last))
       (last.state.finalizedCheckpoint.toFfg block) :=
   slackFinalized_of_chainSteps positive window apart computed steps
-    (SlackStepHypotheses.of_activeSetAt_of_chainSteps beforePq meets)
+    (SlackStepHypotheses.of_activeSetAt_of_chainSteps_onSchedule ordered
+      ((onSchedule_iff_of_phase0 ordered (forked := ⟨fork, state⟩) phase0
+        (initializeBeaconStateFromEth1_checkpoints computed).1).mpr altair) beforePq meets)
 
 /-- Along a run of steps of a chain from genesis, the finalized checkpoint is slack-finalized.
 
@@ -234,6 +241,11 @@ theorem slackFinalized_chainRoot_of_chainSteps
     --
     -- From PQ the last state no longer reads the attesting sets of old epochs.
     (beforePq : last.fork < .pq)
+    -- The forks start in order, and after genesis.
+    --
+    -- So a state before Izar reads an epoch before the Izar fork epoch, whose exits the upgrade
+    -- to Izar keeps.
+    (ordered : config.ForkEpochsOrdered) (altair : 0 < config.ALTAIR_FORK_EPOCH)
     -- Each step on any run between them must meet the bound on the stake.
     (large : ∀ forked after,
       Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ forked →
@@ -253,7 +265,8 @@ theorem slackFinalized_chainRoot_of_chainSteps
       (ffgVotes (toChainRoot config checks ⟨fork, state⟩)
         (runVotes config checks ⟨fork, state⟩ last))
       (last.state.finalizedCheckpoint.toFfg (toChainRoot config checks ⟨fork, state⟩)) :=
-  slackFinalized_activeSetAt_of_chainSteps positive window apart computed steps beforePq
+  slackFinalized_activeSetAt_of_chainSteps positive window apart computed steps beforePq ordered
+    altair
     (SlackStepBounds.of_toChainRoot large)
 
 /-- Along a run of steps of a chain from genesis, the finalized checkpoint is slack-finalized.

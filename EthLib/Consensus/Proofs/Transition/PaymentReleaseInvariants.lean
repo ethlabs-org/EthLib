@@ -25,20 +25,20 @@ open Base
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
   {engine : ExecutionEngine preset fork} {state after : BeaconState preset fork}
 
-/-! ## The upgrade to PQ -/
+/-! ## The upgrade to Izar -/
 
-/-- The upgrade to PQ keeps each pending payment, or clears it.
+/-- The upgrade to Izar keeps each pending payment, or clears it.
 
 The registration filter keeps the payments.
 
 `computeBuilderPendingPayments` clears only a nonzero payment of an unregistered builder. -/
 private theorem paymentAt_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (computed : upgradeToPqFromHeze config pre = .ok post)
+    {post : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok post)
     (position : Nat) :
     paymentAt post (by decide) position = paymentAt pre (by decide) position ∨
       paymentAt post (by decide) position = .empty := by
-  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed
-  obtain ⟨-, -, -, payments, -, -⟩ := upgradeToPq_builderFields computed mergeOk
+  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged computed
+  obtain ⟨-, -, -, payments, -, -⟩ := upgradeToIzar_builderFields computed mergeOk
   obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape mergeOk
   unfold computeBuilderPendingPayments at payments
   obtain ⟨mapped, mappedOk, written⟩ := bind_ok_iff.mp payments
@@ -77,14 +77,14 @@ theorem ValuedBidAtLatestBlock.upgradeToHeze {pre : BeaconState preset .glamster
   obtain rfl := upgradeToHeze_ok_iff.mp computed
   exact holds
 
-/-- The upgrade to PQ keeps a latest bid with a value at the slot of the latest block. -/
-theorem ValuedBidAtLatestBlock.upgradeToPqFromHeze {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (holds : ValuedBidAtLatestBlock pre (by decide))
-    (computed : upgradeToPqFromHeze config pre = .ok post) :
+/-- The upgrade to Izar keeps a latest bid with a value at the slot of the latest block. -/
+theorem ValuedBidAtLatestBlock.upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (holds : ValuedBidAtLatestBlock pre (by decide))
+    (computed : upgradeToIzar config pre = .ok post) :
     ValuedBidAtLatestBlock post (by decide) := by
   -- The upgrade keeps the header and the bid, up to the bound of its commitments.
-  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed
-  obtain ⟨-, header, -, -, -, bid⟩ := upgradeToPq_builderFields computed mergeOk
+  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged computed
+  obtain ⟨-, header, -, -, -, bid⟩ := upgradeToIzar_builderFields computed mergeOk
   unfold ValuedBidAtLatestBlock at *
   rw [header, bid]
   exact holds
@@ -223,10 +223,10 @@ theorem WeightedPaymentsFunded.upgradeToHeze {pre : BeaconState preset .glamster
   obtain rfl := upgradeToHeze_ok_iff.mp computed
   exact holds
 
-/-- The upgrade to PQ keeps an amount for each payment with weight. -/
-theorem WeightedPaymentsFunded.upgradeToPqFromHeze {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (holds : WeightedPaymentsFunded pre (by decide))
-    (computed : upgradeToPqFromHeze config pre = .ok post) :
+/-- The upgrade to Izar keeps an amount for each payment with weight. -/
+theorem WeightedPaymentsFunded.upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (holds : WeightedPaymentsFunded pre (by decide))
+    (computed : upgradeToIzar config pre = .ok post) :
     WeightedPaymentsFunded post (by decide) := by
   -- The upgrade keeps each pending payment, or clears it to one of no weight.
   intro position weighted
@@ -309,14 +309,14 @@ theorem GenesisFirstHalfEmpty.upgradeToHeze {pre : BeaconState preset .glamsterd
   obtain rfl := upgradeToHeze_ok_iff.mp computed
   exact holds
 
-/-- The upgrade to PQ keeps the first half of the genesis window empty. -/
-theorem GenesisFirstHalfEmpty.upgradeToPqFromHeze {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (holds : GenesisFirstHalfEmpty pre (by decide))
-    (computed : upgradeToPqFromHeze config pre = .ok post) :
+/-- The upgrade to Izar keeps the first half of the genesis window empty. -/
+theorem GenesisFirstHalfEmpty.upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (holds : GenesisFirstHalfEmpty pre (by decide))
+    (computed : upgradeToIzar config pre = .ok post) :
     GenesisFirstHalfEmpty post (by decide) := by
   -- The upgrade keeps the slot, so the epoch, and keeps or clears each pending payment.
-  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed
-  obtain ⟨slot, -, -, -, -, -⟩ := upgradeToPq_builderFields computed mergeOk
+  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged computed
+  obtain ⟨slot, -, -, -, -, -⟩ := upgradeToIzar_builderFields computed mergeOk
   intro genesis position early
   rcases paymentAt_upgradeToPq computed position with same | cleared
   · rw [same]
