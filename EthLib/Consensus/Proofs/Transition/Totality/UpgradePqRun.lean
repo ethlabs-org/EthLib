@@ -11,9 +11,11 @@ import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import Std.Data.TreeSet.Lemmas
 
 /-!
-# Proofs: the upgrade to PQ succeeds on a run
+# Proofs: the upgrades to Izar and to PQ succeed on a run
 
-`upgradeToPq_exists_ok_of_run` leaves three obligations of the upgrade (`PqUpgradeObligations`).
+The upgrade to Izar rewrites the registry (izar fork.md, `upgrade_to_izar`).
+
+`upgradeToIzar_exists_ok_of_run` leaves three obligations of it (`IzarUpgradeObligations`).
 
 This file proves two of them from facts that a run already has.
 
@@ -31,7 +33,7 @@ It also draws the payload timeliness committees of the upgrade epoch and the nex
 
 It draws them on the state after the proposers.
 
-Their size, cap and sets follow from the run.
+Their size and cap follow from the run.
 
 Whether the draws end is a premise, as at every other upgrade.
 
@@ -39,11 +41,16 @@ They also need `SLOTS_PER_EPOCH` validators registered on the filtered state, in
 
 Each is unslashed and active (`PqUpgradeReady`), so that each slot has a member of its committees.
 
-Without any such validator the upgrade fails (`upgradeToPqMerged_registered_candidate`).
+Without any such validator the upgrade fails (`upgradeToIzarMerged_registered_candidate`).
 
 Registration is voluntary, so no run fact gives those validators.
 
-So `PqUpgradeDrawsEnd` is a named premise.
+So `IzarUpgradeDrawsEnd` is a named premise.
+
+The upgrade to PQ carries the Izar state, writes the attesting sets and draws again on the result.
+
+Its draws read `SLOTS_PER_EPOCH` active, unslashed validators of the Izar state in each epoch drawn
+(`PqUpgradeLiveAt`), and their end is the premise `PqUpgradeDrawsEnd`.
 -/
 
 @[expose] public section
@@ -56,7 +63,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-! ## The premise that stays open -/
 
-/-- The draws of the upgrade to PQ, on the filtered state.
+/-- The draws of the upgrade to Izar, on the filtered state.
 
 In each epoch that the upgrade draws for, `PqUpgradeReady` holds on the filtered state (196f71028).
 
@@ -67,32 +74,68 @@ Given them, and the size and cap of the upgraded registry, the draws of that epo
 The upgrade draws on the filtered state, so the witnesses are read there.
 
 The upgrade reads the state without its unfinalized registrations. -/
-def PqUpgradeDrawsEnd (config : Config) (pre : BeaconState preset .hegota) : Prop :=
+def IzarUpgradeDrawsEnd (config : Config) (pre : BeaconState preset .hegota) : Prop :=
   ∀ m, removeUnfinalizedPqRegistrations pre = m →
     PqUpgradeReady m ∧
     (∀ delay out, computeValidators delay m = .ok out →
       ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
         -- `SLOTS_PER_EPOCH` registered, unslashed validators are active in the epoch.
-        PqUpgradeLiveAt m (getCurrentEpoch m + offset.toUInt64) →
+        IzarUpgradeLiveAt m (getCurrentEpoch m + offset.toUInt64) →
         -- No effective balance is above the cap of the draw.
         --
         -- The registry holds at most `2^40` validators.
-        (∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .pq) →
+        (∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .izar) →
         out.size ≤ 2 ^ 40 →
-        ∀ post : BeaconState preset .pq, post.validators.data = out →
+        ∀ post : BeaconState preset .izar, post.validators.data = out →
           post.randaoMixes.elements = m.randaoMixes.elements →
           ProposersDrawEnd post (getCurrentEpoch m + offset.toUInt64)) ∧
     -- The payload timeliness committees of the epoch are drawn on the state after the proposers.
     --
     -- They end once their slot has a member, which `PqUpgradeReady` gives.
     ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-      ∀ post, upgradeToPqMergedLookahead config m = .ok post →
+      ∀ post, upgradeToIzarMergedLookahead config m = .ok post →
         (∀ validator ∈ post.validators.data,
-          validator.effectiveBalance.toNat ≤ drawCap preset .pq) →
+          validator.effectiveBalance.toNat ≤ drawCap preset .izar) →
         post.validators.data.size ≤ 2 ^ 40 →
         PtcDrawsEndOfMembers post (getCurrentEpoch m + offset.toUInt64)
 
-/-- The facts of the preset that the upgrade to PQ reads on a run.
+/-- At least `SLOTS_PER_EPOCH` unslashed validators of an Izar state are active at an epoch, with no
+exit.
+
+The indices are distinct positions of the registry. -/
+def PqUpgradeLiveAt (pre : BeaconState preset .izar) (epoch : Epoch) : Prop :=
+  ∃ indices : List Nat, indices.Nodup ∧ preset.SLOTS_PER_EPOCH.toNat ≤ indices.length ∧
+    ∀ i ∈ indices, ∃ v : Validator, pre.validators.data[i]? = some v ∧ v.slashed = false ∧
+      v.exitEpoch = FAR_FUTURE_EPOCH ∧ isActiveValidator v epoch = true
+
+/-- The draws of the upgrade to PQ end, on the PQ state that it makes from an Izar state.
+
+The upgrade draws the proposers and the payload timeliness committees again on that state.
+
+It draws them from the attesting sets that it writes, whose candidates are the active, unslashed
+validators.
+
+So it needs `SLOTS_PER_EPOCH` of them in each epoch that it draws for (`PqUpgradeLiveAt`).
+
+Given them, and the size and cap of the registry, the draws end. -/
+def PqUpgradeDrawsEnd (config : Config) (pre : BeaconState preset .izar) : Prop :=
+  (∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+    PqUpgradeLiveAt pre (getCurrentEpoch pre + offset.toUInt64)) ∧
+  (∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+    (∀ validator ∈ pre.validators.data,
+      validator.effectiveBalance.toNat ≤ drawCap preset .pq) →
+    pre.validators.data.size ≤ 2 ^ 40 →
+    ∀ post : BeaconState preset .pq, post.validators.data = pre.validators.data →
+      post.randaoMixes.elements = pre.randaoMixes.elements →
+      ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)) ∧
+  ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+    ∀ post, upgradeToPqLookahead config pre = .ok post →
+      (∀ validator ∈ post.validators.data,
+        validator.effectiveBalance.toNat ≤ drawCap preset .pq) →
+      post.validators.data.size ≤ 2 ^ 40 →
+      PtcDrawsEndOfMembers post (getCurrentEpoch pre + offset.toUInt64)
+
+/-- The facts of the preset that the upgrades to Izar and to PQ read on a run.
 
 - The payment quorum is at least one Gwei, so the builder debt invariant holds along the run.
 - A full core and a full orbit fit their lists.
@@ -104,11 +147,11 @@ structure PqUpgradePreset (preset : Preset) (config : Config) : Prop where
   fits : AttestingSetFits preset config
   orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat
 
-/-- The mainnet preset and configuration meet the facts of the upgrade to PQ. -/
+/-- The mainnet preset and configuration meet the facts of the upgrades to Izar and to PQ. -/
 theorem PqUpgradePreset.mainnet : PqUpgradePreset Preset.mainnet Config.mainnet :=
   ⟨paymentQuorumPositive_presets.1, attestingSetFits_mainnet, by decide⟩
 
-/-- The minimal preset and configuration meet the facts of the upgrade to PQ. -/
+/-- The minimal preset and configuration meet the facts of the upgrades to Izar and to PQ. -/
 theorem PqUpgradePreset.minimal : PqUpgradePreset Preset.minimal Config.minimal :=
   ⟨paymentQuorumPositive_presets.2, attestingSetFits_minimal, by decide⟩
 
@@ -140,7 +183,7 @@ theorem pqRegisteredIndices_contains {pre : BeaconState preset .hegota}
   rw [← Array.foldl_toList]
   exact Std.TreeSet.contains_iff_mem.mpr (grows _ ∅ (.inr (Array.mem_toList_iff.mpr member)))
 
-/-- A sufficient condition on the filtered state for the witnesses of `PqUpgradeDrawsEnd`.
+/-- A sufficient condition on the filtered state for the witnesses of `IzarUpgradeDrawsEnd`.
 
 For each epoch that the upgrade draws for, `SLOTS_PER_EPOCH` distinct validators are active.
 
@@ -171,13 +214,13 @@ A validator that is not registered exits at the upgrade epoch, so it is not acti
 So with no registered, unslashed, active validator the upgrade fails:
 
 the draw has no candidate and `computeBalanceWeightedSelection` throws `noCandidates`. -/
-theorem upgradeToPqMerged_registered_candidate {m : BeaconState preset .hegota}
-    {mid : BeaconState preset .pq} (slots : preset.SLOTS_PER_EPOCH ≠ 0)
-    (ok : upgradeToPqMerged config m = .ok mid) :
+theorem upgradeToIzarMerged_registered_candidate {m : BeaconState preset .hegota}
+    {mid : BeaconState preset .izar} (slots : preset.SLOTS_PER_EPOCH ≠ 0)
+    (ok : upgradeToIzarMerged config m = .ok mid) :
     ∃ (i : Nat) (v : Validator), m.validators.data[i]? = some v ∧
       (pqRegisteredIndices m).contains i = true ∧ v.slashed = false ∧
       isActiveValidator (computeRegisteredValidator m v) (getCurrentEpoch m) = true := by
-  obtain ⟨-, -, computed, -, -, -, slot, -, -, -, -, -, drawn⟩ := upgradeToPqMerged_steps ok
+  obtain ⟨-, -, computed, -, -, -, slot, -, -, -, -, -, drawn⟩ := upgradeToIzarMerged_steps ok
   have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by
     have := UInt64.toNat_inj.not.mpr slots
     simp only [UInt64.toNat_zero] at this
@@ -226,22 +269,22 @@ theorem upgradeToPqMerged_registered_candidate {m : BeaconState preset .hegota}
     -- The keys are fields that activity does not read.
     exact ⟨rfl, unslashed, active⟩
 
-/-- The upgrade to PQ fails when:
+/-- The upgrade to Izar fails when:
 
 after the registration filter, no registered, unslashed validator is active at the upgrade epoch.
 
 The proposer draw of that epoch then has no candidate. -/
-theorem upgradeToPq_ne_ok_of_no_candidate {pre : BeaconState preset .hegota}
+theorem upgradeToIzar_ne_ok_of_no_candidate {pre : BeaconState preset .hegota}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (none : ∀ m, removeUnfinalizedPqRegistrations pre = m →
       ∀ (i : Nat) (v : Validator), m.validators.data[i]? = some v →
         (pqRegisteredIndices m).contains i = true → v.slashed = false →
         isActiveValidator v (getCurrentEpoch m) = false)
-    (post : BeaconState preset .pq) : upgradeToPqFromHeze config pre ≠ .ok post := by
+    (post : BeaconState preset .izar) : upgradeToIzar config pre ≠ .ok post := by
   intro ok
-  obtain ⟨m, mid, merge, upgraded, -⟩ := upgradeToPq_merged ok
+  obtain ⟨m, mid, merge, upgraded, -⟩ := upgradeToIzar_merged ok
   obtain ⟨i, v, found, registered, unslashed, active⟩ :=
-    upgradeToPqMerged_registered_candidate slots upgraded
+    upgradeToIzarMerged_registered_candidate slots upgraded
   have inactive := none m merge i v found registered unslashed
   exact Bool.false_ne_true (inactive.symm.trans active)
 
@@ -311,27 +354,17 @@ theorem mergedQuorum_exists {m : BeaconState preset .hegota}
 
 /-! ## The ring window after the upgrade -/
 
-/-- The upgrade of a filtered state up to the proposer lookahead fills the window of its epoch.
+/-- The upgrade to PQ up to the proposer lookahead fills the window of its epoch.
 
 The epoch after its own fits in 64 bits, since the upgrade writes its set. -/
-theorem RingHolds.of_upgradeToPqMergedLookahead (three : preset.ATTESTING_SET_EPOCHS = 3)
-    {m : BeaconState preset .hegota} {mid : BeaconState preset .pq}
-    (ok : upgradeToPqMergedLookahead config m = .ok mid) :
-    RingHolds mid (getCurrentEpoch mid).toNat ∧ (getCurrentEpoch m).toNat + 1 < 2 ^ 64 := by
-  unfold upgradeToPqMergedLookahead at ok
-  obtain ⟨validators, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨payments, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨withdrawals, -, ok⟩ := bind_ok_iff.mp ok
-  dsimp only at ok
-  split at ok
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
-  simp only [pure, Except.pure, bind, Except.bind] at ok
-  split at ok
-  · cases ok
-  rename_i sets setsOk
-  split at ok
-  · cases ok
-  simp only [Except.ok.injEq] at ok
+theorem RingHolds.of_upgradeToPqLookahead (three : preset.ATTESTING_SET_EPOCHS = 3)
+    {pre : BeaconState preset .izar} {mid : BeaconState preset .pq}
+    (ok : upgradeToPqLookahead config pre = .ok mid) :
+    RingHolds mid (getCurrentEpoch mid).toNat ∧ (getCurrentEpoch pre).toNat + 1 < 2 ^ 64 := by
+  unfold upgradeToPqLookahead at ok
+  obtain ⟨sets, setsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨lookahead, -, ok⟩ := bind_ok_iff.mp ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
   subst ok
   rw [liftAccessor, mapError_ok_iff] at setsOk
   -- The lookahead keeps the slot and every set read.
@@ -339,16 +372,6 @@ theorem RingHolds.of_upgradeToPqMergedLookahead (three : preset.ATTESTING_SET_EP
   refine ⟨RingHolds.window_eq ?_ (hold.of_setsKept .of_eq), ?_⟩
   · simp only [getCurrentEpoch, slot]
   · simpa [getCurrentEpoch] using upgradeAttestingSets_next setsOk
-
-/-- The upgrade of a filtered state fills the window of its epoch, before the restart. -/
-theorem RingHolds.of_upgradeToPqMerged (three : preset.ATTESTING_SET_EPOCHS = 3)
-    {m : BeaconState preset .hegota} {mid : BeaconState preset .pq}
-    (ok : upgradeToPqMerged config m = .ok mid) :
-    RingHolds mid (getCurrentEpoch mid).toNat := by
-  -- The redraw writes only the window, which no set read sees.
-  replace ok := upgradeToPqMerged_redraw ok
-  obtain ⟨_, _, ok, -, rfl⟩ := ok
-  exact (RingHolds.of_upgradeToPqMergedLookahead three ok).1.of_setsKept .of_eq
 
 /-! ## The upgrade's attesting sets have members for every slot -/
 
@@ -496,52 +519,38 @@ theorem mem_toNat_getAttestingCandidates {state : BeaconState preset .pq} {epoch
 
 /-- The upgrade up to the proposer lookahead holds `SLOTS_PER_EPOCH` attesters in each epoch drawn.
 
-It needs `PqUpgradeLiveAt`, and an orbit of at least `SLOTS_PER_EPOCH` seats.
+It needs `PqUpgradeLiveAt` on the Izar state, and an orbit of at least `SLOTS_PER_EPOCH` seats.
 
 The live validators are candidates of the upgraded state.
 
 The orbit holds `SLOTS_PER_EPOCH` of them, or every candidate. -/
-theorem slots_le_active_of_upgradeToPqMergedLookahead {m : BeaconState preset .hegota}
+theorem slots_le_active_of_upgradeToPqLookahead {pre : BeaconState preset .izar}
     {post : BeaconState preset .pq} (three : preset.ATTESTING_SET_EPOCHS = 3)
     (orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat)
-    (ok : upgradeToPqMergedLookahead config m = .ok post) {offset : Nat} (within : offset ≤ 1)
-    (live : PqUpgradeLiveAt m (getCurrentEpoch m + offset.toUInt64)) :
+    (ok : upgradeToPqLookahead config pre = .ok post) {offset : Nat} (within : offset ≤ 1)
+    (live : PqUpgradeLiveAt pre (getCurrentEpoch pre + offset.toUInt64)) :
     preset.SLOTS_PER_EPOCH.toNat ≤
-      (getActiveValidatorIndices post (getCurrentEpoch m + offset.toUInt64)).length := by
-  unfold upgradeToPqMergedLookahead at ok
-  obtain ⟨validators, computed, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨payments, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨withdrawals, -, ok⟩ := bind_ok_iff.mp ok
-  dsimp only at ok
-  split at ok
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
-  simp only [pure, Except.pure, bind, Except.bind] at ok
-  split at ok
-  · cases ok
-  rename_i sets setsOk
-  split at ok
-  · cases ok
-  simp only [Except.ok.injEq] at ok
+      (getActiveValidatorIndices post (getCurrentEpoch pre + offset.toUInt64)).length := by
+  unfold upgradeToPqLookahead at ok
+  obtain ⟨sets, setsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨lookahead, -, ok⟩ := bind_ok_iff.mp ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
   subst ok
   rw [liftAccessor, mapError_ok_iff] at setsOk
   obtain ⟨set, core, candidates, read, listed, drawn⟩ :=
     getAttestingSet_upgradeAttestingSets three setsOk within
   have distinct := (getAttestingCandidates_spec listed).1
   have bound := (computeAttestingSet_members_length drawn distinct).2
-  -- Each live validator is a candidate of the upgraded registry.
+  -- Each live validator is a candidate of the PQ state, which has the validators of Izar.
   obtain ⟨indices, unique, enough, each⟩ := live
-  have computedOut : computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY m =
-      .ok validators := computed
   have inside : ∀ i ∈ indices, i ∈ candidates.map UInt64.toNat := by
     intro i member
-    obtain ⟨v, found, registered, unslashed, active⟩ := each i member
-    have upgraded := computeValidators_registered computedOut found registered
-    exact mem_toNat_getAttestingCandidates listed (by exact upgraded) (by exact active)
-      (by rw [upgradePqKeys_slashed]; exact unslashed)
+    obtain ⟨v, found, unslashed, -, active⟩ := each i member
+    exact mem_toNat_getAttestingCandidates listed (by exact found) active unslashed
   have counted : indices.length ≤ candidates.length := by
     have := (unique.subperm inside).length_le
     simpa using this
-  have read' : getAttestingSet sets (Nat.le_refl _) (getCurrentEpoch m + offset.toUInt64) =
+  have read' : getAttestingSet sets (Nat.le_refl _) (getCurrentEpoch pre + offset.toUInt64) =
       .ok set := read
   unfold getActiveValidatorIndices
   rw [dite_eq_left (show Fork.pq ≤ Fork.pq from Nat.le_refl _)]
@@ -552,26 +561,73 @@ theorem slots_le_active_of_upgradeToPqMergedLookahead {m : BeaconState preset .h
   · rename_i heq
     exact absurd (heq.symm.trans read') (by simp)
 
-/-! ## The draws on the upgraded registry -/
+/-! ## The draws of the upgrade to Izar -/
+
+/-- Before PQ, distinct positions of active validators are at most the active indices. -/
+theorem length_le_active_of_lt {fork : Fork} {state : BeaconState preset fork} {epoch : Epoch}
+    (early : fork < .pq) {indices : List Nat} (distinct : indices.Nodup)
+    (few : state.validators.data.size ≤ 2 ^ 40)
+    (each : ∀ i ∈ indices, ∃ v, state.validators.data[i]? = some v ∧
+      isActiveValidator v epoch = true) :
+    indices.length ≤ (getActiveValidatorIndices state epoch).length := by
+  have inside : ∀ i ∈ indices, i ∈ (getActiveValidatorIndices state epoch).map UInt64.toNat := by
+    intro i member
+    obtain ⟨v, found, active⟩ := each i member
+    have lt : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
+    have toNat : (UInt64.ofNat i).toNat = i := UInt64.toNat_ofNat_of_lt' (by
+      have : UInt64.size = 2 ^ 64 := rfl
+      omega)
+    exact List.mem_map.mpr ⟨UInt64.ofNat i, mem_getActiveValidatorIndices_of_isActiveAt early
+      (isActiveAt_eq_true_iff.mpr ⟨v, by rw [toNat]; exact found, active⟩), toNat⟩
+  have := (distinct.subperm inside).length_le
+  simpa using this
+
+/-- The upgrade to Izar up to the lookahead holds `SLOTS_PER_EPOCH` active validators in an epoch.
+
+It needs `IzarUpgradeLiveAt` there: the registered validators keep their activity. -/
+theorem slots_le_active_of_upgradeToIzarMergedLookahead {m : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzarMergedLookahead config m = .ok post)
+    (few : post.validators.data.size ≤ 2 ^ 40) {epoch : Epoch}
+    (live : IzarUpgradeLiveAt m epoch) :
+    preset.SLOTS_PER_EPOCH.toNat ≤ (getActiveValidatorIndices post epoch).length := by
+  obtain ⟨-, -, computed, -⟩ := upgradeToIzarMergedLookahead_steps ok
+  obtain ⟨indices, unique, enough, each⟩ := live
+  refine enough.trans (length_le_active_of_lt (show Fork.izar < .pq by decide) unique few
+    fun i member => ?_)
+  obtain ⟨v, found, registered, -, active⟩ := each i member
+  refine ⟨_, computeValidators_registered computed found registered, ?_⟩
+  -- The keys are fields that activity does not read.
+  simp only [isActiveValidator, upgradePqKeys_activationEpoch, upgradePqKeys_exitEpoch] at active ⊢
+  exact active
+
+/-- Each effective balance of a shaped state from Electra is within the cap of an Electra draw. -/
+private theorem cap_of_shaped {fork : Fork} {pre : BeaconState preset fork} (electra : .pectra ≤ fork)
+    (early : fork < .pq) (conditions : RunConditions preset config start budget epochs lastEpoch) (shaped : Shaped pre) :
+    ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
+  intro v member
+  have bounded := shaped.le_drawCap_of_electra electra early conditions.caps.compounding v
+    member
+  simp only [drawCap, electra, ↓reduceIte] at bounded
+  exact UInt64.le_iff_toNat_le.mpr bounded
 
 /-- On a run, the proposers of the upgrade epoch and its lookahead are drawable.
 
-They are drawable on the registry that the upgrade gives the filtered state.
+They are drawable on the registry that the upgrade to Izar gives the filtered state.
 
-This holds under `PqUpgradeDrawsEnd`.
+This holds under `IzarUpgradeDrawsEnd`.
 
 The filter keeps the validator array, and the upgrade keeps its size, at most `2^40` on a run.
 
-Each effective balance is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`, within the cap of the PQ draw.
+Each effective balance is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`, within the cap of the draw.
 
 The filter and the upgrade keep every effective balance. -/
 theorem mergedDraws {pre m : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
-    (draws : PqUpgradeDrawsEnd config pre)
+    (draws : IzarUpgradeDrawsEnd config pre)
     (merge : removeUnfinalizedPqRegistrations pre = m) :
     ∀ delay out, computeValidators delay m = .ok out →
-      ∀ post : BeaconState preset .pq, post.validators.data = out →
+      ∀ post : BeaconState preset .izar, post.validators.data = out →
         post.randaoMixes.elements = m.randaoMixes.elements →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64) := by
@@ -580,31 +636,23 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
   obtain ⟨live, drawn, -⟩ := draws m merge
   have mergedSize : m.validators.data.size = pre.validators.data.size :=
     (removeUnfinalizedPqRegistrations_positions merge).1
-  have mergedCapped : (∀ v ∈ pre.validators.data,
-      v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) →
-      ∀ v ∈ m.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
-    subst merge
-    exact id
   have size := (computeValidators_spec outOk).1
   have few : out.size ≤ 2 ^ 40 := by
     rw [size, mergedSize]
     exact holds.size_le.trans conditions.load.2.2
-  -- Each effective balance of the Heze state is at most the cap of a compounding validator.
-  have cap : ∀ v ∈ pre.validators.data,
+  have cap := cap_of_shaped (by decide) (by decide) conditions shaped
+  have mergedCap : ∀ v ∈ m.validators.data,
       v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
-    intro v member
-    have bounded := shaped.le_drawCap_of_electra (by decide) (by decide)
-      conditions.caps.compounding v member
-    simp only [drawCap, (by decide : Fork.pectra ≤ Fork.hegota), ↓reduceIte] at bounded
-    exact UInt64.le_iff_toNat_le.mpr bounded
-  -- The upgrade keeps each effective balance, so the cap of the PQ draw holds.
-  have capped : ∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .pq := by
+    subst merge
+    exact cap
+  -- The upgrade keeps each effective balance, so the cap of the draw holds.
+  have capped : ∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .izar := by
     intro validator member
     obtain ⟨i, ho, rfl⟩ := Array.getElem_of_mem member
     have hi : i < m.validators.data.size := size ▸ ho
     rw [(computeValidators_kept outOk i hi ho).2.1]
-    have := UInt64.le_iff_toNat_le.mp (mergedCapped cap _ (Array.getElem_mem hi))
-    simp only [drawCap, (by decide : Fork.pectra ≤ Fork.pq), ↓reduceIte]
+    have := UInt64.le_iff_toNat_le.mp (mergedCap _ (Array.getElem_mem hi))
+    simp only [drawCap, (by decide : Fork.pectra ≤ Fork.izar), ↓reduceIte]
     exact this
   have ends := drawn delay out outOk offset within (live offset within) capped few post
     validators mixes
@@ -613,18 +661,17 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
 
 /-- On a run, the payload timeliness committees of the upgrade epoch and the next are drawable.
 
-They are drawable on the state after the proposers, under `PqUpgradeDrawsEnd` (spec 196f71028).
+They are drawable on the Izar state after the proposers, under `IzarUpgradeDrawsEnd` (196f71028).
 
-That state's attesting sets are well formed and hold the sets of both epochs.
+Before PQ the draws read no attesting set.
 
 Its registry has the size and cap of the run, as for the proposers. -/
 theorem mergedPtcDrawable {pre m : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
-    (draws : PqUpgradeDrawsEnd config pre)
-    (orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat)
+    (draws : IzarUpgradeDrawsEnd config pre)
     (merge : removeUnfinalizedPqRegistrations pre = m) :
-    ∀ post, upgradeToPqMergedLookahead config m = .ok post →
+    ∀ post, upgradeToIzarMergedLookahead config m = .ok post →
       ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
         PtcDrawable post (getCurrentEpoch pre + offset.toUInt64) := by
   intro post ok offset within
@@ -632,52 +679,211 @@ theorem mergedPtcDrawable {pre m : BeaconState preset .hegota}
   obtain ⟨live, -, ends⟩ := draws m merge
   have mergedSize : m.validators.data.size = pre.validators.data.size :=
     (removeUnfinalizedPqRegistrations_positions merge).1
-  have mergedCapped : (∀ v ∈ pre.validators.data,
-      v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) →
-      ∀ v ∈ m.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
-    subst merge
-    exact id
-  obtain ⟨-, -, computed, -, -, -, slot, -⟩ := upgradeToPqMergedLookahead_steps ok
+  obtain ⟨-, -, computed, -⟩ := upgradeToIzarMergedLookahead_steps ok
   have size := (computeValidators_spec computed).1
   have sizeLe : post.validators.data.size ≤ start.load := by
     rw [size, mergedSize]
     exact holds.size_le
   have few : post.validators.data.size ≤ 2 ^ 40 := sizeLe.trans conditions.load.2.2
-  -- Each effective balance of the Heze state is at most the cap of the draw, as for proposers.
-  have cap : ∀ v ∈ pre.validators.data,
+  have cap := cap_of_shaped (by decide) (by decide) conditions shaped
+  have mergedCap : ∀ v ∈ m.validators.data,
       v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
-    intro v member
-    have bounded := shaped.le_drawCap_of_electra (by decide) (by decide)
-      conditions.caps.compounding v member
-    simp only [drawCap, (by decide : Fork.pectra ≤ Fork.hegota), ↓reduceIte] at bounded
-    exact UInt64.le_iff_toNat_le.mpr bounded
+    subst merge
+    exact cap
   have capped : ∀ validator ∈ post.validators.data,
-      validator.effectiveBalance.toNat ≤ drawCap preset .pq := by
+      validator.effectiveBalance.toNat ≤ drawCap preset .izar := by
     intro validator member
     obtain ⟨i, ho, rfl⟩ := Array.getElem_of_mem member
     have hi : i < m.validators.data.size := size ▸ ho
     rw [(computeValidators_kept computed i hi ho).2.1]
-    have := UInt64.le_iff_toNat_le.mp (mergedCapped cap _ (Array.getElem_mem hi))
+    have := UInt64.le_iff_toNat_le.mp (mergedCap _ (Array.getElem_mem hi))
+    simp only [drawCap, (by decide : Fork.pectra ≤ Fork.izar), ↓reduceIte]
+    exact this
+  have wellFormed := AttestingSetsWellFormed.of_lt (by decide) post
+  refine ⟨?_, wellFormed.nodup, wellFormed.inRange, fun pq => absurd pq (by decide), few, ?_⟩
+  · -- `SLOTS_PER_EPOCH` active validators give every slot of the epoch a member, so its draw ends.
+    have drawn := ends offset within post ok capped few
+    have big := slots_le_active_of_upgradeToIzarMergedLookahead ok few (live offset within)
+    rw [epoch] at drawn big
+    have perEpoch : preset.SLOTS_PER_EPOCH ≠ 0 := fun zero => by
+      have := conditions.slots
+      simp [zero] at this
+    intro seed seedOk slot slotEpoch members found
+    have nonEmpty := size_slotCommitteeMembers_pos perEpoch (by rw [slotEpoch]; exact big) found
+    exact drawn seed seedOk slot slotEpoch members found (Nat.pos_iff_ne_zero.mp nonEmpty)
+  · exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ sizeLe))
+      conditions.loadRoom.2.2
+
+/-! ## The obligations of the upgrade to Izar on a run -/
+
+/-- On a run, the upgrade to Izar meets its obligations at a due Heze state.
+
+The builder debt invariant covers the payments.
+
+The budget covers the quorum.
+
+The draws are `IzarUpgradeDrawsEnd`, the premise that stays open. -/
+theorem IzarUpgradeObligations.of_run {pre : BeaconState preset .hegota}
+    (conditions : RunConditions preset config start budget epochs lastEpoch)
+    (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
+    (counted : elapsed ≤ epochs)
+    (covered : BuilderDebtCovered pre (by decide)) (draws : IzarUpgradeDrawsEnd config pre) :
+    IzarUpgradeObligations config pre := by
+  intro m merge
+  have summed := effectiveBalanceSum_merged_le conditions holds counted merge
+  have sizeLe : m.validators.data.size ≤ start.load :=
+    (removeUnfinalizedPqRegistrations_positions merge).1 ▸ holds.size_le
+  exact ⟨mergedPayments_named covered merge, mergedQuorum_exists conditions sizeLe summed,
+    mergedDraws conditions holds shaped draws merge,
+    mergedPtcDrawable conditions holds shaped draws merge⟩
+
+/-- On a run, the upgrade to Izar succeeds at a due Heze state.
+
+Each fact it reads is a fact of the run, a fact of the preset, or the builder debt invariant.
+
+Two premises stay open: the draws end, and the finalized epoch is not ahead of the current one. -/
+theorem upgradeToIzar_exists_ok_of_run_draws {pre : BeaconState preset .hegota}
+    (conditions : RunConditions preset config start budget epochs lastEpoch)
+    (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
+    (counted : elapsed ≤ epochs) (ended : (getCurrentEpoch pre).toNat ≤ lastEpoch)
+    (covered : BuilderDebtCovered pre (by decide))
+    -- Registration is voluntary, and without a registered candidate the upgrade fails.
+    (draws : IzarUpgradeDrawsEnd config pre)
+    -- `RunBounded` does not order the checkpoints, so the finalized epoch is a premise of its own.
+    (finalized : PqFinalizedNotAhead pre) :
+    ∃ post, upgradeToIzar config pre = .ok post :=
+  upgradeToIzar_exists_ok_of_run conditions ended
+    (IzarUpgradeObligations.of_run conditions holds shaped counted covered draws) finalized
+
+/-- The facts that a run has at a Heze state where the upgrade to Izar is due.
+
+Some conditions of a run hold, and the state keeps the bounds of a run within them.
+
+The state keeps its shape.
+
+The finalized epoch is not ahead of the current epoch (`PqFinalizedNotAhead`).
+
+They do not name the start of the run, so a run of any start reads the same context. -/
+def IzarUpgradeContext (config : Config) (pre : BeaconState preset .hegota) : Prop :=
+  ∃ (start : RunStart) (budget epochs lastEpoch elapsed : Nat),
+    RunConditions preset config start budget epochs lastEpoch ∧
+    RunBounded config start budget elapsed pre ∧ elapsed ≤ epochs ∧
+    (getCurrentEpoch pre).toNat ≤ lastEpoch ∧ Shaped pre ∧
+    PqFinalizedNotAhead pre
+
+/-- In the context of a run, the upgrade to Izar succeeds when:
+
+its draws end and each builder's debt is covered. -/
+theorem upgradeToIzar_exists_ok_of_context {pre : BeaconState preset .hegota}
+    (context : IzarUpgradeContext config pre)
+    (covered : BuilderDebtCovered pre (by decide)) (draws : IzarUpgradeDrawsEnd config pre) :
+    ∃ post, upgradeToIzar config pre = .ok post := by
+  obtain ⟨_, _, _, _, _, conditions, holds, counted, ended, shaped, finalized⟩ := context
+  exact upgradeToIzar_exists_ok_of_run_draws conditions holds shaped counted ended covered draws
+    finalized
+
+/-! ## The draws of the upgrade to PQ -/
+
+/-- The upgrade to PQ up to the lookahead keeps the registry and the slot of the Izar state. -/
+theorem upgradeToPqLookahead_validators {pre : BeaconState preset .izar}
+    {post : BeaconState preset .pq} (ok : upgradeToPqLookahead config pre = .ok post) :
+    post.validators.data = pre.validators.data ∧ post.slot = pre.slot := by
+  unfold upgradeToPqLookahead at ok
+  obtain ⟨sets, setsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨lookahead, -, ok⟩ := bind_ok_iff.mp ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  rw [upgradeAttestingSets_frame setsOk]
+  exact ⟨rfl, rfl⟩
+
+/-- The liveness of the upgrade to Izar gives that of the upgrade to PQ on the Izar state it makes.
+
+A registered validator keeps its activation, exit and slashing through `compute_validators`, so
+the `SLOTS_PER_EPOCH` registered, unslashed, active validators of each epoch stay so on the Izar
+state.
+
+A registration is only eligible for a validator with no exit, so none of them has one.
+
+When `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` the upgrade to PQ reads that state at the same slot, so the
+first part of `PqUpgradeDrawsEnd` follows from `IzarUpgradeDrawsEnd`. -/
+theorem PqUpgradeLiveAt.of_upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
+    (registered : RegisteredValidatorsEligible.Eligible pre (by decide))
+    (live : ∀ m, removeUnfinalizedPqRegistrations pre = m → PqUpgradeReady m) :
+    ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+      PqUpgradeLiveAt post (getCurrentEpoch post + offset.toUInt64) := by
+  intro offset within
+  obtain ⟨m, mid, merge, mok, rfl⟩ := upgradeToIzar_merged ok
+  obtain ⟨-, -, computed, -, -, -, slot, -⟩ := upgradeToIzarMerged_steps mok
+  have epoch : getCurrentEpoch mid = getCurrentEpoch m := by simp only [getCurrentEpoch, slot]
+  have kept := registered.removeUnfinalizedPqRegistrations
+  obtain ⟨indices, unique, enough, each⟩ := live m merge offset within
+  refine ⟨indices, unique, enough, fun i member => ?_⟩
+  obtain ⟨v, found, isRegistered, unslashed, active⟩ := each i member
+  -- The registration of `i` was a registration before the filter, so `i` had no exit there.
+  obtain ⟨r, listed, named⟩ := mem_pqRegisteredIndices isRegistered
+  obtain ⟨u, uFound, far, -⟩ := kept r (by rw [← merge] at listed; exact listed)
+  rw [named] at uFound
+  obtain ⟨w, wFound, same⟩ := removeUnfinalizedPqRegistrations_exit merge u uFound
+  rw [Option.some.inj (wFound.symm.trans found)] at same
+  refine ⟨_, computeValidators_registered computed found isRegistered, ?_, ?_, ?_⟩
+  · rw [upgradePqKeys_slashed]
+    exact unslashed
+  · rw [upgradePqKeys_exitEpoch]
+    exact same.trans far
+  · -- The keys are fields that activity does not read.
+    rw [epoch]
+    simp only [isActiveValidator, upgradePqKeys_activationEpoch, upgradePqKeys_exitEpoch] at active ⊢
+    exact active
+
+/-- On a run, the upgrade to PQ draws its proposers and payload timeliness committees.
+
+Both are drawable on the PQ state, under `PqUpgradeDrawsEnd`.
+
+The registry has the size and cap of the run. -/
+theorem pqDrawable {pre : BeaconState preset .izar}
+    (conditions : RunConditions preset config start budget epochs lastEpoch)
+    (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
+    (orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat)
+    (draws : PqUpgradeDrawsEnd config pre) :
+    (∀ post : BeaconState preset .pq, post.validators.data = pre.validators.data →
+      post.randaoMixes.elements = pre.randaoMixes.elements →
+      ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+        ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
+    ∀ post, upgradeToPqLookahead config pre = .ok post →
+      ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+        PtcDrawable post (getCurrentEpoch pre + offset.toUInt64) := by
+  obtain ⟨live, proposers, ends⟩ := draws
+  have sizeLe := holds.size_le
+  have few : pre.validators.data.size ≤ 2 ^ 40 := sizeLe.trans conditions.load.2.2
+  have cap := cap_of_shaped (by decide) (by decide) conditions shaped
+  have capped : ∀ validator ∈ pre.validators.data,
+      validator.effectiveBalance.toNat ≤ drawCap preset .pq := by
+    intro validator member
+    have := UInt64.le_iff_toNat_le.mp (cap validator member)
     simp only [drawCap, (by decide : Fork.pectra ≤ Fork.pq), ↓reduceIte]
     exact this
-  have wellFormed := upgradeToPqMergedLookahead_attestingSetsWellFormed ok
-  obtain ⟨ring, nextFits⟩ := RingHolds.of_upgradeToPqMergedLookahead conditions.ring.three ok
-  -- The filter of unfinalized registrations keeps the slot, so the epochs are those of `pre`.
-  have epochPost : getCurrentEpoch post = getCurrentEpoch pre :=
-    (show getCurrentEpoch post = getCurrentEpoch m by simp only [getCurrentEpoch, slot]).trans epoch
-  have nextFitsPre : (getCurrentEpoch pre).toNat + 1 < 2 ^ 64 := by
-    rw [epoch] at nextFits
-    exact nextFits
+  refine ⟨fun post validators mixes offset within =>
+    ⟨validators ▸ few, proposers offset within capped few post validators mixes⟩, ?_⟩
+  intro post ok offset within
+  obtain ⟨validators, slot⟩ := upgradeToPqLookahead_validators ok
+  have postCapped : ∀ validator ∈ post.validators.data,
+      validator.effectiveBalance.toNat ≤ drawCap preset .pq := validators ▸ capped
+  have postFew : post.validators.data.size ≤ 2 ^ 40 := validators ▸ few
+  have wellFormed := upgradeToPqLookahead_attestingSetsWellFormed ok
+  obtain ⟨ring, nextFits⟩ := RingHolds.of_upgradeToPqLookahead conditions.ring.three ok
+  have epochPost : getCurrentEpoch post = getCurrentEpoch pre := by
+    simp only [getCurrentEpoch, slot]
   have one := conditions.ring.lookahead
   have offsetLe : offset ≤ 1 := by
     rw [one] at within
     exact within
-  refine ⟨?_, wellFormed.nodup, wellFormed.inRange, ?_, few, ?_⟩
+  refine ⟨?_, wellFormed.nodup, wellFormed.inRange, ?_, postFew, ?_⟩
   · -- `SLOTS_PER_EPOCH` attesters give every slot of the epoch a member, so its draw ends.
-    have drawn := ends offset within post ok capped few
-    have big := slots_le_active_of_upgradeToPqMergedLookahead conditions.ring.three orbit ok
+    have drawn := ends offset within post ok postCapped postFew
+    have big := slots_le_active_of_upgradeToPqLookahead conditions.ring.three orbit ok
       offsetLe (live offset within)
-    rw [epoch] at drawn big
     have perEpoch : preset.SLOTS_PER_EPOCH ≠ 0 := fun zero => by
       have := conditions.slots
       simp [zero] at this
@@ -695,82 +901,42 @@ theorem mergedPtcDrawable {pre m : BeaconState preset .hegota}
     unfold inWindow
     rw [epochPost, sumNat, offsetNat]
     omega
-  · exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ sizeLe))
+  · rw [validators]
+    exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ sizeLe))
       conditions.loadRoom.2.2
 
-/-! ## The obligations on a run -/
-
-/-- On a run, the upgrade to PQ meets its obligations at a due Heze state.
-
-The builder debt invariant covers the payments.
-
-The budget covers the quorum.
-
-The draws are `PqUpgradeDrawsEnd`, the premise that stays open. -/
-theorem PqUpgradeObligations.of_run {pre : BeaconState preset .hegota}
-    (conditions : RunConditions preset config start budget epochs lastEpoch)
-    (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
-    (counted : elapsed ≤ epochs)
-    (covered : BuilderDebtCovered pre (by decide)) (draws : PqUpgradeDrawsEnd config pre)
-    (orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat) :
-    PqUpgradeObligations config pre := by
-  intro m merge
-  have summed := effectiveBalanceSum_merged_le conditions holds counted merge
-  have sizeLe : m.validators.data.size ≤ start.load :=
-    (removeUnfinalizedPqRegistrations_positions merge).1 ▸ holds.size_le
-  exact ⟨mergedPayments_named covered merge, mergedQuorum_exists conditions sizeLe summed,
-    mergedDraws conditions holds shaped draws merge,
-    mergedPtcDrawable conditions holds shaped draws orbit merge⟩
-
-/-- On a run, the upgrade to PQ succeeds at a due Heze state.
-
-Each fact it reads is a fact of the run, a fact of the preset, or the builder debt invariant.
-
-Two premises stay open: the draws end, and the finalized epoch is not ahead of the current one. -/
-theorem upgradeToPq_exists_ok_of_run_draws {pre : BeaconState preset .hegota}
-    (conditions : RunConditions preset config start budget epochs lastEpoch)
-    (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
-    (counted : elapsed ≤ epochs) (ended : (getCurrentEpoch pre).toNat ≤ lastEpoch)
-    (fits : AttestingSetFits preset config)
-    (orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat)
-    (covered : BuilderDebtCovered pre (by decide))
-    -- Registration is voluntary, and without a registered candidate the upgrade fails.
-    (draws : PqUpgradeDrawsEnd config pre)
-    -- `RunBounded` does not order the checkpoints, so the finalized epoch is a premise of its own.
-    (finalized : PqFinalizedNotAhead pre) :
-    ∃ post, upgradeToPqFromHeze config pre = .ok post :=
-  upgradeToPq_exists_ok_of_run conditions holds shaped counted ended fits
-    (PqUpgradeObligations.of_run conditions holds shaped counted covered draws orbit)
-    finalized
-
-/-! ## The context of a run at a due Heze state -/
-
-/-- The facts that a run has at a Heze state where the upgrade to PQ is due.
+/-- The facts that a run has at an Izar state where the upgrade to PQ is due.
 
 Some conditions of a run hold, and the state keeps the bounds of a run within them.
 
-The state keeps its shape.
-
-The finalized epoch is not ahead of the current epoch (`PqFinalizedNotAhead`).
-
-They do not name the start of the run, so a run of any start reads the same context. -/
-def PqUpgradeContext (config : Config) (pre : BeaconState preset .hegota) : Prop :=
+The state keeps its shape. -/
+def PqUpgradeContext (config : Config) (pre : BeaconState preset .izar) : Prop :=
   ∃ (start : RunStart) (budget epochs lastEpoch elapsed : Nat),
     RunConditions preset config start budget epochs lastEpoch ∧
     RunBounded config start budget elapsed pre ∧ elapsed ≤ epochs ∧
-    (getCurrentEpoch pre).toNat ≤ lastEpoch ∧ Shaped pre ∧
-    PqFinalizedNotAhead pre
+    (getCurrentEpoch pre).toNat ≤ lastEpoch ∧ Shaped pre
 
-/-- In the context of a run, the upgrade to PQ succeeds when:
+/-- In the context of a run, the upgrade to PQ succeeds when its draws end.
 
-its draws end and each builder's debt is covered. -/
-theorem upgradeToPq_exists_ok_of_context {pre : BeaconState preset .hegota}
+The facts of the preset give the fit of the attesting sets and an orbit of `SLOTS_PER_EPOCH`. -/
+theorem upgradeToPq_exists_ok_of_context {pre : BeaconState preset .izar}
     (pq : PqUpgradePreset preset config) (context : PqUpgradeContext config pre)
-    (covered : BuilderDebtCovered pre (by decide)) (draws : PqUpgradeDrawsEnd config pre) :
-    ∃ post, upgradeToPqFromHeze config pre = .ok post := by
-  obtain ⟨_, _, _, _, _, conditions, holds, counted, ended, shaped, finalized⟩ :=
+    (draws : PqUpgradeDrawsEnd config pre) :
+    ∃ post, upgradeToPq config pre = .ok post := by
+  obtain ⟨start, budget, epochs, lastEpoch, elapsed, conditions, holds, counted, ended, shaped⟩ :=
     context
-  exact upgradeToPq_exists_ok_of_run_draws conditions holds shaped counted ended pq.fits pq.orbit
-    covered draws finalized
+  have epochRoomC := conditions.epochRoom
+  have slotRoomC := conditions.slotRoom
+  have slotMul : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat ≤
+      (lastEpoch + preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat :=
+    Nat.mul_le_mul_right _ (by omega)
+  have slots : preset.SLOTS_PER_EPOCH ≠ 0 := fun zero => by
+    have := conditions.slots
+    simp [zero] at this
+  obtain ⟨drawable, ptcDrawable⟩ := pqDrawable conditions holds shaped pq.orbit draws
+  exact upgradeToPq_exists_ok (cap_of_shaped (by decide) (by decide) conditions shaped) slots (by omega)
+    conditions.lookahead (by omega) (by omega) pq.fits (by rw [conditions.ring.three]; decide)
+    drawable ptcDrawable
 
 end EthLib.Consensus
