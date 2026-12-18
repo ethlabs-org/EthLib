@@ -811,7 +811,7 @@ theorem slot_deposits_pq {checks : SignatureChecks} {m n : ForkedBeaconState pre
         m.state.validators.data.size ≤ reset.validators.data.size ∧
         reset.depositBalanceToConsume electra = m.state.depositBalanceToConsume electra ∧
         reset.slot = m.state.slot ∧ BalancesMatch reset ∧ ExitsOrdered reset ∧
-        RegistryLifecycleTo config.PQ_FORK_EPOCH reset n.state ∧
+        RegistryLifecycleTo config.IZAR_FORK_EPOCH reset n.state ∧
         n = ⟨m.fork, final⟩ ∧
         final.depositBalanceToConsume electra = deposited.depositBalanceToConsume electra := by
   have electra : .pectra ≤ m.fork := Nat.le_trans (by decide) pq
@@ -983,7 +983,8 @@ theorem slot_depositCredits_le {checks : SignatureChecks} {g m n u : ForkedBeaco
     · simp only [epochAt] at next
       omega
   have nu := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
-  have forkEpoch := UInt64.le_iff_toNat_le.mp (history.pqForkEpoch_le genesis pq)
+  have forkEpoch := UInt64.le_iff_toNat_le.mp
+    (history.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
   have resetEpoch : getCurrentEpoch reset = getCurrentEpoch m.state := by
     simp only [getCurrentEpoch, slot]
   have farTop : (getCurrentEpoch u.state).toNat ≤ FAR_FUTURE_EPOCH.toNat :=
@@ -1410,7 +1411,8 @@ theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState prese
   set j := keyPosition u.state k
   -- The key sits at its position at `u`, with its effective balance there at most its cap.
   have uniqueU :=
-    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).2 unique
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le (Nat.le_trans
+      (by decide) pq))).2 unique
   obtain ⟨i', v', found', key'⟩ := present_of_held held
   obtain ⟨vk, readK, keyK⟩ := keyPosition_spec (s := u.state) (k := k)
     ⟨v', by simpa using Array.mem_of_getElem? found', key'⟩
@@ -1428,7 +1430,8 @@ theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState prese
   rename_i inside
   obtain ⟨vx, foundX⟩ : ∃ vx, x.state.validators.data[j]? = some vx :=
     ⟨_, Array.getElem?_eq_getElem inside⟩
-  obtain ⟨kept, -⟩ := validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)
+  obtain ⟨kept, -⟩ := validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le
+    (Nat.le_trans (by decide) pq))
   obtain ⟨vu, foundU, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix kept foundX
   have keyX : vx.pubkey = k := by
     rw [foundU, Option.some.injEq] at readK

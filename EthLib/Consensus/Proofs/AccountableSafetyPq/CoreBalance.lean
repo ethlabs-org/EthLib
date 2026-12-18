@@ -72,7 +72,8 @@ theorem effectiveWeight_eq_effectiveAt_of_run {x s : ForkedBeaconState preset}
     {i : Nat} {v : Validator} (found : x.state.validators.data[i]? = some v) :
     effectiveWeight s.state v.pubkey = effectiveAt s i := by
   obtain ⟨kept, distinct⟩ :=
-    validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps (.of_pq_le pq)
+    validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps
+      (.of_izar_le (Nat.le_trans (by decide) pq))
   obtain ⟨w, located, key⟩ := validators_getElem?_of_validatorKeys_prefix kept found
   rw [← key, effectiveWeight_of_member (distinct unique)
     (by simpa using Array.mem_of_getElem? located)]
@@ -136,9 +137,11 @@ theorem active_late_of_held {fork : Fork} {s : BeaconState preset fork} (pq : .p
       rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
       omega⟩
 
-/-- From genesis, no held key has the exit that the upgrade assigns, `PQ_FORK_EPOCH`.
+/-- From genesis, no held key has the exit that the upgrade to Izar assigns, `IZAR_FORK_EPOCH`.
 
-Its current and next cores are active past that epoch, and a PQ state is at it or later.
+Its current and next cores are active past that epoch.
+
+A PQ state is at the PQ fork epoch or later, and that epoch is at least the Izar one.
 
 The previous core can hold it only in the fork epoch, where the upgrade left that core empty. -/
 theorem not_held_of_exit_fork {g m : ForkedBeaconState preset}
@@ -146,10 +149,11 @@ theorem not_held_of_exit_fork {g m : ForkedBeaconState preset}
     (pq : .pq ≤ m.fork) (active : AttestingSetsActive m.state) (unique : PubkeysDistinct m.state)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {v : Validator}
     (listed : v ∈ m.state.validators.data.toList) (held : v.pubkey ∈ heldRefKeys m.state)
-    (atFork : v.exitEpoch = config.PQ_FORK_EPOCH) : False := by
+    (atFork : v.exitEpoch = config.IZAR_FORK_EPOCH) : False := by
   classical
   have late := UInt64.le_iff_toNat_le.mp (run.pqForkEpoch_le genesis pq)
-  have exitOf : ∀ e, isActiveValidator v e = true → e.toNat < config.PQ_FORK_EPOCH.toNat :=
+  have order := UInt64.le_iff_toNat_le.mp (run.izarForkEpoch_le_pq genesis pq)
+  have exitOf : ∀ e, isActiveValidator v e = true → e.toNat < config.IZAR_FORK_EPOCH.toNat :=
     fun e h => by
       simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at h
       rw [← atFork]; exact UInt64.lt_iff_toNat_lt.mp h.2
@@ -237,7 +241,7 @@ theorem unwithdrawn_of_held {g R m : ForkedBeaconState preset}
   have activationE := UInt64.le_iff_toNat_le.mp activeE.1
   have exitBound := v.exitEpoch.toNat_lt
   -- The record at `R` is the record at `m`, up to an exit set later in the epoch.
-  have kept := seg.registryKept_of_sides (.inr pq)
+  have kept := seg.registryKept_of_sides (.inr (Nat.le_trans (by decide) pq))
   obtain ⟨later, laterFound, life⟩ := kept.life.validators i w foundR
   have sameRecord : later = v := Option.some.inj (laterFound.symm.trans found)
   subst sameRecord
@@ -501,7 +505,7 @@ theorem key_fall_of_run {g x u : ForkedBeaconState preset}
   have pqR : .pq ≤ R.fork := Nat.le_trans pq (fork_le_of_chainSteps first.chainSteps)
   -- The key stays at its position, and keys stay distinct.
   obtain ⟨kept, distinct⟩ := validatorKeys_prefix_and_distinct_of_chainSteps
-    (first.append second).chainSteps (.of_pq_le pq)
+    (first.append second).chainSteps (.of_izar_le (Nat.le_trans (by decide) pq))
   obtain ⟨vm, foundM, key⟩ := validators_getElem?_of_validatorKeys_prefix kept found
   have inside : i < x.state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
   refine ⟨Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps first.chainSteps),
@@ -849,9 +853,11 @@ theorem key_rise {g x u : ForkedBeaconState preset}
   subst key
   have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
   have uniqueM :=
-    (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_pq_le pq)).2 unique
+    (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps
+      (.of_izar_le (Nat.le_trans (by decide) pq))).2 unique
   obtain ⟨keptU, distinctU⟩ :=
-    validatorKeys_prefix_and_distinct_of_chainSteps rest.chainSteps (.of_pq_le pqM)
+    validatorKeys_prefix_and_distinct_of_chainSteps rest.chainSteps
+      (.of_izar_le (Nat.le_trans (by decide) pqM))
   obtain ⟨vu, foundU, keyU⟩ := validators_getElem?_of_validatorKeys_prefix keptU foundM
   have position : keyPosition u.state v.pubkey = j := by
     rw [← keyU]; exact keyPosition_eq (distinctU uniqueM) foundU

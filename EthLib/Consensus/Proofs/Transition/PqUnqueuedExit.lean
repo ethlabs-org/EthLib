@@ -44,17 +44,17 @@ def ExitBeforeEntry (config : Config) (v : Validator) : Prop :=
     (v.slashed = true → v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
       v.withdrawableEpoch.toNat)
 
-/-- A validator whose exit PQ assigned outside the exit queue.
+/-- A validator whose exit Izar or PQ assigned outside the exit queue.
 
 Either it has no activation: the new validator of a legacy deposit exits at once.
 
-Or the upgrade to PQ lowered its exit to the PQ fork epoch.
+Or the upgrade to Izar lowered its exit to the Izar fork epoch.
 
 Or its exit comes before it entered (`ExitBeforeEntry`).
 
 Such a validator was queued and activated after it exited at once. -/
 def PqUnqueuedExit (config : Config) (v : Validator) : Prop :=
-  v.activationEpoch = FAR_FUTURE_EPOCH ∨ v.exitEpoch = config.PQ_FORK_EPOCH ∨
+  v.activationEpoch = FAR_FUTURE_EPOCH ∨ v.exitEpoch = config.IZAR_FORK_EPOCH ∨
     ExitBeforeEntry config v
 
 /-- The withdrawability delays of a configuration fit the upgrade to PQ.

@@ -13,8 +13,18 @@ from ethlib.networking import snappy
 from raising import raises
 
 from .containers import CONTAINERS, FORKS, case_forks
+from .ssz_bytes import fixed_size
 
 FILES = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "ssz_static"
+HEZE_OPERATIONS = (
+    Path(__file__).resolve().parents[4]
+    / "tests"
+    / "consensus"
+    / "pq"
+    / "minimal"
+    / "heze"
+    / "operations"
+)
 
 
 def _cases() -> list[tuple[str, str, str, Path]]:
@@ -134,11 +144,22 @@ def test_unknown_container():
 
 
 @pytest.mark.parametrize(
-    "container, size",
-    [("ValidatorPQRegistrationRequest", 148), ("BuilderPQRegistrationRequest", 108)],
+    "container, handler",
+    [
+        ("ValidatorPQRegistrationRequest", "validator_pq_registration_request"),
+        ("BuilderPQRegistrationRequest", "builder_pq_registration_request"),
+    ],
 )
-def test_pq_registration_request_size(container, size):
-    # The pinned Heze spec gives each request the size of its predeploy contract record.
+def test_pq_registration_request_size(container, handler):
+    # Each request has the size of its predeploy contract record, read from Lean.
+    size = fixed_size("hegota", container)
+    # Every pinned Heze request of the spec's vectors has that size, so Lean's schema matches it.
+    cases = HEZE_OPERATIONS / handler / "pyspec_tests"
+    pinned = [
+        snappy.decompress(f.read_bytes()) for f in sorted(cases.glob(f"*/{handler}.ssz_snappy"))
+    ]
+    assert pinned
+    assert {len(request) for request in pinned} == {size}
     _, encoded = consensus.ssz_static("minimal", "hegota", container, bytes(size))
     assert encoded == bytes(size)
     with raises(SszError, f"input rejected: EthLib.Serialization.Ssz.Err.scope {size} {size - 1}"):

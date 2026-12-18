@@ -149,54 +149,49 @@ private theorem funding_counted_eq (v : Validator) (e : Epoch) :
     · simp [isActiveValidator, exited, future, UInt64.not_lt.mp future]
   · simp [isActiveValidator, exited]
 
-/-- A successful upgrade of a filtered Heze state carries the pending consolidations. -/
-private theorem upgradeToPqMerged_consolidations {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+/-- A successful upgrade of a filtered Heze state to Izar carries the pending consolidations. -/
+private theorem upgradeToIzarMerged_consolidations {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzarMerged config pre = .ok post) :
     (post.pendingConsolidations (by decide)).data =
       (pre.pendingConsolidations (by decide)).data := by
-  replace ok := upgradeToPqMerged_redraw ok
-  obtain ⟨_, _, ok, -, rfl⟩ := ok
-  unfold upgradeToPqMergedLookahead at ok
-  obtain ⟨validators, computed, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨payments, paymentsOk, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨withdrawals, withdrawalsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, _, midOk, -, rfl⟩ := upgradeToIzarMerged_redraw ok
+  clear ok
+  unfold upgradeToIzarMergedLookahead at midOk
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp midOk
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
   dsimp only at ok
   split at ok
   case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
   simp only [pure, Except.pure, bind, Except.bind] at ok
   split at ok
   · cases ok
-  rename_i sets setsOk
-  split at ok
-  · cases ok
   simp only [Except.ok.injEq] at ok
   subst ok
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  rw [upgradeAttestingSets_frame setsOk]
   rfl
 
-/-- The upgrade of a filtered Heze state keeps the balances and effective balances.
+/-- The upgrade of a filtered Heze state to Izar keeps the balances and effective balances.
 
 It only brings exits forward.
 
 So it does not raise the funded stake. -/
 private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
-    {t : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok t)
+    {t : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok t)
     (mergeOk : removeUnfinalizedPqRegistrations pre = merged)
     (slot : t.slot = merged.slot) :
-    fundedStake ⟨.pq, t⟩ ≤ fundedStake ⟨.hegota, merged⟩ := by
+    fundedStake ⟨.izar, t⟩ ≤ fundedStake ⟨.hegota, merged⟩ := by
   rw [← fundingPotential_eq, ← fundingPotential_eq]
-  have computed := upgradeToPq_validators ok mergeOk
+  have computed := upgradeToIzar_validators ok mergeOk
   have size := (computeValidators_spec computed).1
-  have balances := upgradeToPq_balances ok mergeOk
+  have balances := upgradeToIzar_balances ok mergeOk
   have consolidations : (t.pendingConsolidations (by decide)).data =
       (merged.pendingConsolidations (by decide)).data := by
-    obtain ⟨merged', mid, mergeOk', upgraded, midPost⟩ := upgradeToPq_merged ok
+    obtain ⟨merged', mid, mergeOk', upgraded, midPost⟩ := upgradeToIzar_merged ok
     obtain rfl := mergeOk'.symm.trans mergeOk
     subst midPost
-    exact upgradeToPqMerged_consolidations (post := mid) upgraded
+    exact upgradeToIzarMerged_consolidations (post := mid) upgraded
   have sources : fundingSources t = fundingSources merged := by
-    simp only [fundingSources, (by decide : Fork.pectra ≤ Fork.pq),
+    simp only [fundingSources, (by decide : Fork.pectra ≤ Fork.izar),
       (by decide : Fork.pectra ≤ Fork.hegota), ↓reduceDIte, consolidations]
   have epoch : getCurrentEpoch t = getCurrentEpoch merged := by simp [getCurrentEpoch, slot]
   rw [sources]
@@ -216,9 +211,9 @@ private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
     · exact Std.min_le_left
   have found : merged.validators.data[i]? = some merged.validators.data[i] := by simp [inside]
   have read : t.validators.data[i]? = some t.validators.data[i] := by simp [outside]
-  have actual : actualBalanceAt ⟨.pq, t⟩ i = actualBalanceAt ⟨.hegota, merged⟩ i := by
+  have actual : actualBalanceAt ⟨.izar, t⟩ i = actualBalanceAt ⟨.hegota, merged⟩ i := by
     simp [actualBalanceAt, balances]
-  have eff : effectiveAt ⟨.pq, t⟩ i = effectiveAt ⟨.hegota, merged⟩ i := by
+  have eff : effectiveAt ⟨.izar, t⟩ i = effectiveAt ⟨.hegota, merged⟩ i := by
     simp [effectiveAt, found, read, effective]
   simp only [found, read, Option.map_some, Option.getD_some, funding_counted_eq, epoch, actual,
     eff]
@@ -233,41 +228,40 @@ private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
     simp only [prior, ↓reduceIte, le_refl]
   · exact Nat.zero_le _
 
-/-- The upgrade to PQ raises the funded stake by at most the balance it credits, which is none. -/
-private theorem funding_upgradeToPq {s : BeaconState preset .hegota}
-    {t : BeaconState preset .pq} (ok : upgradeToPqFromHeze config s = .ok t)
-    (slot : t.slot = s.slot) :
-    fundedStake ⟨.pq, t⟩ ≤ fundedStake ⟨.hegota, s⟩ +
-      ∑ i ∈ Finset.range t.balances.data.size,
-        (actualBalanceAt ⟨.pq, t⟩ i - actualBalanceAt ⟨.hegota, s⟩ i) := by
-  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
-  have balances := upgradeToPq_balances ok mergeOk
+/-- The upgrade to Izar does not raise the funded stake: its filter keeps every funding field. -/
+private theorem funding_upgradeToIzar {s : BeaconState preset .hegota}
+    {t : BeaconState preset .izar} (ok : upgradeToIzar config s = .ok t)
+    (slot : t.slot = s.slot) : fundedStake ⟨.izar, t⟩ ≤ fundedStake ⟨.hegota, s⟩ := by
+  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged ok
   have mergedSlot : merged.slot = s.slot := (removeUnfinalizedPqRegistrations_frame mergeOk).1
   have upgraded := funding_upgradeMerged ok mergeOk (slot.trans mergedSlot.symm)
-  -- The filter of the upgrade keeps the registry, the balances and the queues.
-  have merging : fundedStake ⟨.hegota, merged⟩ ≤ fundedStake ⟨.hegota, s⟩ +
-      ∑ i ∈ Finset.range merged.balances.data.size,
-        (actualBalanceAt ⟨.hegota, merged⟩ i - actualBalanceAt ⟨.hegota, s⟩ i) := by
-    subst mergeOk
-    exact Nat.le_add_right _ _
-  have same : ∑ i ∈ Finset.range t.balances.data.size,
-      (actualBalanceAt ⟨.pq, t⟩ i - actualBalanceAt ⟨.hegota, s⟩ i) =
-      ∑ i ∈ Finset.range merged.balances.data.size,
-        (actualBalanceAt ⟨.hegota, merged⟩ i - actualBalanceAt ⟨.hegota, s⟩ i) := by
-    rw [show t.balances.data.size = merged.balances.data.size by rw [balances]]
-    apply Finset.sum_congr rfl
-    intro i _
-    simp [actualBalanceAt, balances]
-  omega
+  subst mergeOk
+  exact upgraded
 
-/-- An upgrade other than to PQ does not raise the funded stake.
+/-- The upgrade to PQ carries every funding field, so it keeps the funded stake. -/
+private theorem funding_upgradeToPq {s : BeaconState preset .izar}
+    {t : BeaconState preset .pq} (ok : upgradeToPq config s = .ok t) :
+    fundedStake ⟨.pq, t⟩ = fundedStake ⟨.izar, s⟩ := by
+  obtain ⟨validators, balances, -, -, -, -, -, consolidations, slot, -⟩ := upgradeToPq_carry ok
+  rw [← fundingPotential_eq, ← fundingPotential_eq]
+  have sources : fundingSources t = fundingSources s := by
+    simp only [fundingSources, (by decide : Fork.pectra ≤ Fork.izar),
+      (by decide : Fork.pectra ≤ Fork.pq), ↓reduceDIte, consolidations]
+  have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp [getCurrentEpoch, slot]
+  rw [sources]
+  unfold fundingPotential
+  simp only [validators, epoch, effectiveAt, actualBalanceAt, balances]
 
-It keeps the registry, the balances and the slot.
+/-- An upgrade does not raise the funded stake.
+
+The upgrade to Izar filters the registry and brings exits forward, and the upgrade to PQ carries it.
+
+Every other upgrade keeps the registry, the balances and the slot.
 
 From Fulu on it also keeps the queue of consolidations. -/
-private theorem funding_slot_upgrade_of_ne {s : ForkedBeaconState preset}
+private theorem funding_slot_upgrade_le {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
-    (ok : upgradeNext config checks s = .ok t) (heze : s.fork ≠ .izar) :
+    (ok : upgradeNext config checks s = .ok t) :
     fundedStake t.val ≤ fundedStake s := by
   have slot := (upgradeFrame_upgradeNext ok).slot
   obtain ⟨fork, state⟩ := s
@@ -317,33 +311,18 @@ private theorem funding_slot_upgrade_of_ne {s : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact Nat.le_refl _
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
-    exact Nat.le_refl _
-  · exact absurd rfl heze
+    exact funding_upgradeToIzar upgraded slot
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    exact Nat.le_of_eq (funding_upgradeToPq upgraded)
 
-/-- An upgrade raises the funded stake only at PQ, by at most its crossing's limit, which is 0. -/
+/-- An upgrade raises the funded stake only by its crossing's limit, which is 0. -/
 private theorem funding_slot_upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (ok : upgradeNext config checks s = .ok t) :
     fundedStake t.val ≤ fundedStake s +
       if s.fork = .izar then (⟨.crossing, s, t.val, 0, 0⟩ : BalanceEvent preset).credits
-      else 0 := by
-  by_cases heze : s.fork = .izar
-  · have slot := (upgradeFrame_upgradeNext ok).slot
-    obtain ⟨fork, state⟩ := s
-    dsimp only at heze slot
-    subst heze
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, upgraded, rfl⟩ := ok
-    -- The upgrade reads the Izar state as a Heze state, with the same funding fields.
-    have same : fundedStake ⟨.hegota, izarAsHeze state⟩ = fundedStake ⟨.izar, state⟩ := rfl
-    have read : ∀ i, actualBalanceAt ⟨.hegota, izarAsHeze state⟩ i =
-        actualBalanceAt ⟨.izar, state⟩ i := fun _ => rfl
-    have bound := funding_upgradeToPq upgraded slot
-    simp only [same, read] at bound
-    simpa only [↓reduceIte, BalanceEvent.credits] using bound
-  · simp only [heze, ↓reduceIte, Nat.add_zero]
-    exact funding_slot_upgrade_of_ne ok heze
+      else 0 :=
+  Nat.le_trans (funding_slot_upgrade_le ok) (Nat.le_add_right _ _)
 
 /-- The upgrades of a slot raise the funded stake by at most the credits of their replay. -/
 private theorem funding_slot_upgrades {s t : ForkedBeaconState preset}

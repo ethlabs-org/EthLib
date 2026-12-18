@@ -1798,7 +1798,7 @@ private theorem foldl_seats_balance (reward : Gwei) (proposerReward : Nat)
 /-- The answer names the members that the request selects, once each and in increasing order.
 
 The members are the validators that hold the seats of the sync committee. -/
-theorem syncCommitteeRewards_indices {altair : .altair ≤ fork ∧ fork < .pq}
+theorem syncCommitteeRewards_indices {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     {ids : List ValidatorId} {entries : List SyncCommitteeReward}
     (answered : syncCommitteeRewards state altair aggregate ids = .ok entries) :
@@ -1825,7 +1825,7 @@ theorem syncCommitteeRewards_indices {altair : .altair ≤ fork ∧ fork < .pq}
 /-- The reward of a member is the sum of its seats, at the participant reward of the transition.
 
 A seat that signed counts that reward, and a seat that did not counts minus it. -/
-theorem syncCommitteeRewards_reward {altair : .altair ≤ fork ∧ fork < .pq}
+theorem syncCommitteeRewards_reward {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     {ids : List ValidatorId} {entries : List SyncCommitteeReward}
     (answered : syncCommitteeRewards state altair aggregate ids = .ok entries)
@@ -1841,7 +1841,7 @@ theorem syncCommitteeRewards_reward {altair : .altair ≤ fork ∧ fork < .pq}
     obtain ⟨index, _, rfl⟩ := member <;> rfl
 
 /-- A member of the answer has the reward of its seats, at the participant reward of the step. -/
-private theorem entry_reward_eq {altair : .altair ≤ fork ∧ fork < .pq}
+private theorem entry_reward_eq {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     {ids : List ValidatorId} {entries : List SyncCommitteeReward}
     {seats : List (ValidatorIndex × Bool)} {reward : Gwei}
@@ -1863,7 +1863,7 @@ The proposer shares count once per signed seat, when the proposer is the member.
 
 The balance must cover the participant reward once per seat that the member holds. -/
 private theorem syncAggregate_member_balance {config : Config} {checks : SignatureChecks}
-    {altair : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
+    {altair : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
     {seats : List (ValidatorIndex × Bool)} {reward balance : Gwei} {index : ValidatorIndex}
     (applied : processSyncAggregate config checks state altair aggregate = .ok after)
     (seated : syncRewardSeats state altair aggregate = .ok seats)
@@ -1899,7 +1899,7 @@ Its balance must cover the participant reward once per seat that it holds.
 
 Then no penalty stops at zero. -/
 theorem syncCommitteeRewards_balance {config : Config} {checks : SignatureChecks}
-    {altair : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
+    {altair : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
     {ids : List ValidatorId}
     {entries : List SyncCommitteeReward} {seats : List (ValidatorIndex × Bool)}
     {reward balance : Gwei}
@@ -1937,7 +1937,7 @@ It rounds down, and the proposer earns it for every seat that signed, its own or
 
 Its balance must cover the participant reward once per seat that it holds. -/
 theorem syncCommitteeRewards_balance_of_proposer {config : Config} {checks : SignatureChecks}
-    {altair : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
+    {altair : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
     {ids : List ValidatorId}
     {entries : List SyncCommitteeReward} {seats : List (ValidatorIndex × Bool)}
     {reward balance : Gwei}
@@ -1975,12 +1975,12 @@ Each reward fits 64 bits, as the response types require. -/
 theorem syncCommitteeRewardsResponse_ok {aggregate : SyncAggregate preset}
     {ids : List ValidatorId} {envelope : ApiEnvelope}
     (answered : syncCommitteeRewardsResponse state aggregate ids = .ok envelope) :
-    ∃ (altair : .altair ≤ fork ∧ fork < .pq) (entries : List SyncCommitteeReward),
+    ∃ (altair : .altair ≤ fork ∧ fork < .izar) (entries : List SyncCommitteeReward),
       syncCommitteeRewards state altair aggregate ids = .ok entries ∧
         entries.all (·.fits) = true ∧
         envelope = { data := .arr (entries.map (·.toJson)).toArray } := by
   unfold syncCommitteeRewardsResponse at answered
-  by_cases altair : .altair ≤ fork ∧ fork < .pq
+  by_cases altair : .altair ≤ fork ∧ fork < .izar
   · rw [dite_eq_left_of_eq_true (eq_true altair)] at answered
     simp only [bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at answered
     obtain ⟨entries, entriesOk, _, fits, rfl⟩ := answered
@@ -1991,12 +1991,12 @@ theorem syncCommitteeRewardsResponse_ok {aggregate : SyncAggregate preset}
 theorem syncCommitteeRewardsResponse_of_lt_altair (before : fork < .altair)
     (aggregate : SyncAggregate preset) (ids : List ValidatorId) :
     syncCommitteeRewardsResponse state aggregate ids = .error invalidSyncRewardsRequest := by
-  have not : ¬(.altair ≤ fork ∧ fork < .pq) := fun ⟨altair, _⟩ => Nat.not_le_of_lt before altair
+  have not : ¬(.altair ≤ fork ∧ fork < .izar) := fun ⟨altair, _⟩ => Nat.not_le_of_lt before altair
   simp [syncCommitteeRewardsResponse, not]
   rfl
 
 /-- The sync committee has at most as many seats as the committee size. -/
-private theorem syncRewardSeats_length_le {altair : .altair ≤ fork ∧ fork < .pq}
+private theorem syncRewardSeats_length_le {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset} {seats : List (ValidatorIndex × Bool)}
     (seated : syncRewardSeats state altair aggregate = .ok seats) :
     seats.length ≤ preset.SYNC_COMMITTEE_SIZE.toNat := by
@@ -2028,7 +2028,7 @@ private theorem seatsReward_le (reward : Gwei) (seats : List (ValidatorIndex × 
       omega
 
 /-- Each computed sync committee reward lies strictly between `-2^58` and `2^58`. -/
-theorem syncCommitteeRewards_reward_lt {altair : .altair ≤ fork ∧ fork < .pq}
+theorem syncCommitteeRewards_reward_lt {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset} {ids : List ValidatorId}
     {entries : List SyncCommitteeReward}
     (answered : syncCommitteeRewards state altair aggregate ids = .ok entries)
@@ -2047,7 +2047,8 @@ theorem syncCommitteeRewards_reward_lt {altair : .altair ≤ fork ∧ fork < .pq
   omega
 
 /-- When the sync committee rewards of a state from Altair compute, the answer is their JSON. -/
-theorem syncCommitteeRewardsResponse_of_syncCommitteeRewards {altair : .altair ≤ fork ∧ fork < .pq}
+theorem syncCommitteeRewardsResponse_of_syncCommitteeRewards
+    {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset} {ids : List ValidatorId}
     {entries : List SyncCommitteeReward}
     (computed : syncCommitteeRewards state altair aggregate ids = .ok entries) :
@@ -2065,7 +2066,7 @@ theorem syncCommitteeRewardsResponse_of_syncCommitteeRewards {altair : .altair �
 theorem syncCommitteeRewardsResponse_ne_rewardOutOfRange (aggregate : SyncAggregate preset)
     (ids : List ValidatorId) :
     syncCommitteeRewardsResponse state aggregate ids ≠ .error rewardOutOfRange := by
-  by_cases altair : .altair ≤ fork ∧ fork < .pq
+  by_cases altair : .altair ≤ fork ∧ fork < .izar
   · cases computed : syncCommitteeRewards state altair aggregate ids with
     | ok entries => simp [syncCommitteeRewardsResponse_of_syncCommitteeRewards computed]
     -- A failed computation gets the error that names no sync committee rewards.
@@ -2104,7 +2105,7 @@ theorem processBlock_stateBeforeOperations {config : Config} {checks : Signature
     ∃ start operated, stateBeforeOperations config checks engine state block = .ok start ∧
       processOperations config checks start block.body state.latestBlockHeader.slot =
         .ok operated ∧
-      (if altair : .altair ≤ fork ∧ fork < .pq then
+      (if altair : .altair ≤ fork ∧ fork < .izar then
           processSyncAggregate config checks operated altair (block.body.syncAggregate altair)
         else pure operated) = .ok after := by
   obtain ⟨start, operated, started, operatedOk, -, synced⟩ :=
@@ -2125,7 +2126,7 @@ private theorem blockRewards_ok {config : Config} {checks : SignatureChecks}
       block.body.attestations.data.foldlM
         (processAttestation config checks · state.latestBlockHeader.slot ·) caught =
         .ok attested ∧
-      (if altair : .altair ≤ fork ∧ fork < .pq then do
+      (if altair : .altair ≤ fork ∧ fork < .izar then do
           let operated ← processOperations config checks start block.body
             state.latestBlockHeader.slot
           let share ← syncProposerReward (← syncParticipantReward operated)
@@ -2143,7 +2144,7 @@ private theorem blockRewards_ok {config : Config} {checks : SignatureChecks}
   obtain ⟨start, startOk, slashed, slashedOk, caught, caughtOk, attested, attestedOk, rest⟩ :=
     answered
   refine ⟨start, slashed, caught, attested, ?_⟩
-  by_cases altair : Fork.altair ≤ fork ∧ fork < .pq
+  by_cases altair : Fork.altair ≤ fork ∧ fork < .izar
   · rw [dite_eq_left_of_eq_true (eq_true altair)] at rest ⊢
     simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff,
       pure, Except.pure, Except.ok.injEq] at rest ⊢
@@ -2179,7 +2180,7 @@ theorem blockRewards_total {config : Config} {checks : SignatureChecks}
 The step reads the state after the operations, and computes the share from its reward. -/
 theorem blockRewards_syncAggregate {config : Config} {checks : SignatureChecks}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
-    {rewards : BlockRewards} (altair : .altair ≤ fork ∧ fork < .pq)
+    {rewards : BlockRewards} (altair : .altair ≤ fork ∧ fork < .izar)
     (answered : blockRewards config checks engine state block = .ok rewards) :
     ∃ start operated reward share,
       stateBeforeOperations config checks engine state block = .ok start ∧
@@ -2208,7 +2209,7 @@ theorem blockRewards_of_lt_altair {config : Config} {checks : SignatureChecks}
     {rewards : BlockRewards} (before : fork < .altair)
     (answered : blockRewards config checks engine state block = .ok rewards) :
     rewards.syncAggregate = 0 ∧ rewards.attestations = 0 := by
-  have not : ¬(.altair ≤ fork ∧ fork < .pq) := fun ⟨altair, _⟩ => Nat.not_le_of_lt before altair
+  have not : ¬(.altair ≤ fork ∧ fork < .izar) := fun ⟨altair, _⟩ => Nat.not_le_of_lt before altair
   obtain ⟨_, _, caught, attested, sync, _, -, -, -, attestedOk, syncOk, -, rfl⟩ :=
     blockRewards_ok answered
   rw [dite_eq_right_of_eq_false (eq_false not)] at syncOk
@@ -2282,7 +2283,7 @@ theorem blockRewards_balance {config : Config} {checks : SignatureChecks}
       ∀ request ∈ (block.body.executionRequests electra).consolidations.data,
         request.sourcePubkey ≠ validator.pubkey)
     -- From Altair, its key must hold no seat in the sync committee.
-    (unseated : ∀ altair : .altair ≤ fork ∧ fork < .pq,
+    (unseated : ∀ altair : .altair ≤ fork ∧ fork < .izar,
       validator.pubkey ∉ (state.currentSyncCommittee altair).value.pubkeys.toList) :
     ∃ start balance final, stateBeforeOperations config checks engine state block = .ok start ∧
       start.balances.data[block.proposerIndex.toNat]? = some balance ∧
@@ -2325,7 +2326,7 @@ theorem blockRewards_balance {config : Config} {checks : SignatureChecks}
   rw [UInt64.le_iff_toNat_le] at lowOne lowTwo lowThree
   rw [Uint64.addChecked_ok_iff] at firstOk secondOk totalOk
   refine ⟨start, balance, ?_⟩
-  by_cases altair : Fork.altair ≤ fork ∧ fork < .pq
+  by_cases altair : Fork.altair ≤ fork ∧ fork < .izar
   · rw [dite_eq_left_of_eq_true (eq_true altair)] at synced
     -- The sync aggregate reads the proposer of the block, which holds no seat.
     obtain ⟨proposerSame, committeeSame⟩ := processOperations_proposer apart operatedOk

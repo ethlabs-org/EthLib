@@ -84,7 +84,7 @@ private theorem input_live_at_origin {fin event : BeaconState preset fork} (pq :
   obtain ⟨_, cachedEq⟩ := processSlot_ok slotRun.cachedOk
   have cachedValidators : slotRun.cached.validators = state.validators := by rw [cachedEq]
   have life : RegistryLifecycle fin event := by
-    apply (run.registryLifecycle_of_pq pq).trans
+    apply (run.registryLifecycle_of_pq (Nat.le_trans (by decide) pq)).trans
     apply (RegistryLifecycle.of_data (congrArg (·.data) cachedValidators)).trans
     exact head.transport RegistryLifecycle .refl (fun a b => a.trans b)
       (fun _ _ _ _ ok => (EpochStage.action_cases.mp ok).registryLifecycle_atFork)

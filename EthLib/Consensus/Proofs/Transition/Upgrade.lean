@@ -63,14 +63,14 @@ structure UpgradeFrame (config : Config) {fork post : Fork} (pre : BeaconState p
   currentVersion : after.forkVersions.currentVersion = config.forkVersion post
   -- It never shrinks the registry.
   registryGrows : pre.validators.data.size ≤ after.validators.data.size
-  -- Before PQ, the public keys of the validators before it are a prefix of the keys after it.
+  -- Before Izar, the public keys of the validators before it are a prefix of the keys after it.
   --
-  -- The upgrade to PQ rewrites every key field, so it keeps no prefix.
-  pubkeysPrefix : post < .pq → validatorKeys pre <+: validatorKeys after
-  -- Before PQ, when no two validators share a key before it, none share a key after it.
+  -- The upgrade to Izar rewrites every key field, so it keeps no prefix.
+  pubkeysPrefix : post < .izar → validatorKeys pre <+: validatorKeys after
+  -- Before Izar, when no two validators share a key before it, none share a key after it.
   --
-  -- After the upgrade to PQ two keys meet only on a collision of derived keys.
-  pubkeysDistinct : post < .pq → PubkeysDistinct pre → PubkeysDistinct after
+  -- After the upgrade to Izar two keys meet only on a collision of derived keys.
+  pubkeysDistinct : post < .izar → PubkeysDistinct pre → PubkeysDistinct after
   -- When each validator has one balance before it, each has one after it.
   balancesMatch : BalancesMatch pre → BalancesMatch after
   -- When each validator may withdraw no earlier than it exits before it, the same holds after it.
@@ -909,156 +909,6 @@ theorem upgradeToHeze_ok_iff {pre : BeaconState preset .glamsterdam}
     upgradeToHeze config pre = .ok post ↔ post = upgradeHezeFields config pre := by
   simp only [upgradeToHeze, pure, Except.pure, Except.ok.injEq, eq_comm]
 
-/-! ## Izar, with the rules of Heze
-
-An Izar state has the fields of a Heze state.
-
-The upgrade to Izar carries them and moves the fork version.
-
-The upgrade to PQ reads an Izar state as a Heze state with `izarAsHeze`. -/
-
-/-- The upgrade to Izar carries the registry, the balances, the scores and the queues. -/
-theorem upgradeIzarFields_lists (pre : BeaconState preset .hegota) :
-    (upgradeIzarFields config pre).validators.data = pre.validators.data ∧
-      (upgradeIzarFields config pre).balances.data = pre.balances.data ∧
-      ((upgradeIzarFields config pre).previousEpochParticipation (by decide)).data =
-        (pre.previousEpochParticipation (by decide)).data ∧
-      ((upgradeIzarFields config pre).currentEpochParticipation (by decide)).data =
-        (pre.currentEpochParticipation (by decide)).data ∧
-      ((upgradeIzarFields config pre).inactivityScores (by decide)).data =
-        (pre.inactivityScores (by decide)).data ∧
-      ((upgradeIzarFields config pre).pendingDeposits (by decide)).data =
-        (pre.pendingDeposits (by decide)).data ∧
-      ((upgradeIzarFields config pre).pendingPartialWithdrawals (by decide)).data =
-        (pre.pendingPartialWithdrawals (by decide)).data ∧
-      ((upgradeIzarFields config pre).pendingConsolidations (by decide)).data =
-        (pre.pendingConsolidations (by decide)).data ∧
-      ((upgradeIzarFields config pre).payloadExpectedWithdrawals (by decide)).data =
-        (pre.payloadExpectedWithdrawals (by decide)).data :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-/-- The upgrade to Izar keeps every field of a Heze state but the fork versions.
-
-The fork version moves to Izar at the current epoch, and the Heze version becomes the previous one.
--/
-theorem upgradeIzarFields_kept (pre : BeaconState preset .hegota) :
-    let post := upgradeIzarFields config pre
-    post.genesisTime = pre.genesisTime ∧
-      post.genesisValidatorsRoot = pre.genesisValidatorsRoot ∧ post.slot = pre.slot ∧
-      post.forkVersions =
-        ⟨pre.forkVersions.currentVersion, config.IZAR_FORK_VERSION, getCurrentEpoch pre⟩ ∧
-      post.latestBlockHeader = pre.latestBlockHeader ∧ post.blockRoots = pre.blockRoots ∧
-      post.stateRoots = pre.stateRoots ∧ post.historicalRoots = pre.historicalRoots ∧
-      post.randaoMixes = pre.randaoMixes ∧ post.slashings = pre.slashings ∧
-      post.justificationBits = pre.justificationBits ∧
-      post.previousJustifiedCheckpoint = pre.previousJustifiedCheckpoint ∧
-      post.currentJustifiedCheckpoint = pre.currentJustifiedCheckpoint ∧
-      post.finalizedCheckpoint = pre.finalizedCheckpoint ∧
-      post.currentSyncCommittee (by decide) = pre.currentSyncCommittee (by decide) ∧
-      post.nextSyncCommittee (by decide) = pre.nextSyncCommittee (by decide) ∧
-      post.latestBlockHash (by decide) = pre.latestBlockHash (by decide) ∧
-      post.nextWithdrawalIndex (by decide) = pre.nextWithdrawalIndex (by decide) ∧
-      post.nextWithdrawalValidatorIndex (by decide) =
-        pre.nextWithdrawalValidatorIndex (by decide) ∧
-      post.historicalSummaries (by decide) = pre.historicalSummaries (by decide) ∧
-      post.depositBalanceToConsume (by decide) = pre.depositBalanceToConsume (by decide) ∧
-      post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
-      post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
-      post.consolidationBalanceToConsume (by decide) =
-        pre.consolidationBalanceToConsume (by decide) ∧
-      post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
-      post.proposerLookahead (by decide) = pre.proposerLookahead (by decide) ∧
-      post.builders (by decide) = pre.builders (by decide) ∧
-      post.nextWithdrawalBuilderIndex (by decide) = pre.nextWithdrawalBuilderIndex (by decide) ∧
-      post.executionPayloadAvailability (by decide) =
-        pre.executionPayloadAvailability (by decide) ∧
-      post.builderPendingPayments (by decide) = pre.builderPendingPayments (by decide) ∧
-      post.builderPendingWithdrawals (by decide) = pre.builderPendingWithdrawals (by decide) ∧
-      post.ptcWindow (by decide) = pre.ptcWindow (by decide) ∧
-      post.validatorPqRegistrations (by decide) = pre.validatorPqRegistrations (by decide) ∧
-      post.builderPqRegistrations (by decide) = pre.builderPqRegistrations (by decide) :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-/-- The upgrade to Izar always succeeds, with the carried fields. -/
-theorem upgradeToIzar_ok_iff {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} :
-    upgradeToIzar config pre = .ok post ↔ post = upgradeIzarFields config pre := by
-  simp only [upgradeToIzar, pure, Except.pure, Except.ok.injEq, eq_comm]
-
-/-- An Izar state read as a Heze state has the same registry, balances, scores and queues. -/
-theorem izarAsHeze_lists (pre : BeaconState preset .izar) :
-    (izarAsHeze pre).validators.data = pre.validators.data ∧
-      (izarAsHeze pre).balances.data = pre.balances.data ∧
-      ((izarAsHeze pre).previousEpochParticipation (by decide)).data =
-        (pre.previousEpochParticipation (by decide)).data ∧
-      ((izarAsHeze pre).currentEpochParticipation (by decide)).data =
-        (pre.currentEpochParticipation (by decide)).data ∧
-      ((izarAsHeze pre).inactivityScores (by decide)).data =
-        (pre.inactivityScores (by decide)).data ∧
-      ((izarAsHeze pre).pendingDeposits (by decide)).data =
-        (pre.pendingDeposits (by decide)).data ∧
-      ((izarAsHeze pre).pendingPartialWithdrawals (by decide)).data =
-        (pre.pendingPartialWithdrawals (by decide)).data ∧
-      ((izarAsHeze pre).pendingConsolidations (by decide)).data =
-        (pre.pendingConsolidations (by decide)).data ∧
-      ((izarAsHeze pre).payloadExpectedWithdrawals (by decide)).data =
-        (pre.payloadExpectedWithdrawals (by decide)).data :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-/-- An Izar state read as a Heze state keeps every field, its fork versions included. -/
-theorem izarAsHeze_kept (pre : BeaconState preset .izar) :
-    let post := izarAsHeze pre
-    post.genesisTime = pre.genesisTime ∧
-      post.genesisValidatorsRoot = pre.genesisValidatorsRoot ∧ post.slot = pre.slot ∧
-      post.forkVersions = pre.forkVersions ∧
-      post.latestBlockHeader = pre.latestBlockHeader ∧ post.blockRoots = pre.blockRoots ∧
-      post.stateRoots = pre.stateRoots ∧ post.historicalRoots = pre.historicalRoots ∧
-      post.randaoMixes = pre.randaoMixes ∧ post.slashings = pre.slashings ∧
-      post.justificationBits = pre.justificationBits ∧
-      post.previousJustifiedCheckpoint = pre.previousJustifiedCheckpoint ∧
-      post.currentJustifiedCheckpoint = pre.currentJustifiedCheckpoint ∧
-      post.finalizedCheckpoint = pre.finalizedCheckpoint ∧
-      post.currentSyncCommittee (by decide) = pre.currentSyncCommittee (by decide) ∧
-      post.nextSyncCommittee (by decide) = pre.nextSyncCommittee (by decide) ∧
-      post.latestBlockHash (by decide) = pre.latestBlockHash (by decide) ∧
-      post.nextWithdrawalIndex (by decide) = pre.nextWithdrawalIndex (by decide) ∧
-      post.nextWithdrawalValidatorIndex (by decide) =
-        pre.nextWithdrawalValidatorIndex (by decide) ∧
-      post.historicalSummaries (by decide) = pre.historicalSummaries (by decide) ∧
-      post.depositBalanceToConsume (by decide) = pre.depositBalanceToConsume (by decide) ∧
-      post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
-      post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
-      post.consolidationBalanceToConsume (by decide) =
-        pre.consolidationBalanceToConsume (by decide) ∧
-      post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
-      post.proposerLookahead (by decide) = pre.proposerLookahead (by decide) ∧
-      post.builders (by decide) = pre.builders (by decide) ∧
-      post.nextWithdrawalBuilderIndex (by decide) = pre.nextWithdrawalBuilderIndex (by decide) ∧
-      post.executionPayloadAvailability (by decide) =
-        pre.executionPayloadAvailability (by decide) ∧
-      post.builderPendingPayments (by decide) = pre.builderPendingPayments (by decide) ∧
-      post.builderPendingWithdrawals (by decide) = pre.builderPendingWithdrawals (by decide) ∧
-      post.ptcWindow (by decide) = pre.ptcWindow (by decide) ∧
-      post.validatorPqRegistrations (by decide) = pre.validatorPqRegistrations (by decide) ∧
-      post.builderPqRegistrations (by decide) = pre.builderPqRegistrations (by decide) :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-/-- An Izar state read as a Heze state keeps the invariant. -/
-theorem Invariant.asHeze {pre : BeaconState preset .izar} (holds : Invariant pre) :
-    Invariant (izarAsHeze pre) where
-  balancesMatch := holds.balancesMatch
-  exitsOrdered := holds.exitsOrdered
-  ordered := holds.ordered
-  settled := holds.settled
-  aligned := holds.aligned
-  -- The fork conditions differ in type, so each is restated at Izar.
-  sweepStartInside _ := holds.sweepStartInside (by decide)
-  builderSweepStartInside _ := holds.builderSweepStartInside (by decide)
-  partialWithdrawalsInside _ := holds.partialWithdrawalsInside (by decide)
-  registryIndexable := holds.registryIndexable
-
 /-! ## Each upgrade is an upgrade frame -/
 
 /-- An upgrade that carries the fields before Gloas is an upgrade frame. -/
@@ -1101,15 +951,6 @@ theorem upgradeFrame_upgradeToHeze {pre : BeaconState preset .glamsterdam}
     {after : BeaconState preset .hegota} (computed : upgradeToHeze config pre = .ok after) :
     UpgradeFrame config pre after := by
   obtain rfl := upgradeToHeze_ok_iff.mp computed
-  exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-    (fun _ current => by cases current <;> rfl) (fun _ => rfl)
-    (fun _ => .inr ⟨by decide, rfl, Nat.le_refl _⟩) fun _ => rfl
-
-/-- The upgrade to Izar is an upgrade frame. -/
-theorem upgradeFrame_upgradeToIzar {pre : BeaconState preset .hegota}
-    {after : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok after) :
-    UpgradeFrame config pre after := by
-  obtain rfl := upgradeToIzar_ok_iff.mp computed
   exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     (fun _ current => by cases current <;> rfl) (fun _ => rfl)
     (fun _ => .inr ⟨by decide, rfl, Nat.le_refl _⟩) fun _ => rfl
@@ -1168,33 +1009,23 @@ theorem upgradeToHeze_invariant {pre : BeaconState preset .glamsterdam}
   have frame := upgradeFrame_upgradeToHeze computed
   exact ⟨frame.invariant holds, frame.finalized⟩
 
-/-- The upgrade to Izar keeps the invariant and the finalized checkpoint. -/
-theorem upgradeToIzar_invariant {pre : BeaconState preset .hegota}
-    {after : BeaconState preset .izar} (holds : Invariant pre)
-    (computed : upgradeToIzar config pre = .ok after) :
-    Invariant after ∧ after.finalizedCheckpoint = pre.finalizedCheckpoint := by
-  have frame := upgradeFrame_upgradeToIzar computed
-  exact ⟨frame.invariant holds, frame.finalized⟩
-
 /-! ## Hysteresis across an upgrade -/
 
 /-- The bands of hysteresis together with the largest effective balances before PQ. -/
 private def Banded (forked : ForkedBeaconState preset) : Prop :=
-  Hysteresis forked.state ∧ (forked.fork < .pq → ∀ validator ∈ forked.state.validators.data,
+  Hysteresis forked.state ∧ (forked.fork < .izar → ∀ validator ∈ forked.state.validators.data,
     validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset forked.fork validator)
 
-/-- The bands and the caps carry over an upgrade before PQ that keeps validators and balances.
+/-- The bands and the caps carry over an upgrade before Izar that keeps validators and balances.
 
 Both forks must be on the same side of Electra, so that the largest effective balances agree. -/
 private theorem banded_carry {fork other : Fork} {state : BeaconState preset fork}
     {next : BeaconState preset other} (validators : next.validators.data = state.validators.data)
     (balances : next.balances.data = state.balances.data)
-    (side : Fork.pectra ≤ other ↔ Fork.pectra ≤ fork) (before : fork < .pq)
-    (early : other < .pq) (holds : Banded ⟨fork, state⟩) : Banded ⟨other, next⟩ := by
+    (side : Fork.pectra ≤ other ↔ Fork.pectra ≤ fork) (before : fork < .izar)
+    (holds : Banded ⟨fork, state⟩) : Banded ⟨other, next⟩ := by
   have largest (validator : Validator) : withdrawalMaxEffectiveBalance preset other validator =
       withdrawalMaxEffectiveBalance preset fork validator := by
-    have pqFork : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
-    have pqOther : ¬Fork.pq ≤ other := Nat.not_le_of_lt early
     simp only [withdrawalMaxEffectiveBalance, side]
   refine ⟨holds.1.of_data validators balances largest, fun _ validator member => ?_⟩
   rw [largest]
@@ -1392,7 +1223,7 @@ private theorem upgradeToElectra_banded {pre : BeaconState preset .dencun}
     (holds : Banded ⟨.dencun, pre⟩) (computed : upgradeToElectra config pre = .ok after) :
     Banded ⟨.pectra, after⟩ := by
   have early : ¬Fork.pectra ≤ Fork.dencun := by decide
-  have dencunEarly : Fork.dencun < Fork.pq := by decide
+  have dencunEarly : Fork.dencun < Fork.izar := by decide
   have floor (validator : Validator) :
       withdrawalMaxEffectiveBalance preset .dencun validator = preset.MIN_ACTIVATION_BALANCE := by
     simp only [withdrawalMaxEffectiveBalance, early, ↓reduceIte, electraFloor]
@@ -1442,21 +1273,22 @@ private theorem upgradeToElectra_banded {pre : BeaconState preset .dencun}
     · exact UInt64.le_trans (below validator member) electraCap
     · exact below validator member
 
-/-! ## The bands at the PQ upgrade -/
+/-! ## The bands at the Izar upgrade -/
 
-/-- The upgrade to PQ keeps the bands.
+/-- The upgrade to Izar keeps the bands.
 
 The registration filter keeps every position, so each keeps its bands, as at the other upgrades.
 
-The upgrade keeps the effective balances, credentials and balances, and PQ keeps Electra's caps. -/
-private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq}
-    (holds : Banded ⟨.hegota, pre⟩) (ok : upgradeToPqFromHeze config pre = .ok post) :
-    Banded ⟨.pq, post⟩ := by
-  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
-  have assigned := upgradeToPq_validators ok mergedOk
+The upgrade keeps the effective balances, credentials and balances, and Izar keeps Electra's caps.
+-/
+private theorem banded_upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar}
+    (holds : Banded ⟨.hegota, pre⟩) (ok : upgradeToIzar config pre = .ok post) :
+    Banded ⟨.izar, post⟩ := by
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToIzar_merged ok
+  have assigned := upgradeToIzar_validators ok mergedOk
   obtain ⟨size, -⟩ := computeValidators_spec assigned
-  have balances := upgradeToPq_balances ok mergedOk
+  have balances := upgradeToIzar_balances ok mergedOk
   -- A validator of `post` reads the one at the same position of `merged`.
   have old {position : Nat} {validator : Validator}
       (found : post.validators.data[position]? = some validator) :
@@ -1481,7 +1313,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     rw [balances, (filtered position).2] at read
     have seen : pre.validators.data[position]? = some merged.validators.data[position] :=
       (filtered position).1 ▸ Array.getElem?_eq_getElem inMerged
-    rw [cap_of_credentials (preset := preset) (fork := .pq) credentials, effective,
+    rw [cap_of_credentials (preset := preset) (fork := .izar) credentials, effective,
       cap_eq_of_electra (fork := .hegota) (by decide) (by decide)] at below
     rw [effective]
     exact holds.1.up position _ balance seen read below
@@ -1509,35 +1341,33 @@ private theorem banded_upgradeNext {forked : ForkedBeaconState preset}
       throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨validators, balances, -⟩ := upgradeToAltair_spec upgraded
-    exact banded_carry validators balances (by decide) (by decide) (by decide) holds
+    exact banded_carry validators balances (by decide) (by decide) holds
   · subst computed
-    exact banded_carry (state := state) rfl rfl (by decide) (by decide) (by decide) holds
+    exact banded_carry (state := state) rfl rfl (by decide) (by decide) holds
   · subst computed
-    exact banded_carry (state := state) rfl rfl (by decide) (by decide) (by decide) holds
+    exact banded_carry (state := state) rfl rfl (by decide) (by decide) holds
   · subst computed
-    exact banded_carry (state := state) rfl rfl (by decide) (by decide) (by decide) holds
+    exact banded_carry (state := state) rfl rfl (by decide) (by decide) holds
   · obtain ⟨_, upgraded, rfl⟩ := computed
     exact upgradeToElectra_banded electraFloor electraCap holds upgraded
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨validators, balances, -⟩ := upgradeToFulu_spec upgraded
-    exact banded_carry validators balances (by decide) (by decide) (by decide) holds
+    exact banded_carry validators balances (by decide) (by decide) holds
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨validators, balances, -⟩ := upgradeToGloas_spec upgraded
-    exact banded_carry validators balances (by decide) (by decide) (by decide) holds
+    exact banded_carry validators balances (by decide) (by decide) holds
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     obtain ⟨validators, balances, -⟩ := upgradeHezeFields_lists (config := config) state
-    exact banded_carry validators balances (by decide) (by decide) (by decide) holds
+    exact banded_carry validators balances (by decide) (by decide) holds
   · obtain ⟨_, upgraded, rfl⟩ := computed
-    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
-    obtain ⟨validators, balances, -⟩ := upgradeIzarFields_lists (config := config) state
-    exact banded_carry validators balances (by decide) (by decide) (by decide) holds
+    -- The Izar upgrade filters registrations, then changes only epochs and carries balances.
+    exact banded_upgradeToIzar holds upgraded
   · obtain ⟨_, upgraded, rfl⟩ := computed
-    -- The PQ upgrade reads the Izar state as a Heze state with the same validators and balances.
-    obtain ⟨validators, balances, -⟩ := izarAsHeze_lists state
-    -- It filters registrations, then changes only epochs and carries balances.
-    exact banded_upgradeToPq
-      (banded_carry validators balances (by decide) (by decide) (by decide) holds) upgraded
+    -- The PQ upgrade carries the validators and the balances, and both forks read Electra's caps.
+    obtain ⟨validators, balances, -⟩ := upgradeToPq_carry upgraded
+    exact ⟨holds.1.of_data validators balances fun _ => rfl,
+      fun early => absurd early (Nat.lt_asymm (by decide : Fork.izar < Fork.pq))⟩
 
 private theorem banded_processUpgrades {forked after : ForkedBeaconState preset}
     (electraFloor : preset.MAX_EFFECTIVE_BALANCE = preset.MIN_ACTIVATION_BALANCE)
@@ -1560,9 +1390,9 @@ The largest effective balance before Electra must be the activation balance.
 
 The activation balance must be at most the Electra cap (`CapOrder.compounding`).
 
-PQ keeps Electra's caps, so no cap rises at the PQ upgrade and the upward band carries over.
+Izar and PQ keep Electra's caps, so no cap rises at their upgrades and the upward band carries over.
 
-The upgrade to PQ needs no premise on the registration owners.
+The upgrade to Izar needs no premise on the registration owners.
 
 Each effective balance must be at most its largest value before the upgrades. -/
 theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}

@@ -239,20 +239,20 @@ private theorem upgradePqValidator_exitsOrdered {epoch delay : Epoch}
     simp only [UInt64.min_def]
     split <;> simp_all only [UInt64.le_iff_toNat_le, Nat.not_le] <;> omega
 
-/-- A successful upgrade to PQ keeps the fields of the state that an upgrade frame reads.
+/-- A successful upgrade to Izar keeps the fields of the state that an upgrade frame reads.
 
-The fork version moves to PQ at the current epoch.
+The fork version moves to Izar at the current epoch.
 
 The partial withdrawals are read apart, as when the merge moved them. -/
-private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
-    {after : BeaconState preset .pq} (computed : upgradeToPqFromHeze config pre = .ok after) :
+private theorem upgradeToIzar_kept {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok after) :
     after.slot = pre.slot ∧ after.finalizedCheckpoint = pre.finalizedCheckpoint ∧
       after.previousJustifiedCheckpoint = pre.previousJustifiedCheckpoint ∧
       after.currentJustifiedCheckpoint = pre.currentJustifiedCheckpoint ∧
       after.justificationBits = pre.justificationBits ∧ after.blockRoots = pre.blockRoots ∧
       after.genesisValidatorsRoot = pre.genesisValidatorsRoot ∧
       after.forkVersions =
-        ⟨pre.forkVersions.currentVersion, config.PQ_FORK_VERSION, getCurrentEpoch pre⟩ ∧
+        ⟨pre.forkVersions.currentVersion, config.IZAR_FORK_VERSION, getCurrentEpoch pre⟩ ∧
       (after.previousEpochParticipation (by decide)).data =
         (pre.previousEpochParticipation (by decide)).data ∧
       (after.currentEpochParticipation (by decide)).data =
@@ -264,13 +264,13 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
       ∃ merged, removeUnfinalizedPqRegistrations pre = merged ∧
         (after.pendingPartialWithdrawals (by decide)).data =
           (merged.pendingPartialWithdrawals (by decide)).data := by
-  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged computed
+  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToIzar_merged computed
   subst midPost
   have shape := removeUnfinalizedPqRegistrations_shape merge
   obtain ⟨_, _, _, _, _, _, rfl⟩ := shape
-  replace upgraded := upgradeToPqMerged_redraw upgraded
+  replace upgraded := upgradeToIzarMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-  unfold upgradeToPqMergedLookahead at upgraded
+  unfold upgradeToIzarMergedLookahead at upgraded
   obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
@@ -280,18 +280,13 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
   simp only [pure, Except.pure, bind, Except.bind] at upgraded
   split at upgraded
   · cases upgraded
-  rename_i sets setsOk
-  split at upgraded
-  · cases upgraded
   simp only [Except.ok.injEq] at upgraded
   subst upgraded
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  rw [upgradeAttestingSets_frame setsOk]
-  -- From PQ an unregistered builder becomes withdrawable at the upgrade epoch at the latest.
+  -- From Izar an unregistered builder becomes withdrawable at the upgrade epoch at the latest.
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp [computeBuilders],
     _, merge, rfl⟩
 
-/-- The upgrade to PQ keeps the registry's size, and upgrades the validator the filter left there.
+/-- The upgrade to Izar keeps the registry's size, and upgrades the validator the filter left there.
 
 The filter keeps the public key, the slashed flag and the first credential byte (`MergeKeep`).
 
@@ -300,8 +295,8 @@ It keeps the exit and withdrawable epochs, or sets both to the current epoch.
 The upgrade then assigns the epochs, and keeps the effective balance and the slashed flag.
 
 It rewrites the key fields. -/
-private theorem upgradeToPq_at {pre : BeaconState preset .hegota}
-    {after : BeaconState preset .pq} (computed : upgradeToPqFromHeze config pre = .ok after) :
+private theorem upgradeToIzar_at {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok after) :
     after.validators.data.size = pre.validators.data.size ∧
       ∀ (i : Nat) (inPre : i < pre.validators.data.size) (inAfter : i < after.validators.data.size),
         ∃ w, MergeKeep (preset := preset) (getCurrentEpoch pre) pre.validators.data[i] w ∧
@@ -310,8 +305,8 @@ private theorem upgradeToPq_at {pre : BeaconState preset .hegota}
             after.validators.data[i].withdrawableEpoch = u.withdrawableEpoch) ∧
           after.validators.data[i].effectiveBalance = w.effectiveBalance ∧
           after.validators.data[i].slashed = w.slashed := by
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged computed
-  have assigned := upgradeToPq_validators computed merge
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged computed
+  have assigned := upgradeToIzar_validators computed merge
   obtain ⟨size, each⟩ := computeValidators_spec assigned
   have kept := computeValidators_kept assigned
   have positions := removeUnfinalizedPqRegistrations_positions merge
@@ -323,20 +318,20 @@ private theorem upgradeToPq_at {pre : BeaconState preset .hegota}
   obtain ⟨u, role, eq⟩ := each i inMerged inAfter
   exact ⟨_, keep, ⟨_, _, _, u, role, by rw [eq]; simp, by rw [eq]; simp⟩, effective, slashed⟩
 
-/-- The upgrade from Heze to PQ is an upgrade frame.
+/-- The upgrade from Heze to Izar is an upgrade frame.
 
 The filter changes no exit; `MergeKeep` still allows the source case.
 
 It moves the source's balance and queued entries to a target inside the registry.
 
 The upgrade then changes only the epochs of each validator. -/
-private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
-    {after : BeaconState preset .pq} (computed : upgradeToPqFromHeze config pre = .ok after) :
+private theorem upgradeFrame_upgradeToIzar {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok after) :
     UpgradeFrame config pre after := by
-  obtain ⟨size, each⟩ := upgradeToPq_at computed
+  obtain ⟨size, each⟩ := upgradeToIzar_at computed
   obtain ⟨slot, finalized, previousJustified, currentJustified, bits, blockRoots, root, versions,
     previousFlags, currentFlags, sweep, builderSweep, builders, merged, merge, partials⟩ :=
-    upgradeToPq_kept computed
+    upgradeToIzar_kept computed
   have positions := removeUnfinalizedPqRegistrations_positions merge
   exact {
     forward := by decide
@@ -350,12 +345,12 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
     previousVersion := by rw [versions]
     currentVersion := by rw [versions]; rfl
     registryGrows := Nat.le_of_eq size.symm
-    -- The upgrade to PQ rewrites every key field, so it keeps no prefix of the keys.
+    -- The upgrade to Izar rewrites every key field, so it keeps no prefix of the keys.
     pubkeysPrefix := fun early => absurd early (by decide)
     pubkeysDistinct := fun early => absurd early (by decide)
     balancesMatch := by
       unfold BalancesMatch
-      rw [upgradeToPq_balances computed merge, size, positions.2.1]
+      rw [upgradeToIzar_balances computed merge, size, positions.2.1]
       exact id
     exitsOrdered := fun holds validator member => by
       obtain ⟨position, inNew, rfl⟩ := Array.mem_iff_getElem.mp member
@@ -369,7 +364,7 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
         exact holds _ (Array.getElem_mem _)
       · rw [exit, withdrawable]
         exact UInt64.le_refl _
-    -- A target's effective balance is its balance in whole increments, up to the PQ cap.
+    -- A target's effective balance is its balance in whole increments, up to the Izar cap.
     aligned := fun maxAligned holds validator member => by
       obtain ⟨position, inNew, rfl⟩ := Array.mem_iff_getElem.mp member
       obtain ⟨w, keep, -, effective, -⟩ := each position (size ▸ inNew) inNew
@@ -415,37 +410,19 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
 
 /-- The upgrade from Izar to PQ is an upgrade frame.
 
-It reads the Izar state as a Heze state, which has the same fields, its fork versions included. -/
-private theorem upgradeFrame_upgradeToPq_izar {pre : BeaconState preset .izar}
+It carries the registry, the balances, the flags, the queues and the checkpoints. -/
+private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .izar}
     {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
-    UpgradeFrame config pre after :=
-  have frame := upgradeFrame_upgradeToPq (config := config) computed
-  { forward := by decide
-    slot := frame.slot
-    finalized := frame.finalized
-    previousJustified := frame.previousJustified
-    currentJustified := frame.currentJustified
-    justificationBits := frame.justificationBits
-    blockRoots := frame.blockRoots
-    genesisValidatorsRoot := frame.genesisValidatorsRoot
-    previousVersion := frame.previousVersion
-    currentVersion := frame.currentVersion
-    registryGrows := frame.registryGrows
-    pubkeysPrefix := fun early => absurd early (by decide)
-    pubkeysDistinct := fun early => absurd early (by decide)
-    balancesMatch := frame.balancesMatch
-    exitsOrdered := frame.exitsOrdered
-    aligned := frame.aligned
-    flags := fun _ current position flagged => by
-      have := frame.flags (by decide) current position flagged
-      cases current <;> exact this
-    slashed := frame.slashed
-    sweepStartInside := fun holds => frame.sweepStartInside fun _ => holds (by decide)
-    builderSweepStartInside := fun holds =>
-      frame.builderSweepStartInside fun _ => holds (by decide)
-    partialWithdrawalsInside := fun holds =>
-      frame.partialWithdrawalsInside fun _ => holds (by decide)
-    registryIndexable := frame.registryIndexable }
+    UpgradeFrame config pre after := by
+  obtain ⟨validators, balances, previousFlags, currentFlags, -, -, partials, -, slot, finalized,
+    previousJustified, currentJustified, bits, blockRoots, root, versions, sweep, builderSweep,
+    builders, -⟩ := upgradeToPq_carry computed
+  exact UpgradeFrame.of_carried (by decide) slot finalized previousJustified currentJustified bits
+    blockRoots root (by rw [versions]) (by rw [versions]; rfl) validators (by rw [balances])
+    (fun _ current => by cases current <;> simp [recentParticipation, previousFlags, currentFlags])
+    (fun _ => by rw [sweep, dite_eq_left (by decide)])
+    (fun _ => .inr ⟨by decide, by rw [builderSweep], by rw [builders]; exact Nat.le_refl _⟩)
+    fun _ => by rw [partials, dite_eq_left (by decide)]
 
 /-- Each upgrade is an upgrade frame. -/
 theorem upgradeFrame_upgradeNext {pre : ForkedBeaconState preset}
@@ -485,7 +462,7 @@ theorem upgradeFrame_upgradeNext {pre : ForkedBeaconState preset}
   case izar =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact upgradeFrame_upgradeToPq_izar upgraded
+    exact upgradeFrame_upgradeToPq upgraded
   all_goals
     simp only [upgradeNext] at computed
     cases computed
@@ -514,11 +491,11 @@ theorem upgradeNext_validators_size_eq {s : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
-    rfl
+    -- The Izar upgrade assigns one validator to each position of the old registry.
+    exact upgradeToIzar_validators_size upgraded
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    -- The PQ upgrade assigns one validator to each position of the old registry.
-    exact upgradeToPq_validators_size upgraded
+    -- The PQ upgrade carries the registry.
+    exact congrArg Array.size (upgradeToPq_carry upgraded).1
 
 /-- An upgrade keeps the invariant and the finalized checkpoint. -/
 theorem upgradeNext_invariant {pre : ForkedBeaconState preset}
@@ -623,6 +600,99 @@ theorem processUpgrades_induction_within {property : ForkedBeaconState preset �
       rcases early with early | late
       · exact step (held (.inl (Nat.lt_trans post.property early))) stepOk early
       · exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans late forward) start) (Nat.lt_irrefl _))
+    ⟨Nat.le_refl _, fun _ => holds⟩ computed
+  exact carried within
+
+/-- An upgrade from Izar on carries the registry: the upgrade to PQ rewrites no key. -/
+theorem upgradeNext_validators_of_izar_le {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (izar : .izar ≤ pre.fork) :
+    post.val.state.validators.data = pre.state.validators.data := by
+  obtain ⟨fork, state⟩ := pre
+  dsimp only at izar
+  cases fork <;> try exact absurd izar (by decide)
+  · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact (upgradeToPq_carry upgraded).1
+  · simp only [upgradeNext, throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
+
+/-- An upgrade that starts before Izar and does not end before it ends at Izar. -/
+theorem upgradeNext_eq_izar_of_crossing {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (early : pre.fork < .izar)
+    (late : .izar ≤ post.val.fork) : post.val.fork = .izar := by
+  obtain ⟨fork, state⟩ := pre
+  dsimp only at early
+  cases fork <;> simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+      throwThe, MonadExceptOf.throw, reduceCtorEq] at computed <;>
+    first
+      | (exfalso; revert early; decide)
+      | (obtain ⟨_, -, rfl⟩ := computed
+         first | rfl | (dsimp only at late; exfalso; revert late; decide))
+      | (subst computed; dsimp only at late; exfalso; revert late; decide)
+      | cases computed
+
+/-- A span from fork `first` to fork `last` does not cross into Izar.
+
+It ends before Izar, or it starts at Izar. -/
+abbrev IzarUncrossed (first last : Fork) : Prop := last < .izar ∨ .izar ≤ first
+
+/-- A span inside one fork does not cross into Izar. -/
+theorem IzarUncrossed.refl (fork : Fork) : IzarUncrossed fork fork :=
+  Nat.lt_or_ge _ _
+
+/-- A span that ends before Izar does not cross into Izar. -/
+theorem IzarUncrossed.of_lt_izar {first last : Fork} (early : last < .izar) :
+    IzarUncrossed first last :=
+  .inl early
+
+/-- A span that starts at Izar does not cross into Izar. -/
+theorem IzarUncrossed.of_izar_le {first last : Fork} (late : .izar ≤ first) :
+    IzarUncrossed first last :=
+  .inr late
+
+/-- The end of a span that does not cross into Izar does not cross into Izar. -/
+theorem IzarUncrossed.suffix {first middle last : Fork} (within : IzarUncrossed first last)
+    (one : first ≤ middle) : IzarUncrossed middle last := by
+  rcases within with early | late
+  · exact .inl early
+  · exact .inr (Nat.le_trans late one)
+
+/-- The start of a span that does not cross into Izar does not cross into Izar. -/
+theorem IzarUncrossed.prefix {first middle last : Fork} (within : IzarUncrossed first last)
+    (two : middle ≤ last) : IzarUncrossed first middle := by
+  rcases within with early | late
+  · exact .inl (Nat.lt_of_le_of_lt two early)
+  · exact .inr late
+
+/-- Two forks in order split a span that does not cross into Izar into two such spans. -/
+theorem within_izar_split {first middle last : Fork} (one : first ≤ middle) (two : middle ≤ last)
+    (within : IzarUncrossed first last) :
+    IzarUncrossed first middle ∧ IzarUncrossed middle last := by
+  rcases within with early | late
+  · exact ⟨.inl (Nat.lt_of_le_of_lt two early), .inl early⟩
+  · exact ⟨.inr late, .inr (Nat.le_trans late one)⟩
+
+/-- A property that each upgrade not crossing into Izar keeps holds after the upgrades of a slot.
+
+The upgrades must not cross into Izar: they end before Izar, or start at Izar. -/
+theorem processUpgrades_induction_within_izar {property : ForkedBeaconState preset → Prop}
+    (step : ∀ {pre : ForkedBeaconState preset}
+      {post : {post : ForkedBeaconState preset // pre.fork < post.fork}},
+      property pre → upgradeNext config checks pre = .ok post →
+        IzarUncrossed pre.fork post.val.fork → property post.val)
+    {forked after : ForkedBeaconState preset} (holds : property forked)
+    (computed : processUpgrades config checks forked = .ok after)
+    (within : IzarUncrossed forked.fork after.fork) : property after := by
+  obtain ⟨-, carried⟩ := processUpgrades_induction
+    (property := fun upgraded => forked.fork ≤ upgraded.fork ∧
+      (IzarUncrossed forked.fork upgraded.fork → property upgraded))
+    (fun {pre post} ⟨forward, held⟩ (stepOk : upgradeNext config checks pre = .ok post) => by
+      refine ⟨Nat.le_trans forward (Nat.le_of_lt post.property), fun early => ?_⟩
+      rcases early with early | late
+      · have pre_early : pre.fork < .izar := Nat.lt_trans post.property early
+        exact step (held (.inl pre_early)) stepOk (.inl early)
+      · exact step (held (.inr late)) stepOk (.inr (Nat.le_trans late forward)))
     ⟨Nat.le_refl _, fun _ => holds⟩ computed
   exact carried within
 

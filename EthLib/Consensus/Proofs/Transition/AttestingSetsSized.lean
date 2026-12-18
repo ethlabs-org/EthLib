@@ -298,39 +298,18 @@ theorem upgradeAttestingSets_sized {p q : BeaconState preset .pq}
   obtain ⟨core, orbit⟩ := computeUpgradeAttestingSet_sizes setOk
   exact sized.of_writeCircular ringOk setEpoch core orbit
 
-/-- The upgrade of a filtered Heze state gives sets within the sizes. -/
-theorem upgradeToPqMerged_sized {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+/-- The upgrade to PQ gives sets within the sizes. -/
+theorem upgradeToPq_sized {pre : BeaconState preset .izar}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     AttestingSetsSized config post := by
-  replace ok := upgradeToPqMerged_redraw ok
-  obtain ⟨_, _, ok, -, rfl⟩ := ok
-  unfold upgradeToPqMergedLookahead at ok
-  obtain ⟨validators, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨payments, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨withdrawals, -, ok⟩ := bind_ok_iff.mp ok
-  dsimp only at ok
-  split at ok
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
-  simp only [pure, Except.pure, bind, Except.bind] at ok
-  split at ok
-  · cases ok
-  rename_i sets setsOk
-  split at ok
-  · cases ok
-  simp only [Except.ok.injEq] at ok
-  subst ok
+  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw ok
+  unfold upgradeToPqLookahead at midOk
+  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
+  obtain ⟨lookahead, -, midOk⟩ := bind_ok_iff.mp midOk
+  simp only [pure, Except.pure, Except.ok.injEq] at midOk
+  subst midOk
   rw [liftAccessor, mapError_ok_iff] at setsOk
   have held := upgradeAttestingSets_sized setsOk (fun _ => rfl)
-  exact held
-
-/-- The upgrade to PQ gives sets within the sizes. -/
-theorem upgradeToPq_sized {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
-    AttestingSetsSized config post := by
-  unfold upgradeToPqFromHeze at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, upgraded⟩ := ok
-  have held := upgradeToPqMerged_sized upgraded
   exact held
 
 /-! ## A run -/

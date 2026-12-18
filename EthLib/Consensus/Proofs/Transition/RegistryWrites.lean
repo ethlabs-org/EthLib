@@ -65,11 +65,11 @@ theorem writesRegistry_processDeposit {before : fork < .hegota} {deposit : Depos
   -- The deposit index is written first, then the deposit applies.
   exact (WritesRegistry.of_eq).trans (writesRegistry_applyDeposit applied)
 
-/-- Before PQ, a deposit request writes only fields of the registry frame.
+/-- Before Izar, a deposit request writes only fields of the registry frame.
 
-At PQ it can consume a preregistration, which the frame does not cover. -/
+From Izar it can consume a preregistration, which the frame does not cover. -/
 theorem writesRegistry_processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
-    (beforePq : fork < .pq)
+    (beforePq : fork < .izar)
     (computed : processDepositRequest state electra request = .ok after) :
     WritesRegistry state after := by
   obtain ⟨-, -, -, _, _, rfl⟩ := processDepositRequest_ok beforePq computed

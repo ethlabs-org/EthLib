@@ -505,7 +505,8 @@ theorem coreMembershipLawPqJoint :
   obtain rfl : uf = fork :=
     (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps))).trans
       (fork_eq_pq pq).symm
-  have clear := noLegacyKeyCollision_append_of_pq shared tail pq clearShared
+  have clear := noLegacyKeyCollision_append_of_pq shared tail (Nat.le_trans (by decide) pq)
+    clearShared
   obtain ⟨long, ledgerTail, -⟩ :=
     Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared tail
   change (getCurrentEpoch u).toNat ≤ high + 1 at within

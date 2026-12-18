@@ -40,23 +40,22 @@ private theorem upgradeNext_builders_size {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
-  -- Izar follows Heze, and its upgrade carries the builders.
+  -- Izar follows Heze, and its upgrade keeps the builders.
   case hegota =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
-    rfl
-  -- PQ follows Izar, and its upgrade carries the builders too.
-  case izar =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     dsimp only
     -- The registration filter keeps the builders.
-    obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged upgraded
-    rw [(upgradeToPq_builderFields upgraded mergeOk).2.2.1]
+    obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged upgraded
+    rw [(upgradeToIzar_builderFields upgraded mergeOk).2.2.1]
     obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape mergeOk
     simp [computeBuilders]
-    rfl
+  -- PQ follows Izar, and its upgrade carries the builders.
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    dsimp only
+    rw [(upgradeToPq_carry upgraded).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
   -- PQ has no next fork, so its upgrade fails.
   case pq =>
     simp only [upgradeNext] at computed
@@ -108,8 +107,8 @@ theorem ForkedPaymentFacts.processUpgrades (positive : preset.PaymentQuorumPosit
     ForkedPaymentFacts after :=
   processUpgrades_fromGloas (property := fun _ state gloas => PaymentFacts state gloas)
     paymentFacts_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded)
-    (fun held upgraded => held.upgradeToIzar upgraded)
-    (fun held upgraded => held.asHeze.upgradeToPqFromHeze positive upgraded) holds computed
+    (fun held upgraded => held.upgradeToIzar positive upgraded)
+    (fun held upgraded => held.upgradeToPq upgraded) holds computed
 
 /-- With a positive quorum, one slot keeps the facts on the payments, with its upgrades. -/
 theorem ForkedPaymentFacts.advanceSlotAcross (positive : preset.PaymentQuorumPositive)

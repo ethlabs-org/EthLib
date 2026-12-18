@@ -6,9 +6,9 @@ public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
 /-!
-# Proofs: next-epoch activity and the registry, across and after the upgrade to PQ
+# Proofs: next-epoch activity and the registry, across and after the upgrade to Izar
 
-Along a run, activity up to its start's fixed epoch is kept, or ended by an exit at the PQ epoch.
+Along a run, activity up to its start's fixed epoch is kept, or ended by an exit at the Izar epoch.
 
 A run that does not cross the upgrade keeps activity up to the fixed epoch.
 
@@ -116,13 +116,13 @@ theorem ActiveKeptTo.trans {middle post : Base.Fork} {fall bound : Epoch}
       · exact absurd (exit ▸ again) (UInt64.lt_irrefl _)
     exact .inr ⟨late, active, u, uFound, kept⟩
 
-/-! ## The upgrade to PQ -/
+/-! ## The upgrade to Izar -/
 
-/-- The upgrade to PQ keeps each validator's activation epoch.
+/-- The upgrade to Izar keeps each validator's activation epoch.
 
 It keeps its exit epoch, or sets it to the upgrade epoch at or before it. -/
-theorem upgradeToPq_epochs {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPqFromHeze config pre = .ok post) {i : Nat}
+theorem upgradeToIzar_epochs {pre : BeaconState preset .hegota} {post : BeaconState preset .izar}
+    (ok : upgradeToIzar config pre = .ok post) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (later : post.validators.data[i]? = some w) :
     w.activationEpoch = v.activationEpoch ∧
@@ -130,8 +130,8 @@ theorem upgradeToPq_epochs {pre : BeaconState preset .hegota} {post : BeaconStat
         (w.exitEpoch = getCurrentEpoch pre ∧ getCurrentEpoch pre ≤ v.exitEpoch)) := by
   constructor
   · -- The filter, the roles and the keys each keep the activation epoch.
-    obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
-    obtain ⟨-, roles⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
+    obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged ok
+    obtain ⟨-, roles⟩ := computeValidators_spec (upgradeToIzar_validators ok merge)
     obtain ⟨x, xFound, keep⟩ := (removeUnfinalizedPqRegistrations_positions merge).2.2 i v before
     obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
     obtain ⟨inPost, rfl⟩ := Array.getElem?_eq_some_iff.mp later
@@ -140,7 +140,7 @@ theorem upgradeToPq_epochs {pre : BeaconState preset .hegota} {post : BeaconStat
     exact keep.2.2.1
   · by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
     · -- With no exit, the validator gets none, or exits at the upgrade epoch.
-      rcases upgradeToPq_exit_of_far ok before later far with none | fell
+      rcases upgradeToIzar_exit_of_far ok before later far with none | fell
       · exact .inl (none.trans far.symm)
       · refine .inr ⟨fell, ?_⟩
         rw [far, UInt64.le_iff_toNat_le]
@@ -148,20 +148,20 @@ theorem upgradeToPq_epochs {pre : BeaconState preset .hegota} {post : BeaconStat
         change _ ≤ 2 ^ 64 - 1
         omega
     · -- An assigned exit is kept, or lowered to the upgrade epoch from after it.
-      obtain ⟨u, uFound, life⟩ := (registryLifecycleTo_upgradeToPq ok).validators i v
+      obtain ⟨u, uFound, life⟩ := (registryLifecycleTo_upgradeToIzar ok).validators i v
         before
       obtain rfl := Option.some.inj (uFound.symm.trans later)
       rcases life.exitEpoch far with same | ⟨late, lowered⟩
       · exact .inl same
       · exact .inr ⟨lowered, UInt64.le_of_lt late⟩
 
-/-- The upgrade to PQ keeps activity in every epoch, or ends it by an exit at the upgrade epoch. -/
-theorem activeKeptTo_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
+/-- The upgrade to Izar keeps activity in each epoch, or ends it by an exit at the upgrade epoch. -/
+theorem activeKeptTo_upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
     (bound : Epoch) :
     ActiveKeptTo (getCurrentEpoch pre) bound pre post := by
   intro epoch _ position
-  have size := upgradeToPq_validators_size ok
+  have size := upgradeToIzar_validators_size ok
   cases found : pre.validators.data[position]? with
   | none =>
     -- The registry keeps its size, so the position holds no validator after it either.
@@ -173,7 +173,7 @@ theorem activeKeptTo_upgradeToPq {pre : BeaconState preset .hegota}
     have inside : position < post.validators.data.size :=
       size ▸ (Array.getElem?_eq_some_iff.mp found).1
     have later := Array.getElem?_eq_getElem inside
-    obtain ⟨activation, exit⟩ := upgradeToPq_epochs ok found later
+    obtain ⟨activation, exit⟩ := upgradeToIzar_epochs ok found later
     simp only [isActiveAt, found, later, Option.map_some, Option.getD_some, isActiveValidator,
       activation]
     rcases exit with same | ⟨fell, low⟩
@@ -197,44 +197,55 @@ theorem activeKeptTo_upgradeToPq {pre : BeaconState preset .hegota}
 
 Each step keeps activity up to its fixed epoch, the current epoch plus `MAX_SEED_LOOKAHEAD`.
 
-The upgrade to PQ is the exception: it keeps every activation, but may lower an exit to its epoch.
+The upgrade to Izar is the exception: it keeps every activation, but may lower an exit to its epoch.
 -/
 
 /-- One step of a chain keeps activity up to the fixed epoch of its start.
 
-Or it ends that activity by an exit that falls to the PQ fork epoch.
+Or it ends that activity by an exit that falls to the Izar fork epoch.
 
-Only the upgrade to PQ lowers an exit, and it is due at the PQ fork epoch. -/
+Only the upgrade to Izar lowers an exit, and it is due at the Izar fork epoch. -/
 theorem ChainStep.activeKeptTo {first last : ForkedBeaconState preset}
     (step : ChainStep config checks first last) :
-    ActiveKeptTo config.PQ_FORK_EPOCH (activityFixedEpoch first.state) first.state last.state := by
-  by_cases pq : .pq ≤ first.fork
+    ActiveKeptTo config.IZAR_FORK_EPOCH (activityFixedEpoch first.state) first.state
+      last.state := by
+  by_cases pq : .izar ≤ first.fork
   · exact (step.activeKept_of_pq pq).activeKeptTo _
-  by_cases early : last.fork < .pq
+  by_cases early : last.fork < .izar
   · exact (step.activeKept_of_beforePq early).activeKeptTo _
-  -- The step crosses into PQ, so it is a slot step whose upgrades reach PQ.
+  -- The step crosses into Izar, so it is a slot step whose upgrades reach Izar.
   cases step with
   | block => exact absurd (Nat.lt_of_not_le pq) early
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
     have rest := processUpgrades_induction_due (forked := ⟨first.fork, advanced⟩)
       (property := fun post =>
-        (post.fork < .pq → ActiveKept (activityFixedEpoch advanced) advanced post.state) ∧
-        ActiveKeptTo config.PQ_FORK_EPOCH (activityFixedEpoch advanced) advanced post.state ∧
+        (post.fork < .izar → ActiveKept (activityFixedEpoch advanced) advanced post.state) ∧
+        ActiveKeptTo config.IZAR_FORK_EPOCH (activityFixedEpoch advanced) advanced post.state ∧
         post.state.slot = advanced.slot)
-      (fun {pre post} due ⟨exact, _, sameSlot⟩ stepOk => by
-        -- No upgrade starts at PQ, so activity up to the upgrade is kept exactly.
-        have upTo := exact (fork_lt_pq_of_upgradeNext stepOk)
+      (fun {pre post} due ⟨exact, upTo', sameSlot⟩ stepOk => by
         have epoch : activityFixedEpoch pre.state = activityFixedEpoch advanced :=
           activityFixedEpoch_eq_of_slot sameSlot
         have frame := upgradeFrame_upgradeNext stepOk
-        refine ⟨fun beforePq => upTo.trans (epoch ▸ activeKept_upgradeNext stepOk beforePq), ?_,
+        by_cases started : .izar ≤ pre.fork
+        · -- From Izar the upgrade to PQ carries the registry.
+          have same := ActiveKept.of_validators (upgradeNext_validators_of_izar_le stepOk started)
+            (activityFixedEpoch advanced)
+          exact ⟨fun beforeIzar => absurd (Nat.lt_trans post.2 beforeIzar)
+              (Nat.not_lt_of_le started), upTo'.trans (same.activeKeptTo _)
+              ((RegistryLifecycle.of_data
+                (upgradeNext_validators_of_izar_le stepOk started)).lifecycleTo _),
+            frame.slot.trans sameSlot⟩
+        -- Before Izar, activity up to the upgrade is kept exactly.
+        have upTo := exact (Nat.lt_of_not_le started)
+        refine ⟨fun beforeIzar => upTo.trans (epoch ▸ activeKept_upgradeNext stepOk beforeIzar), ?_,
           frame.slot.trans sameSlot⟩
-        by_cases late : .pq ≤ post.val.fork
-        · obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq stepOk late
-          have epochPq := upgradeDue_pq_epoch due
+        by_cases late : .izar ≤ post.val.fork
+        · have izar := upgradeNext_eq_izar_of_crossing stepOk (Nat.lt_of_not_le started) late
+          obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toIzar stepOk izar
+          have epochIzar := upgradeDue_izar_epoch due
           rw [reached]
-          exact upTo.trans_activeKeptTo (epochPq ▸ activeKeptTo_upgradeToPq upgradeOk _)
+          exact upTo.trans_activeKeptTo (epochIzar ▸ activeKeptTo_upgradeToIzar upgradeOk _)
         · exact (upTo.trans (epoch ▸ activeKept_upgradeNext stepOk
             (Nat.lt_of_not_le late))).activeKeptTo _)
       ⟨fun _ => ActiveKept.refl _ _, (ActiveKept.refl _ _).activeKeptTo _, rfl⟩ upgrades
@@ -249,16 +260,17 @@ theorem ChainStep.activeKeptTo {first last : ForkedBeaconState preset}
 
 /-- A run of steps of a chain keeps activity up to the fixed epoch of its start, at every fork.
 
-Or it ends that activity by an exit that falls to the PQ fork epoch.
+Or it ends that activity by an exit that falls to the Izar fork epoch.
 
 So no validator becomes active in an epoch up to that bound.
 
-Activity in an epoch before the PQ fork epoch is kept exactly. -/
+Activity in an epoch before the Izar fork epoch is kept exactly. -/
 theorem activeKept_of_chainSteps {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last) :
-    ActiveKeptTo config.PQ_FORK_EPOCH (activityFixedEpoch first.state) first.state last.state := by
-  suffices both : ActiveKeptTo config.PQ_FORK_EPOCH (activityFixedEpoch first.state) first.state
-      last.state ∧ RegistryLifecycleTo config.PQ_FORK_EPOCH first.state last.state from both.1
+    ActiveKeptTo config.IZAR_FORK_EPOCH (activityFixedEpoch first.state) first.state
+      last.state := by
+  suffices both : ActiveKeptTo config.IZAR_FORK_EPOCH (activityFixedEpoch first.state) first.state
+      last.state ∧ RegistryLifecycleTo config.IZAR_FORK_EPOCH first.state last.state from both.1
   induction steps using Relation.ReflTransGen.head_induction_on with
   | refl => exact ⟨(ActiveKept.refl _ _).activeKeptTo _, (RegistryLifecycle.refl _).lifecycleTo _⟩
   | head step rest more =>
@@ -269,44 +281,44 @@ theorem activeKept_of_chainSteps {first last : ForkedBeaconState preset}
 
 /-- A run of steps of a chain inside one fork keeps activity up to the fixed epoch of its start.
 
-It meets no upgrade to PQ, so no fork guard is needed. -/
+It meets no upgrade to Izar, so no fork guard is needed. -/
 theorem activeKept_of_chainSteps_of_fork_eq {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
     (same : first.fork = last.fork) :
     ActiveKept (activityFixedEpoch first.state) first.state last.state := by
-  by_cases pq : .pq ≤ first.fork
+  by_cases pq : .izar ≤ first.fork
   · exact activeKept_of_chainSteps_of_pq steps pq
   · exact activeKept_of_chainSteps_of_beforePq steps (same ▸ Nat.lt_of_not_le pq)
 
 /-- A run keeps activity up to the fixed epoch of its start.
 
-Or it ends that activity by an exit that falls to the PQ fork epoch. -/
+Or it ends that activity by an exit that falls to the Izar fork epoch. -/
 theorem Run.activeKeptTo {first last : ForkedBeaconState preset}
     (run : Run config checks first last) :
-    ActiveKeptTo config.PQ_FORK_EPOCH (activityFixedEpoch first.state) first.state last.state :=
+    ActiveKeptTo config.IZAR_FORK_EPOCH (activityFixedEpoch first.state) first.state last.state :=
   activeKept_of_chainSteps run.chainSteps
 
 /-! ## The registry across and after the upgrade -/
 
 /-- A run inside one fork keeps the assigned epochs of every existing registry entry.
 
-It meets no upgrade to PQ, so no fork guard is needed. -/
+It meets no upgrade to Izar, so no fork guard is needed. -/
 theorem Run.registryLifecycle_of_fork_eq {first last : ForkedBeaconState preset}
     (run : Run config checks first last) (same : first.fork = last.fork) :
     RegistryLifecycle first.state last.state := by
-  by_cases pq : .pq ≤ first.fork
+  by_cases pq : .izar ≤ first.fork
   · exact run.registryLifecycle_of_pq pq
   · exact run.registryLifecycle (same ▸ Nat.lt_of_not_le pq)
 
-/-- A run keeps each assigned epoch, or lowers it to the PQ fork epoch from after it.
+/-- A run keeps each assigned epoch, or lowers it to the Izar fork epoch from after it.
 
-It lowers one only when it crosses the upgrade to PQ.
+It lowers one only when it crosses the upgrade to Izar.
 
-A run that ends before PQ, or starts at PQ, keeps each assigned epoch exactly. -/
+A run that ends before Izar, or starts at PQ, keeps each assigned epoch exactly. -/
 theorem Run.registryLifecycle_cases {first last : ForkedBeaconState preset}
     (run : Run config checks first last) :
-    RegistryLifecycleTo config.PQ_FORK_EPOCH first.state last.state ∧
-      (last.fork < .pq ∨ .pq ≤ first.fork → RegistryLifecycle first.state last.state) :=
+    RegistryLifecycleTo config.IZAR_FORK_EPOCH first.state last.state ∧
+      (last.fork < .izar ∨ .izar ≤ first.fork → RegistryLifecycle first.state last.state) :=
   ⟨run.registryLifecycleTo, fun
     | .inl early => run.registryLifecycle early
     | .inr pq => run.registryLifecycle_of_pq pq⟩

@@ -512,7 +512,7 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
       else state.previousJustifiedCheckpoint)
     (registered : ∀ index ∈ honest, ∃ validator,
       getValidator state index = .ok validator ∧
-        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
+        (fork < .izar → validator.pubkey = Signatures.skToPk (key index)))
     (sum : ∀ vote ∈ votes, ∀ committee,
       getBeaconCommittee state vote.1.slot vote.2 = .ok committee →
         (((honestSigners honest committee).map key).map (·.val)).sum ≠ 0)
@@ -527,12 +527,13 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
         ∀ committee, getBeaconCommittee state vote.1.slot vote.2 = .ok committee →
           ∀ index ∈ committee, index ∈ honest → TargetFlagAt (recentParticipation after altair
             (vote.1.target.epoch == getCurrentEpoch state)) index.toNat := by
-  -- From PQ no message is aggregated, so there is no vote and no attestation.
-  by_cases pq : .pq ≤ fork
+  -- From Izar no message is aggregated, so there is no vote and no attestation.
+  by_cases pq : .izar ≤ fork
   · cases built with
     | nil => exact ⟨state, rfl, fun vote member => absurd member List.not_mem_nil⟩
     | cons head _ => simp [honestAttestation, pq, throw, throwThe, MonadExceptOf.throw] at head
-  have before : fork < .pq := Nat.lt_of_not_le pq
+  have before : fork < .izar := Nat.lt_of_not_le pq
+  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
   -- An epoch has two slots at least, and twice its slots fit in the buffer of roots.
   have twoSlots := roots.twoSlots
   have reach := roots.reach
@@ -547,9 +548,9 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
   --
   -- Each attestation passes on every state like the first, which has spent no budget.
   obtain ⟨after, folded, -, -, flagged⟩ := foldlM_processAttestation_of_accepted_from (scale := 1)
-    altair increment scaled (AttestingSetsInRange.of_lt before state)
-    (AttestingSetHeld.of_lt before state _) (AttestingSetsWellFormed.of_lt before state).active
-    (fun pq => absurd pq (Nat.not_le_of_lt before)) (by omega) (by omega)
+    altair increment scaled (AttestingSetsInRange.of_lt beforePq state)
+    (AttestingSetHeld.of_lt beforePq state _) (AttestingSetsWellFormed.of_lt beforePq state).active
+    (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) (by omega) (by omega)
     (fun _ => state.validators.data.size)
     (fun (vote : AttestationData × CommitteeIndex) index =>
       getBlockRoot state vote.1.target.epoch = .ok vote.1.target.root ∧
@@ -570,7 +571,7 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
         have read := head
         unfold honestAttestation at read
         split at read
-        · -- From PQ no message is aggregated, so the vote has no honest attestation.
+        · -- From Izar no message is aggregated, so the vote has no honest attestation.
           cases read
         split at read
         · obtain ⟨committee, found, -⟩ := bind_ok_iff.mp read
@@ -601,7 +602,7 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
         (fun index signer => registered index (mem_honestSigners.mp signer).2)
         (sum committee committeeOk) proposer head
       refine ⟨middle, processed, fun _ attestersOk =>
-        length_attesters_le_size (AttestingSetsInRange.of_lt before _) attestersOk,
+        length_attesters_le_size (AttestingSetsInRange.of_lt beforePq _) attestersOk,
         fun index ⟨rooted, other, otherOk, inside, honestIndex⟩ => ?_⟩
       rw [committeeOk, Except.ok.injEq] at otherOk
       subst otherOk
@@ -672,7 +673,7 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
       else state.previousJustifiedCheckpoint)
     (registered : ∀ index ∈ honest, ∃ validator,
       getValidator state index = .ok validator ∧
-        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
+        (fork < .izar → validator.pubkey = Signatures.skToPk (key index)))
     (sum : ∀ data ∈ datas, ∀ committees, (List.range
         (getCommitteeCountPerSlot state data.target.epoch).toNat).mapM
       (fun position => getBeaconCommittee state data.slot position.toUInt64) = .ok committees →
@@ -696,21 +697,22 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
               (Nat.le_trans (by decide) electra) (data.target.epoch == getCurrentEpoch state))
                 index.toNat := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
-  -- From PQ no honest aggregate is built, so there is no data and no attestation.
-  by_cases pq : .pq ≤ fork
+  -- From Izar no honest aggregate is built, so there is no data and no attestation.
+  by_cases pq : .izar ≤ fork
   · cases built with
     | nil => exact ⟨state, rfl, fun data member => absurd member List.not_mem_nil⟩
     | cons head _ => simp [honestSlotAggregate, pq, throw, throwThe, MonadExceptOf.throw] at head
-  have before : fork < .pq := Nat.lt_of_not_le pq
+  have before : fork < .izar := Nat.lt_of_not_le pq
+  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
   -- An epoch has two slots at least, and twice its slots fit in the buffer of roots.
   have twoSlots := roots.twoSlots
   have reach := roots.reach
   have fitsRoots := preset.SLOTS_PER_HISTORICAL_ROOT.toNat_lt
   -- Each aggregate passes on every state like the first, which has spent no budget.
   obtain ⟨after, folded, -, -, flagged⟩ := foldlM_processAttestation_of_accepted_from (scale := 1)
-    altair increment scaled (AttestingSetsInRange.of_lt before state)
-    (AttestingSetHeld.of_lt before state _) (AttestingSetsWellFormed.of_lt before state).active
-    (fun pq => absurd pq (Nat.not_le_of_lt before)) (by omega) (by omega)
+    altair increment scaled (AttestingSetsInRange.of_lt beforePq state)
+    (AttestingSetHeld.of_lt beforePq state _) (AttestingSetsWellFormed.of_lt beforePq state).active
+    (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) (by omega) (by omega)
     (fun _ => state.validators.data.size)
     (fun (data : AttestationData) index =>
       getBlockRoot state data.target.epoch = .ok data.target.root ∧
@@ -745,7 +747,7 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
         (by rw [← slotEpoch]; exact shuffleRoom) source
         registered (sum committees committeesOk) proposer head
       refine ⟨middle, processed, fun _ attestersOk =>
-        length_attesters_le_size (AttestingSetsInRange.of_lt before _) attestersOk,
+        length_attesters_le_size (AttestingSetsInRange.of_lt beforePq _) attestersOk,
         fun index ⟨rooted, committeeIndex, committee, below, committeeOk, inside, honestIndex⟩ =>
           ?_⟩
       exact flagged rooted committee (mem_of_mapM_getBeaconCommittee committeesOk

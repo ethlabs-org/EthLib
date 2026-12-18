@@ -18,9 +18,9 @@ Two find the slot of its payload timeliness committee and the slots it will prop
 
 One export signs the object of a duty, named as the duty.
 
-Before PQ it signs with a BLS secret key of 32 big-endian bytes.
+Before Izar it signs with a BLS secret key of 32 big-endian bytes.
 
-From PQ it signs with leanXMSS, with the 32-byte seed of a key, at a leaf index.
+From Izar it signs with leanXMSS, with the 32-byte seed of a key, at a leaf index.
 
 The configuration of a name holds, with the replacements that a `dict` gives.
 
@@ -43,8 +43,8 @@ instance : ExportError ValidatorDutyError where
   message := toString
 
 /-- The proof that a fork has sync committees, Altair to Izar, or code 0. -/
-def altairOf (fork : Fork) : Result (PLift (.altair ≤ fork ∧ fork < .pq)) :=
-  if altair : .altair ≤ fork ∧ fork < .pq then return ⟨altair⟩
+def altairOf (fork : Fork) : Result (PLift (.altair ≤ fork ∧ fork < .izar)) :=
+  if altair : .altair ≤ fork ∧ fork < .izar then return ⟨altair⟩
   else rejectArgument none s!"no sync committee at {fork.name}"
 
 /-- The proof that a fork is at least Gloas, or code 0. -/
@@ -123,7 +123,7 @@ The preset, the configuration and the fork are named by `str`. -/
 def computeSubnetsForSyncCommitteeExport (args : PyValue) : Result PyValue :=
   pyExport computeSubnetsForSyncCommitteeOf args
 
-/-- Before PQ: the BLS signature of the object of a duty, by a secret key of 32 big-endian bytes. -/
+/-- Before Izar: the BLS signature of the object of a duty, by a 32-byte big-endian secret key. -/
 def blsDutySignatureOf {preset : Preset} {fork : Fork} (config : Config)
     (state : BeaconState preset fork) (duty : String) (object secretKey : ByteArray) :
     Result ByteArray := do
@@ -168,15 +168,16 @@ def blsDutySignatureOf {preset : Preset} {fork : Fork} (config : Config)
     | other => rejectArgument none s!"unknown duty {other}"
   return packBytes signature
 
-/-- From PQ: the leanXMSS signature of the object of a duty, by the key of a 32-byte seed at a leaf.
+/-- From Izar: the leanXMSS signature of a duty's object, by the key of a 32-byte seed at a leaf.
 
 The key's leaves are every leaf, or the range that `keyLeaves` gives for a pruned key. -/
 def xmssDutySignatureOf {preset : Preset} {fork : Fork} (config : Config)
-    (state : BeaconState preset fork) (pq : .pq ≤ fork) (duty : String) (object seed : ByteArray)
+    (state : BeaconState preset fork) (izar : .izar ≤ fork) (duty : String)
+    (object seed : ByteArray)
     (leafIndex : Option UInt64) (keyLeaves : Option (UInt64 × UInt64)) : Result ByteArray := do
   let privkey ← toResult none ((exactBytes 32 seed id).mapError fun size =>
     UnreadArgument.mk s!"the XMSS seed has {size} bytes, not 32")
-  let some leafIndex := leafIndex | rejectArgument none "from PQ a duty signs at a leaf index"
+  let some leafIndex := leafIndex | rejectArgument none "from Izar a duty signs at a leaf index"
   -- The specification's key covers every leaf; a pruned key covers its range.
   let leaves ← match keyLeaves with
     | none => pure Cryptography.Xmss.SingleTree.KeyLeaves.all
@@ -188,22 +189,22 @@ def xmssDutySignatureOf {preset : Preset} {fork : Fork} (config : Config)
       else rejectArgument none s!"the key leaves {first} to {last} pass 2^32 - 1"
   let signature ← match duty with
     | "block" => do
-      toResult none (getBlockXmssSignature config state pq
+      toResult none (getBlockXmssSignature config state izar
         (← decodeInput (BeaconBlock preset fork) object) leaves privkey leafIndex)
     | "attestation" => do
-      toResult none (getAttestationXmssSignature config state pq
+      toResult none (getAttestationXmssSignature config state izar
         (← decodeInput AttestationData object) leaves privkey leafIndex)
     | "payload_attestation_message" => do
-      toResult none (getPayloadAttestationMessageXmssSignature config state pq
+      toResult none (getPayloadAttestationMessageXmssSignature config state izar
         (← decodeInput (PayloadAttestationMessage fork) object) leaves privkey leafIndex)
     | "proposer_preferences" => do
       toResult none (getProposerPreferencesXmssSignature config state
         (← decodeInput ProposerPreferences object) leaves privkey leafIndex)
-    -- PQ removes aggregation and sync committees, and its RANDAO reveal is a VRF proof.
+    -- Izar removes aggregation and sync committees, and its RANDAO reveal is a VRF proof.
     | other => rejectArgument none s!"no duty {other} signs with leanXMSS at {fork.name}"
   return packBytes signature
 
-/-- The signature of the object of a duty: BLS before PQ, leanXMSS from PQ. -/
+/-- The signature of the object of a duty: BLS before PQ, leanXMSS from Izar. -/
 def getValidatorSignatureOf
     (args : String × String × ByteArray × Option PyValue × String × ByteArray × ByteArray ×
       Option UInt64 × Option (UInt64 × UInt64)) :
@@ -213,23 +214,23 @@ def getValidatorSignatureOf
   let fork ← consensusForkUpTo .pq fork.toUTF8
   let config ← configWithValue name replacements
   let state ← decodeInput (BeaconState preset fork) state
-  if pq : .pq ≤ fork then
-    xmssDutySignatureOf config state pq duty object secretKey leafIndex keyLeaves
+  if izar : .izar ≤ fork then
+    xmssDutySignatureOf config state izar duty object secretKey leafIndex keyLeaves
   else
     -- A BLS signature has no leaf.
     if leafIndex.isSome || keyLeaves.isSome then
-      rejectArgument none s!"a leaf index and key leaves sign only from PQ, not at {fork.name}"
+      rejectArgument none s!"a leaf index and key leaves sign only from Izar, not at {fork.name}"
     blsDutySignatureOf config state duty object secretKey
 
 /-- The signature of the object of a duty.
 
 The preset, the configuration, the fork and the duty are named by `str`.
 
-Before PQ the key is a BLS secret key of 32 big-endian bytes.
+Before Izar the key is a BLS secret key of 32 big-endian bytes.
 
-Before PQ the leaf index and the key leaves are `None`.
+Before Izar the leaf index and the key leaves are `None`.
 
-From PQ the key is the 32-byte seed of a leanXMSS key, and the leaf index is required.
+From Izar the key is the 32-byte seed of a leanXMSS key, and the leaf index is required.
 
 The key leaves are `None` for the specification's key over every leaf.
 
@@ -273,7 +274,7 @@ The three duties of the sync committee need Altair; before it they have code 0.
 
 The payload attestation message needs Gloas; before it, it has code 0.
 
-From PQ the duties other than four have code 0.
+From Izar the duties other than four have code 0.
 
 The four are `block`, `attestation`, `payload_attestation_message` and `proposer_preferences`.
 

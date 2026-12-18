@@ -65,9 +65,9 @@ abbrev PQData := Vector UInt8 80
 
 /-- A validator; the fork picks its layout, and the fields that layout omits are fixed. -/
 structure Validator where
-  /-- Before PQ: the BLS public key that signs for the validator.
+  /-- Before Izar: the BLS public key that signs for the validator.
 
-  From PQ: the 48 bytes that requests name the validator by, 8 zero bytes then its XMSS key. -/
+  From Izar: the 48 bytes that requests name the validator by, 8 zero bytes then its XMSS key. -/
   pubkey : BLSPubkey
   /-- The commitment to the key or address that may withdraw the balance. -/
   withdrawalCredentials : Bytes32
@@ -83,18 +83,18 @@ structure Validator where
   exitEpoch : Epoch
   /-- The epoch from which the balance can be withdrawn. -/
   withdrawableEpoch : Epoch
-  /-- From PQ: the XMSS public key that signs for the validator. -/
+  /-- From Izar: the XMSS public key that signs for the validator. -/
   xmssPubkey : XMSSPubkey
-  /-- From PQ: the root of a Merkle tree with one leaf per slot, each committing to a secret. -/
+  /-- From Izar: the root of a Merkle tree with one leaf per slot, each committing to a secret. -/
   vrfRoot : VRFRoot
   deriving DecidableEq, Repr
 
 namespace Validator
 
-/-- The zero XMSS key or VRF root, which the layout before PQ reads back. -/
+/-- The zero XMSS key or VRF root, which the layout before Izar reads back. -/
 def zeroKey : XMSSPubkey := Vector.replicate 40 0
 
-/-- Before PQ: the eight fields of Phase 0, with the BLS key; the PQ fields read back as zero. -/
+/-- Before Izar: the eight fields of Phase 0, with the BLS key; the PQ fields read back as zero. -/
 @[instance_reducible] def sszPhase0 : SszType Validator :=
   .container ["pubkey", "withdrawal_credentials", "effective_balance", "slashed",
       "activation_eligibility_epoch", "activation_epoch", "exit_epoch", "withdrawable_epoch"]
@@ -105,7 +105,7 @@ def zeroKey : XMSSPubkey := Vector.replicate 40 0
       { pubkey, withdrawalCredentials, effectiveBalance, slashed, activationEligibilityEpoch,
         activationEpoch, exitEpoch, withdrawableEpoch, xmssPubkey := zeroKey, vrfRoot := zeroKey })
 
-/-- From PQ: the nine fields of PQ, with the XMSS key in place of the BLS key, then the VRF root.
+/-- From Izar: the nine fields of PQ, with the XMSS key in place of the BLS key, then the VRF root.
 
 The 48-byte key field reads back as the request form of the XMSS key. -/
 @[instance_reducible] def sszPq : SszType Validator :=
@@ -119,20 +119,20 @@ The 48-byte key field reads back as the request form of the XMSS key. -/
         activationEligibilityEpoch, activationEpoch, exitEpoch, withdrawableEpoch, xmssPubkey,
         vrfRoot })
 
-/-- The layout of a validator in the registry: the PQ one from PQ, the Phase 0 one before. -/
+/-- The layout of a validator in the registry: the PQ one from Izar, the Phase 0 one before. -/
 @[instance_reducible] def sszAt (fork : Fork) : SszType Validator :=
-  if .pq ≤ fork then sszPq else sszPhase0
+  if .izar ≤ fork then sszPq else sszPhase0
 
 /-- Outside the registry a validator has the layout of Phase 0. -/
 instance : SszType Validator := sszPhase0
 
 /-- The fields that the layout at a fork omits are the ones its decoding gives back.
 
-From PQ the 48-byte key is the request form of the XMSS key.
+From Izar the 48-byte key is the request form of the XMSS key.
 
-Before PQ, the XMSS key and the VRF root are zero. -/
+Before Izar, the XMSS key and the VRF root are zero. -/
 def KeysAt (fork : Fork) (validator : Validator) : Prop :=
-  if .pq ≤ fork then validator.pubkey = requestPubkey validator.xmssPubkey
+  if .izar ≤ fork then validator.pubkey = requestPubkey validator.xmssPubkey
   else validator.xmssPubkey = zeroKey ∧ validator.vrfRoot = zeroKey
 
 instance {fork : Fork} {validator : Validator} : Decidable (KeysAt fork validator) := by
@@ -309,17 +309,17 @@ abbrev XMSSSignature := Vector UInt8 XMSS_SIGNATURE_SIZE.toNat
 
 /-- A block header with the signature of its proposer.
 
-The signature is BLS before PQ, and leanXMSS from PQ, as [EIP-8530][eip-8530] specifies.
+The signature is BLS before Izar, and leanXMSS from Izar, as [EIP-8530][eip-8530] specifies.
 
 [eip-8530]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#keys-and-signatures
 -/
 structure SignedBeaconBlockHeader (fork : Fork) where
   /-- The header. -/
   message : BeaconBlockHeader
-  /-- Before PQ: the BLS signature of the header by its proposer. -/
-  signature : Until .pq fork BLSSignature
-  /-- From PQ: the leanXMSS signature of the header by its proposer. -/
-  xmssSignature : Since .pq fork XMSSSignature
+  /-- Before Izar: the BLS signature of the header by its proposer. -/
+  signature : Until .izar fork BLSSignature
+  /-- From Izar: the leanXMSS signature of the header by its proposer. -/
+  xmssSignature : Since .izar fork XMSSSignature
   deriving DecidableEq
 
 instance {fork : Fork} : SszType (SignedBeaconBlockHeader fork) :=
@@ -327,11 +327,11 @@ instance {fork : Fork} : SszType (SignedBeaconBlockHeader fork) :=
     (fun s => (s.message, s.signature, s.xmssSignature))
     (fun (message, signature, xmssSignature) => ⟨message, signature, xmssSignature⟩)
 
-/-- A signed header of one fork, read at another fork on the same side of PQ.
+/-- A signed header of one fork, read at another fork on the same side of Izar.
 
 The two forks have the same signature field, so the header keeps its signature. -/
 def SignedBeaconBlockHeader.congr {a b : Fork} (signed : SignedBeaconBlockHeader a)
-    (same : a < .pq ↔ b < .pq) : SignedBeaconBlockHeader b where
+    (same : a < .izar ↔ b < .izar) : SignedBeaconBlockHeader b where
   message := signed.message
   signature := fun before => signed.signature (same.mpr before)
   xmssSignature := signed.xmssSignature.congr
@@ -340,13 +340,13 @@ def SignedBeaconBlockHeader.congr {a b : Fork} (signed : SignedBeaconBlockHeader
 
 /-- Reading a signed header at another fork keeps its header. -/
 @[simp] theorem SignedBeaconBlockHeader.congr_message {a b : Fork}
-    (signed : SignedBeaconBlockHeader a) (same : a < .pq ↔ b < .pq) :
+    (signed : SignedBeaconBlockHeader a) (same : a < .izar ↔ b < .izar) :
     (signed.congr same).message = signed.message :=
   rfl
 
 /-- Reading a signed header at another fork keeps its BLS signature. -/
 @[simp] theorem SignedBeaconBlockHeader.congr_signature {a b : Fork}
-    (signed : SignedBeaconBlockHeader a) (same : a < .pq ↔ b < .pq) (before : b < .pq) :
+    (signed : SignedBeaconBlockHeader a) (same : a < .izar ↔ b < .izar) (before : b < .izar) :
     (signed.congr same).signature before = signed.signature (same.mpr before) :=
   rfl
 

@@ -125,9 +125,9 @@ theorem Run.pinCarries_drain {g x y : ForkedBeaconState preset}
       (fun _ member _ computed => exitChurnLimit_le_exitCapAt order (stepTotals member) computed)
       (fun _ member _ _ computed =>
         consolidationChurnLimit_le_capAt order (stepTotals member) computed)
-  -- The run starts at PQ, so one exit trace runs from `x` to `y`.
+  -- The run starts at PQ, after Izar, so one exit trace runs from `x` to `y`.
   obtain ⟨-, empty, exitTrace⟩ := exitCases.resolve_right fun ⟨early, _⟩ =>
-    absurd (Nat.lt_of_lt_of_le early pq) (Nat.lt_irrefl _)
+    absurd (Nat.lt_of_lt_of_le early (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _)
   subst empty
   have exitCap : exitCapAt config preset (pinCoreTotal config preset) =
       pinExitChurn config preset := rfl
@@ -293,6 +293,8 @@ The inherited carry above them is at most each queue's churn at `T` less its cap
 That is `Run.upgradeCarries_le`. -/
 theorem Run.upgradeCarryExcess_le {checks : SignatureChecks} {g x p : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (order : ExitChurnOrder config)
+    -- The upgrade to Electra and the upgrade to Izar are due at different slots.
+    (separate : config.ELECTRA_FORK_EPOCH < config.IZAR_FORK_EPOCH)
     (toX : Run config checks g x) (electra : .pectra ≤ x.fork) (early : x.fork < .pq)
     (step : Step config checks x p) (pq : .pq ≤ p.fork) {T : Gwei}
     (totals : ∀ {u : ForkedBeaconState preset} (pre : Run config checks g u)
@@ -304,7 +306,7 @@ theorem Run.upgradeCarryExcess_le {checks : SignatureChecks} {g x p : ForkedBeac
         (consolidationCapAt config preset T - consolidationCap) := by
   have ep : .pectra ≤ p.fork := Nat.le_trans (by decide) pq
   obtain ⟨exitLe, consolidationLe⟩ :=
-    Run.upgradeCarries_le genesis order toX electra early step pq totals
+    Run.upgradeCarries_le genesis order separate toX electra early step pq totals
   replace exitLe : (p.state.exitBalanceToConsume ep).toNat ≤ exitCapAt config preset T := exitLe
   replace consolidationLe : (p.state.consolidationBalanceToConsume ep).toNat ≤
       consolidationCapAt config preset T := consolidationLe
@@ -338,12 +340,13 @@ theorem Run.upgradeCarryExcess_le_of_separated {checks : SignatureChecks}
   rw [dite_eq_left ep, dite_eq_left ep]
   split_ifs <;> omega
 
-/-- **`Run.upgradeCarryExcess_le` with no `electra` premise and no premise on the schedule.**
+/-- **`Run.upgradeCarryExcess_le` with no `electra` premise.**
 
 That is `Run.upgradeCarries_le_of_run`. -/
 theorem Run.upgradeCarryExcess_le_of_run {checks : SignatureChecks}
     {g x p : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (order : ExitChurnOrder config)
+    (separate : config.ELECTRA_FORK_EPOCH < config.IZAR_FORK_EPOCH)
     (toX : Run config checks g x) (early : x.fork < .pq)
     (step : Step config checks x p) (pq : .pq ≤ p.fork) {T : Gwei}
     (totals : ∀ {u : ForkedBeaconState preset} (pre : Run config checks g u)
@@ -353,7 +356,7 @@ theorem Run.upgradeCarryExcess_le_of_run {checks : SignatureChecks}
     queueCarryExcess exitCap consolidationCap p.state ≤
       (exitCapAt config preset T - exitCap) +
         (consolidationCapAt config preset T - consolidationCap) :=
-  Run.upgradeCarryExcess_le genesis order toX
+  Run.upgradeCarryExcess_le genesis order separate toX
     (Nat.le_trans (by decide) (step.hegota_le_of_pq early pq)) early step pq totals
     exitCap consolidationCap
 

@@ -416,14 +416,15 @@ end Single
 That holds once it is fresh, its data index is valid and its block is known and valid.
 
 The head state is then not read (izar p2p:678-683 at pq-orbit 9950691c4). -/
-theorem validateSingleAttestationIzar_of_before {attestation : SingleAttestation}
+theorem validateSingleAttestationIzar_of_before {izar : .izar ≤ fork}
+    {attestation : SingleAttestationPq}
     (fresh : (attestation.data.target.epoch, attestation.attesterIndex) ∉
       seen.attestationValidatorEpochs)
     (index : isValidDataIndex fork attestation.data.index = true)
     (known : attestation.data.beaconBlockRoot ∈ store.blocks)
     (valid : attestation.data.beaconBlockRoot ∈ store.blockStates)
     (before : attestation.data.target.epoch < config.IZAR_FORK_EPOCH) :
-    validateSingleAttestationIzar config checks seen store statuses attestation currentTimeMs
+    validateSingleAttestationIzar config checks seen store statuses izar attestation currentTimeMs
         subnetId =
       .ok (.ignore "attestation epoch is before the izar upgrade") := by
   have accepted : votedBlockOutcome store attestation.data.beaconBlockRoot = accept :=

@@ -64,8 +64,8 @@ def blockAttestations (block : SignedBeaconBlock preset fork) : Attestations pre
 -/
 def blindedBlock (block : SignedBeaconBlock preset fork) (range : HasBuilderApi fork) :
     Except Err (SignedBlindedBeaconBlock preset fork) := do
-  -- The blinded message, under the signature of the block, BLS since the fork is before PQ.
-  return ⟨← block.message.blind range, block.signature range.lt_pq⟩
+  -- The blinded message, under the signature of the block, BLS since the fork is before Izar.
+  return ⟨← block.message.blind range, block.signature range.lt_izar⟩
 
 /-- The response of the block endpoint, without the two flags that come from the store. -/
 def blockResponse (block : SignedBeaconBlock preset fork) : Except ErrorMessage ApiEnvelope :=

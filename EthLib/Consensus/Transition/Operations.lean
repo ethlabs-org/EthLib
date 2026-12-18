@@ -527,8 +527,8 @@ def applyPendingDeposit (config : Config) (checks : SignatureChecks)
     -- From Heze a new key with BLS withdrawal credentials changes nothing, as EIP-8365 specifies.
     if .hegota ≤ fork ∧ deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0] then
       pure state
-    -- From PQ the new validator holds the keys its deposit names, with no signature check.
-    else if .pq ≤ fork then do
+    -- From Izar the new validator holds the keys its deposit names, with no signature check.
+    else if .izar ≤ fork then do
       let key := computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials
       let index ← liftAccessor (getIndexForNewValidator state)
       -- The validator joins the registry with the key and the VRF root of the deposit.
@@ -646,14 +646,14 @@ So only deposits pending at the upgrade name a legacy key from PQ on.
 def processDepositRequest (state : BeaconState preset fork) (electra : .pectra ≤ fork)
     (request : DepositRequest) : Except TransitionError (BeaconState preset fork) := do
   let mut state := state
-  -- From PQ a deposit consumes the preregistration of its key, `computeValidatorDepositPubkey`.
+  -- From Izar a deposit consumes the preregistration of its key, `computeValidatorDepositPubkey`.
   --
   -- A preregistration with other credentials or another VRF root rejects the deposit.
-  if pq : .pq ≤ fork then
+  if izar : .izar ≤ fork then
     -- A request that names a legacy key is ignored.
     if isLegacyPubkey request.pubkey.bytes then return state
     let key := computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials
-    let entries := (state.validatorPreregistrations pq).data
+    let entries := (state.validatorPreregistrations izar).data
     if let some entry := entries.find? (·.pubkey == key) then
       unless preregistrationMatches entry request do return state
       state := { state with validatorPreregistrations := fun _ => ⟨entries.filter (·.pubkey !=
@@ -780,7 +780,7 @@ def processBlsToExecutionChanges (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (body : BeaconBlockBody preset fork) :
     Except TransitionError (BeaconState preset fork) :=
   -- From Capella each change of the block, in order.
-  if during : .shapella ≤ fork ∧ fork < .pq then
+  if during : .shapella ≤ fork ∧ fork < .izar then
     (body.blsToExecutionChanges during).data.foldlM (processBlsToExecutionChange config checks)
       state
   else pure state
@@ -848,21 +848,22 @@ def processOperationsGloas (config : Config) (checks : SignatureChecks)
   -- The attestations read the slot of the parent block, for their payload vote.
   let state ← body.attestations.data.foldlM (processAttestation config checks · parentSlot ·) state
   -- The voluntary exits and the changes of credentials follow, and the payload attestations last.
-  if before : fork < .pq then
+  if before : fork < .izar then
     let state ← (body.voluntaryExits before).data.foldlM (processVoluntaryExit config checks) state
     let state ← (body.blsToExecutionChanges ⟨capella, before⟩).data.foldlM
       (processBlsToExecutionChange config checks) state
     (body.payloadAttestations ⟨gloas, before⟩).data.foldlM
       (processPayloadAttestation config checks · gloas ·) state
-  else do
+  -- From Izar the block holds none of them (izar beacon-chain.md:1819).
+  else if pq : .pq ≤ fork then do
     -- From PQ the attestations, once processed, carry at most a cap of orbit signatures.
     --
     -- The spec counts them on the state after the attestations (beacon-chain.md:2441–2443).
-    let count ←
-      liftAccessor (getOrbitAttestationSignatureCount state (Nat.le_of_not_gt before) body)
+    let count ← liftAccessor (getOrbitAttestationSignatureCount state pq body)
     ensure (count ≤ preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
       (.tooManyOperations count preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
     pure state
+  else pure state
 
 /-- The state after the operations of a block. -/
 def processOperations (config : Config) (checks : SignatureChecks)

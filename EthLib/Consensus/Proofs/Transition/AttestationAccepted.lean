@@ -189,14 +189,24 @@ theorem getBaseReward_exists_le {budget scoreBound : Nat} (altair : .altair ≤ 
 
 /-- Before PQ a valid indexed attestation names only validators of the registry.
 
-Its signature check reads the key of each of them. -/
+Before Izar its signature check reads the key of each of them.
+
+At Izar its check reads that each index is inside the registry. -/
 theorem isValidIndexedAttestation_lt_size {indexed : IndexedAttestation preset fork}
     (before : fork < .pq)
     (valid : isValidIndexedAttestation config checks state indexed = .ok true) :
     ∀ index ∈ indexed.attestingIndices.data.toList,
       index.toNat < state.validators.data.size := by
   intro index member
-  obtain ⟨pubkeys, -, -, keysOk, -⟩ := isValidIndexedAttestation_signature valid before
+  by_cases izar : .izar ≤ fork
+  · have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+    simp only [isValidIndexedAttestation, notPq, izar, ↓reduceDIte] at valid
+    split at valid
+    · simp [pure, Except.pure] at valid
+    · simp only [pure, Except.pure, Except.ok.injEq, List.all_eq_true, decide_eq_true_eq] at valid
+      exact valid index member
+  obtain ⟨pubkeys, -, -, keysOk, -⟩ :=
+    isValidIndexedAttestation_signature valid (Nat.lt_of_not_le izar)
   rw [Array.mapM_eq_mapM_toList] at keysOk
   change (do
     let keys ← indexed.attestingIndices.data.toList.mapM

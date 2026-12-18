@@ -269,7 +269,7 @@ structure EpochDrawsEndOfCandidates (config : Config) (checks : SignatureChecks)
   /-- Before PQ, from Altair, at a sync committee period, every key that the draw reads is valid.
 
   PQ draws no sync committee, and its key fields hold XMSS keys, which no BLS check accepts. -/
-  keys : .altair ≤ fork ∧ fork < .pq →
+  keys : .altair ≤ fork ∧ fork < .izar →
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, EpochTrace.run (EpochStage.action config checks) readyStages state = .ok ready →
       ∀ validator ∈ ready.validators.data,
@@ -536,7 +536,8 @@ theorem EpochDrawsEnd.of_candidates
   · exact draws.beforePq (Nat.lt_of_not_le pq)
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have low := drawEpoch_le_activityFixedEpoch lookahead state
-  refine ⟨draws.keys, fun during => absurd pq (Nat.not_le_of_lt during.2),
+  refine ⟨draws.keys,
+    fun during => absurd pq (Nat.not_le_of_lt (Nat.lt_trans during.2 (by decide))),
     fun _ synced syncedOk capped few => ?_, fun during => absurd pq (Nat.not_le_of_lt during.2),
     fun _ updated updatedOk capped few room => ?_⟩
   · -- The stages before the draw keep the candidates, so the list it reads is not empty.
@@ -605,7 +606,8 @@ def DrawsEndOfCandidates (config : Config) (checks : SignatureChecks)
         EpochDrawsEndOfCandidates config checks cached) ∧
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true → upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading
+        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading
 
 /-- At each epoch end of a run of slots, the candidates of the epoch it draws fill the slots. -/
 def CandidatesFillAtEnds (config : Config) (checks : SignatureChecks)

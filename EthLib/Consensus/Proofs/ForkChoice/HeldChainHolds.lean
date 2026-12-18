@@ -221,8 +221,8 @@ theorem Run.chainHolds_of_inputs {start : RunStart} {step : BlockStep} {limits :
     (covers : ∀ fork, fork ≤ y.fork → step.Covers preset limits start budget epochs fork)
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
-    -- Only a run that reaches PQ needs the delays of the upgrade to PQ to fit.
-    (delays : .pq ≤ y.fork → config.UpgradeDelayFits)
+    -- Only a run that reaches Izar needs the delays of the upgrade to fit.
+    (delays : .izar ≤ y.fork → config.UpgradeDelayFits)
     (consensus : x.fork.consensus = x.fork)
     (fresh : x.state.latestBlockHeader.slot = x.state.slot)
     (holds : ChainHolds config start step budget startEpoch blocks x.state)
@@ -272,7 +272,7 @@ theorem Store.Reachable.chainHolds_of_blockState {fork : Fork}
     (covers : ∀ f, f ≤ fork → step.Covers preset limits start budget epochs f)
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
-    (delays : .pq ≤ fork → config.UpgradeDelayFits)
+    (delays : .izar ≤ fork → config.UpgradeDelayFits)
     (consensus : fork.consensus = fork)
     (fresh : anchorState.latestBlockHeader.slot = anchorState.slot)
     (holds : ChainHolds config start step budget startEpoch blocks anchorState)

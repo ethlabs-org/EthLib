@@ -180,9 +180,11 @@ theorem key_rise_credit {g x u : ForkedBeaconState preset}
   subst key
   have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
   have uniqueM :=
-    (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_pq_le pq)).2 unique
+    (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_izar_le (Nat.le_trans (by
+      decide) pq))).2 unique
   obtain ⟨keptU, distinctU⟩ :=
-    validatorKeys_prefix_and_distinct_of_chainSteps rest.chainSteps (.of_pq_le pqM)
+    validatorKeys_prefix_and_distinct_of_chainSteps rest.chainSteps (.of_izar_le (Nat.le_trans (by
+      decide) pqM))
   obtain ⟨vu, foundU, keyU⟩ := validators_getElem?_of_validatorKeys_prefix keptU foundM
   have position : keyPosition u.state v.pubkey = j := by
     rw [← keyU]; exact keyPosition_eq (distinctU uniqueM) foundU

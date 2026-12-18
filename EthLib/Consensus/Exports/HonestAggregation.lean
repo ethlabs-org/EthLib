@@ -75,7 +75,7 @@ def getAggregateSignatureOf (args : String × String × List ByteArray) :
     Result (Option ByteArray) := do
   let (name, fork, attestations) := args
   let (preset, fork) ← transitionPresetAndFork name.toUTF8 fork.toUTF8
-  let ⟨before⟩ ← holds (fork < .pq) s!"no aggregate signature at {fork.name}"
+  let ⟨before⟩ ← holds (fork < .izar) s!"no aggregate signature at {fork.name}"
   let attestations ← attestations.mapM (decodeInput (Attestation preset fork))
   let signature ←
     toResult none ((getAggregateSignature before attestations).mapError ValidatorDutyError.bls)
@@ -156,7 +156,7 @@ def constructAggregateOfSingleAttestationsExport (name fork state data : ByteArr
     (committeeIndex : UInt64) (singles : Array ByteArray) : Result ByteArray := do
   let (preset, fork) ← transitionPresetAndFork name fork
   let ⟨_⟩ ← holds (.pectra ≤ fork) s!"no aggregate of single attestations at {fork.name}"
-  let ⟨before⟩ ← holds (fork < .pq) s!"no aggregate of single attestations at {fork.name}"
+  let ⟨before⟩ ← holds (fork < .izar) s!"no aggregate of single attestations at {fork.name}"
   let state ← decodeInput (BeaconState preset fork) state
   let data ← decodeInput AttestationData data
   let singles ← singles.toList.mapM (decodeInput SingleAttestation)

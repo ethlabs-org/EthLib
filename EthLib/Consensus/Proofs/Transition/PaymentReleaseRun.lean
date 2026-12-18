@@ -75,19 +75,22 @@ theorem PaymentFacts.upgradeToHeze {pre : BeaconState preset .glamsterdam}
       obtain rfl := upgradeToHeze_ok_iff.mp computed
       exact holds.queued⟩
 
-/-- The upgrade to Izar keeps the facts on the payments. -/
-theorem PaymentFacts.upgradeToIzar {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (holds : PaymentFacts pre (by decide))
-    (computed : upgradeToIzar config pre = .ok post) : PaymentFacts post (by decide) := by
-  refine ⟨BuilderDebtCovered.upgradeToIzar holds.covered computed, ?_, ?_, ?_, ?_⟩ <;>
-    -- The upgrade carries the payments, the window, the bid and the queue.
-    (obtain rfl := upgradeToIzar_ok_iff.mp computed) <;>
-    first | exact holds.funded | exact holds.genesis | exact holds.bidAt | exact holds.queued
+/-- The upgrade to PQ keeps the facts on the payments.
 
-/-- An Izar state read as a Heze state keeps the facts on the payments. -/
-theorem PaymentFacts.asHeze {pre : BeaconState preset .izar}
-    (holds : PaymentFacts pre (by decide)) : PaymentFacts (izarAsHeze pre) (by decide) :=
-  ⟨holds.covered.asHeze, holds.funded, holds.genesis, holds.bidAt, holds.queued⟩
+It carries the payments, the window, the bid and the queue. -/
+theorem PaymentFacts.upgradeToPq {pre : BeaconState preset .izar}
+    {post : BeaconState preset .pq} (holds : PaymentFacts pre (by decide))
+    (computed : upgradeToPq config pre = .ok post) : PaymentFacts post (by decide) := by
+  have covered := BuilderDebtCovered.upgradeToPq holds.covered computed
+  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw computed
+  unfold upgradeToPqLookahead at midOk
+  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
+  obtain ⟨lookahead, -, midOk⟩ := bind_ok_iff.mp midOk
+  simp only [pure, Except.pure, Except.ok.injEq] at midOk
+  subst midOk
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  rw [upgradeAttestingSets_frame setsOk] at covered ⊢
+  exact ⟨covered, holds.funded, holds.genesis, holds.bidAt, holds.queued⟩
 
 /-- An output of a successful filter map is the image of one of its inputs. -/
 private theorem mem_of_filterMapM_ok {α β ε : Type} {f : α → Except ε (Option β)} :
@@ -112,22 +115,22 @@ private theorem mem_of_filterMapM_ok {α β ε : Type} {f : α → Except ε (Op
       · obtain ⟨x', inside, ok⟩ := mem_of_filterMapM_ok tailOk y member
         exact ⟨x', List.mem_cons_of_mem _ inside, ok⟩
 
-/-- With a positive quorum, the upgrade to PQ keeps the facts on the payments.
+/-- With a positive quorum, the upgrade to Izar keeps the facts on the payments.
 
 It queues the nonzero payments of unregistered builders that reached the quorum.
 
 That keeps each queued withdrawal positive. -/
-theorem PaymentFacts.upgradeToPqFromHeze (positive : preset.PaymentQuorumPositive)
+theorem PaymentFacts.upgradeToIzar (positive : preset.PaymentQuorumPositive)
     {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (holds : PaymentFacts pre (by decide))
-    (computed : upgradeToPqFromHeze config pre = .ok post) : PaymentFacts post (by decide) :=
-  ⟨BuilderDebtCovered.upgradeToPqFromHeze positive holds.covered computed,
-    WeightedPaymentsFunded.upgradeToPqFromHeze holds.funded computed,
-    GenesisFirstHalfEmpty.upgradeToPqFromHeze holds.genesis computed,
-    ValuedBidAtLatestBlock.upgradeToPqFromHeze holds.bidAt computed, by
+    {post : BeaconState preset .izar} (holds : PaymentFacts pre (by decide))
+    (computed : upgradeToIzar config pre = .ok post) : PaymentFacts post (by decide) :=
+  ⟨BuilderDebtCovered.upgradeToIzar positive holds.covered computed,
+    WeightedPaymentsFunded.upgradeToIzar holds.funded computed,
+    GenesisFirstHalfEmpty.upgradeToIzar holds.genesis computed,
+    ValuedBidAtLatestBlock.upgradeToIzar holds.bidAt computed, by
       -- The queue is the old queue, then a withdrawal of each nonzero payment it adds.
-      obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed
-      obtain ⟨-, -, -, -, withdrawals, -⟩ := upgradeToPq_builderFields computed mergeOk
+      obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged computed
+      obtain ⟨-, -, -, -, withdrawals, -⟩ := upgradeToIzar_builderFields computed mergeOk
       obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape mergeOk
       unfold computeBuilderPendingWithdrawals at withdrawals
       obtain ⟨_, -, rest⟩ := bind_ok_iff.mp withdrawals

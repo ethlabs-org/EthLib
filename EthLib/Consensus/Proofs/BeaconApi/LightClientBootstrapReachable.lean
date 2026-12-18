@@ -94,9 +94,8 @@ theorem bootstrapFor_ok_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     (electraFulu : config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH)
     -- It puts Gloas at or before Heze.
     (gloasHeze : config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH)
-    (hezeIzar : config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH)
-    -- The store is of a fork before PQ, whose states hold the sync committees.
-    (before : fork < .pq)
+    -- The store is of a fork before Izar, whose states hold the sync committees.
+    (before : fork < .izar)
     {root : Root} {block : BeaconBlock preset fork} {state : BeaconState preset fork}
     (held : store.blocks[root]? = some block) (heldState : store.blockStates[root]? = some state)
     -- That state is from the Altair fork epoch on.
@@ -110,7 +109,7 @@ theorem bootstrapFor_ok_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
   have altair : Fork.altair ≤ fork :=
     scheduled ▸ Config.le_forkAtEpoch (fork := .altair) rfl (atBlock ▸ fromAltair)
   have layout := (stateForkAtSlot_gindices altair (Nat.le_refl _) before (atBlock ▸ scheduled)
-    electraFulu gloasHeze hezeIzar).2.1
+    electraFulu gloasHeze).2.1
   -- The state gives the header of the block, since its root is the state root of the block.
   have stated : SszType.hashTreeRoot state = .ok block.stateRoot :=
     stateRoot_blockStates reachable heldState held
@@ -150,9 +149,8 @@ theorem bootstrapFor_error_iff_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.
     (electraFulu : config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH)
     -- It puts Gloas at or before Heze.
     (gloasHeze : config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH)
-    (hezeIzar : config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH)
-    -- The store is of a fork before PQ, whose states hold the sync committees.
-    (before : fork < .pq)
+    -- The store is of a fork before Izar, whose states hold the sync committees.
+    (before : fork < .izar)
     {root : Root} {block : BeaconBlock preset fork} {state : BeaconState preset fork}
     -- The store holds the block and the post state of the root.
     (held : store.blocks[root]? = some block) (heldState : store.blockStates[root]? = some state)
@@ -163,7 +161,7 @@ theorem bootstrapFor_error_iff_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.
   constructor
   · intro refused scheduled
     obtain ⟨bootstrap, served⟩ := bootstrapFor_ok_of_reachable reachable anchorSlot
-      anchorHeader electraFulu gloasHeze hezeIzar before held heldState fromAltair scheduled
+      anchorHeader electraFulu gloasHeze before held heldState fromAltair scheduled
     rw [served] at refused
     cases refused
   · intro other

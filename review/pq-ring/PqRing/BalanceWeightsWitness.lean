@@ -47,7 +47,8 @@ def state : BeaconState Preset.minimal .pq := { Ring.EnterCoreControl.s0 with
   currentEpochParticipation := fun _ => ⟨Array.replicate 8 0, fun h => absurd h (by decide)⟩
   inactivityScores := fun _ => ⟨Array.replicate 8 0, fun h => absurd h (by decide)⟩
   validatorPqRegistrations := fun _ => ⟨((List.range 8).map fun i =>
-    (⟨i.toUInt64, Vector.replicate _ (i + 1).toUInt8, 0⟩ : ValidatorPQRegistration)).toArray⟩
+    (⟨i.toUInt64, Vector.replicate _ (i + 1).toUInt8, i.toUInt64, 0, 0⟩ :
+      ValidatorPQRegistration)).toArray⟩
   -- The ring holds epoch 9 in slot 0, epoch 10 in slot 1 and epoch 11 in slot 2.
   attestingSets := fun _ => #v[⟨9, ⟨#[0, 1, 2], by decide⟩, ⟨#[], by decide⟩, 0⟩,
     ⟨10, ⟨#[0, 1, 2, 3, 4, 5, 6, 7], by decide⟩, ⟨#[], by decide⟩, 0⟩,

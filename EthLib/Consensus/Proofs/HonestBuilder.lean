@@ -210,7 +210,7 @@ The builder may sign from a state of any fork on the chain, such as the last sta
 
 The checking state must give its current epoch the version that the schedule gives the bid. -/
 theorem verifyExecutionPayloadBidSignature_of_sign {config : Config}
-    (gloas : .glamsterdam ≤ fork) (before : fork < .pq) {signerFork : Base.Fork}
+    (gloas : .glamsterdam ≤ fork) (before : fork < .izar) {signerFork : Base.Fork}
     {signer : BeaconState preset signerFork}
     {signed : SignedExecutionPayloadBid preset fork} {key : Signatures.SecretKey}
     {builder : Builder}
@@ -223,14 +223,14 @@ theorem verifyExecutionPayloadBidSignature_of_sign {config : Config}
       .ok (signed.signature before)) :
     verifyExecutionPayloadBidSignature config .bls state gloas signed = .ok true := by
   unfold getExecutionPayloadBidSignature at signedBy
-  simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte] at signedBy
+  simp only [show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt before, ↓reduceIte] at signedBy
   obtain ⟨root, rooted, verifies⟩ := verify_of_signed signedBy
   -- The bid is signed under the scheduled version, and checked under the version of the state.
   have checked := builderSigningRoot_bid chain scheduled (liftSsz_ok.mp rooted)
   unfold verifyExecutionPayloadBidSignature
   rw [show liftAccessor (getBuilder state gloas signed.message.builderIndex) = .ok builder by
     rw [registered]; rfl, checked]
-  -- Before PQ the check reads the BLS signature.
+  -- Before Izar the check reads the BLS signature.
   split
   · exact absurd ‹_› (Nat.not_le_of_lt before)
   show Except.ok (Signatures.verify builder.pubkey (packBytes root)
@@ -254,13 +254,13 @@ theorem envelopeSignerKey_builder (gloas : .glamsterdam ≤ fork) {index : Build
   simp only [envelopeSignerKey, notSelf, ↓reduceIte]
   cases liftAccessor (getBuilder state gloas index) <;> rfl
 
-/-- Before PQ, an envelope signed with the key of its signer passes the check of its signature.
+/-- Before Izar, an envelope signed with the key of its signer passes the check of its signature.
 
 The signer is the builder of the envelope, or the proposer of the latest block for a self-build.
 
-From PQ the envelope carries a leanXMSS signature, which a BLS key does not make. -/
+From Izar the envelope carries a leanXMSS signature, which a BLS key does not make. -/
 theorem verifyExecutionPayloadEnvelopeSignature_of_sign {config : Config}
-    (gloas : .glamsterdam ≤ fork) (before : fork < .pq)
+    (gloas : .glamsterdam ≤ fork) (before : fork < .izar)
     {signed : SignedExecutionPayloadEnvelope preset fork} {key : Signatures.SecretKey}
     (owned : envelopeSignerKey state gloas signed.message.builderIndex =
       .ok (Signatures.skToPk key))
@@ -269,10 +269,10 @@ theorem verifyExecutionPayloadEnvelopeSignature_of_sign {config : Config}
     verifyExecutionPayloadEnvelopeSignature config .bls state gloas signed = .ok true := by
   -- An envelope is signed and checked under the domain of the current epoch.
   unfold getExecutionPayloadEnvelopeSignature at signedBy
-  simp only [show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte] at signedBy
+  simp only [show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt before, ↓reduceIte] at signedBy
   obtain ⟨root, rooted, verifies⟩ := verify_of_signed signedBy
   unfold verifyExecutionPayloadEnvelopeSignature
-  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬ Fork.izar ≤ fork := Nat.not_le_of_lt before
   simp only [notPq, ↓reduceDIte, owned,
     show builderSigningRoot config state signed.message = .ok root from rooted]
   exact congrArg Except.ok verifies

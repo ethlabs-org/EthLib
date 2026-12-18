@@ -291,8 +291,8 @@ Before Gloas it fails when the aggregation bits exceed the limit of an attestati
 
 It also fails when a signature does not decode.
 
-Only before PQ, since XMSS signatures do not aggregate. -/
-def computeOnChainAggregate (electra : .pectra ≤ fork ∧ fork < .pq)
+Only before Izar, since an Izar attestation has no signature and XMSS ones do not aggregate. -/
+def computeOnChainAggregate (electra : .pectra ≤ fork ∧ fork < .izar)
     (networkAggregates : List (Attestation preset fork)) :
     Except ProposerError (Option (Attestation preset fork)) := do
   -- Each network aggregate covers one committee, the first one whose bit it sets.
@@ -393,7 +393,7 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
     if fits : bits.size ≤ maxAttesters preset .pq then
       if h : signatures.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
           preset.MAX_COMMITTEES_PER_SLOT.toNat then
-        return ⟨⟨bits, fits⟩, data, (⟨signatures, h⟩ : XMSSSignatures preset),
+        return ⟨⟨bits, fits⟩, data, fun _ => (⟨signatures, h⟩ : XMSSSignatures preset),
           fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
       else throw (.tooManyBits members.length (maxAttesters preset .pq))
     else throw (.tooManyBits bits.size (maxAttesters preset .pq))
@@ -442,7 +442,7 @@ def processSyncCommitteeContributions (contributions : List (SyncCommitteeContri
 
 /-! ## Execution requests -/
 
-/-- The request types in order: three at Electra, five at Gloas, seven at Heze and ten at PQ. -/
+/-- The request types in order: three at Electra, five at Gloas, seven at Heze and ten at Izar. -/
 def requestTypes (fork : Fork) : List UInt8 :=
   -- The deposit, withdrawal and consolidation types, then from Gloas the two builder types.
   [DEPOSIT_REQUEST_TYPE[0], WITHDRAWAL_REQUEST_TYPE[0], CONSOLIDATION_REQUEST_TYPE[0]] ++
@@ -452,7 +452,7 @@ def requestTypes (fork : Fork) : List UInt8 :=
     (if .hegota ≤ fork then
       [VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE[0], BUILDER_PQ_REGISTRATION_REQUEST_TYPE[0]]
     else []) ++
-    if .pq ≤ fork then
+    if .izar ≤ fork then
       [VALIDATOR_PREREGISTRATION_REQUEST_TYPE[0], BUILDER_PREREGISTRATION_REQUEST_TYPE[0],
         VOLUNTARY_EXIT_REQUEST_TYPE[0]]
     else []
@@ -485,7 +485,7 @@ def setRequestList (requests : ExecutionRequests preset fork) (type : UInt8) (da
       else if type = BUILDER_PQ_REGISTRATION_REQUEST_TYPE[0] then
         let registrations ← (SszType.deserialize _ data).mapError .ssz
         return { requests with builderPqRegistrations := fun _ => registrations }
-      else if pq : .pq ≤ fork then
+      else if izar : .izar ≤ fork then
         if type = VALIDATOR_PREREGISTRATION_REQUEST_TYPE[0] then
           let entries ← (SszType.deserialize _ data).mapError .ssz
           return { requests with validatorPreregistrations := fun _ => entries }

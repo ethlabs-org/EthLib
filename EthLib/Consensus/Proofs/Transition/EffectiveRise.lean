@@ -768,7 +768,7 @@ theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .altair ≤
       (setsKept_epochStage (stage := .slashings) nofun lA).trans
         (setsKept_epochStage (stage := .eth1Reset) nofun eA)
 
-/-- The effective balance that position `i` gains at a slot whose upgrades cross into PQ.
+/-- The effective balance that position `i` gains at a slot whose upgrades cross into Izar.
 
 It is the read after the upgrades, less the read after the slot's own transition.
 
@@ -779,7 +779,7 @@ noncomputable def Step.mergeGain {u w : ForkedBeaconState preset}
     (step : Step config checks u w) (i : ℕ) : ℕ :=
   match step with
   | .slot _ =>
-    if u.fork < .pq ∧ .pq ≤ w.fork then
+    if u.fork < .izar ∧ .izar ≤ w.fork then
       match advanceSlot config checks u.state with
       | .ok a => effectiveAt w i - effectiveAt ⟨u.fork, a⟩ i
       | .error _ => 0
@@ -801,42 +801,6 @@ theorem Run.mergeGain_append {x m y : ForkedBeaconState preset} (pre : Run confi
     change (_ : Run config checks _ _).mergeGain i + step.mergeGain i = _
     rw [ih, Run.mergeGain, Nat.add_assoc]
 
-/-- A run that ends before PQ has no upgrade gain. -/
-theorem Run.mergeGain_eq_zero {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (early : y.fork < .pq) (i : ℕ) : run.mergeGain i = 0 := by
-  induction run with
-  | nil => rfl
-  | snoc pre step ih =>
-    have zero := ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early)
-    cases step with
-    | slot ok =>
-      simp only [Run.mergeGain, Step.mergeGain, zero, Nat.zero_add]
-      rw [ite_eq_right_iff]
-      exact fun crossed => absurd crossed.2 (Nat.not_le_of_lt early)
-    | block engine signed due ok => simp [Run.mergeGain, Step.mergeGain, zero]
-
-/-- A run that starts at PQ has no upgrade gain. -/
-theorem Run.mergeGain_eq_zero_of_pq {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (late : .pq ≤ x.fork) (i : ℕ) : run.mergeGain i = 0 := by
-  induction run with
-  | nil => rfl
-  | snoc pre step ih =>
-    have zero := ih
-    have middle := Nat.le_trans late (fork_le_of_chainSteps pre.chainSteps)
-    cases step with
-    | slot ok =>
-      simp only [Run.mergeGain, Step.mergeGain, zero, Nat.zero_add]
-      rw [ite_eq_right_iff]
-      exact fun crossed => absurd middle (Nat.not_le_of_lt crossed.1)
-    | block engine signed due ok => simp [Run.mergeGain, Step.mergeGain, zero]
-
-/-- A run that keeps its fork has no upgrade gain. -/
-theorem Run.mergeGain_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeGain i = 0 := by
-  by_cases early : y.fork < .pq
-  · exact run.mergeGain_eq_zero early i
-  · exact run.mergeGain_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
-
 /-- No step gains effective balance at its upgrades, since no upgrade raises one. -/
 theorem Step.mergeGain_eq_zero {u w : ForkedBeaconState preset} (step : Step config checks u w)
     (i : ℕ) : step.mergeGain i = 0 := by
@@ -853,6 +817,29 @@ theorem Step.mergeGain_eq_zero {u w : ForkedBeaconState preset} (step : Step con
         exact Nat.sub_eq_zero_of_le (processUpgrades_effectiveAt_le upgraded i)
       · rfl
     · rfl
+
+/-- A run that ends before PQ has no upgrade gain. -/
+theorem Run.mergeGain_eq_zero {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (early : y.fork < .pq) (i : ℕ) : run.mergeGain i = 0 := by
+  induction run with
+  | nil => rfl
+  | snoc pre step ih =>
+    simp only [Run.mergeGain, ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early),
+      step.mergeGain_eq_zero, Nat.add_zero]
+
+/-- A run that starts at PQ has no upgrade gain. -/
+theorem Run.mergeGain_eq_zero_of_pq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (_late : .pq ≤ x.fork) (i : ℕ) : run.mergeGain i = 0 := by
+  induction run with
+  | nil => rfl
+  | snoc pre step ih => simp only [Run.mergeGain, ih, step.mergeGain_eq_zero, Nat.add_zero]
+
+/-- A run that keeps its fork has no upgrade gain. -/
+theorem Run.mergeGain_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeGain i = 0 := by
+  by_cases early : y.fork < .pq
+  · exact run.mergeGain_eq_zero early i
+  · exact run.mergeGain_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
 
 /-- No run gains effective balance at its upgrades. -/
 theorem Run.mergeGain_eq_zero_always {x y : ForkedBeaconState preset}
@@ -940,17 +927,15 @@ theorem rise_edge {z z' : ForkedBeaconState preset}
   -- Off the crossing the upgrades raise no effective balance; at it the gain is charged.
   have upgradedLe : effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
       effectiveAt ⟨z.fork, run.result⟩ i := by
-    by_cases early : z.fork < .pq
+    by_cases early : z.fork < .izar
     swap
-    · -- From PQ no upgrade is due, so the slot ends at its own transition.
-      obtain rfl := processUpgrades_eq_of_pq (forked := ⟨z.fork, run.result⟩)
-        (Nat.le_of_not_lt early) upgraded
-      exact Nat.sub_le _ _
-    by_cases crossed : Fork.pq ≤ z'.fork
+    · -- From Izar the only upgrade is the one to PQ, which raises no effective balance.
+      exact (Nat.sub_le _ _).trans (processUpgrades_effectiveAt_le upgraded i)
+    by_cases crossed : Fork.izar ≤ z'.fork
     · simp only [Step.mergeGain, early, crossed, and_self, ↓reduceIte, advancedOk]
       omega
-    · exact (Nat.sub_le _ _).trans
-        (balanceDrift_upgrades_upper_of_lt_pq upgraded (Nat.lt_of_not_le crossed) i)
+    · exact (Nat.sub_le _ _).trans (balanceDrift_upgrades_upper_of_lt_pq upgraded
+        (Nat.lt_trans (Nat.lt_of_not_le crossed) (by decide)) i)
   rw [Step.mergeGain_eq_zero, Nat.sub_zero] at upgradedLe
   have endSame : effectiveAt ⟨z.fork, run.result⟩ i =
       effectiveAt ⟨z.fork, after⟩ i := by
@@ -1390,7 +1375,7 @@ theorem effectiveRise_le_pq_risers_split
     -- From PQ the attesting sets stay well formed, and the upgrade delays fit.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
+    (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The branch of `y` leaves the epoch at one slot, from its last state `z` in the epoch.
@@ -1459,7 +1444,7 @@ theorem effectiveRise_le_pq_risers_split
     let attesterFactor (i : ℕ) := if .pq ≤ P.fork then max 1 (attesterScale i) else 1
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0
@@ -1593,19 +1578,19 @@ theorem effectiveRise_le_pq_risers_split
   --
   -- Each is elaborated without an expected type, so that the runs fix the states.
   have activeP : ActiveKept (activityFixedEpoch r) r q := by
-    by_cases early : F < .pq
+    by_cases early : F < .izar
     · have kept := activeKept_of_chainSteps_of_beforePq tailP.chainSteps early
       exact kept
     · have kept := activeKept_of_chainSteps_of_pq tailP.chainSteps (Nat.le_of_not_lt early)
       exact kept
   have activeZ : ActiveKept (activityFixedEpoch r) r zs := by
-    by_cases early : F < .pq
+    by_cases early : F < .izar
     · have kept := activeKept_of_chainSteps_of_beforePq toZ.chainSteps early
       exact kept
     · have kept := activeKept_of_chainSteps_of_pq toZ.chainSteps (Nat.le_of_not_lt early)
       exact kept
   have lifeP : RegistryLifecycle r q := by
-    by_cases early : F < .pq
+    by_cases early : F < .izar
     · have life := tailP.registryLifecycle early
       exact life
     · have life := tailP.registryLifecycle_of_pq (Nat.le_of_not_lt early)
@@ -1637,7 +1622,7 @@ theorem effectiveRise_le_pq_risers_split
       w.fork = F → PendingConsolidationInvariant config w.state :=
     fun pre same electra =>
       (history.append pre).pendingConsolidation_invariant genesis electra withdrawDelay
-        (fun pq => delays (show Fork.pq ≤ F by rw [← same]; exact pq))
+        (fun izar => delays (show Fork.izar ≤ F by rw [← same]; exact izar))
   have queueP := run_queueFrom tailP altair callEpoch withdrawDelay reachable
   have queueZ := run_queueFrom toZ altair zEpoch withdrawDelay reachable
   -- The attesting sets of every state of the run are well formed.
@@ -2119,9 +2104,9 @@ theorem effectiveRise_le_pq_risers_split
   have rewardZP : syncParticipantReward zs = syncParticipantReward q := by
     unfold syncParticipantReward
     rw [totalZR, totalPR]
-  -- From PQ the branch has no sync committee, so it credits no sync reward.
+  -- From Izar the branch has no sync committee, so it credits no sync reward.
   have syncProposerZle : syncProposerZ ≤ syncProposer := by
-    by_cases early : F < .pq
+    by_cases early : F < .izar
     · have seatRewardZeq : seatRewardZ = seatReward := by
         simp only [seatRewardZ, seatReward, stateZ, state, rewardZP, early, and_true]
       simp only [syncProposerZ, syncProposer, seatRewardZeq, early, and_true, le_refl]
@@ -2136,7 +2121,7 @@ theorem effectiveRise_le_pq_risers_split
     simp only [readZ, readP, Option.map_some, keyZ, keyP]
   have syncZeq : ∀ i < r.validators.data.size, syncZ i = sync i := by
     intro i inside
-    by_cases early : F < .pq
+    by_cases early : F < .izar
     swap
     · simp only [syncZ, seatRewardZ, sync, seats, early, and_false, ↓reduceIte, ↓reduceDIte,
         Nat.mul_zero, Nat.zero_mul]
@@ -2144,7 +2129,7 @@ theorem effectiveRise_le_pq_risers_split
       simp only [seatRewardZ, seatReward, stateZ, state, rewardZP, early, and_true]
     simp only [syncZ, sync, seatRewardZeq]
     congr 1
-    have during : .altair ≤ F ∧ F < .pq := ⟨altair, early⟩
+    have during : .altair ≤ F ∧ F < .izar := ⟨altair, early⟩
     simp only [seatsZ, altair, ↓reduceDIte]
     refine (seats_eq (b := q) during during ?_ (pubkeyZP i inside)).trans ?_
     · rw [committeeZ during during, committeeP during during]
@@ -2686,7 +2671,7 @@ theorem effectiveRise_le_pq_risers_inside
     -- From PQ the attesting sets stay well formed, and the upgrade delays fit.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
+    (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The premises read a block count `n` through the debited set and the sync amounts.
@@ -2749,7 +2734,7 @@ theorem effectiveRise_le_pq_risers_inside
     let attesterFactor (i : ℕ) := if .pq ≤ P.fork then max 1 (attesterScale i) else 1
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0
@@ -2868,7 +2853,7 @@ theorem effectiveRise_le_pq_risers
     -- From PQ the attesting sets stay well formed, and the upgrade delays fit.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
+    (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The premises read a block count `n` through the debited set and the sync amounts.
@@ -2931,7 +2916,7 @@ theorem effectiveRise_le_pq_risers
     let attesterFactor (i : ℕ) := if .pq ≤ P.fork then max 1 (attesterScale i) else 1
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0
@@ -3042,7 +3027,7 @@ theorem effectiveRise_le_pq
     -- From PQ the attesting sets stay well formed, and the upgrade delays fit.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
+    (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The premises read a block count `n` through the debited set and the sync amounts.
@@ -3099,7 +3084,7 @@ theorem effectiveRise_le_pq
     let attesterFactor (i : ℕ) := if .pq ≤ P.fork then max 1 (attesterScale i) else 1
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0
@@ -3222,6 +3207,8 @@ theorem effectiveRise_le
     (altair : .altair ≤ P.fork)
     -- The epoch starts before PQ.
     (early : R.fork < .pq)
+    -- From Izar the upgrade delays fit.
+    (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The premises read a block count `n` through the debited set and the sync amounts.
@@ -3253,7 +3240,7 @@ theorem effectiveRise_le
     let flagWeight := (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0
@@ -3330,7 +3317,7 @@ theorem effectiveRise_le
   have notPq : ¬ Fork.pq ≤ P.fork := Nat.not_le_of_lt earlyP
   have bound := effectiveRise_le_pq genesis history tailP tailS caps withdrawDelay bands
     maxLookahead hysteresis within altair (fun pq => absurd pq (Nat.not_le_of_lt early))
-    (fun pq => absurd pq (Nat.not_le_of_lt early)) callEpoch next (n := n) debitedKeys
+    delays callEpoch next (n := n) debitedKeys
     (Finset.range P.state.validators.data.size) (scale := fun _ => 1)
     (attesterScale := fun _ => 1) (fun pq => absurd pq notPq) (fun pq => absurd pq notPq)
   -- Every position is in `keys`, so the sum runs over the validators active in the next epoch.

@@ -221,10 +221,10 @@ theorem processRandao_eq {config : Config} {checks : SignatureChecks}
   exact ⟨⟨index, proposer, mix, randaoMixes, indexOk, found, validOk, mixOk, written⟩,
     stored.symm⟩
 
-/-- Before PQ the reveal is the proposer's signature of the current epoch, under the RANDAO domain.
+/-- Before Izar the reveal is the proposer's signature of the current epoch in the RANDAO domain.
 -/
 theorem randaoRevealValid_of_lt_pq {config : Config} {checks : SignatureChecks}
-    (before : fork < .pq) (state : BeaconState preset fork) (body : BeaconBlockBody preset fork)
+    (before : fork < .izar) (state : BeaconState preset fork) (body : BeaconBlockBody preset fork)
     (index : ValidatorIndex) (proposer : Validator) :
     randaoRevealValid config checks state body index proposer = (do
       let domain ← liftAccessor (getDomain config state DOMAIN_RANDAO)
@@ -232,22 +232,23 @@ theorem randaoRevealValid_of_lt_pq {config : Config} {checks : SignatureChecks}
       return checks.verify proposer.pubkey (packBytes signingRoot) (body.randaoReveal before)) := by
   simp only [randaoRevealValid, before, ↓reduceDIte]
 
-/-- From PQ the reveal opens the leaf of the slot of the state under the proposer's VRF root. -/
+/-- From Izar the reveal opens the leaf of the slot of the state under the proposer's VRF root. -/
 theorem randaoRevealValid_of_pq_le {config : Config} {checks : SignatureChecks}
-    (pq : .pq ≤ fork) (state : BeaconState preset fork) (body : BeaconBlockBody preset fork)
+    (pq : .izar ≤ fork) (state : BeaconState preset fork) (body : BeaconBlockBody preset fork)
     (index : ValidatorIndex) (proposer : Validator) :
     randaoRevealValid config checks state body index proposer =
       .ok (isValidVrfProof (getValidatorVrfRoot state (Nat.le_trans (by decide) pq) index) state.slot (body.vrfReveal pq)) := by
-  have notBefore : ¬fork < .pq := Nat.not_lt.mpr pq
+  have notBefore : ¬fork < .izar := Nat.not_lt.mpr pq
   simp only [randaoRevealValid, notBefore, ↓reduceDIte]
   rfl
 
-/-- From PQ the new mix is the SHA-256 hash of the mix, the revealed secret and the RANDAO domain.
+/-- From Izar the new mix is the SHA-256 hash of the mix, the revealed secret and the RANDAO domain.
 -/
-theorem mixReveal_of_pq_le (pq : .pq ≤ fork) (body : BeaconBlockBody preset fork) (mix : Bytes32) :
+theorem mixReveal_of_pq_le (pq : .izar ≤ fork) (body : BeaconBlockBody preset fork)
+    (mix : Bytes32) :
     body.mixReveal mix = Cryptography.Hash.Sha256.hash32
       (packBytes mix ++ packBytes (body.vrfReveal pq)[0] ++ packBytes DOMAIN_RANDAO) := by
-  have notBefore : ¬fork < .pq := Nat.not_lt.mpr pq
+  have notBefore : ¬fork < .izar := Nat.not_lt.mpr pq
   simp only [BeaconBlockBody.mixReveal, notBefore, ↓reduceDIte]
 
 theorem sameSizes_processRandao {config : Config} {checks : SignatureChecks}
@@ -367,13 +368,13 @@ theorem isValidIndexedAttestation_indices {config : Config} {checks : SignatureC
     exact ⟨nonempty, sorted ▸ sortedSet_sorted _,
       fun _ => by simpa using attestation.attestingIndices.bound⟩
 
-/-- Before PQ, a valid indexed attestation carries the aggregate signature of its validators.
+/-- Before Izar, a valid indexed attestation carries the aggregate signature of its validators.
 
-From PQ it carries one XMSS signature per index instead, under keys read from the registrations. -/
+At Izar it carries none, and from PQ one XMSS signature per index, under registered keys. -/
 theorem isValidIndexedAttestation_signature {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
     (valid : isValidIndexedAttestation config checks state attestation = .ok true)
-    (before : fork < .pq := by decide) :
+    (before : fork < .izar := by decide) :
     ∃ pubkeys domain signingRoot,
       attestation.attestingIndices.data.toList.toArray.mapM
           (fun index => do return (← liftAccessor (getValidator state index)).pubkey) =
@@ -383,8 +384,9 @@ theorem isValidIndexedAttestation_signature {config : Config} {checks : Signatur
       computeSigningRoot attestation.data domain = .ok signingRoot ∧
       checks.fastAggregateVerify pubkeys (packBytes signingRoot)
         (attestation.signature.bls before) = true := by
-  have bls : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
-  simp only [isValidIndexedAttestation, bls, ↓reduceDIte] at valid
+  have bls : ¬Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
+  have notIzar : ¬Fork.izar ≤ fork := Nat.not_le_of_lt before
+  simp only [isValidIndexedAttestation, bls, notIzar, ↓reduceDIte] at valid
   split at valid
   · simp [pure, Except.pure] at valid
   · simp only [bind_ok_iff, liftAccessor_ok, liftSsz_ok, pure, Except.pure,
@@ -396,7 +398,7 @@ theorem isValidIndexedAttestation_signature {config : Config} {checks : Signatur
 
 A registry with the same XMSS key at every index gives the same validity.
 
-So the BLS facts above need `fork < .pq`. -/
+So the BLS facts above need `fork < .izar`. -/
 theorem isValidIndexedAttestation_validators_of_pq {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
     (pq : .pq ≤ fork) (validators : Validators preset fork)
@@ -457,10 +459,11 @@ theorem checkHeaderSignature_ok {config : Config} {checks : SignatureChecks}
       getDomain config state DOMAIN_BEACON_PROPOSER
           (some (computeEpochAtSlot preset signed.message.slot)) = .ok domain ∧
       computeSigningRoot signed.message domain = .ok signingRoot ∧
-      (if pq : .pq ≤ fork then
-        checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
-          signed.message.proposerIndex) (pqSigningMessage signingRoot) (signed.xmssSignature pq)
-       else checks.verify pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le pq))) = true := by
+      (if izar : .izar ≤ fork then
+        checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar)
+          signed.message.proposerIndex) (pqSigningMessage signingRoot) (signed.xmssSignature izar)
+       else checks.verify pubkey (packBytes signingRoot)
+        (signed.signature (Nat.lt_of_not_le izar))) = true := by
   simp only [checkHeaderSignature, bind_ok_iff, ensure_ok_iff, liftAccessor_ok,
     liftSsz_ok] at computed
   obtain ⟨domain, domainOk, signingRoot, rootOk, verified⟩ := computed

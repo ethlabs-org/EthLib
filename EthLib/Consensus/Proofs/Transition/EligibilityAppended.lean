@@ -470,19 +470,20 @@ theorem activatedEligible_advanceSlot (pq : .pq ≤ fork)
 
 /-! ## A PQ block appends no validator, and keeps Q with no premise -/
 
-/-- From PQ, a block keeps the size of the registry.
+/-- From Izar, a block keeps the size of the registry.
 
 Heze removes deposits from blocks.
 
 PQ runs no exit, credential change or payload attestation in the block body. -/
-theorem processBlock_validators_size (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
+theorem processBlock_validators_size_of_izar (pq : .izar ≤ fork)
+    {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
     (computed : processBlock config checks engine s block = .ok t) :
     t.validators.data.size = s.validators.data.size := by
   obtain ⟨input, last, started, operated, _, synced⟩ := processBlock_operationsInput computed
   have tail : t = last := by
-    have late : ¬ (Fork.altair ≤ fork ∧ fork < .pq) := fun during =>
-      absurd during.2 (Nat.not_lt_of_ge pq)
+    have late : ¬ (Fork.altair ≤ fork ∧ fork < .izar) := fun during =>
+      absurd during.2 (Nat.not_lt_of_ge (Nat.le_trans (by decide) pq))
     simp only [late, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
     exact synced.symm
   subst tail
@@ -510,6 +511,13 @@ theorem processBlock_validators_size (pq : .pq ≤ fork) {engine : ExecutionEngi
     same (fun _ _ _ ok => (sameSizes_processProposerSlashing ok).1) proposersOk,
     started.validators_size_eq]
 
+/-- From PQ, a block keeps the size of the registry. -/
+theorem processBlock_validators_size (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
+    (computed : processBlock config checks engine s block = .ok t) :
+    t.validators.data.size = s.validators.data.size :=
+  processBlock_validators_size_of_izar (Nat.le_trans (by decide) pq) computed
+
 /-- From PQ, a block appends no validator, so it meets Q at every appended index. -/
 theorem appendedEligible_processBlock (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
@@ -524,15 +532,15 @@ theorem activatedEligible_processBlock (pq : .pq ≤ fork) {engine : ExecutionEn
   fun held => held.of_kept (eligibleKept_processBlock computed)
     (appendedEligible_processBlock pq computed)
 
-/-! ## The interfaces: the upgrade to PQ and genesis -/
+/-! ## The interfaces: the upgrade to Izar and genesis -/
 
-/-- The upgrade to PQ appends no validator, so it meets Q at every appended index.
+/-- The upgrade to Izar appends no validator, so it meets Q at every appended index.
 
 `activatedEligible_upgradeToPq` then carries Q from the last Heze state to the first PQ state. -/
 theorem appendedEligible_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
     AppendedEligible pre post :=
-  .of_size (Nat.le_of_eq (upgradeToPq_validators_size ok))
+  .of_size (Nat.le_of_eq (upgradeToIzar_validators_size ok))
 
 /-- Genesis gives Q at every index, with no premise.
 

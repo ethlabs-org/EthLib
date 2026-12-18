@@ -59,7 +59,11 @@ abbrev removeUnfinalizedPqRegistrations (pre : BeaconState preset .hegota) :
     validatorPqRegistrations := fun _ => ⟨kept⟩
     builderPqRegistrations := fun _ => ⟨builders⟩ }
 
-/-- PQ `get_validator_pq_registrations`: the registrations without a validator's derived key.
+/-- PQ `get_validator_pq_registrations`: the self-registrations without a validator's derived key.
+
+A consolidation holds zero PQ data, so only a self-registered validator gets a key.
+
+Izar does the same (izar/fork.md:164-179 at b73d7584e; pq-orbit-swarm task 526).
 
 A derived key is the XMSS key derived from the BLS key of a validator.
 
@@ -72,7 +76,8 @@ def getValidatorPqRegistrations (pre : BeaconState preset .hegota) :
     Array ValidatorPQRegistration :=
   let legacy : Std.TreeSet (XMSSPubkey) :=
     .ofList (pre.validators.data.toList.map fun v => computeLegacyXmssPubkey v.pubkey.bytes)
-  (pre.validatorPqRegistrations (by decide)).data.filter fun r => !legacy.contains (pqKey r.pqData)
+  (pre.validatorPqRegistrations (by decide)).data.filter fun r =>
+    r.targetIndex == r.validatorIndex && !legacy.contains (pqKey r.pqData)
 
 /-- PQ `get_builder_pq_registrations`: the builder registrations without a builder's derived key. -/
 def upgradeBuilderRegistrations (pre : BeaconState preset .hegota) :
@@ -178,7 +183,7 @@ Any other builder takes the key derived from its BLS key.
 
 It becomes withdrawable at the upgrade epoch at the latest.
 -/
-def computeBuilders (pre : BeaconState preset .hegota) : Builders .pq :=
+def computeBuilders (pre : BeaconState preset .hegota) : Builders .izar :=
   let epoch := getCurrentEpoch pre
   let upgraded : Array Builder := (pre.builders (by decide)).data.map fun builder =>
     match upgradeBuilderPqData pre builder.pubkey with
@@ -373,17 +378,19 @@ So the key is read from `pre`, and every index found is in range.
 def computePendingDeposits (pre : BeaconState preset .hegota) : Array PendingDeposit :=
   computePendingDepositsWith (upgradePqDataMap pre) pre
 
-/-- The upgrade of a Heze state, after its registration filter, up to the proposer lookahead.
+/-- The upgrade of a Heze state to Izar, after its registration filter, up to the lookahead.
 
-It applies the validator assignments in registry order.
+It applies the validator assignments in registry order (izar fork.md, `upgrade_to_izar`).
+
+The window of payload committees is cut to `PTC_SIZE_PQ` members, which Izar's size is.
 
 The proposers of the upgrade epoch and of the lookahead are drawn again on the upgraded state.
 
 From spec 0272625d3 every validator left active is registered.
 
 So the upgrade fails when no validator is active and unslashed. -/
-def upgradeToPqMergedLookahead (config : Config) (pre : BeaconState preset .hegota) :
-    Except TransitionError (BeaconState preset .pq) := do
+def upgradeToIzarMergedLookahead (config : Config) (pre : BeaconState preset .hegota) :
+    Except TransitionError (BeaconState preset .izar) := do
   -- One dictionary of registrations serves the validators and the pending deposits.
   let data := upgradePqDataMap pre
   let validators ←
@@ -391,8 +398,6 @@ def upgradeToPqMergedLookahead (config : Config) (pre : BeaconState preset .hego
   -- The builders that did not register exit.
   --
   -- Their pending payments are settled or cleared (spec 0272625d3).
-  --
-  -- WIP mirror of pq-fast/gloas-min-ring 0272625d3.
   let builders := computeBuilders pre
   let payments ← computeBuilderPendingPayments pre
   let builderWithdrawals ← computeBuilderPendingWithdrawals pre
@@ -402,11 +407,11 @@ def upgradeToPqMergedLookahead (config : Config) (pre : BeaconState preset .hego
   let committees ← if fits : n ≤ preset.PTC_SIZE.toNat then
     pure (window.elements.map fun committee => (committee.take n).cast (Nat.min_eq_left fits))
   else liftSsz (.error (.count n preset.PTC_SIZE.toNat))
-  let post : BeaconState preset .pq := {
+  let post : BeaconState preset .izar := {
     genesisTime := pre.genesisTime
     genesisValidatorsRoot := pre.genesisValidatorsRoot
     slot := pre.slot
-    forkVersions := ⟨pre.forkVersions.currentVersion, config.PQ_FORK_VERSION, getCurrentEpoch pre⟩
+    forkVersions := ⟨pre.forkVersions.currentVersion, config.IZAR_FORK_VERSION, getCurrentEpoch pre⟩
     latestBlockHeader := pre.latestBlockHeader
     blockRoots := pre.blockRoots
     stateRoots := pre.stateRoots
@@ -452,41 +457,41 @@ def upgradeToPqMergedLookahead (config : Config) (pre : BeaconState preset .hego
     builderPendingPayments := fun _ => payments
     builderPendingWithdrawals := fun _ => builderWithdrawals
     latestExecutionPayloadBid := fun _ =>
-      { bid with blobKzgCommitments := bid.blobKzgCommitments.cast .pq }
-    payloadExpectedWithdrawals := fun _ => (pre.payloadExpectedWithdrawals (by decide)).cast .pq
+      { bid with blobKzgCommitments := bid.blobKzgCommitments.cast .izar }
+    payloadExpectedWithdrawals := fun _ => (pre.payloadExpectedWithdrawals (by decide)).cast .izar
     ptcWindow := fun _ => .ofVector committees
-    -- The registrations stay until the PQ layout drops them.
-    validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
-    builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)
+    -- Izar removes the registration lists (EIP-8530), and preregistrations start empty.
+    validatorPqRegistrations := fun during => absurd during.2 (by decide)
+    builderPqRegistrations := fun during => absurd during.2 (by decide)
     validatorPreregistrations := fun _ => ⟨#[]⟩
     builderPreregistrations := fun _ => ⟨#[]⟩
-    -- The attesting sets are written below, on the upgraded state.
-    attestingSets := fun _ => Vector.replicate _ default
-    coreEntryBalance := fun _ => 0 }
-  let post ← liftAccessor (upgradeAttestingSets config post)
+    attestingSets := fun pq => absurd pq (by decide)
+    coreEntryBalance := fun pq => absurd pq (by decide) }
   -- The proposers of the upgrade epoch and of the lookahead, with the seeds of the Heze state.
   let lookahead ← liftAccessor (initializeProposerLookahead post)
   return { post with proposerLookahead := fun _ => lookahead }
 
-/-- The window of payload timeliness committees of the upgraded state (spec 196f71028, fork.md).
+/-- The window of payload timeliness committees of a state that an upgrade made.
 
-The epoch before the upgrade keeps its committees, cut to `PTC_SIZE_PQ` members.
+The epoch before the upgrade keeps its committees.
 
-The upgrade epoch and the next take the committees drawn from the upgraded state. -/
-def redrawUpgradePtcWindow (post : BeaconState preset .pq) :
-    Except AccessorError (PayloadTimelinessCommitteeWindow preset .pq) := do
+The upgrade epoch and the next take the committees drawn from the upgraded state.
+
+Izar's and PQ's upgrades both draw them (izar fork.md and pq fork.md, the end of the upgrade). -/
+def redrawUpgradePtcWindow (post : BeaconState preset fork) (gloas : .glamsterdam ≤ fork) :
+    Except AccessorError (PayloadTimelinessCommitteeWindow preset fork) := do
   -- Let `e` be the upgrade epoch and `P = SLOTS_PER_EPOCH`.
   --
   -- Position `q >= P` takes the committee of slot `e * P + q - P`, drawn from the upgraded state.
   --
   -- The first window of Gloas draws the same committees.
   let drawn ← initializePtcWindow post
-  let kept := (post.ptcWindow (by decide)).elements
+  let kept := (post.ptcWindow gloas).elements
   -- Each position `q < P`, of the epoch before the upgrade, keeps its committee.
   return .ofVector (Vector.ofFn fun q =>
     if q.val < preset.SLOTS_PER_EPOCH.toNat then kept[q] else drawn.elements[q])
 
-/-- Upgrade a Heze state after its registration filter.
+/-- Upgrade a Heze state to Izar after its registration filter.
 
 The name stays from the consolidation merge that pq-orbit dcf80de99 removes.
 
@@ -495,16 +500,14 @@ The state is upgraded up to the proposer lookahead.
 Then the payload timeliness committees of the upgrade epoch and the next are drawn again on it.
 
 They are drawn after the proposers (spec 196f71028, fork.md). -/
-def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
-    Except TransitionError (BeaconState preset .pq) := do
-  let post ← upgradeToPqMergedLookahead config pre
+def upgradeToIzarMerged (config : Config) (pre : BeaconState preset .hegota) :
+    Except TransitionError (BeaconState preset .izar) := do
+  let post ← upgradeToIzarMergedLookahead config pre
   -- The committees of the upgrade epoch and the next, drawn after the proposers.
-  let window ← liftAccessor (redrawUpgradePtcWindow post)
+  let window ← liftAccessor (redrawUpgradePtcWindow post (by decide))
   return { post with ptcWindow := fun _ => window }
 
-/-- Upgrade a Heze state to PQ, in one step.
-
-It is the upgrade to PQ of an Izar state, which has the fields of a Heze state (`upgradeToPq`).
+/-- Upgrade a Heze state to Izar (izar fork.md, `upgrade_to_izar`).
 
 It first removes the validator and builder registrations written after the finalized slot.
 
@@ -512,9 +515,11 @@ That step is pq-orbit ab9d310cc; before it, spec cf754297d removed only validato
 
 Then it upgrades the filtered state; from pq-orbit dcf80de99 nothing is merged in between.
 
-From spec 1747ff569 the exit and consolidation queues carry over from the Heze state. -/
-def upgradeToPqFromHeze (config : Config) (pre : BeaconState preset .hegota) :
-    Except TransitionError (BeaconState preset .pq) := do
+From spec 1747ff569 the exit and consolidation queues carry over from the Heze state.
+
+EthLib's rewrite transfers no consolidation; that rule of Izar is pq-orbit-swarm task 529's. -/
+def upgradeToIzar (config : Config) (pre : BeaconState preset .hegota) :
+    Except TransitionError (BeaconState preset .izar) := do
   -- The current epoch of the Heze state comes first.
   --
   -- It fails for `SLOTS_PER_EPOCH = 0`.
@@ -524,19 +529,98 @@ def upgradeToPqFromHeze (config : Config) (pre : BeaconState preset .hegota) :
     let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
     computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
   -- Only finalized validator and builder registrations count (pq-orbit ab9d310cc).
-  upgradeToPqMerged config (removeUnfinalizedPqRegistrations pre)
+  upgradeToIzarMerged config (removeUnfinalizedPqRegistrations pre)
 
-/-- Upgrade an Izar state at the PQ boundary.
+/-- The PQ state of an Izar state, with the attesting sets written and the lookahead drawn.
 
-EthLib runs Izar under the rules of Heze, so an Izar state has the fields of a Heze state.
+Every field of the Izar state carries over, and the fork version moves to PQ.
 
-The upgrade reads it as one, and does the work that the specification splits between Izar and PQ.
+The attesting sets are written on it (`initialize_attesting_sets`, pq fork.md).
 
-That work is the new keys, the exits of unregistered validators and the attesting sets.
+Then the proposers of the upgrade epoch and of the lookahead are drawn again on it. -/
+def upgradeToPqLookahead (config : Config) (pre : BeaconState preset .izar) :
+    Except TransitionError (BeaconState preset .pq) := do
+  let post : BeaconState preset .pq := {
+    genesisTime := pre.genesisTime
+    genesisValidatorsRoot := pre.genesisValidatorsRoot
+    slot := pre.slot
+    forkVersions := ⟨pre.forkVersions.currentVersion, config.PQ_FORK_VERSION, getCurrentEpoch pre⟩
+    latestBlockHeader := pre.latestBlockHeader
+    blockRoots := pre.blockRoots
+    stateRoots := pre.stateRoots
+    historicalRoots := pre.historicalRoots
+    eth1Data := fun before => absurd before (by decide)
+    eth1DataVotes := fun before => absurd before (by decide)
+    eth1DepositIndex := fun before => absurd before (by decide)
+    validators := .ofData pre.validators.data fun before => absurd before (by decide)
+    balances := recastList (by decide) pre.balances
+    randaoMixes := pre.randaoMixes
+    slashings := pre.slashings
+    previousEpochAttestations := fun before => absurd before (by decide)
+    currentEpochAttestations := fun before => absurd before (by decide)
+    previousEpochParticipation := fun _ =>
+      recastList (by decide) (pre.previousEpochParticipation (by decide))
+    currentEpochParticipation := fun _ =>
+      recastList (by decide) (pre.currentEpochParticipation (by decide))
+    justificationBits := pre.justificationBits
+    previousJustifiedCheckpoint := pre.previousJustifiedCheckpoint
+    currentJustifiedCheckpoint := pre.currentJustifiedCheckpoint
+    finalizedCheckpoint := pre.finalizedCheckpoint
+    inactivityScores := fun _ => recastList (by decide) (pre.inactivityScores (by decide))
+    currentSyncCommittee := fun during => absurd during.2 (by decide)
+    nextSyncCommittee := fun during => absurd during.2 (by decide)
+    latestExecutionPayloadHeader := fun during => absurd during.2 (by decide)
+    latestBlockHash := fun _ => pre.latestBlockHash (by decide)
+    nextWithdrawalIndex := fun _ => pre.nextWithdrawalIndex (by decide)
+    nextWithdrawalValidatorIndex := fun _ => pre.nextWithdrawalValidatorIndex (by decide)
+    historicalSummaries := fun _ => pre.historicalSummaries (by decide)
+    depositRequestsStartIndex := fun during => absurd during.2 (by decide)
+    depositBalanceToConsume := fun _ => pre.depositBalanceToConsume (by decide)
+    exitBalanceToConsume := fun _ => pre.exitBalanceToConsume (by decide)
+    earliestExitEpoch := fun _ => pre.earliestExitEpoch (by decide)
+    consolidationBalanceToConsume := fun _ => pre.consolidationBalanceToConsume (by decide)
+    earliestConsolidationEpoch := fun _ => pre.earliestConsolidationEpoch (by decide)
+    pendingDeposits := fun _ => recastList (by decide) (pre.pendingDeposits (by decide))
+    pendingPartialWithdrawals := fun _ =>
+      recastList (by decide) (pre.pendingPartialWithdrawals (by decide))
+    pendingConsolidations := fun _ => recastList (by decide) (pre.pendingConsolidations (by decide))
+    -- The lookahead is drawn below, on the state with its attesting sets.
+    proposerLookahead := fun _ => Vector.replicate _ 0
+    builders := fun _ => pre.builders (by decide)
+    nextWithdrawalBuilderIndex := fun _ => pre.nextWithdrawalBuilderIndex (by decide)
+    executionPayloadAvailability := fun _ => pre.executionPayloadAvailability (by decide)
+    builderPendingPayments := fun _ => pre.builderPendingPayments (by decide)
+    builderPendingWithdrawals := fun _ => pre.builderPendingWithdrawals (by decide)
+    latestExecutionPayloadBid := fun _ =>
+      recastBid .pq (pre.latestExecutionPayloadBid (by decide))
+    payloadExpectedWithdrawals := fun _ => (pre.payloadExpectedWithdrawals (by decide)).cast .pq
+    ptcWindow := fun _ => pre.ptcWindow (by decide)
+    validatorPqRegistrations := fun during => absurd during.2 (by decide)
+    builderPqRegistrations := fun during => absurd during.2 (by decide)
+    validatorPreregistrations := fun _ => pre.validatorPreregistrations (by decide)
+    builderPreregistrations := fun _ => pre.builderPreregistrations (by decide)
+    -- The attesting sets are written below, on the upgraded state.
+    attestingSets := fun _ => Vector.replicate _ default
+    coreEntryBalance := fun _ => 0 }
+  let post ← liftAccessor (upgradeAttestingSets config post)
+  -- The proposers of the upgrade epoch and of the lookahead, on the state with its sets.
+  let lookahead ← liftAccessor (initializeProposerLookahead post)
+  return { post with proposerLookahead := fun _ => lookahead }
 
-The previous fork version of the result is the current version of the Izar state. -/
-abbrev upgradeToPq (config : Config) (pre : BeaconState preset .izar) :
-    Except TransitionError (BeaconState preset .pq) :=
-  upgradeToPqFromHeze config (izarAsHeze pre)
+/-- Upgrade an Izar state to PQ (pq fork.md, `upgrade_to_pq`).
+
+The PQ state carries every field of the Izar state, with the attesting sets written.
+
+The proposers and then the payload timeliness committees of the upgrade epoch are drawn again.
+
+The previous fork version of the result is the current version of the Izar state.
+
+The recomputation of the consolidation churn when both upgrades share an epoch is task 529's. -/
+def upgradeToPq (config : Config) (pre : BeaconState preset .izar) :
+    Except TransitionError (BeaconState preset .pq) := do
+  let post ← upgradeToPqLookahead config pre
+  -- The committees of the upgrade epoch and the next, drawn after the proposers.
+  let window ← liftAccessor (redrawUpgradePtcWindow post (by decide))
+  return { post with ptcWindow := fun _ => window }
 
 end EthLib.Consensus

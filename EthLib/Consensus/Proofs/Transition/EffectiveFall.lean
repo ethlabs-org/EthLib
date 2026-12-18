@@ -595,18 +595,22 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
   rw [effectiveT]
   exact fallGap_raise rise fundRaised lowDeposited fall
 
-/-- The effective balance that position `i` loses at a slot whose upgrades cross into PQ.
+/-- The effective balance that position `i` loses at a slot whose upgrades cross into Izar.
 
 It is the read after the slot's own transition, less the read after the upgrades (always 0).
 
-It is always 0 (`Run.mergeLoss_eq_zero_always`): the upgrade to PQ keeps every effective balance.
+The upgrade to Izar rewrites the registry.
+
+It is always 0 (`Run.mergeLoss_eq_zero_always`).
+
+The rewrite keeps every effective balance, and the upgrade to PQ carries them.
 
 It reads the slot's actual `advanceSlot` output, and is 0 at every other step. -/
 noncomputable def Step.mergeLoss {u w : ForkedBeaconState preset}
     (step : Step config checks u w) (i : ℕ) : ℕ :=
   match step with
   | .slot _ =>
-    if u.fork < .pq ∧ .pq ≤ w.fork then
+    if u.fork < .izar ∧ .izar ≤ w.fork then
       match advanceSlot config checks u.state with
       | .ok a => effectiveAt ⟨u.fork, a⟩ i - effectiveAt w i
       | .error _ => 0
@@ -628,57 +632,22 @@ theorem Run.mergeLoss_append {x m y : ForkedBeaconState preset} (pre : Run confi
     change (_ : Run config checks _ _).mergeLoss i + step.mergeLoss i = _
     rw [ih, Run.mergeLoss, Nat.add_assoc]
 
-/-- A run that ends before PQ has no upgrade loss. -/
-theorem Run.mergeLoss_eq_zero {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (early : y.fork < .pq) (i : ℕ) : run.mergeLoss i = 0 := by
-  induction run with
-  | nil => rfl
-  | snoc pre step ih =>
-    have zero := ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early)
-    cases step with
-    | slot ok =>
-      simp only [Run.mergeLoss, Step.mergeLoss, zero, Nat.zero_add]
-      rw [ite_eq_right_iff]
-      exact fun crossed => absurd crossed.2 (Nat.not_le_of_lt early)
-    | block engine signed due ok => simp [Run.mergeLoss, Step.mergeLoss, zero]
-
-/-- A run that starts at PQ has no upgrade loss. -/
-theorem Run.mergeLoss_eq_zero_of_pq {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (late : .pq ≤ x.fork) (i : ℕ) : run.mergeLoss i = 0 := by
-  induction run with
-  | nil => rfl
-  | snoc pre step ih =>
-    have zero := ih
-    have middle := Nat.le_trans late (fork_le_of_chainSteps pre.chainSteps)
-    cases step with
-    | slot ok =>
-      simp only [Run.mergeLoss, Step.mergeLoss, zero, Nat.zero_add]
-      rw [ite_eq_right_iff]
-      exact fun crossed => absurd middle (Nat.not_le_of_lt crossed.1)
-    | block engine signed due ok => simp [Run.mergeLoss, Step.mergeLoss, zero]
-
-/-- A run that keeps its fork has no upgrade loss. -/
-theorem Run.mergeLoss_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeLoss i = 0 := by
-  by_cases early : y.fork < .pq
-  · exact run.mergeLoss_eq_zero early i
-  · exact run.mergeLoss_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
-
-/-- The upgrade to PQ succeeds only with a nonzero `SLOTS_PER_EPOCH`: it divides the slot by it. -/
-private theorem slots_of_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
+/-- The upgrade to Izar succeeds only with a nonzero `SLOTS_PER_EPOCH`: it divides the slot by it.
+-/
+private theorem slots_of_upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
     preset.SLOTS_PER_EPOCH ≠ 0 := by
   intro zero
-  simp [upgradeToPqFromHeze, liftAccessor, liftArith, divChecked, zero, bind, Except.bind,
+  simp [upgradeToIzar, liftAccessor, liftArith, divChecked, zero, bind, Except.bind,
     Except.mapError] at ok
 
-/-- From a Heze state with no validator registration, the upgrade to PQ fails.
+/-- From a Heze state with no validator registration, the upgrade to Izar fails.
 
 No validator is registered, so the draws of the upgrade have no candidate. -/
-private theorem upgradeToPq_ne_ok_of_empty {pre : BeaconState preset .hegota}
+private theorem upgradeToIzar_ne_ok_of_empty {pre : BeaconState preset .hegota}
     (empty : (pre.validatorPqRegistrations (by decide)).data = #[])
-    (post : BeaconState preset .pq) : upgradeToPqFromHeze config pre ≠ .ok post := fun ok => by
-  refine upgradeToPq_ne_ok_of_no_candidate (slots_of_upgradeToPq ok) ?_ post ok
+    (post : BeaconState preset .izar) : upgradeToIzar config pre ≠ .ok post := fun ok => by
+  refine upgradeToIzar_ne_ok_of_no_candidate (slots_of_upgradeToIzar ok) ?_ post ok
   intro m filtered i v _ registered
   have none : ∀ h, (m.validatorPqRegistrations h).data = #[] := by
     intro h
@@ -706,58 +675,33 @@ private theorem upgradeNext_heze_empty {s : ForkedBeaconState preset}
         | (obtain rfl := upgradeToHeze_ok_iff.mp upgraded; intro _; rfl)
         | (dsimp only at heze; exact absurd heze (by decide)))
 
-/-- From an Izar state with no validator registration, no upgrades of a slot reach PQ. -/
-private theorem processUpgrades_not_pq_of_empty_izar {x t : ForkedBeaconState preset}
-    (izar : x.fork = .izar) (empty : ∀ h, (x.state.validatorPqRegistrations h).data = #[])
-    (ok : processUpgrades config checks x = .ok t) : t.fork < .pq := by
-  obtain ⟨fork, state⟩ := x
-  dsimp only at izar empty
-  subst izar
-  rw [processUpgrades] at ok
-  split at ok
-  · obtain ⟨next, nextOk, -⟩ := bind_ok_iff.mp ok
-    have later : Fork.izar < next.val.fork := next.property
-    have pq : Fork.pq ≤ next.val.fork := by
-      revert later
-      generalize next.val.fork = f
-      cases f <;> decide
-    obtain ⟨_, upgraded, start, -, upgradedOk⟩ := upgradeNext_toPq nextOk pq
-    cases start
-    -- The upgrade reads the Izar state as a Heze state, with the same registrations.
-    exact absurd upgradedOk
-      (upgradeToPq_ne_ok_of_empty (pre := izarAsHeze state) (empty _) upgraded)
-  · cases ok
-    exact (by decide : Fork.izar < Fork.pq)
-
-/-- From a Heze state with no validator registration, no upgrades of a slot reach PQ.
-
-The upgrade to Izar carries the registrations, so the Izar state has none either. -/
-private theorem processUpgrades_not_pq_of_empty {x t : ForkedBeaconState preset}
+/-- From a Heze state with no validator registration, no upgrades of a slot reach Izar. -/
+private theorem processUpgrades_not_izar_of_empty {x t : ForkedBeaconState preset}
     (heze : x.fork = .hegota) (empty : ∀ h, (x.state.validatorPqRegistrations h).data = #[])
-    (ok : processUpgrades config checks x = .ok t) : t.fork < .pq := by
+    (ok : processUpgrades config checks x = .ok t) : t.fork < .izar := by
   obtain ⟨fork, state⟩ := x
   dsimp only at heze empty
   subst heze
   rw [processUpgrades] at ok
   split at ok
-  · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+  · obtain ⟨next, nextOk, -⟩ := bind_ok_iff.mp ok
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
-    obtain ⟨_, upgraded, rfl⟩ := nextOk
-    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
-    exact processUpgrades_not_pq_of_empty_izar rfl (fun _ => empty (by decide)) rest
+    obtain ⟨_, upgraded, -⟩ := nextOk
+    exact absurd upgraded (upgradeToIzar_ne_ok_of_empty (empty _) _)
   · cases ok
-    exact (by decide : Fork.hegota < Fork.pq)
+    exact (by decide : Fork.hegota < Fork.izar)
 
-/-- Upgrades from before Heze never reach PQ in one slot.
+/-- Upgrades from before Heze never reach Izar in one slot.
 
 They pass through the upgrade to Heze, which starts with no registration. -/
-theorem processUpgrades_not_pq_of_lt {s t : ForkedBeaconState preset}
-    (ok : processUpgrades config checks s = .ok t) (early : s.fork < .hegota) : t.fork < .pq := by
+theorem processUpgrades_not_izar_of_lt {s t : ForkedBeaconState preset}
+    (ok : processUpgrades config checks s = .ok t) (early : s.fork < .hegota) :
+    t.fork < .izar := by
   fun_induction processUpgrades config checks s generalizing t with
   | case1 s due ih =>
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
     by_cases heze : next.val.fork = .hegota
-    · exact processUpgrades_not_pq_of_empty heze (upgradeNext_heze_empty nextOk heze) rest
+    · exact processUpgrades_not_izar_of_empty heze (upgradeNext_heze_empty nextOk heze) rest
     · by_cases late : Fork.izar ≤ next.val.fork
       · -- Only the upgrade from Heze reaches Izar, and only the one from Izar reaches PQ.
         by_cases pq : Fork.pq ≤ next.val.fork
@@ -768,7 +712,7 @@ theorem processUpgrades_not_pq_of_lt {s t : ForkedBeaconState preset}
             revert late pq
             generalize next.val.fork = f
             cases f <;> decide
-          obtain ⟨_, start, -⟩ := upgradeNext_toIzar nextOk izar
+          obtain ⟨_, _, start, -⟩ := upgradeNext_toIzar nextOk izar
           rw [start] at early
           exact absurd early (by decide : ¬ Fork.hegota < Fork.hegota)
       · have below : next.val.fork < .hegota := by
@@ -780,22 +724,34 @@ theorem processUpgrades_not_pq_of_lt {s t : ForkedBeaconState preset}
     cases ok
     exact Nat.lt_trans early (by decide)
 
-/-- A step that reaches PQ from before PQ starts at Heze or Izar.
+/-- Upgrades from before Heze never reach PQ in one slot (`processUpgrades_not_izar_of_lt`). -/
+theorem processUpgrades_not_pq_of_lt {s t : ForkedBeaconState preset}
+    (ok : processUpgrades config checks s = .ok t) (early : s.fork < .hegota) : t.fork < .pq :=
+  Nat.lt_trans (processUpgrades_not_izar_of_lt ok early) (by decide)
+
+/-- A step that reaches Izar from before Izar starts at Heze.
 
 From an earlier fork its upgrades run the upgrade to Heze first, which leaves no registration.
 
-The upgrade to PQ then has no candidate and fails (`processUpgrades_not_pq_of_lt`). -/
-theorem Step.hegota_le_of_pq {u w : ForkedBeaconState preset} (step : Step config checks u w)
-    (early : u.fork < .pq) (pq : .pq ≤ w.fork) : .hegota ≤ u.fork := by
+The upgrade to Izar then has no candidate and fails (`processUpgrades_not_izar_of_lt`). -/
+theorem Step.hegota_le_of_izar {u w : ForkedBeaconState preset} (step : Step config checks u w)
+    (early : u.fork < .izar) (izar : .izar ≤ w.fork) : .hegota ≤ u.fork := by
   cases step with
-  | block engine signed due ok => exact absurd pq (Nat.not_le_of_lt early)
+  | block engine signed due ok => exact absurd izar (Nat.not_le_of_lt early)
   | slot ok =>
     obtain ⟨advanced, _, upgrades⟩ := bind_ok_iff.mp ok
     refine Nat.le_of_not_lt fun before => ?_
-    exact absurd pq (Nat.not_le_of_lt
-      (processUpgrades_not_pq_of_lt (s := ⟨u.fork, advanced⟩) upgrades before))
+    exact absurd izar (Nat.not_le_of_lt
+      (processUpgrades_not_izar_of_lt (s := ⟨u.fork, advanced⟩) upgrades before))
 
-/-- From Izar, the upgrades of a slot keep every effective balance. -/
+/-- A step that reaches PQ from before PQ starts at Heze or Izar (`Step.hegota_le_of_izar`). -/
+theorem Step.hegota_le_of_pq {u w : ForkedBeaconState preset} (step : Step config checks u w)
+    (_early : u.fork < .pq) (pq : .pq ≤ w.fork) : .hegota ≤ u.fork := by
+  by_cases izar : .izar ≤ u.fork
+  · exact Nat.le_trans (by decide) izar
+  · exact step.hegota_le_of_izar (Nat.lt_of_not_le izar) (Nat.le_trans (by decide) pq)
+
+/-- From Izar the upgrades of a slot keep each effective balance: the upgrade to PQ carries them. -/
 theorem processUpgrades_effectiveAt_of_izar {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) (izar : s.fork = .izar) (i : Nat) :
     effectiveAt t i = effectiveAt s i := by
@@ -814,14 +770,13 @@ theorem processUpgrades_effectiveAt_of_izar {s t : ForkedBeaconState preset}
     obtain ⟨_, upgraded, start, reached, upgradedOk⟩ := upgradeNext_toPq nextOk pq
     cases start
     rw [reached]
-    -- The upgrade reads the Izar state as a Heze state, with the same registry.
-    exact upgradeToPq_effectiveBalance upgradedOk i
+    simp [effectiveAt, (upgradeToPq_carry upgradedOk).1]
   · cases ok
     rfl
 
 /-- From Heze, the upgrades of a slot keep every effective balance.
 
-The upgrade to Izar carries them, and the upgrade to PQ keeps them. -/
+The upgrade to Izar keeps them, and the upgrade to PQ carries them. -/
 theorem processUpgrades_effectiveAt_of_heze {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) (heze : s.fork = .hegota) (i : Nat) :
     effectiveAt t i = effectiveAt s i := by
@@ -833,18 +788,23 @@ theorem processUpgrades_effectiveAt_of_heze {s t : ForkedBeaconState preset}
   · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
     obtain ⟨_, upgraded, rfl⟩ := nextOk
-    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
-    exact processUpgrades_effectiveAt_of_izar rest rfl i
+    rw [processUpgrades_effectiveAt_of_izar rest rfl i]
+    exact upgradeToIzar_effectiveBalance upgraded i
   · cases ok
     rfl
 
-/-- No step loses effective balance at upgrades that cross into PQ.
+/-- No step loses effective balance at upgrades that cross into Izar.
 
-A crossing starts at Heze or Izar, and the upgrades to Izar and to PQ keep every effective balance.
+A crossing starts at Heze, and the upgrades to Izar and to PQ keep every effective balance.
 
-From an earlier fork the upgrade to Heze leaves no registration, so the upgrade to PQ fails. -/
+From an earlier fork the upgrade to Heze leaves no registration, so the upgrade to Izar fails. -/
 theorem Step.mergeLoss_eq_zero {u w : ForkedBeaconState preset} (step : Step config checks u w)
     (i : ℕ) : step.mergeLoss i = 0 := by
+  have heze : u.fork < .izar → .izar ≤ w.fork → u.fork = .hegota := fun early izar => by
+    have low := step.hegota_le_of_izar early izar
+    revert low early
+    generalize u.fork = f
+    cases f <;> decide
   cases step with
   | block engine signed due ok => rfl
   | slot ok =>
@@ -856,18 +816,33 @@ theorem Step.mergeLoss_eq_zero {u w : ForkedBeaconState preset} (step : Step con
         obtain ⟨next, nextAdvanced, upgraded⟩ := bind_ok_iff.mp ok
         rw [advancedOk] at nextAdvanced
         cases nextAdvanced
-        by_cases heze : u.fork = .hegota
-        · rw [processUpgrades_effectiveAt_of_heze upgraded heze i, Nat.sub_self]
-        by_cases izar : u.fork = .izar
-        · rw [processUpgrades_effectiveAt_of_izar upgraded izar i, Nat.sub_self]
-        · have early : u.fork < .hegota := by
-            have := crossed.1
-            revert heze izar this
-            generalize u.fork = f
-            cases f <;> decide
-          exact absurd crossed.2 (Nat.not_le_of_lt (processUpgrades_not_pq_of_lt upgraded early))
+        rw [processUpgrades_effectiveAt_of_heze upgraded (heze crossed.1 crossed.2) i,
+          Nat.sub_self]
       · rfl
     · rfl
+
+/-- A run that ends before PQ has no upgrade loss. -/
+theorem Run.mergeLoss_eq_zero {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (early : y.fork < .pq) (i : ℕ) : run.mergeLoss i = 0 := by
+  induction run with
+  | nil => rfl
+  | snoc pre step ih =>
+    simp only [Run.mergeLoss, ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early),
+      step.mergeLoss_eq_zero, Nat.add_zero]
+
+/-- A run that starts at PQ has no upgrade loss. -/
+theorem Run.mergeLoss_eq_zero_of_pq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (_late : .pq ≤ x.fork) (i : ℕ) : run.mergeLoss i = 0 := by
+  induction run with
+  | nil => rfl
+  | snoc pre step ih => simp only [Run.mergeLoss, ih, step.mergeLoss_eq_zero, Nat.add_zero]
+
+/-- A run that keeps its fork has no upgrade loss. -/
+theorem Run.mergeLoss_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeLoss i = 0 := by
+  by_cases early : y.fork < .pq
+  · exact run.mergeLoss_eq_zero early i
+  · exact run.mergeLoss_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
 
 /-- No run loses effective balance at its upgrades. -/
 theorem Run.mergeLoss_eq_zero_always {x y : ForkedBeaconState preset}
@@ -936,32 +911,36 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
       cachedExits unslashed capped
   refine ⟨run.cached, justified, scored, rewarded, run.cachedOk, justifiedOk, scoredOk,
     rewardedOk, ?_⟩
-  -- Before PQ the slot keeps the activation.
+  -- Before Izar the slot keeps the activation.
   --
-  -- Before PQ the upgrades keep the effective balance unless they cross into PQ.
+  -- Before Izar the upgrades keep the effective balance unless they cross into Izar.
   --
-  -- When they cross into PQ, the upgrade loss (`mergeLoss`, always 0) is charged.
+  -- When they cross into Izar, the upgrade loss (`mergeLoss`, always 0) is charged.
   --
-  -- From PQ no upgrade follows.
+  -- From Izar the only upgrade is the one to PQ, which carries the registry.
   have upgradedLe : effectiveAt ⟨z.fork, advanced⟩ i ≤
       effectiveAt z' i + (Step.slot ok : Step config checks z z').mergeLoss i := by
-    by_cases early : z.fork < .pq
-    · by_cases crossed : Fork.pq ≤ z'.fork
+    by_cases early : z.fork < .izar
+    · by_cases crossed : Fork.izar ≤ z'.fork
       · simp only [Step.mergeLoss, early, crossed, and_self, ↓reduceIte, advancedOk]
         omega
       obtain ⟨a, aRead, life⟩ :=
-        (registryLifecycle_advanceSlot early advancedOk).validators i old found
+        (registryLifecycle_advanceSlot (Nat.lt_trans early (by decide)) advancedOk).validators i
+          old found
       rw [balanceDrift_upgrades_active upgraded i a aRead
-        (by rw [life.activationEpoch (activated early)]; exact activated early)]
+        (by
+          rw [life.activationEpoch (activated (Nat.lt_trans early (by decide)))]
+          exact activated (Nat.lt_trans early (by decide)))]
       exact Nat.le_add_right _ _
     refine Nat.le_trans (Nat.le_of_eq ?_) (Nat.le_add_right _ _)
-    · unfold processUpgrades at upgraded
-      split at upgraded
-      · obtain ⟨later, _, _⟩ := bind_ok_iff.mp upgraded
-        have top : later.val.fork ≤ .pq := by cases later.val.fork <;> decide
-        exact absurd (Nat.lt_of_lt_of_le later.property top) early
-      · cases upgraded
-        rfl
+    by_cases izarEq : z.fork = .izar
+    · exact (processUpgrades_effectiveAt_of_izar upgraded izarEq i).symm
+    · have pq : .pq ≤ z.fork := by
+        have late := Nat.le_of_not_lt early
+        revert izarEq late
+        generalize z.fork = f
+        cases f <;> decide
+      rw [processUpgrades_eq_of_pq (forked := ⟨z.fork, advanced⟩) pq upgraded]
   rw [advancedEq] at upgradedLe
   -- The slot's result is its epoch transition's output, read by `fall`.
   have epoched : effectiveAt ⟨z.fork, run.result⟩ i = effectiveAt ⟨z.fork, run.epoched⟩ i := rfl
@@ -1324,7 +1303,7 @@ private theorem syncFold_floor {j : Nat} {reward proposerReward : Nat} {chosen :
 
 That amount is at most the participant reward for each of its seats in the current committee. -/
 private theorem syncAggregate_floor {f : Fork} {s t : BeaconState preset f}
-    {altair : .altair ≤ f ∧ f < .pq} {aggregate : SyncAggregate preset}
+    {altair : .altair ≤ f ∧ f < .izar} {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks s altair aggregate = .ok t)
     {index : Nat} {validator : Validator} (found : s.validators.data[index]? = some validator) :
     ∃ reward : Gwei, syncParticipantReward s = .ok reward ∧
@@ -1625,7 +1604,7 @@ private theorem block_floor {f : Fork}
         -- From Altair, the first amount is its seats times the sync participant reward.
         --
         -- That reward is read after the block.
-        (if altair : .altair ≤ f ∧ f < .pq then syncSeats t altair.1 v.toNat *
+        (if altair : .altair ≤ f ∧ f < .izar then syncSeats t altair.1 v.toNat *
           ((syncParticipantReward t).toOption.getD 0).toNat else 0) +
         -- The second is what the queued partial withdrawals pay it.
         min (blockQueuePaid (config := config) (checks := checks) s block v)
@@ -1745,7 +1724,7 @@ private theorem block_floor {f : Fork}
         (Nat.lt_of_not_le electra) operatedOk (Array.getElem?_eq_some_iff.mp inputFound).1
         lastClear)
   have syncFloor : actualBalanceAt ⟨f, last⟩ v.toNat ≤ actualBalanceAt ⟨f, t⟩ v.toNat +
-      (if altair : .altair ≤ f ∧ f < .pq then syncSeats t altair.1 v.toNat *
+      (if altair : .altair ≤ f ∧ f < .izar then syncSeats t altair.1 v.toNat *
         ((syncParticipantReward t).toOption.getD 0).toNat else 0) := by
     split at synced
     · rename_i altair
@@ -2152,16 +2131,16 @@ private theorem QueueAppend.trans_same {fork : Fork} {s t u : BeaconState preset
   let ⟨added, appended, late⟩ := one electra
   ⟨added, by rw [two electra]; exact appended, late⟩
 
-/-- From PQ, the preregistrations and the exit requests of a parent keep the queue. -/
+/-- From Izar, the preregistrations and the exit requests of a parent keep the queue. -/
 private theorem partialsSame_parentPq {fork : Fork}
     {exited preregistered builderPreregistered requested : BeaconState preset fork}
-    {pq : .pq ≤ fork} {requests : ExecutionRequests preset fork}
-    (preregisteredOk : (requests.validatorPreregistrations pq).data.toList.foldlM
-      (processValidatorPreregistrationRequest · pq ·) exited = .ok preregistered)
-    (builderPreregisteredOk : (requests.builderPreregistrations pq).data.toList.foldlM
-      (processBuilderPreregistrationRequest · pq ·) preregistered = .ok builderPreregistered)
-    (requestedOk : (requests.voluntaryExits pq).data.toList.foldlM
-      (processVoluntaryExitRequest config · pq ·) builderPreregistered = .ok requested) :
+    {izar : .izar ≤ fork} {requests : ExecutionRequests preset fork}
+    (preregisteredOk : (requests.validatorPreregistrations izar).data.toList.foldlM
+      (processValidatorPreregistrationRequest · izar ·) exited = .ok preregistered)
+    (builderPreregisteredOk : (requests.builderPreregistrations izar).data.toList.foldlM
+      (processBuilderPreregistrationRequest · izar ·) preregistered = .ok builderPreregistered)
+    (requestedOk : (requests.voluntaryExits izar).data.toList.foldlM
+      (processVoluntaryExitRequest config · izar ·) builderPreregistered = .ok requested) :
     PartialsSame exited requested := by
   have first : PartialsSame exited preregistered :=
     PartialsSame.foldlM (fun _ _ _ called => by
@@ -3039,8 +3018,8 @@ theorem effectiveFall_le_of_scales_risers
     (tailS : Run config checks T y) (caps : CapOrder preset)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- From PQ, the withdrawability delays fit the upgrade to PQ.
-    (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
+    -- From Izar, the upgrade delays fit.
+    (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -3075,7 +3054,7 @@ theorem effectiveFall_le_of_scales_risers
     let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0
@@ -3178,7 +3157,8 @@ theorem effectiveFall_le_of_scales_risers
   have readsAt : ∀ {w : ForkedBeaconState preset} (run : Run config checks R w),
       getCurrentEpoch w.state = getCurrentEpoch R.state →
       (w.fork = R.fork ∧ validatorKeys R.state <+: validatorKeys w.state ∧
-        ∀ (altair : .altair ≤ w.fork ∧ w.fork < .pq) (altair' : .altair ≤ R.fork ∧ R.fork < .pq),
+        ∀ (altair : .altair ≤ w.fork ∧ w.fork < .izar)
+          (altair' : .altair ≤ R.fork ∧ R.fork < .izar),
           (w.state.currentSyncCommittee altair).value.pubkeys.toList =
             (R.state.currentSyncCommittee altair').value.pubkeys.toList) ∧
       EffectiveKept R.state w.state ∧
@@ -3198,7 +3178,7 @@ theorem effectiveFall_le_of_scales_risers
   have fixedAt : ∀ {w : ForkedBeaconState preset} (run : Run config checks R w),
       getCurrentEpoch w.state = getCurrentEpoch R.state →
       ActiveKept (activityFixedEpoch R.state) R.state w.state := fun run same => by
-    by_cases early : R.fork < .pq
+    by_cases early : R.fork < .izar
     · exact activeKept_of_chainSteps_of_beforePq run.chainSteps
         (by rw [Run.fork_eq_of_same_epoch run same]; exact early)
     · exact activeKept_of_chainSteps_of_pq run.chainSteps (Nat.le_of_not_lt early)
@@ -3316,13 +3296,13 @@ theorem effectiveFall_le_of_scales_risers
     -- The sync amount of the validator, read at any state of the epoch.
     have syncAt : ∀ {w : ForkedBeaconState preset} (toW : Run config checks R w)
         (wEpoch : getCurrentEpoch w.state = getCurrentEpoch R.state)
-        (altairW : .altair ≤ w.fork ∧ w.fork < .pq),
+        (altairW : .altair ≤ w.fork ∧ w.fork < .izar),
         syncSeats w.state altairW.1 v.toNat *
           ((syncParticipantReward w.state).toOption.getD 0).toNat = sync v.toNat := by
       intro w toW wEpoch altairW
       obtain ⟨⟨fEq, keysW, committeeW⟩, keptW, growsW, activeW⟩ := readsAt toW wEpoch
-      have altairR : .altair ≤ R.fork ∧ R.fork < .pq := fEq ▸ altairW
-      have altairP : .altair ≤ P.fork ∧ P.fork < .pq := by rw [PT, RT]; exact altairR
+      have altairR : .altair ≤ R.fork ∧ R.fork < .izar := fEq ▸ altairW
+      have altairP : .altair ≤ P.fork ∧ P.fork < .izar := by rw [PT, RT]; exact altairR
       have seatsSame : syncSeats w.state altairW.1 v.toNat = seats v.toNat := by
         refine (seats_eq (b := state) altairW altairP ?_ ?_).trans ?_
         · rw [committeeW altairW altairR, committeeP altairP altairR]
@@ -3334,8 +3314,8 @@ theorem effectiveFall_le_of_scales_risers
           rfl
       have rewardSame : ((syncParticipantReward w.state).toOption.getD 0).toNat = seatReward := by
         have same : syncParticipantReward w.state = syncParticipantReward state := by
-          have wBefore : ¬ Fork.pq ≤ w.fork := Nat.not_le_of_lt altairW.2
-          have pBefore : ¬ Fork.pq ≤ P.fork := Nat.not_le_of_lt altairP.2
+          have wBefore : ¬ Fork.pq ≤ w.fork := Nat.not_le_of_lt (Nat.lt_trans altairW.2 (by decide))
+          have pBefore : ¬ Fork.pq ≤ P.fork := Nat.not_le_of_lt (Nat.lt_trans altairP.2 (by decide))
           simp only [syncParticipantReward, ite_eq_right wBefore, ite_eq_right pBefore,
             totalAt toW wEpoch, totalP]
         simp only [seatReward, altairP, ↓reduceIte, same]
@@ -3916,8 +3896,8 @@ theorem effectiveFall_le_of_scales
     (tailS : Run config checks T y) (caps : CapOrder preset)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- From PQ, the withdrawability delays fit the upgrade to PQ.
-    (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
+    -- From Izar, the upgrade delays fit.
+    (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -3949,7 +3929,7 @@ theorem effectiveFall_le_of_scales
     let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0
@@ -4044,8 +4024,8 @@ theorem effectiveFall_le
     (tailS : Run config checks T y) (caps : CapOrder preset)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- From PQ, the withdrawability delays fit the upgrade to PQ.
-    (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
+    -- From Izar, the upgrade delays fit.
+    (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -4076,7 +4056,7 @@ theorem effectiveFall_le
     let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0

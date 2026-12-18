@@ -7,6 +7,8 @@ Control for the builder half of pq-orbit ab9d310cc (pq-orbit-swarm task 403).
 
 From ab9d310cc `upgrade_to_pq` drops each builder registration written after the finalized slot.
 
+From b73d7584e that filter is in `upgrade_to_izar`, and `upgrade_to_pq` keeps the builders.
+
 It already did so for validators.
 
 `hezeBuilders` is BoundaryControl's Heze state, finalized at slot 0, with two builders.
@@ -14,11 +16,11 @@ It already did so for validators.
 - Builder 0 registered at slot 0, the finalized slot: it keeps its registration.
 - Builder 1 registered at slot 1, one slot later: it counts as unregistered.
 
-After any successful upgrade builder 0 has no withdrawable epoch.
+After any successful upgrades to Izar and then PQ builder 0 has no withdrawable epoch.
 
 Builder 1 is withdrawable at the upgrade epoch, 10.
 
-`unfinalized_builder_exited_exists` shows such an upgrade.
+`unfinalized_builder_exited_exists` shows such upgrades.
 
 Before ab9d310cc the filter left builder registrations alone.
 
@@ -55,26 +57,27 @@ theorem slots_hezeBuilders :
       ((hezeBuilders.builderPqRegistrations (by decide)).data.map (·.slot)) = #[0, 1] := by
   decide +kernel
 
-/-- After a successful upgrade, builder 0 keeps no withdrawable epoch, and builder 1 exits at 10.
+/-- After successful upgrades, builder 0 keeps no withdrawable epoch, and builder 1 exits at 10.
 -/
-theorem unfinalized_builder_exited {post : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPqFromHeze config hezeBuilders = .ok post) :
+theorem unfinalized_builder_exited {mid : BeaconState Preset.minimal .izar}
+    {post : BeaconState Preset.minimal .pq} (izar : upgradeToIzar config hezeBuilders = .ok mid)
+    (ok : upgradeToPq config mid = .ok post) :
     ((post.builders (by decide)).data[0]?).map (·.withdrawableEpoch) = some FAR_FUTURE_EPOCH ∧
       ((post.builders (by decide)).data[1]?).map (·.withdrawableEpoch) = some 10 := by
-  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
-  obtain ⟨-, -, builders, -, -, -⟩ := upgradeToPq_builderFields ok mergeOk
-  subst mergeOk
-  rw [builders]
+  -- The upgrade to Izar computes the builders, and the upgrade to PQ keeps them.
+  obtain ⟨-, -, builders, -⟩ := upgradeToIzar_builderFields izar rfl
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, kept, -⟩ := upgradeToPq_carry ok
+  rw [kept, builders]
   decide +kernel
 
-/-- Such an upgrade exists, so `unfinalized_builder_exited` is not vacuous. -/
+/-- Such upgrades exist, so `unfinalized_builder_exited` is not vacuous. -/
 theorem unfinalized_builder_exited_exists :
-    ∃ post, upgradeToPqFromHeze config hezeBuilders = .ok post ∧
+    ∃ mid post, upgradeToIzar config hezeBuilders = .ok mid ∧ upgradeToPq config mid = .ok post ∧
       ((post.builders (by decide)).data[1]?).map (·.withdrawableEpoch) = some 10 := by
-  obtain ⟨post, ok⟩ := BoundaryControl.upgrade_ok (pre := hezeBuilders)
-    (by decide +kernel) (by decide +kernel) (by unfold PqFinalizedNotAhead; decide +kernel)
+  obtain ⟨mid, post, izar, ok⟩ := BoundaryControl.upgrade_ok (pre := hezeBuilders)
+    (by decide +kernel) (by unfold PqFinalizedNotAhead; decide +kernel)
     (of_decide_eq_true (by decide +kernel))
-  exact ⟨post, ok, (unfinalized_builder_exited ok).2⟩
+  exact ⟨mid, post, izar, ok, (unfinalized_builder_exited izar ok).2⟩
 
 #print axioms unfinalized_builder_exited
 #print axioms unfinalized_builder_exited_exists

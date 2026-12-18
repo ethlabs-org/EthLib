@@ -390,8 +390,8 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
     rw [currentEpochFlagged]
     exact ends boundary flagged (run_ok_iff.mpr readyTrace) cappedFlagged fewFlagged
       (by rw [size]; exact syncRoom boundary)
-  -- Before Electra the fork is also before PQ, so the sync committee step runs.
-  have during : .altair ≤ fork ∧ fork < .pq := ⟨altair, Nat.lt_trans before (by decide)⟩
+  -- Before Electra the fork is also before Izar, so the sync committee step runs.
+  have during : .altair ≤ fork ∧ fork < .izar := ⟨altair, Nat.lt_trans before (by decide)⟩
   obtain ⟨synced, syncedOk⟩ := processSyncCommitteeUpdates_ok during
     (by rw [currentEpochFlagged]; exact epochRoom) lookahead members drawable
   -- Before Fulu, the stages after the update of the sync committees keep the state.

@@ -89,24 +89,27 @@ private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
     obtain ⟨_, _, onboarded⟩ := bind_ok_iff.mp rest
     obtain ⟨⟨_, _, rfl⟩, _⟩ := onboardBuildersFromPendingDeposits_spec onboarded
     rfl
-  case izar =>
+  case hegota =>
     obtain ⟨after, upgraded, rfl⟩ := computed
-    -- upgrade_to_pq copies the header, and its filter does not write it.
-    obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged upgraded
+    -- upgrade_to_izar copies the header, and its filter does not write it.
+    obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToIzar_merged upgraded
     subst midPost
     obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape mergedOk
-    replace midOk := upgradeToPqMerged_redraw midOk
+    replace midOk := upgradeToIzarMerged_redraw midOk
     obtain ⟨_, _, midOk, -, rfl⟩ := midOk
-    unfold upgradeToPqMergedLookahead at midOk
+    unfold upgradeToIzarMergedLookahead at midOk
     simp only [bind_ok_iff] at midOk
     obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
     -- The upgrade fails if a PQ payload committee does not fit.
     split at midOk
     · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
-      obtain ⟨_, -, written, writtenOk, _, -, rfl⟩ := midOk
-      rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
+      obtain ⟨_, -, _, -, rfl⟩ := midOk
       rfl
     · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
+  case izar =>
+    obtain ⟨after, upgraded, rfl⟩ := computed
+    -- upgrade_to_pq copies the header.
+    exact (upgradeToPq_carry upgraded).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 
 /-- The upgrades due at a slot keep the latest block header. -/
 theorem latestBlockHeader_processUpgrades {forked after : ForkedBeaconState preset}

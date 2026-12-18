@@ -208,7 +208,7 @@ theorem nonBls_checks_unread (deposit : PendingDeposit)
     applyPendingDeposit Config.minimal checks q0 deposit =
       applyPendingDeposit Config.minimal rejectAll q0 deposit := by
   simp only [applyPendingDeposit, fresh, credentials, and_false, ↓reduceIte,
-    show Fork.pq ≤ Fork.pq from by decide]
+    show Fork.izar ≤ Fork.pq from by decide]
 
 #print axioms nonBls_checks_unread
 
