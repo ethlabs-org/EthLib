@@ -3015,7 +3015,7 @@ theorem effectiveFall_le_of_scales_risers
     (tailS : Run config checks T y) (caps : CapOrder preset)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- From PQ, the withdrawability delays fit the upgrade to Izar.
+    -- From Izar, the upgrade delays fit.
     (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
     (lookahead : .pq ≤ R.fork →
@@ -3892,7 +3892,7 @@ theorem effectiveFall_le_of_scales
     (tailS : Run config checks T y) (caps : CapOrder preset)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- From PQ, the withdrawability delays fit the upgrade to Izar.
+    -- From Izar, the upgrade delays fit.
     (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
     (lookahead : .pq ≤ R.fork →
@@ -4020,7 +4020,7 @@ theorem effectiveFall_le
     (tailS : Run config checks T y) (caps : CapOrder preset)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- From PQ, the withdrawability delays fit the upgrade to Izar.
+    -- From Izar, the upgrade delays fit.
     (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
     (lookahead : .pq ≤ R.fork →

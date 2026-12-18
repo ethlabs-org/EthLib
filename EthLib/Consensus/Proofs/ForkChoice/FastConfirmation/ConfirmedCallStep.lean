@@ -913,6 +913,8 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
       4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64)
     (band : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From Izar the upgrade delays fit.
+    (delays : .izar ≤ fork → config.UpgradeDelayFits)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (included : TargetIncluded (e := e) limit)
@@ -996,7 +998,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
       have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := exitWindow
       omega
     exact e.quorumDriftWithin anchored start anchorSlot slots positive genesis pre room altair early
-      forkWindow bounded maxLookahead band withdrawDelay caps activation
+      delays forkWindow bounded maxLookahead band withdrawDelay caps activation
   have good : Good (e := e) horizon limit := ⟨agree, finality, blocks, quorum⟩
   have anchorFacts := anchor_facts ctx
   have member : n ∈ events := List.mem_of_getElem? calls.1
@@ -1213,6 +1215,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
       4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64)
     (band : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From Izar the upgrade delays fit.
+    (delays : .izar ≤ fork → config.UpgradeDelayFits)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (included : TargetIncluded (e := e) limit)
@@ -1310,7 +1314,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis heldEarly enough terminal absent
       (pinnedRun i within n calls.1) signedAll
-      beforeAltair pqDrift pqFits band withdrawDelay caps activation forkWindow included stale
+      beforeAltair pqDrift pqFits band withdrawDelay delays caps activation forkWindow included stale
       reference caller
       confirmationEpoch anchorEpochBefore upToDate atSlots calls bound
       (obligations i n fcr after calls)
@@ -1435,6 +1439,8 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
       4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64)
     (band : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From Izar the upgrade delays fit.
+    (delays : .izar ≤ fork → config.UpgradeDelayFits)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (included : TargetIncluded (e := e) limit)
@@ -1508,7 +1514,7 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent
       (fun window => (pinned window).walk caller _ _) pinOrGuard anchorHeader
-      anchorZero delay byzantine beforeAltair pqDrift pqFits band withdrawDelay caps
+      anchorZero delay byzantine beforeAltair pqDrift pqFits band withdrawDelay delays caps
       activation forkWindow included stale reference caller confirmationEpoch anchorEpochBefore
       upToDate atSlots obligations calls (timeLe _ _ calls.1) with
       (holds | bad) | collision
@@ -1615,6 +1621,8 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
     (early : fork < .pq)
     (band : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From Izar the upgrade delays fit.
+    (delays : .izar ≤ fork → config.UpgradeDelayFits)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (included : TargetIncluded (e := e) limit) (stale : StaleHeadVotersInWindow (e := e) limit)
@@ -1667,8 +1675,8 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
     anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
     scoreFits parameters genesis enough terminal absent pinned pinOrGuard anchorHeader
     anchorZero delay byzantine beforeAltair (fun pq => absurd pq (Nat.not_le_of_lt early))
-    (fun pq => absurd pq (Nat.not_le_of_lt early)) band withdrawDelay caps activation forkWindow
-    included (fun _ => stale) reference caller confirmationEpoch anchorEpochBefore upToDate atSlots
+    (fun pq => absurd pq (Nat.not_le_of_lt early)) band withdrawDelay delays caps activation
+    forkWindow included (fun _ => stale) reference caller confirmationEpoch anchorEpochBefore upToDate atSlots
     folded
     obligations lastEvent slotOk nextOk followingOk followingLe).resolve_right
     (NoLegacyKeyCollision.of_lt_pq pre early)

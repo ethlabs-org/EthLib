@@ -503,7 +503,7 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
           rw [advancedEq]
           exact .of_data rfl
         have upgraded := processUpgrades_induction
-          (property := fun post => post.fork < .pq → RegistryLifecycle advanced post.state)
+          (property := fun post => post.fork < .izar → RegistryLifecycle advanced post.state)
           (fun {_ post} before ok late =>
             (before (Nat.lt_trans post.2 late)).trans (registryLifecycle_upgradeNext ok late))
           (fun _ => .refl advanced) upgrades (Nat.lt_trans early (by decide))
@@ -1199,8 +1199,8 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- When `y` is from PQ, the upgrade delays fit.
-    (delays : .pq ≤ y.fork → config.UpgradeDelayFits)
+    -- When `y` is from Izar, the upgrade delays fit.
+    (delays : .izar ≤ y.fork → config.UpgradeDelayFits)
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     {start : Nat} (funded : fundedStake v + fundingCarry v ≤ start) :
@@ -1210,7 +1210,7 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
   have bound := funding_run_bound_by_fork (fun s => fundedStake s + fundingCarry s) (fun _ => 0)
     fundingCredit tail gloas flag high endEpoch events replayed
     (fun pre step bFork flag added ok => by
-      -- The step starts by the fork of `y`, so a PQ start makes `y` a PQ state.
+      -- The step starts by the fork of `y`, so an Izar start makes `y` at least Izar.
       have aFork := Nat.le_trans step.chainStep.fork_le bFork
       simpa using funding_step_of_run (shared.append pre) genesis step gloas flag delay
         (fun pq => delays (Nat.le_trans pq aFork)) added ok)

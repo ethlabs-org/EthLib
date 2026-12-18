@@ -1804,6 +1804,84 @@ theorem Run.registryLifecycleTo {first last : ForkedBeaconState preset}
   | nil => exact (RegistryLifecycle.refl _).lifecycleTo _
   | snoc pre step ih => exact ih.trans (RegistryLifecycleTo.chainStep step.chainStep)
 
+/-- Each validator of the first state is still at its index, and keeps an assigned activation. -/
+structure RegistryActivationsKept {fork' : Base.Fork} (state : BeaconState preset fork)
+    (after : BeaconState preset fork') : Prop where
+  validators : ∀ (index : Nat) (validator : Validator),
+    state.validators.data[index]? = some validator →
+      ∃ later, after.validators.data[index]? = some later ∧
+        (validator.activationEpoch ≠ FAR_FUTURE_EPOCH →
+          later.activationEpoch = validator.activationEpoch)
+
+theorem RegistryActivationsKept.trans {fork' fork'' : Base.Fork}
+    {first : BeaconState preset fork} {second : BeaconState preset fork'}
+    {third : BeaconState preset fork''} (one : RegistryActivationsKept first second)
+    (two : RegistryActivationsKept second third) : RegistryActivationsKept first third where
+  validators index validator found := by
+    obtain ⟨middle, middleFound, oneKept⟩ := one.validators index validator found
+    obtain ⟨later, laterFound, twoKept⟩ := two.validators index middle middleFound
+    exact ⟨later, laterFound, fun assigned =>
+      (twoKept (oneKept assigned ▸ assigned)).trans (oneKept assigned)⟩
+
+theorem RegistryLifecycle.activationsKept {fork' : Base.Fork} {after : BeaconState preset fork'}
+    (life : RegistryLifecycle state after) : RegistryActivationsKept state after :=
+  ⟨fun index validator found => by
+    obtain ⟨later, laterFound, step⟩ := life.validators index validator found
+    exact ⟨later, laterFound, step.activationEpoch⟩⟩
+
+/-- The upgrade to Izar keeps every activation epoch: it lowers only exits. -/
+theorem upgradeToIzar_activationsKept {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
+    RegistryActivationsKept pre post := by
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged ok
+  obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToIzar_validators ok merge)
+  have positions := removeUnfinalizedPqRegistrations_positions merge
+  refine ⟨fun i v found => ?_⟩
+  obtain ⟨x, xFound, keep⟩ := positions.2.2 i v found
+  obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
+  have outside : i < post.validators.data.size := size ▸ inMerged
+  refine ⟨post.validators.data[i], Array.getElem?_eq_getElem outside, fun _ => ?_⟩
+  obtain ⟨w, role, eq⟩ := roles i inMerged outside
+  rw [eq, upgradePqKeys_activationEpoch, upgradePqValidator_activationEpoch role]
+  exact keep.2.2.1
+
+/-- A chain step keeps every assigned activation epoch. -/
+theorem RegistryActivationsKept.chainStep {first last : ForkedBeaconState preset}
+    (step : ChainStep config checks first last) :
+    RegistryActivationsKept first.state last.state := by
+  cases step with
+  | slot ok =>
+    obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+    have rest := processUpgrades_induction_due (forked := ⟨first.fork, advanced⟩)
+      (property := fun post => RegistryActivationsKept advanced post.state)
+      (fun {pre post} _ before stepOk => by
+        by_cases late : .izar ≤ post.val.fork
+        · by_cases started : .izar ≤ pre.fork
+          · exact before.trans (RegistryLifecycle.of_data
+              (upgradeNext_validators_of_izar_le stepOk started)).activationsKept
+          have izar := upgradeNext_eq_izar_of_crossing stepOk (Nat.lt_of_not_le started) late
+          obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toIzar stepOk izar
+          rw [reached]
+          have kept := upgradeToIzar_activationsKept upgradeOk
+          exact before.trans ⟨kept.validators⟩
+        · exact before.trans
+            (registryLifecycle_upgradeNext stepOk (Nat.lt_of_not_le late)).activationsKept)
+      (RegistryLifecycle.refl advanced).activationsKept upgrades
+    exact (registryLifecycle_advanceSlot_atFork slotOk).activationsKept.trans rest
+  | block engine signed validate ok =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+    exact (registryLifecycle_processBlock_atFork blockRun.processedOk).activationsKept
+
+/-- Across any run, each assigned activation epoch is kept exactly.
+
+With `Run.registryLifecycleTo`, an assigned exit epoch never rises. -/
+theorem Run.registryActivationsKept {first last : ForkedBeaconState preset}
+    (run : Run config checks first last) :
+    RegistryActivationsKept first.state last.state := by
+  induction run with
+  | nil => exact (RegistryLifecycle.refl _).activationsKept
+  | snoc pre step ih => exact ih.trans (RegistryActivationsKept.chainStep step.chainStep)
+
 /-- A lifecycle up to a bound is the exact one for epochs at or below the bound. -/
 theorem ValidatorLifecycleTo.toLifecycle {bound : Epoch} {validator later : Validator}
     (life : ValidatorLifecycleTo bound validator later)

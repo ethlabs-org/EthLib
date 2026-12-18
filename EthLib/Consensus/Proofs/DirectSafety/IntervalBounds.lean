@@ -2507,13 +2507,13 @@ private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
 
 /-- At every fork, a replay event inherits exit-order, balance and epoch bounds.
 
-Before PQ it also inherits the registry lifecycle.
+Before Izar it also inherits the registry lifecycle.
 
-The lifecycle does not hold across the upgrade to PQ.
+The lifecycle does not hold across the upgrade to Izar.
 
 There `compute_validators` can lower an exit already assigned after the fork epoch to it.
 
-So at every fork the event inherits the lifecycle up to the PQ fork epoch.
+So at every fork the event inherits the lifecycle up to the Izar fork epoch.
 
 Each assigned epoch is kept, or lowered to that epoch from after it. -/
 theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
@@ -4310,7 +4310,7 @@ private theorem intervalLoss_effective_loss {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) (aligned : MaxEffectiveBalancesAligned preset)
-    (early : y.fork < .izar)
+    (early : y.fork < .pq)
     (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH)
     (events : List (BalanceEvent preset))
@@ -4321,8 +4321,7 @@ private theorem intervalLoss_effective_loss {g x y : ForkedBeaconState preset}
     effectiveAt x i - effectiveAt y i ≤ keyLoss x i events := by
   have first := reachable_effective_alignment shared genesis aligned v
     (by simpa using Array.mem_of_getElem? found)
-  obtain ⟨w, located, _⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl early)).1 found
+  obtain ⟨w, located, _⟩ := tail.registryLifecycleTo.validators i v found
   have last := reachable_effective_alignment (shared.append tail) genesis aligned w
     (by simpa using Array.mem_of_getElem? located)
   rcases Nat.eq_zero_or_pos preset.EFFECTIVE_BALANCE_INCREMENT.toNat with zero | increment
@@ -4687,7 +4686,7 @@ private theorem intervalGain_no_reentry {x y : ForkedBeaconState preset}
   simp [isActiveValidator, currentExit, previousExit]
 
 private theorem intervalGain_carry_cases {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (beforePq : y.fork < .izar)
+    (tail : Run config checks x y)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
@@ -4699,9 +4698,12 @@ private theorem intervalGain_carry_cases {x y : ForkedBeaconState preset}
       getCurrentEpoch x.state < v.activationEpoch := by
   have epochs : (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch y.state).toNat :=
     UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
-  obtain ⟨last, found, lifecycle⟩ := (tail.registryLifecycle beforePq).validators i v before
+  -- An assigned activation stays, and an assigned exit never rises, even across the upgrades.
+  obtain ⟨last, found, kept⟩ := tail.registryActivationsKept.validators i v before
+  obtain ⟨last', found', lifecycle⟩ := tail.registryLifecycleTo.validators i v before
   have same : last = w := Option.some.inj (found.symm.trans after)
-  subst last
+  have same' : last' = w := Option.some.inj (found'.symm.trans after)
+  subst last last'
   by_cases future : getCurrentEpoch x.state < v.activationEpoch
   · exact Or.inr future
   left
@@ -4718,7 +4720,7 @@ private theorem intervalGain_carry_cases {x y : ForkedBeaconState preset}
     intro eq
     rw [eq] at future
     omega
-  have activation := lifecycle.activationEpoch assigned
+  have activation := kept assigned
   have exitAssigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH := by
     simp only [isActiveValidator, Bool.and_eq_false_iff, decide_eq_false_iff_not,
       UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at inactive
@@ -4726,10 +4728,14 @@ private theorem intervalGain_carry_cases {x y : ForkedBeaconState preset}
     intro eq
     rw [eq] at inactive
     omega
-  have exit := lifecycle.exitEpoch exitAssigned
+  have exit : w.exitEpoch.toNat ≤ v.exitEpoch.toNat := by
+    rcases lifecycle.exitEpoch exitAssigned with same | ⟨lower, same⟩
+    · rw [same]
+    · rw [same]
+      exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp lower)
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
     UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, getPreviousEpoch_toNat,
-    activation, exit] at recent ⊢
+    activation] at recent ⊢
   simp only [isActiveValidator, Bool.and_eq_false_iff, decide_eq_false_iff_not,
     UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at inactive
   rw [UInt64.lt_iff_toNat_lt] at future
@@ -4810,7 +4816,7 @@ private theorem intervalGain_index_bound {g x y : ForkedBeaconState preset}
       simpa only [Option.map_some, Option.getD_some, active, ↓reduceIte]
         using effective_gain_from_balance_of_lt tail i present beforePq
     | false =>
-      have carried := intervalGain_carry_cases tail beforePq twoSlots i v w before after active
+      have carried := intervalGain_carry_cases tail twoSlots i v w before after active
         recent
       have selected : (isActiveValidator v (getPreviousEpoch x.state) ||
           getCurrentEpoch x.state < v.activationEpoch) = true := by
@@ -5679,9 +5685,10 @@ private theorem intervalGain_reference_partition {x y : ForkedBeaconState preset
     intro k first last
     exact (Finset.mem_sdiff.mp last).2 (Finset.mem_inter.mp first).2
   -- Before PQ the reference voters are the unslashed active keys.
-  have before : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) late
+  have before : x.fork < .pq :=
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) (Nat.lt_trans late (by decide))
   unfold referenceGain
-  rw [refKeys_of_lt x.state before, recentRefKeys_of_lt y.state late]
+  rw [refKeys_of_lt x.state before, recentRefKeys_of_lt y.state (Nat.lt_trans late (by decide))]
   conv_lhs => rw [partition, Finset.sum_union disjoint]
   apply Nat.add_le_add
   · unfold gaining
