@@ -169,7 +169,7 @@ theorem syncParticipantReward_toNat {fork : Fork} {state : BeaconState preset fo
 From PQ the state has no sync committee, so a validator has no seat. -/
 def syncSeats {fork : Fork} (state : BeaconState preset fork) (altair : .altair ≤ fork)
     (i : ℕ) : ℕ :=
-  if before : fork < .pq then
+  if before : fork < .izar then
     ((state.currentSyncCommittee ⟨altair, before⟩).value.pubkeys.toList.filter fun key =>
       (state.validators.data[i]?).any (·.pubkey == key)).length
   else 0
@@ -189,7 +189,7 @@ private theorem length_filter_zipIdx {α : Type} [BEq α] [LawfulBEq α] (l : Li
 
 /-- The seats of a validator are as many as the seats that the duties of the beacon API list. -/
 theorem syncSeats_eq_length {fork : Fork} (state : BeaconState preset fork)
-    (during : .altair ≤ fork ∧ fork < .pq) {i : ℕ} {validator : Validator}
+    (during : .altair ≤ fork ∧ fork < .izar) {i : ℕ} {validator : Validator}
     (found : state.validators.data[i]? = some validator) :
     syncSeats state during.1 i =
       (BeaconApi.syncSeats (state.currentSyncCommittee during).value validator.pubkey).length := by
@@ -871,7 +871,7 @@ theorem Run.fork_eq_of_same_epoch {x y : ForkedBeaconState preset}
 Blocks keep the committee, and slots inside the epoch only cache the slot. -/
 theorem Run.currentSyncCommittee_eq_of_same_epoch {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
-    (during : .altair ≤ y.fork ∧ y.fork < .pq) (during' : .altair ≤ x.fork ∧ x.fork < .pq) :
+    (during : .altair ≤ y.fork ∧ y.fork < .izar) (during' : .altair ≤ x.fork ∧ x.fork < .izar) :
     (y.state.currentSyncCommittee during).value.pubkeys.toList =
       (x.state.currentSyncCommittee during').value.pubkeys.toList :=
   tail.currentSyncCommittee_eq_of_same_period (by rw [same]) during during'
@@ -915,7 +915,7 @@ They also hold the same key at the position of a validator.
 
 Then the seats of that validator read the same from both states. -/
 theorem seats_eq {f h : Fork} {a : BeaconState preset f} {b : BeaconState preset h}
-    (duringA : .altair ≤ f ∧ f < .pq) (duringB : .altair ≤ h ∧ h < .pq) {i : ℕ}
+    (duringA : .altair ≤ f ∧ f < .izar) (duringB : .altair ≤ h ∧ h < .izar) {i : ℕ}
     (keys : (a.currentSyncCommittee duringA).value.pubkeys.toList =
       (b.currentSyncCommittee duringB).value.pubkeys.toList)
     (pub : (a.validators.data[i]?).map (·.pubkey) = (b.validators.data[i]?).map (·.pubkey)) :

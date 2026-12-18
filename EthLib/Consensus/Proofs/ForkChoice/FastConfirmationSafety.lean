@@ -191,7 +191,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
       anchorHeader anchorZero delay byzantine drift
       (fun pq => absurd (Nat.le_trans (by decide) pq) early)
       (fun pq => absurd (Nat.le_trans (by decide) pq) early)
-      band withdrawDelay caps activation forkWindow included (fun _ => stale) reference
+      band withdrawDelay
+      (fun izar => absurd izar (Nat.not_le_of_lt (Nat.lt_trans before (by decide))))
+      caps activation forkWindow included (fun _ => stale) reference
       caller confirmationEpoch anchorEpochBefore upToDate atSlots obligations calls
       bound).resolve_right
         (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans before (by decide))) with
@@ -437,7 +439,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       scoreFits parameters genesis enough terminal absent (fun _ => pinned)
       (fun _ gloas => absurd pq (Nat.not_le_of_lt (Nat.lt_trans gloas (by decide))))
       anchorHeader anchorZero delay byzantine (fun _ => drift) (fun _ => drift) (fun _ => pqFits)
-      band (by omega) caps activation forkWindow included
+      band (by omega) (fun _ => delays) caps activation forkWindow included
       -- From PQ the stale-head premise is not read.
       (fun early => absurd pq (Nat.not_le_of_lt early)) reference
       caller confirmationEpoch anchorEpochBefore upToDate atSlots obligations calls bound with

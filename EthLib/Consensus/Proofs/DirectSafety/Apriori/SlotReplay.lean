@@ -282,7 +282,7 @@ private theorem epochInput_facts {g x u : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    (beforePq : u.fork < .pq)
+    (beforeIzar : u.fork < .izar)
     (cached : processSlot u.state = .ok s) :
     BalancesMatch s ∧ ExitsOrdered s ∧
       PendingConsolidationsOrdered config (getCurrentEpoch s).toNat s ∧
@@ -297,6 +297,7 @@ private theorem epochInput_facts {g x u : ForkedBeaconState preset}
         c.sourceIndex ≠ c.targetIndex) ∧
       RegistryLifecycle x.state s ∧ getCurrentEpoch x.state ≤ getCurrentEpoch s ∧
       getCurrentEpoch s < FAR_FUTURE_EPOCH := by
+  have beforePq : u.fork < .pq := Nat.lt_trans beforeIzar (by decide)
   have run := shared.append pre
   have invariant := (run_justified_separated run genesis).1
   have start := currentEpoch_le_of_chainSteps pre.chainSteps
@@ -304,13 +305,13 @@ private theorem epochInput_facts {g x u : ForkedBeaconState preset}
   obtain ⟨_, rfl⟩ := processSlot_ok cached
   exact ⟨invariant.balancesMatch, invariant.exitsOrdered,
     run.pendingConsolidationsOrdered genesis delay
-      (fun pq => absurd pq (Nat.not_le_of_lt beforePq)),
-    run.exit_withdrawable_delay_of_lt_pq genesis beforePq,
+      (fun pq => absurd pq (Nat.not_le_of_lt beforeIzar)),
+    run.exit_withdrawable_delay_of_lt_pq genesis beforeIzar,
     fun v member => (run.activationExitOrder genesis v member).resolve_right
-      fun pq => absurd pq.1 (Nat.not_le_of_lt beforePq),
+      fun pq => absurd pq.1 (Nat.not_le_of_lt beforeIzar),
     run.effectiveBalance_capped_of_lt_pq genesis caps beforePq,
     run.pendingConsolidations_apart genesis delay,
-    (pre.registryLifecycle beforePq).trans (.of_data rfl), start,
+    (pre.registryLifecycle beforeIzar).trans (.of_data rfl), start,
     UInt64.lt_iff_toNat_lt.mpr (by
       change (getCurrentEpoch u.state).toNat < FAR_FUTURE_EPOCH.toNat
       omega)⟩
@@ -742,7 +743,7 @@ private theorem reservedReplay_slotStep :
     obtain ⟨_, _, upgraded, upgradeReplay, _, upgradeRetired, upgradeCover, upgradeFuture⟩ :=
       reservedReplay_upgrades (eventPosition := eventPosition + events.length)
         (paymentPosition := paymentPosition + payments.length) (callPosition := callPosition)
-        upgrades electra (PqUncrossed.of_lt_pq (Nat.lt_trans early (by decide))) crossingOk
+        upgrades electra (Nat.lt_trans early (by decide)) crossingOk
         epochFrame epochRetired epochCover epochFuture
     cases upgradeReplay with
     | nil upgradeFrame =>

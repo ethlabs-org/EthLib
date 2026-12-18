@@ -49,11 +49,11 @@ open Base
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- Before PQ the pointwise order of activation and exit has no exception. -/
+/-- Before Izar the pointwise order of activation and exit has no exception. -/
 private theorem activationExitOrder_of_lt_pq {f : Fork} {s : BeaconState preset f}
-    (early : f < .pq)
+    (early : f < .izar)
     (ordered : ∀ v ∈ s.validators.data,
-      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ f ∧ PqUnqueuedExit config v)) :
+      v.activationEpoch ≤ v.exitEpoch ∨ (.izar ≤ f ∧ PqUnqueuedExit config v)) :
     ActivationExitOrder s := fun v member =>
   (ordered v member).resolve_right fun escaped => absurd escaped.1 (Nat.not_le_of_lt early)
 
@@ -961,7 +961,7 @@ private theorem ScheduledFree.attestation {f : Fork}
   exact ⟨c, located, UInt64.le_trans low raised⟩
 
 private theorem sync_member_not_unassigned {f : Fork} {s : BeaconState preset f}
-    {altair : .altair ≤ f ∧ f < .pq} {members : Array ValidatorIndex}
+    {altair : .altair ≤ f ∧ f < .izar} {members : Array ValidatorIndex}
     (mapped : (s.currentSyncCommittee altair).value.pubkeys.toArray.mapM
       (validatorIndexOfPubkey s) = .ok members)
     {i : Nat} {v : Validator} (found : s.validators.data[i]? = some v)
@@ -987,7 +987,7 @@ private theorem sync_member_not_unassigned {f : Fork} {s : BeaconState preset f}
   · cases image
 
 private theorem sync_excluded_balance_not_lowered {f : Fork}
-    {s t : BeaconState preset f} {altair : .altair ≤ f ∧ f < .pq}
+    {s t : BeaconState preset f} {altair : .altair ≤ f ∧ f < .izar}
     {aggregate : SyncAggregate preset}
     (ok : processSyncAggregate config checks s altair aggregate = .ok t)
     {i : Nat} {v : Validator} {b : Gwei}
@@ -1014,7 +1014,7 @@ private theorem sync_excluded_balance_not_lowered {f : Fork}
   · simpa [signed, apart member inside] using previous
 
 private theorem UnassignedEligibleBalance.sync {f : Fork}
-    {s t : BeaconState preset f} {altair : .altair ≤ f ∧ f < .pq}
+    {s t : BeaconState preset f} {altair : .altair ≤ f ∧ f < .izar}
     {aggregate : SyncAggregate preset}
     (held : UnassignedEligibleBalance s)
     (excluded : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
@@ -1229,7 +1229,7 @@ private theorem property_of_key_provenance {f : Fork} {s : BeaconState preset f}
   exact active
 
 private theorem UnassignedEligibleBalance.sync_of_provenance {f : Fork}
-    {s t : BeaconState preset f} {altair : .altair ≤ f ∧ f < .pq}
+    {s t : BeaconState preset f} {altair : .altair ≤ f ∧ f < .izar}
     {aggregate : SyncAggregate preset}
     (held : UnassignedEligibleBalance s) (unique : PubkeysDistinct s)
     (assigned : ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toList,
@@ -1243,7 +1243,7 @@ private theorem UnassignedEligibleBalance.sync_of_provenance {f : Fork}
     unique assigned key member i v found equal.symm pending
 
 private theorem ScheduledFree.sync {f : Fork}
-    {s t : BeaconState preset f} {altair : .altair ≤ f ∧ f < .pq}
+    {s t : BeaconState preset f} {altair : .altair ≤ f ∧ f < .izar}
     {aggregate : SyncAggregate preset}
     (held : ScheduledFree s) (unique : PubkeysDistinct s)
     (bounded : ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toList,
@@ -1509,7 +1509,7 @@ structure CapStep (config : Config) {f h : Fork} (s : BeaconState preset f)
   forks : f ≤ h
   proposers : h < .glamsterdam → AssignedProposers s → AssignedProposers t
   targets : h < .glamsterdam → AssignedTargets s → AssignedTargets t
-  retired : (.pq ≤ h → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) →
+  retired : (.izar ≤ h → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) →
     ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
     t.validators.data[i]? = some w → v.exitEpoch ≤ getCurrentEpoch s →
     v.slashed = false → v.withdrawableEpoch ≤ getCurrentEpoch s →
@@ -1528,10 +1528,10 @@ structure CapStep (config : Config) {f h : Fork} (s : BeaconState preset f)
   appended : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
     ∀ j w, s.validators.data.size ≤ j → t.validators.data[j]? = some w →
       w.slashed = true → w.exitEpoch ≠ FAR_FUTURE_EPOCH
-  -- An assigned exit stays, unless the upgrade to PQ lowers it to the PQ fork epoch.
+  -- An assigned exit stays, unless the upgrade to Izar lowers it to the Izar fork epoch.
   frozen : ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
     t.validators.data[i]? = some w → v.exitEpoch ≠ FAR_FUTURE_EPOCH →
-    (w.exitEpoch = v.exitEpoch ∨ (.pq ≤ h ∧ w.exitEpoch = config.PQ_FORK_EPOCH)) ∧
+    (w.exitEpoch = v.exitEpoch ∨ (.izar ≤ h ∧ w.exitEpoch = config.IZAR_FORK_EPOCH)) ∧
       (hasCompoundingWithdrawalCredential w = true →
         hasCompoundingWithdrawalCredential v = true)
   -- An assigned exit stays assigned.
@@ -1740,14 +1740,14 @@ private theorem CapStep.setValidatorAt {f : Fork} {s t : BeaconState preset f}
       exact Bool.noConfusion (unslashed.symm.trans slashed))
     (assigned : f < .glamsterdam → v.activationEpoch ≠ FAR_FUTURE_EPOCH →
       w.activationEpoch = v.activationEpoch := by intro _ _; rfl)
-    (retired : (.pq ≤ f → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) →
+    (retired : (.izar ≤ f → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) →
       v.exitEpoch ≤ getCurrentEpoch s → v.slashed = false →
       v.withdrawableEpoch ≤ getCurrentEpoch s →
       w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧
         w.withdrawableEpoch = v.withdrawableEpoch := by
       intros; exact ⟨by assumption, rfl, rfl⟩)
     (frozen : v.exitEpoch ≠ FAR_FUTURE_EPOCH →
-      (w.exitEpoch = v.exitEpoch ∨ (.pq ≤ f ∧ w.exitEpoch = config.PQ_FORK_EPOCH)) ∧
+      (w.exitEpoch = v.exitEpoch ∨ (.izar ≤ f ∧ w.exitEpoch = config.IZAR_FORK_EPOCH)) ∧
       (hasCompoundingWithdrawalCredential w = true →
         hasCompoundingWithdrawalCredential v = true) := by
       intro _; exact ⟨.inl rfl, id⟩)
@@ -1906,14 +1906,14 @@ private theorem CapStep.setValidator {f : Fork} {s t : BeaconState preset f}
       exact Bool.noConfusion (unslashed.symm.trans slashed))
     (assigned : f < .glamsterdam → v.activationEpoch ≠ FAR_FUTURE_EPOCH →
       w.activationEpoch = v.activationEpoch := by intro _ _; rfl)
-    (retired : (.pq ≤ f → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) →
+    (retired : (.izar ≤ f → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) →
       v.exitEpoch ≤ getCurrentEpoch s → v.slashed = false →
       v.withdrawableEpoch ≤ getCurrentEpoch s →
       w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧
         w.withdrawableEpoch = v.withdrawableEpoch := by
       intros; exact ⟨by assumption, rfl, rfl⟩)
     (frozen : v.exitEpoch ≠ FAR_FUTURE_EPOCH →
-      (w.exitEpoch = v.exitEpoch ∨ (.pq ≤ f ∧ w.exitEpoch = config.PQ_FORK_EPOCH)) ∧
+      (w.exitEpoch = v.exitEpoch ∨ (.izar ≤ f ∧ w.exitEpoch = config.IZAR_FORK_EPOCH)) ∧
       (hasCompoundingWithdrawalCredential w = true →
         hasCompoundingWithdrawalCredential v = true) := by
       intro _; exact ⟨.inl rfl, id⟩)
@@ -2520,7 +2520,7 @@ So only its exit and withdrawable epochs change. -/
 private theorem CapStep.exitAtOnce {f : Fork} {s added t : BeaconState preset f}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
-    {index : ValidatorIndex} {validator : Validator} {withdrawable : Epoch} (pq : .pq ≤ f)
+    {index : ValidatorIndex} {validator : Validator} {withdrawable : Epoch} (pq : .izar ≤ f)
     (pushed : added.validators.data = s.validators.data.push
       (getValidatorFromDeposit preset f key credentials amount xmssPubkey vrfRoot))
     (atEnd : index.toNat = s.validators.data.size)
@@ -3591,7 +3591,7 @@ private theorem preKeyCharge_attestation {f : Fork} {s t : BeaconState preset f}
   exact same ▸ located
 
 private theorem preKeyCharge_sync {f : Fork} {s t : BeaconState preset f}
-    {altair : .altair ≤ f ∧ f < .pq} {aggregate : SyncAggregate preset}
+    {altair : .altair ≤ f ∧ f < .izar} {aggregate : SyncAggregate preset}
     (candidate : Nat → Bool) (matched : BalancesMatch s)
     (assigned : ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toList,
       ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v → v.pubkey = key →
@@ -3738,14 +3738,14 @@ private theorem CapStepR.block {f : Fork} {s t : BeaconState preset f}
       (f < .glamsterdam → ActivationExitOrder s → ExitsOrdered s → AssignedPartials s →
         getCurrentEpoch s < FAR_FUTURE_EPOCH → EffectiveBalancesCapped s →
         BalancesMatch s → PubkeysDistinct s →
-        (∀ altair : .altair ≤ f ∧ f < .pq,
+        (∀ altair : .altair ≤ f ∧ f < .izar,
           ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toList,
             ∃ (i : Nat) (v : Validator), s.validators.data[i]? = some v ∧ v.pubkey = key ∧
               v.activationEpoch ≠ FAR_FUTURE_EPOCH) →
         UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
       (.pectra ≤ f → f < .glamsterdam → AssignedProposers s →
         BalancesMatch s → PubkeysDistinct s →
-        (∀ altair : .altair ≤ f ∧ f < .pq,
+        (∀ altair : .altair ≤ f ∧ f < .izar,
           ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toList,
             ∃ (i : Nat) (v : Validator), s.validators.data[i]? = some v ∧ v.pubkey = key ∧
               v.activationEpoch ≠ FAR_FUTURE_EPOCH) →
@@ -3753,7 +3753,7 @@ private theorem CapStepR.block {f : Fork} {s t : BeaconState preset f}
           preKeyCharge candidate t i ≤ preKeyCharge candidate s i) ∧
       (f < .glamsterdam → ActivationExitOrder s → ExitsOrdered s → PartialsAt True s →
         EffectiveBalancesCapped s → BalancesMatch s → PubkeysDistinct s →
-        (∀ altair : .altair ≤ f ∧ f < .pq,
+        (∀ altair : .altair ≤ f ∧ f < .izar,
           ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toList,
             ∃ (i : Nat) (v : Validator), s.validators.data[i]? = some v ∧ v.pubkey = key ∧
               v.activationEpoch ≠ FAR_FUTURE_EPOCH ∧
@@ -3984,7 +3984,7 @@ private theorem CapStepR.block {f : Fork} {s t : BeaconState preset f}
     have inputMatched := (frame_operationsInput started).balancesMatch matched
     have operatedCharge := operations.2.2.2.2.1 electra early
       (head.1.proposers early proposers) inputMatched
-    have inputAssigned (altair : .altair ≤ f ∧ f < .pq) :
+    have inputAssigned (altair : .altair ≤ f ∧ f < .izar) :
         ∀ key ∈ (input.currentSyncCommittee altair).value.pubkeys.toList,
           ∃ (i : Nat) (v : Validator), input.validators.data[i]? = some v ∧ v.pubkey = key ∧
             v.activationEpoch ≠ FAR_FUTURE_EPOCH := by
@@ -4006,7 +4006,7 @@ private theorem CapStepR.block {f : Fork} {s t : BeaconState preset f}
     have lastHeld := operations.2.2.2.2.2.1
       ((frame_operationsInput started).balancesMatch matched) inputHeld
     have lastSlot : last.slot = s.slot := (frame_processOperations operated).slot.trans slot
-    have lastBounded (altair : .altair ≤ f ∧ f < .pq) :
+    have lastBounded (altair : .altair ≤ f ∧ f < .izar) :
         ∀ key ∈ (last.currentSyncCommittee altair).value.pubkeys.toList,
           ∃ (i : Nat) (v : Validator), last.validators.data[i]? = some v ∧ v.pubkey = key ∧
             v.activationEpoch ≠ FAR_FUTURE_EPOCH ∧
@@ -4035,7 +4035,7 @@ private theorem CapStepR.block {f : Fork} {s t : BeaconState preset f}
   have inputFunded := funded activation exits partials finite capped held
   have lastFunded := operations.2.2.2.1 (frame_operationsInput started |>.balancesMatch matched)
     inputFunded
-  have inputAssigned (altair : .altair ≤ f ∧ f < .pq) :
+  have inputAssigned (altair : .altair ≤ f ∧ f < .izar) :
       ∀ key ∈ (input.currentSyncCommittee altair).value.pubkeys.toList,
         ∃ (i : Nat) (v : Validator), input.validators.data[i]? = some v ∧ v.pubkey = key ∧
           v.activationEpoch ≠ FAR_FUTURE_EPOCH := by
@@ -5118,29 +5118,31 @@ private theorem le_max_right' (a b : Gwei) : b ≤ max a b := by
   · rename_i h
     exact UInt64.le_of_lt (UInt64.not_le.mp h)
 
-/-- From PQ a compounding bound is at least `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
-private theorem capBoundAt_pq_ge {w : Validator}
+/-- At Izar a compounding bound is `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+private theorem capBoundAt_izar_ge {w : Validator}
     (compounding : hasCompoundingWithdrawalCredential w = true) :
-    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ capBoundAt preset .pq w := by
-  rw [capBoundAt_of_pq (Nat.le_refl _) compounding]
-  exact le_max_right' _ _
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ capBoundAt preset .izar w := by
+  rw [capBoundAt_of_lt_pq (by decide)]
+  simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, compounding,
+    show Fork.pectra ≤ Fork.izar by decide, ↓reduceIte]
+  exact UInt64.le_refl _
 
 /-- Take a position the filter keeps by `MergeCap`.
 
-Read it from PQ with the same credentials and effective balance.
+Read it from Izar with the same credentials and effective balance.
 
 Then it keeps its bound from falling and its effective balance under it. -/
 private theorem mergeCap_capBound {Q : Prop} {e : Epoch} {v m w : Validator}
     (caps : CapOrder preset) (keep : MergeCap (preset := preset) Q e v m)
     (creds : w.withdrawalCredentials = m.withdrawalCredentials)
     (effective : w.effectiveBalance = m.effectiveBalance) :
-    capBoundAt preset .hegota v ≤ capBoundAt preset .pq w ∧
+    capBoundAt preset .hegota v ≤ capBoundAt preset .izar w ∧
       (v.effectiveBalance ≤ capBoundAt preset .hegota v →
-        w.effectiveBalance ≤ capBoundAt preset .pq w) := by
+        w.effectiveBalance ≤ capBoundAt preset .izar w) := by
   obtain ⟨-, comp, -, credsKept, balance⟩ := keep
   have sameComp : hasCompoundingWithdrawalCredential w = hasCompoundingWithdrawalCredential m :=
     compounding_eq_of_credentials creds
-  have mono : capBoundAt preset .hegota v ≤ capBoundAt preset .pq w := by
+  have mono : capBoundAt preset .hegota v ≤ capBoundAt preset .izar w := by
     rcases credsKept with same | isStored
     · exact capBoundAt_fork_mono caps (by decide) (creds.trans same)
     · exact isStored.elim
@@ -5154,7 +5156,7 @@ private theorem mergeCap_capBound {Q : Prop} {e : Epoch} {v m w : Validator}
   · have wComp : hasCompoundingWithdrawalCredential w = true := sameComp.trans compounding
     by_cases high : preset.MAX_EFFECTIVE_BALANCE_ELECTRA < m.effectiveBalance
     · exact (above high).elim
-    · exact UInt64.le_trans (UInt64.not_lt.mp high) (capBoundAt_pq_ge wComp)
+    · exact UInt64.le_trans (UInt64.not_lt.mp high) (capBoundAt_izar_ge wComp)
 
 /-- The upgrade to PQ keeps each effective balance at most its bound, at any epoch.
 
@@ -5163,14 +5165,14 @@ The bound does not fall.
 A compounding stored cap below 2048 ETH is lifted to it.
 
 The filter changes no validator, so the stored-cap case has no instance. -/
-private theorem capped_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (caps : CapOrder preset)
-    (ok : upgradeToPq config pre = .ok post)
+private theorem capped_upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (caps : CapOrder preset)
+    (ok : upgradeToIzar config pre = .ok post)
     (capped : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ capBoundAt preset .hegota v) :
-    ∀ w ∈ post.validators.data, w.effectiveBalance ≤ capBoundAt preset .pq w := by
-  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
+    ∀ w ∈ post.validators.data, w.effectiveBalance ≤ capBoundAt preset .izar w := by
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToIzar_merged ok
   have keeps := mergeCap_merge (Q := False) mergedOk
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToIzar_validators ok mergedOk)
   intro w member
   obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
   have inMerged : i < merged.validators.data.size := size ▸ inside
@@ -5185,38 +5187,51 @@ private theorem capped_upgradeToPq {pre : BeaconState preset .hegota}
   exact (mergeCap_capBound caps keep credentials effective).2
     (capped _ (Array.getElem_mem inPre))
 
-/-- A successful upgrade to PQ is not at `FAR_FUTURE_EPOCH`.
+/-- A successful upgrade to Izar is not at `FAR_FUTURE_EPOCH`.
 
-It writes the set of the epoch after its own. -/
-private theorem currentEpoch_ne_far {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+It draws the proposers of its own epoch, whose seed exists only below that epoch. -/
+theorem upgradeToIzar_epoch_ne_far {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
+    (slot : post.slot = pre.slot) :
     getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
-  have fits := upgradeToPq_epoch_lt ok
-  intro same
-  have value := congrArg UInt64.toNat same
-  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-  rw [far] at value
-  omega
+  have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
+    simp only [getCurrentEpoch, slot]
+  rw [← epoch]
+  have drawn := upgradeToIzar_proposerLookahead ok
+  by_cases zero : preset.SLOTS_PER_EPOCH.toNat = 0
+  · intro far
+    have none : preset.SLOTS_PER_EPOCH = 0 := UInt64.toNat_inj.mp (by simpa using zero)
+    simp only [getCurrentEpoch, computeEpochAtSlot, none, UInt64.div_zero] at far
+    exact absurd far (by decide)
+  obtain ⟨e, proposers, eNat, computed, -⟩ := initializeProposerLookahead_drawn drawn 0
+    (Nat.mul_pos (Nat.succ_pos _) (Nat.pos_of_ne_zero zero))
+  rw [Nat.zero_div, Nat.add_zero] at eNat
+  obtain rfl : e = getCurrentEpoch post := UInt64.toNat_inj.mp eNat
+  unfold getBeaconProposerIndices at computed
+  simp only [show ¬ Fork.pq ≤ Fork.izar by decide, ↓reduceDIte, bind_ok_iff] at computed
+  obtain ⟨_, -, seed, seedOk, -⟩ := computed
+  exact UInt64.ne_of_lt (getSeed_lt_farFuture seedOk)
 
-/-- The upgrade to PQ, at the PQ fork epoch, is a cap step.
+/-- The upgrade to Izar, at the Izar fork epoch, is a cap step.
 
 An exit it lowers is lowered to the fork epoch, outside the exit queue.
 
 It reads each validator through the registration filter, then `upgradePqValidator`.
 
-The upgrade writes the set of the epoch after its own (`currentEpoch_ne_far`).
+The upgrade draws the proposers of its own epoch (`upgradeToIzar_epoch_ne_far`).
 
 So the fork epoch is below FAR, and a retired or slashed exit stays. -/
-private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (caps : CapOrder preset)
-    (ok : upgradeToPq config pre = .ok post)
-    (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH) (slot : post.slot = pre.slot) :
+private theorem CapStepR.upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (caps : CapOrder preset)
+    (ok : upgradeToIzar config pre = .ok post)
+    (due : getCurrentEpoch pre = config.IZAR_FORK_EPOCH) (slot : post.slot = pre.slot) :
     CapStepR config pre post := by
-  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToIzar_merged ok
   have keeps := mergeCap_merge (Q := True) mergedOk
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToIzar_validators ok mergedOk)
   have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
-  have live := currentEpoch_ne_far ok
+  -- The upgrade reads the Izar state as a Heze state, at the same epoch.
+  have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := upgradeToIzar_epoch_ne_far ok slot
   have sizePre : post.validators.data.size = pre.validators.data.size := size.trans keeps.1
   -- Each validator is the old one through the filter, then `upgradePqValidator`.
   have each (i : Nat) (v : Validator) (before : pre.validators.data[i]? = some v) :
@@ -5336,7 +5351,7 @@ private theorem CapStepR.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset)
     (ok : upgradeNext config checks s = .ok t)
-    (due : t.val.fork = .pq → getCurrentEpoch s.state = config.PQ_FORK_EPOCH) :
+    (due : t.val.fork = .izar → getCurrentEpoch s.state = config.IZAR_FORK_EPOCH) :
     CapStepR config s.state t.val.state ∧
       (t.val.fork < .glamsterdam → ∀ c, PartialsAt c s.state → PartialsAt c t.val.state) ∧
       (t.val.fork < .glamsterdam →
@@ -5519,10 +5534,19 @@ private theorem CapStepR.upgrade {s : ForkedBeaconState preset}
       (fun early => ((by decide : ¬ Fork.hegota < .glamsterdam) early).elim),
       fun early => ((by decide : ¬ Fork.hegota < .glamsterdam) early).elim⟩
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    refine ⟨?_, fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim,
-      fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim,
+    refine ⟨?_, fun early => ((by decide : ¬ Fork.izar < .glamsterdam) early).elim,
+      fun early => ((by decide : ¬ Fork.izar < .glamsterdam) early).elim,
+      fun early => ((by decide : ¬ Fork.izar < .glamsterdam) early).elim⟩
+    exact CapStepR.upgradeToIzar caps upgraded (due rfl) frame.slot
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    -- The upgrade to PQ carries the registry.
+    exact ⟨CapStep.carry (upgradeToPq_carry upgraded).1
+      caps (by change Fork.izar ≤ .pq; decide) frame.slot
+      (fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim)
+      (fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim),
+      (fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim),
+      (fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim),
       fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim⟩
-    exact CapStepR.upgradeToPq caps upgraded (due rfl) frame.slot
 
 private theorem preKeyCharge_upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
@@ -5547,13 +5571,15 @@ private theorem preKeyCharge_upgrade {s : ForkedBeaconState preset}
   · obtain ⟨_, _, rfl⟩ := ok
     exact ((by decide : ¬ Fork.hegota < .glamsterdam) early).elim
   · obtain ⟨_, _, rfl⟩ := ok
+    exact ((by decide : ¬ Fork.izar < .glamsterdam) early).elim
+  · obtain ⟨_, _, rfl⟩ := ok
     exact ((by decide : ¬ Fork.pq < .glamsterdam) early).elim
 
-/-- An upgrade to PQ that is due happens at the PQ fork epoch. -/
+/-- An upgrade to Izar that is due happens at the Izar fork epoch. -/
 private theorem upgradeDue_pq_epoch {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (due : upgradeDue config s = true) (ok : upgradeNext config checks s = .ok t)
-    (pq : t.val.fork = .pq) : getCurrentEpoch s.state = config.PQ_FORK_EPOCH := by
+    (pq : t.val.fork = .izar) : getCurrentEpoch s.state = config.IZAR_FORK_EPOCH := by
   obtain ⟨fork, state⟩ := s
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
@@ -6347,14 +6373,14 @@ theorem CapStep.block {f : Fork} {s t : BeaconState preset f}
       (f < .glamsterdam → ActivationExitOrder s → ExitsOrdered s → AssignedPartials s →
         getCurrentEpoch s < FAR_FUTURE_EPOCH → EffectiveBalancesCapped s →
         BalancesMatch s → PubkeysDistinct s →
-        (∀ altair : .altair ≤ f ∧ f < .pq,
+        (∀ altair : .altair ≤ f ∧ f < .izar,
           ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toList,
             ∃ (i : Nat) (v : Validator), s.validators.data[i]? = some v ∧ v.pubkey = key ∧
               v.activationEpoch ≠ FAR_FUTURE_EPOCH) →
         UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
       (.pectra ≤ f → f < .glamsterdam → AssignedProposers s →
         BalancesMatch s → PubkeysDistinct s →
-        (∀ altair : .altair ≤ f ∧ f < .pq,
+        (∀ altair : .altair ≤ f ∧ f < .izar,
           ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toList,
             ∃ (i : Nat) (v : Validator), s.validators.data[i]? = some v ∧ v.pubkey = key ∧
               v.activationEpoch ≠ FAR_FUTURE_EPOCH) →
@@ -6362,7 +6388,7 @@ theorem CapStep.block {f : Fork} {s t : BeaconState preset f}
           preKeyCharge candidate t i ≤ preKeyCharge candidate s i) ∧
       (f < .glamsterdam → ActivationExitOrder s → ExitsOrdered s →
         EffectiveBalancesCapped s → BalancesMatch s → PubkeysDistinct s →
-        (∀ altair : .altair ≤ f ∧ f < .pq,
+        (∀ altair : .altair ≤ f ∧ f < .izar,
           ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toList,
             ∃ (i : Nat) (v : Validator), s.validators.data[i]? = some v ∧ v.pubkey = key ∧
               v.activationEpoch ≠ FAR_FUTURE_EPOCH ∧
@@ -6425,7 +6451,7 @@ theorem CapStep.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset)
     (ok : upgradeNext config checks s = .ok t)
-    (due : t.val.fork = .pq → getCurrentEpoch s.state = config.PQ_FORK_EPOCH) :
+    (due : t.val.fork = .izar → getCurrentEpoch s.state = config.IZAR_FORK_EPOCH) :
     CapStep config s.state t.val.state ∧
       (t.val.fork < .glamsterdam → AssignedPartials s.state → AssignedPartials t.val.state) ∧
       (t.val.fork < .glamsterdam →
@@ -6448,14 +6474,14 @@ theorem CapStep.upgrade_capped {s : ForkedBeaconState preset}
     (caps : CapOrder preset) (ok : upgradeNext config checks s = .ok t)
     (capped : ∀ v ∈ s.state.validators.data, v.effectiveBalance ≤ capBoundAt preset s.fork v) :
     ∀ w ∈ t.val.state.validators.data, w.effectiveBalance ≤ capBoundAt preset t.val.fork w := by
-  by_cases pq : t.val.fork = .pq
+  by_cases pq : t.val.fork = .izar
   · obtain ⟨fork, state⟩ := s
     cases fork <;>
       simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
         throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
     all_goals obtain ⟨_, upgraded, rfl⟩ := ok
     all_goals try (simp at pq; done)
-    exact capped_upgradeToPq caps upgraded capped
+    exact capped_upgradeToIzar caps upgraded capped
   · exact (CapStep.upgrade caps ok
       (fun reached => absurd reached pq)).1.capped capped
 
@@ -6560,7 +6586,7 @@ private def RetiredClean {f h : Fork} (s : BeaconState preset f) (t : BeaconStat
 
 private theorem RetiredClean.of {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} (step : CapStep config s t)
-    (delay : .pq ≤ h → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    (delay : .izar ≤ h → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     RetiredClean s t := by
   refine ⟨fun i v found => ?_, fun i v w before after exited clean withdrawn => ?_⟩
   · obtain ⟨w, read, -⟩ := step.monotone i v found
@@ -6580,17 +6606,17 @@ private theorem RetiredClean.trans {f h k : Fork} {s : BeaconState preset f}
     obtain ⟨flag, exit, withdrawal⟩ := one.2 i v w before middle exited clean withdrawn
     exact two.2 i w z middle after exit flag withdrawal
 
-/-- The PQ upgrade keeps it with no premise.
+/-- The Izar upgrade keeps it with no premise.
 
 The registration filter keeps the slashing flag.
 
 A source's two epochs become the upgrade epoch, the current one. -/
-private theorem RetiredClean.upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+private theorem RetiredClean.upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
     (slot : post.slot = pre.slot) : RetiredClean pre post := by
-  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToIzar_merged ok
   have keeps := mergeCap_merge (Q := False) mergedOk
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToIzar_validators ok mergedOk)
   have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
   have epochEq : getCurrentEpoch post = getCurrentEpoch pre := by
     rw [getCurrentEpoch, getCurrentEpoch, slot]
@@ -6619,22 +6645,22 @@ private theorem RetiredClean.upgradeToPq {pre : BeaconState preset .hegota}
 private theorem RetiredClean.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset) (ok : upgradeNext config checks s = .ok t)
-    (delay : .pq ≤ t.val.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    (delay : .izar ≤ t.val.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     RetiredClean s.state t.val.state := by
   have frame := upgradeFrame_upgradeNext ok
-  by_cases pq : t.val.fork = .pq
+  by_cases pq : t.val.fork = .izar
   · obtain ⟨fork, state⟩ := s
     cases fork <;>
       simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
         throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
     all_goals obtain ⟨_, upgraded, rfl⟩ := ok
     all_goals try (simp at pq; done)
-    exact RetiredClean.upgradeToPq upgraded frame.slot
+    exact RetiredClean.upgradeToIzar upgraded frame.slot
   · exact .of (CapStep.upgrade caps ok
       (fun reached => absurd reached pq)).1 delay
 
 private theorem RetiredClean.upgrades {s t : ForkedBeaconState preset} (caps : CapOrder preset)
-    (delay : .pq ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delay : .izar ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processUpgrades config checks s = .ok t) : RetiredClean s.state t.state := by
   fun_induction processUpgrades config checks s generalizing t with
   | case1 s due ih =>
@@ -6648,7 +6674,7 @@ private theorem RetiredClean.upgrades {s t : ForkedBeaconState preset} (caps : C
 
 private theorem RetiredClean.run {s t : ForkedBeaconState preset}
     (run : Run config checks s t) (caps : CapOrder preset)
-    (delay : .pq ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    (delay : .izar ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     RetiredClean s.state t.state := by
   induction run with
   | nil => exact .of (CapStep.refl (config := config) _) delay
@@ -6678,7 +6704,7 @@ So this needs no registration premise.
 From PQ the withdrawal delay must be positive. -/
 theorem CapStep.run_retired_unslashed {s t : ForkedBeaconState preset}
     (run : Run config checks s t) (caps : CapOrder preset)
-    (delay : .pq ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delay : .izar ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (i : Nat) (v w : Validator) (before : s.state.validators.data[i]? = some v)
     (after : t.state.validators.data[i]? = some w)
     (exited : v.exitEpoch ≤ getCurrentEpoch s.state) (clean : v.slashed = false)

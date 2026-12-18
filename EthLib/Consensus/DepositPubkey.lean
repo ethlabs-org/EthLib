@@ -103,22 +103,22 @@ def computeDepositVrfRoot (key : Vector UInt8 48) (signature : Vector UInt8 96) 
 
 /-- The 48-byte key by which a builder deposit names its builder.
 
-Before PQ it is the key of the deposit.
+Before Izar it is the key of the deposit.
 
-From PQ it is the request form of `compute_deposit_pubkey` of that key.
+From Izar it is the request form of `compute_deposit_pubkey` of that key.
 
 A PQ record holds the request form of its XMSS key in its 48-byte key (`upgradePqKeys`).
 
 So this compares the XMSS keys, as `builder_pubkeys.index(pubkey)` does at 1747ff569. -/
 def depositRecordPubkey (fork : Base.Fork) (pubkey : Cryptography.Bls.BLSPubkey) :
     Cryptography.Bls.BLSPubkey :=
-  if .pq ≤ fork then requestPubkey (computeDepositPubkey pubkey.bytes) else pubkey
+  if .izar ≤ fork then requestPubkey (computeDepositPubkey pubkey.bytes) else pubkey
 
 /-- The 48-byte key by which a validator deposit names its validator.
 
-Before PQ it is the key of the deposit.
+Before Izar it is the key of the deposit.
 
-From PQ it is the request form of `compute_validator_deposit_pubkey` (9b46ad6ce).
+From Izar it is the request form of `compute_validator_deposit_pubkey` (9b46ad6ce).
 
 That key reads the key of the deposit and its withdrawal credentials.
 
@@ -127,19 +127,19 @@ So a legacy deposit reaches the validator that holds its credential-bound key, i
 The hash does not say who created that holder: holder provenance is a separate fact. -/
 def validatorDepositRecordPubkey (fork : Base.Fork) (pubkey : Cryptography.Bls.BLSPubkey)
     (withdrawalCredentials : Bytes32) : Cryptography.Bls.BLSPubkey :=
-  if .pq ≤ fork then requestPubkey (computeValidatorDepositPubkey pubkey.bytes
+  if .izar ≤ fork then requestPubkey (computeValidatorDepositPubkey pubkey.bytes
     withdrawalCredentials)
   else pubkey
 
 /-- The 48-byte key by which a builder exit request names its builder.
 
-Before PQ it is the key of the request.
+Before Izar it is the key of the request.
 
-From PQ it is the request form of `XMSSPubkey(request.pubkey[8:])`, legacy or not.
+From Izar it is the request form of `XMSSPubkey(request.pubkey[8:])`, legacy or not.
 
 That is `process_builder_exit_request` at 3d396fa7a (beacon-chain.md:2835–2842). -/
 def builderExitRecordPubkey (fork : Base.Fork) (pubkey : Cryptography.Bls.BLSPubkey) :
     Cryptography.Bls.BLSPubkey :=
-  if .pq ≤ fork then requestPubkey (requestXmssPubkey pubkey.bytes) else pubkey
+  if .izar ≤ fork then requestPubkey (requestXmssPubkey pubkey.bytes) else pubkey
 
 end EthLib.Consensus

@@ -498,7 +498,7 @@ private theorem QueueKept.queueCompoundingExcess {s t : BeaconState preset fork}
   · cases computed
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- The upgrade to PQ keeps the size of the registry and carries three lists:
+/-- The upgrade to Izar keeps the size of the registry and carries three lists:
 
 both lists of flags and the scores.
 
@@ -507,8 +507,8 @@ Each pending consolidation keeps its source.
 Its target stays or moves to a validator of the registry.
 
 The registration filter keeps it. -/
-private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok post) :
+private theorem upgradeToIzar_lists {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok post) :
     post.validators.data.size = pre.validators.data.size ∧
       (post.previousEpochParticipation (by decide)).data =
         (pre.previousEpochParticipation (by decide)).data ∧
@@ -518,15 +518,15 @@ private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
       ∀ c ∈ (post.pendingConsolidations (by decide)).data, ∃ d ∈
         (pre.pendingConsolidations (by decide)).data, c.sourceIndex = d.sourceIndex ∧
           (c.targetIndex = d.targetIndex ∨ c.targetIndex.toNat < pre.validators.data.size) := by
-  have size := upgradeToPq_validators_size computed
-  obtain ⟨merged, mid, mergeOk, upgraded, midPost⟩ := upgradeToPq_merged computed
+  have size := upgradeToIzar_validators_size computed
+  obtain ⟨merged, mid, mergeOk, upgraded, midPost⟩ := upgradeToIzar_merged computed
   obtain ⟨g, retargeted, moved⟩ := removeUnfinalizedPqRegistrations_retarget mergeOk
   obtain ⟨vs, bs, registrations, _, consolidations, withdrawals, shape⟩ :=
     removeUnfinalizedPqRegistrations_shape mergeOk
   subst midPost
-  replace upgraded := upgradeToPqMerged_redraw upgraded
+  replace upgraded := upgradeToIzarMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-  unfold upgradeToPqMergedLookahead at upgraded
+  unfold upgradeToIzarMergedLookahead at upgraded
   obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
   obtain ⟨withdrawals', -, upgraded⟩ := bind_ok_iff.mp upgraded
@@ -536,19 +536,13 @@ private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
   simp only [pure, Except.pure, bind, Except.bind] at upgraded
   split at upgraded
   · cases upgraded
-  rename_i sets setsOk
-  split at upgraded
-  · cases upgraded
   simp only [Except.ok.injEq] at upgraded
   subst upgraded
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  have frame := upgradeAttestingSets_frame setsOk
   refine ⟨size, ?_, ?_, ?_, fun c member => ?_⟩
-  · rw [frame]; simp only [carryList]; rw [shape]
-  · rw [frame]; simp only [carryList]; rw [shape]
-  · rw [frame]; simp only [carryList]; rw [shape]
-  · rw [frame] at member
-    simp only [carryList] at member
+  · simp only [carryList]; rw [shape]
+  · simp only [carryList]; rw [shape]
+  · simp only [carryList]; rw [shape]
+  · simp only [carryList] at member
     rw [retargeted] at member
     obtain ⟨d, found, rfl⟩ := Array.mem_map.mp member
     refine ⟨d, found, rfl, ?_⟩
@@ -634,10 +628,9 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact shaped.of_carried capped matched (by decide) (by decide) rfl rfl rfl rfl
       (fun _ c member => ⟨by decide, member⟩)
-  case hegota =>
-    obtain ⟨_, upgraded, rfl⟩ := computed
+  · obtain ⟨_, upgraded, rfl⟩ := computed
     dsimp only at shaped capped matched ⊢
-    obtain ⟨size, previous, current, scores, consolidations⟩ := upgradeToPq_lists upgraded
+    obtain ⟨size, previous, current, scores, consolidations⟩ := upgradeToIzar_lists upgraded
     -- A retargeted consolidation keeps its source, and a new target is in the registry.
     refine shaped.of_carried_inside capped matched (by decide) (by decide) size previous current
       scores fun _ c member => ?_
@@ -645,6 +638,15 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
     have inside := shaped.inside (by decide) d found
     rw [source]
     exact ⟨inside.1, target.elim (· ▸ inside.2) id⟩
+  case izar =>
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    dsimp only at shaped capped matched ⊢
+    -- The upgrade to PQ carries the registry and every list.
+    obtain ⟨validators, -, previous, current, scores, -, -, consolidations, -⟩ :=
+      upgradeToPq_carry upgraded
+    exact shaped.of_carried capped matched (by decide) (by decide)
+      (congrArg Array.size validators) previous current scores
+      (fun _ c member => ⟨by decide, consolidations ▸ member⟩)
 
 /-- The upgrades due at a slot keep the shape of the state, under the same conditions. -/
 theorem processUpgrades_shaped {forked upgraded : ForkedBeaconState preset}

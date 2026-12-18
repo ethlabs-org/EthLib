@@ -92,19 +92,30 @@ theorem parse?_protocolIds {fork : Fork} {id : ProtocolId} (mem : id ∈ protoco
     all_goals omega
   exact parse?_toString id.protocol bounds.1 (by omega)
 
-/-- A protocol ID of a fork is a protocol ID of every later fork. -/
+/-- A protocol ID of a fork is one of every later fork, unless Izar removes it.
+
+Izar removes the light client protocols (`lightClientProtocols`). -/
 theorem mem_protocolIds_of_le {fork later : Fork} (le : fork ≤ later) {id : ProtocolId}
-    (mem : id ∈ protocolIds fork) : id ∈ protocolIds later := by
+    (mem : id ∈ protocolIds fork) (kept : id.protocol ∉ lightClientProtocols ∨ later < .izar) :
+    id ∈ protocolIds later := by
   unfold protocolIds at mem ⊢
   simp only [List.mem_flatMap, List.mem_map] at mem ⊢
   obtain ⟨protocol, all, version, member, rfl⟩ := mem
   refine ⟨protocol, all, version, ?_, rfl⟩
   have up : ∀ {first : Fork}, first ≤ fork → first ≤ later := fun h => Nat.le_trans h le
+  simp only [lightClientProtocols, List.mem_cons, List.not_mem_nil, or_false] at kept
   -- A version is listed under the forks from some fork on, which then holds later too.
   cases protocol <;> simp only [ReqRespProtocol.versions] at member ⊢ <;>
     (repeat' split at member) <;> (repeat' split)
   all_goals simp_all
   all_goals omega
+
+/-- **Izar removes `light_client_bootstrap/1`, which Heze serves, so the ID does not persist.** -/
+theorem lightClientBootstrap_izar :
+    (⟨.lightClientBootstrap, 1⟩ : ProtocolId) ∈ protocolIds .hegota ∧
+      (⟨.lightClientBootstrap, 1⟩ : ProtocolId) ∉ protocolIds .izar ∧
+      (⟨.lightClientBootstrap, 1⟩ : ProtocolId) ∉ protocolIds .pq := by
+  decide
 
 /-- Two protocol IDs of a fork with one string are one ID. -/
 theorem toString_injective {fork : Fork} {a b : ProtocolId} (left : a ∈ protocolIds fork)
@@ -115,7 +126,7 @@ theorem toString_injective {fork : Fork} {a b : ProtocolId} (left : a ∈ protoc
 
 /-- The metadata of a version is that of the first fork from Phase 0 whose metadata protocol has it.
 
-The successive metadata versions start at Phase 0, Altair, Fulu and PQ.
+The successive metadata versions start at Phase 0, Altair, Fulu and Izar.
 -/
 theorem metadataFork_eq_some_iff {version : Nat} {fork : Fork} :
     metadataFork version = some fork ↔
@@ -134,13 +145,13 @@ theorem metadataFork_eq_some_iff {version : Nat} {fork : Fork} :
     have phase0 := first .phase0 (by decide)
     have altair := first .altair (by decide)
     have fulu := first .fusaka (by decide)
-    have pq := first .pq (by decide)
+    have izar := first .izar (by decide)
     have listed : version = 1 ∨ version = 2 ∨ version = 3 ∨ version = 4 := by
       simp only [ReqRespProtocol.versions] at member
       repeat' split at member
       all_goals simp at member <;> omega
     rcases listed with rfl | rfl | rfl | rfl <;> cases fork <;>
-      revert started member phase0 altair fulu pq <;> decide
+      revert started member phase0 altair fulu izar <;> decide
 
 /-- A goodbye code is recovered from the reason it names. -/
 theorem GoodbyeReason.toCode_ofCode (code : UInt64) :
@@ -167,7 +178,7 @@ instance {fork : Fork} : LawfulSszType (Status fork) :=
 
 /-- The field names of the metadata are distinct at every fork. -/
 theorem MetaData.names_nodup (fork : Fork) :
-    (["seq_number", "attnets"] ++ duringNames .altair .pq fork ["syncnets"] ++
+    (["seq_number", "attnets"] ++ duringNames .altair .izar fork ["syncnets"] ++
       sinceNames .fusaka fork ["custody_group_count"]).Nodup := by
   have all : (["seq_number", "attnets", "syncnets", "custody_group_count"] :
       List String).Nodup := by decide
@@ -182,8 +193,8 @@ instance {config : Config} {fork : Fork} [NeZero config.ATTESTATION_SUBNET_COUNT
   .container
     ⟨by
       by_cases altair : Fork.altair ≤ fork <;> by_cases fulu : Fork.fusaka ≤ fork <;>
-        by_cases pq : fork < Fork.pq <;>
-        simp [sinceNames, duringNames, SszFields.descs, altair, fulu, pq],
+        by_cases izar : fork < Fork.izar <;>
+        simp [sinceNames, duringNames, SszFields.descs, altair, fulu, izar],
      by simp,
      MetaData.names_nodup fork⟩
     (fun _ => rfl) (fun _ => rfl)

@@ -469,13 +469,14 @@ Its builder deposits register builders, not validators.
 
 A slot appends them in the pending deposits of its epoch step.
 
-From PQ the pending deposits exit a new validator that is not registered.
+From Izar the pending deposits exit a new validator that is not registered.
 
-The upgrade to PQ exits a validator that is neither registered nor active. -/
+The upgrade to Izar exits a validator that is not registered, so a slot step must end before Izar.
+-/
 theorem Step.new_validators_unassigned_any_fork {checks : SignatureChecks}
     {m n : ForkedBeaconState preset} (step : Step config checks m n)
     (early : match step with
-      | .slot _ => n.fork < .pq
+      | .slot _ => n.fork < .izar
       | .block .. => True) :
     ∀ (i : Nat) (w : Validator), m.state.validators.data.size ≤ i →
       n.state.validators.data[i]? = some w →

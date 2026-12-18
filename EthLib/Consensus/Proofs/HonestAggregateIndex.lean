@@ -85,7 +85,7 @@ theorem lt_of_mem_getCommitteeIndices_constructAggregateOfSingleAttestations
     {index : CommitteeIndex} {slot : Slot} {headRoot : Root} {headSlot : Slot}
     {committeeIndex : CommitteeIndex} {payloadStatus : PayloadStatus} {data : AttestationData}
     {singles : List SingleAttestation} {aggregate : Attestation preset fork}
-    {before : fork < .pq}
+    {before : fork < .izar}
     (assigned :
       getCommitteeAssignment dutyState epoch validatorIndex = .ok (some (committee, index, slot)))
     (atSlot : state.slot = slot)

@@ -103,7 +103,7 @@ theorem applyPendingDeposit_exists_ok (config : Config) (checks : SignatureCheck
     (scored : InactivityScoresMatch state)
     (room : state.validators.data.size < preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     (funded : balanceSum state + deposit.amount.toNat < 2 ^ 64)
-    (exitRoom : .pq ≤ fork →
+    (exitRoom : .izar ≤ fork →
       (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) :
     ∃ after, applyPendingDeposit config checks state deposit = .ok after := by
   have small : state.validators.data.size < 2 ^ 64 :=
@@ -611,12 +611,12 @@ theorem processPendingDeposits_total (config : Config) (checks : SignatureChecks
     (active : ∀ i ∈ getActiveValidatorIndices state (getCurrentEpoch state),
       i.toNat < state.validators.data.size)
     (held : AttestingSetHeld state (getCurrentEpoch state))
-    -- From PQ a new validator that the deposit does not register exits at once.
+    -- From Izar a new validator that the deposit does not register exits at once.
     --
     -- It does so even when a registration already names its index (838e0dff4).
     --
     -- Its withdrawable epoch must then fit in 64 bits.
-    (exitRoom : .pq ≤ fork →
+    (exitRoom : .izar ≤ fork →
       (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) :
     ∃ after, processPendingDeposits config checks state electra = .ok after ∧
       registryLoad after ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
@@ -769,12 +769,12 @@ theorem processPendingDeposits_total_of_inRange (config : Config) (checks : Sign
     (finalized : state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     -- Every attesting set in range is sufficient for the members of the current one.
     (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
-    -- From PQ a new validator that the deposit does not register exits at once.
+    -- From Izar a new validator that the deposit does not register exits at once.
     --
     -- It does so even when a registration already names its index (838e0dff4).
     --
     -- Its withdrawable epoch must then fit in 64 bits.
-    (exitRoom : .pq ≤ fork →
+    (exitRoom : .izar ≤ fork →
       (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) :
     ∃ after, processPendingDeposits config checks state electra = .ok after ∧
       registryLoad after ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
@@ -795,7 +795,7 @@ theorem processPendingDeposits_total_of_inRange (config : Config) (checks : Sign
     capped funded summed churned fits finalized
     (fun _ member => lt_size_of_mem_getActiveValidatorIndices inRange member) held exitRoom
 
-/-- From Electra until PQ, the pending deposits and then the pending consolidations succeed under bounds.
+/-- From Electra until PQ, the pending deposits and then the pending consolidations succeed.
 
 The bounds are those of the pending deposits.
 
@@ -825,7 +825,10 @@ theorem processPendingBalances_total_of_beforePq (config : Config) (checks : Sig
       consolidation.sourceIndex.toNat < state.validators.data.size ∧
         consolidation.targetIndex.toNat < state.validators.data.size)
     (fits : (getCurrentEpoch state).toNat + 1 < 2 ^ 64)
-    (finalized : state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64) :
+    (finalized : state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    -- From Izar a legacy deposit exits its new validator at once, at the withdrawable epoch.
+    (exitRoom : .izar ≤ fork →
+      (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) :
     ∃ after, processPendingBalances config checks state = .ok after ∧
       -- The state after it keeps the registry within its limit and one balance for each validator.
       registryLoad after ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧ BalancesMatch after ∧
@@ -851,7 +854,7 @@ theorem processPendingBalances_total_of_beforePq (config : Config) (checks : Sig
         (fun _ member => lt_size_of_mem_getActiveValidatorIndices
           (AttestingSetsInRange.of_lt beforePq state) member)
         (AttestingSetHeld.of_lt beforePq state _)
-        (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
+        exitRoom
     obtain ⟨after, afterOk⟩ := processPendingConsolidations_total deposited electra matched'
       (by omega) (by
         rw [consolidations]

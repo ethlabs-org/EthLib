@@ -469,10 +469,11 @@ private theorem eligibleKept_stage (pq : .pq ≤ fork) {k : EpochStage}
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   have fulu : .fusaka ≤ fork := Nat.le_trans (by decide) pq
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) pq
-  have early : ¬ fork < .pq := Nat.not_lt_of_ge pq
+  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  have early : ¬ fork < .izar := Nat.not_lt_of_ge izar
   have late : ¬ fork < .hegota := Nat.not_lt_of_ge (Nat.le_trans (by decide) pq)
   have edge := EpochStage.action_cases.mp action
-  cases k <;> simp only [EpochStage.Edge, pq, electra, altair, capella, gloas, fulu, early,
+  cases k <;> simp only [EpochStage.Edge, pq, izar, electra, altair, capella, gloas, fulu, early,
     late, and_false, ↓reduceDIte] at edge
   case justification =>
     exact .of_data (congrArg (·.data) (processJustificationAndFinalization_keeps edge).2.2.2.2.2.1)
@@ -767,7 +768,7 @@ theorem eligibleKept_processBlock {engine : ExecutionEngine preset fork}
 
 -- `finalized` keeps its name so that existing readers keep their arguments, named ones included.
 set_option linter.unusedVariables false in
-/-- The upgrade to PQ keeps Q at every index, with no premise on either fork epoch.
+/-- The upgrade to Izar keeps Q at every index, with no premise on either fork epoch.
 
 The registration filter keeps both epochs at every index.
 
@@ -778,11 +779,11 @@ Any other validator changes only its exit and withdrawable epochs.
 The premise on the finalized epoch is unused since spec 0272625d3, whose upgrade activates no one.
 -/
 theorem eligibleKept_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq}
+    {post : BeaconState preset .izar}
     (finalized : pre.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
-    (ok : upgradeToPq config pre = .ok post) : EligibleKept pre post := by
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
-  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
+    (ok : upgradeToIzar config pre = .ok post) : EligibleKept pre post := by
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged ok
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToIzar_validators ok merge)
   -- The filter keeps each activation and eligibility epoch.
   intro i v read held
   obtain ⟨x, found, keep⟩ := (removeUnfinalizedPqRegistrations_positions merge).2.2 i v read
@@ -799,14 +800,14 @@ theorem eligibleKept_upgradeToPq {pre : BeaconState preset .hegota}
   · exact held
   · exact assignedEligible_of_marks rfl rfl held
 
-/-- The upgrade to PQ keeps Q. -/
+/-- The upgrade to Izar keeps Q. -/
 theorem activatedEligible_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq}
+    {post : BeaconState preset .izar}
     (finalized : pre.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
-    (ok : upgradeToPq config pre = .ok post)
+    (ok : upgradeToIzar config pre = .ok post)
     (held : ActivatedEligible pre) : ActivatedEligible post := by
   intro i w read
-  have size := upgradeToPq_validators_size ok
+  have size := upgradeToIzar_validators_size ok
   have inside : i < pre.validators.data.size :=
     size ▸ (Array.getElem?_eq_some_iff.mp read).1
   obtain ⟨w', read', good⟩ := eligibleKept_upgradeToPq finalized ok i _

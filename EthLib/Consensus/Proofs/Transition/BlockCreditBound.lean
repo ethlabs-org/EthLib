@@ -79,7 +79,7 @@ theorem processBlock_balance_rise_le {fork : Fork} (pq : .pq ≤ fork)
     have up := ledger.up block.proposerIndex
     have syncZero : sync block.proposerIndex = 0 := by
       have bound := (syncs altair).1 block.proposerIndex
-      have none : ¬ fork < .pq := Nat.not_lt_of_le pq
+      have none : ¬ fork < .izar := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
       simp only [syncSeats, none, ↓reduceDIte, Nat.zero_mul] at bound
       omega
     have depositZero : deposit block.proposerIndex = 0 := by
@@ -109,7 +109,7 @@ theorem processBlock_balance_rise_le {fork : Fork} (pq : .pq ≤ fork)
       | some v => simp [before v old]
     have bounded := credited block.proposerIndex
     simp only [Pi.add_apply] at up
-    have share0 := noShare pq
+    have share0 := noShare (Nat.le_trans (by decide) pq)
     split at bounded <;> omega
   · rename_i notProposer
     -- Any other validator is not raised by the block.
@@ -120,7 +120,7 @@ theorem processBlock_balance_rise_le {fork : Fork} (pq : .pq ≤ fork)
         ⟨_, Array.getElem?_eq_getElem inside⟩
       have held : i < s.balances.data.size := by rw [matched]; exact inside
       have notRaised := balanceNotRaised_processBlock apart ok found held (Ne.symm notProposer)
-        (fun during => absurd during.2 (Nat.not_lt_of_le pq))
+        (fun during => absurd during.2 (Nat.not_lt_of_le (Nat.le_trans (by decide) pq)))
         (fun before => absurd (Nat.lt_of_lt_of_le before (by decide)) (Nat.not_lt_of_le pq))
       cases later : t.balances.data[i]? with
       | none => simp [actualBalanceAt, later]

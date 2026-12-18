@@ -75,7 +75,7 @@ theorem _root_.EthLib.Consensus.Run.departureCharges_append {a b c : ForkedBeaco
 
 /-- The registry of a later state is at least as long, and keeps each assigned exit assigned.
 
-The epoch itself may move: the upgrade to PQ can lower it. -/
+The epoch itself may move: the upgrade to Izar can lower it. -/
 private structure ExitsAssigned {f h : Fork} (s : BeaconState preset f)
     (t : BeaconState preset h) : Prop where
   size_le : s.validators.data.size ≤ t.validators.data.size
@@ -83,30 +83,27 @@ private structure ExitsAssigned {f h : Fork} (s : BeaconState preset f)
     v.exitEpoch ≠ FAR_FUTURE_EPOCH →
       ∃ w, t.validators.data[i]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH
 
-/-- The upgrade to PQ keeps every assigned exit assigned.
+/-- The upgrade to Izar keeps every assigned exit assigned.
 
 The registration filter keeps every exit.
 
 `upgradePqValidator` only lowers an exit.
 
-The upgrade epoch is not `FAR`: the upgrade writes the attesting sets of the next epoch. -/
+The upgrade epoch is not `FAR`: the upgrade draws the proposers of its own epoch. -/
 private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
     ExitsAssigned pre post := by
-  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToIzar_merged ok
   have keeps := Internal.mergeCap_merge (Q := False) mergedOk
-  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToIzar_validators ok mergedOk)
   have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
-  have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
-    have fits := upgradeToPq_epoch_lt ok
-    intro far
-    rw [far] at fits
-    exact absurd fits (by change ¬ 18446744073709551615 + 1 < _; omega)
+  have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH :=
+    Internal.upgradeToIzar_epoch_ne_far ok (upgradeToIzar_slot ok)
   refine ⟨Nat.le_of_eq (size.trans keeps.1).symm, fun i v found assigned => ?_⟩
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
   have inPost : i < post.validators.data.size := size ▸ inMerged
-  have stepped := computeValidators_step (upgradeToPq_validators ok mergedOk) i inMerged inPost
+  have stepped := computeValidators_step (upgradeToIzar_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
   obtain ⟨-, -, -, -, lower, -⟩ := Internal.upgradePqValidator_epochs stepped
   rw [upgradePqKeys_exitEpoch] at lower
@@ -498,8 +495,8 @@ private theorem pqKeep_processConsolidationRequest {f : Fork} {s t : BeaconState
     exact .of_data rfl
 
 private theorem pqKeep_processVoluntaryExitRequest {f : Fork} {s t : BeaconState preset f}
-    {pq : .pq ≤ f} {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config s pq request = .ok t) :
+    {izar : .izar ≤ f} {request : VoluntaryExitRequest}
+    (computed : processVoluntaryExitRequest config s izar request = .ok t) :
     PqKeep config s t := by
   rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
   · exact .refl _
@@ -561,7 +558,9 @@ private theorem pqKeep_processBlock {f : Fork} {s t : BeaconState preset f}
           eth1 := fun {_ _ before} _ =>
             absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) pq)) } started)
       (fun ok => (pqKeepBlockLaws pq).processOperations ok) .refl
-      (fun {_ _ during} _ => absurd during.2 (Nat.not_lt_of_le pq)) computed
+      (fun {_ _ during} _ =>
+        absurd during.2 (Nat.not_lt_of_le (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)))
+      computed
   exact first.trans (middle.trans last)
 
 /-- A later state of a run keeps each assigned exit assigned.
@@ -575,7 +574,7 @@ private structure ExitsKept (config : Config) {f h : Fork} (s : BeaconState pres
   validators : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
     v.exitEpoch ≠ FAR_FUTURE_EPOCH → ∃ w, t.validators.data[i]? = some w ∧
       w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-      (w.exitEpoch = v.exitEpoch ∨ (.pq ≤ h ∧ w.exitEpoch = config.PQ_FORK_EPOCH))
+      (w.exitEpoch = v.exitEpoch ∨ (.izar ≤ h ∧ w.exitEpoch = config.IZAR_FORK_EPOCH))
 
 private theorem ExitsKept.refl {f : Fork} (s : BeaconState preset f) : ExitsKept config s s :=
   ⟨Nat.le_refl _, fun _ v found assigned => ⟨v, found, assigned, .inl rfl⟩⟩
@@ -607,15 +606,15 @@ private theorem ExitsKept.of_pqKeep {f : Fork} {s t : BeaconState preset f}
     obtain ⟨w, read, wAssigned, kept⟩ := keep.validators i v found assigned
     exact ⟨w, read, wAssigned, .inl kept.exit⟩⟩
 
-/-- The upgrade to PQ keeps each assigned exit or sets it to the PQ fork epoch.
+/-- The upgrade to Izar keeps each assigned exit or sets it to the PQ fork epoch.
 -/
-private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (epoch : getCurrentEpoch pre = config.PQ_FORK_EPOCH)
-    (ok : upgradeToPq config pre = .ok post) : ExitsKept config pre post := by
+private theorem exitsKept_upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (epoch : getCurrentEpoch pre = config.IZAR_FORK_EPOCH)
+    (ok : upgradeToIzar config pre = .ok post) : ExitsKept config pre post := by
   have assignedAll := exitsAssigned_upgradeToPq ok
-  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToIzar_merged ok
   have keeps := Internal.mergeCap_merge (Q := False) mergedOk
-  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToIzar_validators ok mergedOk)
   have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
   refine ⟨assignedAll.size_le, fun i v found assigned => ?_⟩
   obtain ⟨w, read, wAssigned⟩ := assignedAll.validators i v found assigned
@@ -629,14 +628,14 @@ private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨m, mRead, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp mRead
   have inPost : i < post.validators.data.size := size ▸ inMerged
-  have stepped := computeValidators_step (upgradeToPq_validators ok mergedOk) i inMerged inPost
+  have stepped := computeValidators_step (upgradeToIzar_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
   obtain ⟨-, -, -, upgraded, -⟩ := Internal.upgradePqValidator_epochs stepped
   rw [upgradePqKeys_exitEpoch] at upgraded
   obtain rfl : post.validators.data[i] = w :=
     Option.some.inj ((Array.getElem?_eq_getElem inPost).symm.trans read)
   have exit : post.validators.data[i].exitEpoch = v.exitEpoch ∨
-      post.validators.data[i].exitEpoch = config.PQ_FORK_EPOCH := by
+      post.validators.data[i].exitEpoch = config.IZAR_FORK_EPOCH := by
     rcases upgraded with same | lowered
     · rcases keep.2.2.1 with ⟨kept, -⟩ | ⟨-, atEpoch, -⟩
       · exact .inl (same.trans kept)
@@ -651,28 +650,36 @@ private theorem exitsKept_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (due : upgradeDue config pre = true) (computed : upgradeNext config checks pre = .ok post) :
     ExitsKept config pre.state post.val.state := by
-  by_cases beforePq : post.val.fork < .pq
+  by_cases beforeIzar : post.val.fork < .izar
   · exact .of_lifecycle
-      (registryLifecycle_upgradeNext computed beforePq)
-  have pq : .pq ≤ post.val.fork := Nat.le_of_not_lt beforePq
+      (registryLifecycle_upgradeNext computed beforeIzar)
+  have izar : .izar ≤ post.val.fork := Nat.le_of_not_lt beforeIzar
   obtain ⟨fork, state⟩ := pre
   cases fork
   case hegota =>
-    -- The upgrade is due at the first slot of the PQ fork epoch.
-    have epoch : getCurrentEpoch state = config.PQ_FORK_EPOCH := by
+    -- The upgrade is due at the first slot of the Izar fork epoch.
+    have epoch : getCurrentEpoch state = config.IZAR_FORK_EPOCH := by
       simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true,
         beq_iff_eq] at due
       exact due.2
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact exitsKept_upgradeToPq epoch upgraded
+    have kept := exitsKept_upgradeToIzar epoch upgraded
+    exact ⟨kept.size_le, kept.validators⟩
+  case izar =>
+    -- The upgrade to PQ carries the registry.
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    have same := (upgradeToPq_carry upgraded).1
+    refine ⟨Nat.le_of_eq (congrArg Array.size same).symm, fun i v found assigned => ?_⟩
+    exact ⟨v, by dsimp only; rw [same]; exact found, assigned, .inl rfl⟩
   case pq =>
     simp only [upgradeNext] at computed
     cases computed
   all_goals
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     first
-      | (obtain ⟨_, -, rfl⟩ := computed; exact absurd pq (by dsimp only; decide))
+      | (obtain ⟨_, -, rfl⟩ := computed; exact absurd izar (by dsimp only; decide))
       | cases computed
 
 private theorem exitsKept_chainStep {first last : ForkedBeaconState preset}
@@ -708,9 +715,10 @@ private theorem exitsKept_run {x y : ForkedBeaconState preset}
     exact ih.trans step.chainStep.fork_le
       (exitsKept_chainStep step.chainStep)
 
-/-- An exit lowered to the PQ fork epoch is outside the queue. -/
+/-- An exit lowered to the Izar fork epoch is outside the queue. -/
 private theorem pqUnqueuedExit_of_lowered {h : Fork} {v : Validator}
-    (lowered : .pq ≤ h ∧ v.exitEpoch = config.PQ_FORK_EPOCH) : .pq ≤ h ∧ PqUnqueuedExit config v :=
+    (lowered : .izar ≤ h ∧ v.exitEpoch = config.IZAR_FORK_EPOCH) :
+    .izar ≤ h ∧ PqUnqueuedExit config v :=
   ⟨lowered.1, .inr (.inl lowered.2)⟩
 
 /-- Every recorded charge names an exit that is still assigned at the endpoint, at every fork. -/
@@ -739,9 +747,9 @@ private theorem departure_charge_exit_assigned {x y : ForkedBeaconState preset}
           exact ⟨v, found, assigned.2⟩
         · cases added
 
-/-- Before PQ, every recorded charge names an exit that remains assigned at the endpoint. -/
-private theorem departure_charge_exit_of_beforePq {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (beforePq : y.fork < .pq) (charge : DepartureCharge)
+/-- Before Izar, every recorded charge names an exit that remains assigned at the endpoint. -/
+private theorem departure_charge_exit_of_beforeIzar {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (beforeIzar : y.fork < .izar) (charge : DepartureCharge)
     (member : charge ∈ tail.departureCharges) :
     ∃ v, y.state.validators.data[charge.index]? = some v ∧
       v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ v.exitEpoch.toNat = charge.epoch := by
@@ -750,9 +758,9 @@ private theorem departure_charge_exit_of_beforePq {x y : ForkedBeaconState prese
   | snoc pre step ih =>
     rcases List.mem_append.mp member with earlier | latest
     · obtain ⟨v, found, assigned, epoch⟩ :=
-        ih (Nat.lt_of_le_of_lt step.chainStep.fork_le beforePq) earlier
+        ih (Nat.lt_of_le_of_lt step.chainStep.fork_le beforeIzar) earlier
       obtain ⟨w, foundLater, kept⟩ :=
-        (RegistryLifecycle.chainStep step.chainStep beforePq).validators charge.index v found
+        (RegistryLifecycle.chainStep step.chainStep beforeIzar).validators charge.index v found
       exact ⟨w, foundLater, by simpa [kept.exitEpoch assigned] using assigned,
         by simpa [kept.exitEpoch assigned] using epoch⟩
     · obtain ⟨⟨old, i⟩, _, added⟩ := List.mem_filterMap.mp latest
@@ -777,7 +785,7 @@ theorem departure_charge_of_assigned_lowered
     (assigned : current.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     ∃ charge ∈ tail.departureCharges, charge.index = i ∧
       (charge.epoch = current.exitEpoch.toNat ∨
-        (.pq ≤ y.fork ∧ current.exitEpoch = config.PQ_FORK_EPOCH)) := by
+        (.izar ≤ y.fork ∧ current.exitEpoch = config.IZAR_FORK_EPOCH)) := by
   induction tail generalizing current with
   | nil =>
     have same : old = current := Option.some.inj (before.symm.trans after)
@@ -812,7 +820,7 @@ theorem departure_charge_of_assigned_lowered
 
 From PQ the exit may since have moved outside the queue, as `PqUnqueuedExit` describes.
 
-The upgrade to PQ keeps the assigned exit or sets it to the PQ fork epoch. -/
+The upgrade to Izar keeps the assigned exit or sets it to the PQ fork epoch. -/
 theorem _root_.EthLib.Consensus.Run.departure_charge_of_assigned
     {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (i : Nat) (old current : Validator)
@@ -822,7 +830,7 @@ theorem _root_.EthLib.Consensus.Run.departure_charge_of_assigned
     (assigned : current.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     ∃ charge ∈ tail.departureCharges, charge.index = i ∧
       (charge.epoch = current.exitEpoch.toNat ∨
-        (.pq ≤ y.fork ∧ PqUnqueuedExit config current)) := by
+        (.izar ≤ y.fork ∧ PqUnqueuedExit config current)) := by
   obtain ⟨charge, member, index, epoch⟩ :=
     departure_charge_of_assigned_lowered (config := config) tail i old current before after unset
       assigned
@@ -835,10 +843,11 @@ theorem _root_.EthLib.Consensus.Run.departure_charge_exit
     (charge : DepartureCharge) (member : charge ∈ tail.departureCharges) :
     ∃ v, y.state.validators.data[charge.index]? = some v ∧
       v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-      (v.exitEpoch.toNat = charge.epoch ∨ (.pq ≤ y.fork ∧ PqUnqueuedExit config v)) := by
+      (v.exitEpoch.toNat = charge.epoch ∨ (.izar ≤ y.fork ∧ PqUnqueuedExit config v)) := by
   suffices strong : ∃ v, y.state.validators.data[charge.index]? = some v ∧
       v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-      (v.exitEpoch.toNat = charge.epoch ∨ (.pq ≤ y.fork ∧ v.exitEpoch = config.PQ_FORK_EPOCH)) by
+      (v.exitEpoch.toNat = charge.epoch ∨
+        (.izar ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH)) by
     obtain ⟨v, found, assigned, epoch⟩ := strong
     exact ⟨v, found, assigned, epoch.imp_right pqUnqueuedExit_of_lowered⟩
   induction tail with
@@ -909,10 +918,10 @@ private theorem _root_.EthLib.Consensus.Run.departure_origin
     (v : Validator) (found : y.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     (∃ old, x.state.validators.data[i]? = some old ∧
-      (old.exitEpoch = v.exitEpoch ∨ (.pq ≤ y.fork ∧ v.exitEpoch = config.PQ_FORK_EPOCH))) ∨
+      (old.exitEpoch = v.exitEpoch ∨ (.izar ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH))) ∨
       ∃ charge ∈ tail.departureCharges, charge.index = i ∧
         (charge.epoch = v.exitEpoch.toNat ∨
-          (.pq ≤ y.fork ∧ v.exitEpoch = config.PQ_FORK_EPOCH)) := by
+          (.izar ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH)) := by
   induction tail generalizing v with
   | nil => exact Or.inl ⟨v, found, .inl rfl⟩
   | @snoc middle last pre step ih =>
@@ -957,9 +966,9 @@ theorem _root_.EthLib.Consensus.Run.departure_baseline
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     match tail.departureCharges.find? (fun c => c.index == i) with
     | some charge => charge.index = i ∧
-        (charge.epoch = v.exitEpoch.toNat ∨ (.pq ≤ y.fork ∧ PqUnqueuedExit config v))
+        (charge.epoch = v.exitEpoch.toNat ∨ (.izar ≤ y.fork ∧ PqUnqueuedExit config v))
     | none => ∃ old, x.state.validators.data[i]? = some old ∧
-        (old.exitEpoch = v.exitEpoch ∨ (.pq ≤ y.fork ∧ PqUnqueuedExit config v)) := by
+        (old.exitEpoch = v.exitEpoch ∨ (.izar ≤ y.fork ∧ PqUnqueuedExit config v)) := by
   cases selected : tail.departureCharges.find? (fun c => c.index == i) with
   | some charge =>
     have index : charge.index = i := by simpa using List.find?_some selected

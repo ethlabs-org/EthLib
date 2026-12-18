@@ -302,7 +302,7 @@ theorem stateTransition_of_computeNewStateRoot {config : Config} {checks : Signa
     {engine : ExecutionEngine preset fork} {state : BeaconState preset fork}
     {block : BeaconBlock preset fork} {root : Root}
     (computed : computeNewStateRoot config checks engine state block = .ok root)
-    {signature : Until .pq fork BLSSignature} {xmssSignature : Since .pq fork XMSSSignature}
+    {signature : Until .izar fork BLSSignature} {xmssSignature : Since .izar fork XMSSSignature}
     (signed : ∀ slotted, processSlots config checks state block.slot = .ok slotted →
       verifyBlockSignature config checks slotted
         ⟨{ block with stateRoot := root }, signature, xmssSignature⟩ = .ok true) :
@@ -364,7 +364,7 @@ The signature is the aggregate of their signatures in that order, and the data i
 
 That signature is not the point at infinity.
 -/
-theorem computeOnChainAggregate_spec {electra : .pectra ≤ fork ∧ fork < .pq}
+theorem computeOnChainAggregate_spec {electra : .pectra ≤ fork ∧ fork < .izar}
     {networkAggregates : List (Attestation preset fork)} {attestation : Attestation preset fork}
     (joined : computeOnChainAggregate electra networkAggregates = .ok (some attestation)) :
     ∃ ordered : List (CommitteeIndex × Attestation preset fork),
@@ -418,7 +418,7 @@ theorem computeOnChainAggregate_spec {electra : .pectra ≤ fork ∧ fork < .pq}
 There is then an order of the aggregates, sorted by their first committee.
 
 Their signatures in that order aggregate to the point at infinity. -/
-theorem computeOnChainAggregate_eq_ok_none {electra : .pectra ≤ fork ∧ fork < .pq}
+theorem computeOnChainAggregate_eq_ok_none {electra : .pectra ≤ fork ∧ fork < .izar}
     {networkAggregates : List (Attestation preset fork)}
     (joined : computeOnChainAggregate electra networkAggregates = .ok none) :
     ∃ ordered : List (CommitteeIndex × Attestation preset fork),
@@ -451,7 +451,7 @@ theorem computeOnChainAggregate_eq_ok_none {electra : .pectra ≤ fork ∧ fork 
 /-- The committee bits of the on-chain aggregate mark the committees of the network aggregates.
 
 A bit is set exactly when it is the first committee bit set by some network aggregate. -/
-theorem committeeBits_computeOnChainAggregate {electra : .pectra ≤ fork ∧ fork < .pq}
+theorem committeeBits_computeOnChainAggregate {electra : .pectra ≤ fork ∧ fork < .izar}
     {networkAggregates : List (Attestation preset fork)} {attestation : Attestation preset fork}
     (joined : computeOnChainAggregate electra networkAggregates = .ok (some attestation))
     (index : Fin preset.MAX_COMMITTEES_PER_SLOT.toNat) :
@@ -656,7 +656,7 @@ def requestSlot (requests : ExecutionRequests preset fork) (type : UInt8) :
       else if type = BUILDER_PQ_REGISTRATION_REQUEST_TYPE[0] then
         ((requests.builderPqRegistrations heze).data.size,
           SszType.serialize (requests.builderPqRegistrations heze))
-      else if pq : .pq ≤ fork then
+      else if pq : .izar ≤ fork then
         if type = VALIDATOR_PREREGISTRATION_REQUEST_TYPE[0] then
           ((requests.validatorPreregistrations pq).data.size,
             SszType.serialize (requests.validatorPreregistrations pq))
@@ -677,17 +677,17 @@ theorem typedLists_eq_map (requests : ExecutionRequests preset fork) :
   unfold ExecutionRequests.typedLists requestTypes
   by_cases gloas : Fork.glamsterdam ≤ fork
   · by_cases heze : Fork.hegota ≤ fork
-    · by_cases pq : Fork.pq ≤ fork <;>
+    · by_cases pq : Fork.izar ≤ fork <;>
         simp [gloas, heze, pq, requestSlot, DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE,
           CONSOLIDATION_REQUEST_TYPE, BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE,
           VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
           VALIDATOR_PREREGISTRATION_REQUEST_TYPE, BUILDER_PREREGISTRATION_REQUEST_TYPE,
           VOLUNTARY_EXIT_REQUEST_TYPE]
-    · have pq : ¬Fork.pq ≤ fork := fun pq => heze (Nat.le_trans (by decide) pq)
+    · have pq : ¬Fork.izar ≤ fork := fun pq => heze (Nat.le_trans (by decide) pq)
       simp [gloas, heze, pq, requestSlot, DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE,
         CONSOLIDATION_REQUEST_TYPE, BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE]
   · have heze : ¬Fork.hegota ≤ fork := fun heze => gloas (Nat.le_trans (by decide) heze)
-    have pq : ¬Fork.pq ≤ fork := fun pq => heze (Nat.le_trans (by decide) pq)
+    have pq : ¬Fork.izar ≤ fork := fun pq => heze (Nat.le_trans (by decide) pq)
     simp [gloas, heze, pq, requestSlot, DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE,
       CONSOLIDATION_REQUEST_TYPE]
 
@@ -860,7 +860,7 @@ theorem setRequestList_slot {requests updated : ExecutionRequests preset fork} {
     subst set
     refine ⟨fun _ _ => rfl, fun member => ?_⟩
     have : ¬Fork.hegota ≤ fork := fun heze => gloas (Nat.le_trans (by decide) heze)
-    have : ¬Fork.pq ≤ fork := fun pq => this (Nat.le_trans (by decide) pq)
+    have : ¬Fork.izar ≤ fork := fun pq => this (Nat.le_trans (by decide) pq)
     simp_all [requestTypes, DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE,
       CONSOLIDATION_REQUEST_TYPE]
   rw [dite_eq_left gloas] at set
@@ -892,7 +892,7 @@ theorem setRequestList_slot {requests updated : ExecutionRequests preset fork} {
     simp only [pure, Except.pure, Except.ok.injEq] at set
     subst set
     refine ⟨fun _ _ => rfl, fun member => ?_⟩
-    have : ¬Fork.pq ≤ fork := fun pq => heze (Nat.le_trans (by decide) pq)
+    have : ¬Fork.izar ≤ fork := fun pq => heze (Nat.le_trans (by decide) pq)
     simp_all [requestTypes, DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE,
       CONSOLIDATION_REQUEST_TYPE, BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE]
   rw [dite_eq_left heze] at set
@@ -921,7 +921,7 @@ theorem setRequestList_slot {requests updated : ExecutionRequests preset fork} {
         VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, BUILDER_PQ_REGISTRATION_REQUEST_TYPE, builderPq,
         gloas, heze, wrote]
   rw [ite_eq_right builderPq] at set
-  by_cases pq : Fork.pq ≤ fork
+  by_cases pq : Fork.izar ≤ fork
   swap
   · rw [dite_eq_right pq] at set
     simp only [pure, Except.pure, Except.ok.injEq] at set
@@ -1066,25 +1066,25 @@ theorem getExecutionRequestsFrom_spec :
       rw [List.map_cons, head, List.mem_cons, not_or] at notMem
       rw [untouched other notMem.2, kept other notMem.1]
 
-/-- The members of the request types: three, from Gloas five, from Heze seven, from PQ ten. -/
+/-- The members of the request types: three, from Gloas five, from Heze seven, from Izar ten. -/
 theorem mem_requestTypes {type : UInt8} :
     type ∈ requestTypes fork ↔ type = 0 ∨ type = 1 ∨ type = 2 ∨
       (.glamsterdam ≤ fork ∧ (type = 3 ∨ type = 4)) ∨ (.hegota ≤ fork ∧ (type = 5 ∨ type = 6)) ∨
-      (.pq ≤ fork ∧ (type = 7 ∨ type = 8 ∨ type = 9)) := by
+      (.izar ≤ fork ∧ (type = 7 ∨ type = 8 ∨ type = 9)) := by
   unfold requestTypes
   by_cases gloas : Fork.glamsterdam ≤ fork
   · by_cases heze : Fork.hegota ≤ fork
-    · by_cases pq : Fork.pq ≤ fork <;>
+    · by_cases pq : Fork.izar ≤ fork <;>
         simp [gloas, heze, pq, DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE,
           CONSOLIDATION_REQUEST_TYPE, BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE,
           VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
           VALIDATOR_PREREGISTRATION_REQUEST_TYPE, BUILDER_PREREGISTRATION_REQUEST_TYPE,
           VOLUNTARY_EXIT_REQUEST_TYPE, or_assoc]
-    · have pq : ¬Fork.pq ≤ fork := fun pq => heze (Nat.le_trans (by decide) pq)
+    · have pq : ¬Fork.izar ≤ fork := fun pq => heze (Nat.le_trans (by decide) pq)
       simp [gloas, heze, pq, DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE,
         CONSOLIDATION_REQUEST_TYPE, BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE]
   · have heze : ¬Fork.hegota ≤ fork := fun heze => gloas (Nat.le_trans (by decide) heze)
-    have pq : ¬Fork.pq ≤ fork := fun pq => heze (Nat.le_trans (by decide) pq)
+    have pq : ¬Fork.izar ≤ fork := fun pq => heze (Nat.le_trans (by decide) pq)
     simp [gloas, heze, pq, DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE,
       CONSOLIDATION_REQUEST_TYPE]
 
@@ -1207,7 +1207,7 @@ theorem eq_of_requestSlot {requests other : ExecutionRequests preset fork}
       VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, BUILDER_PQ_REGISTRATION_REQUEST_TYPE, gloas,
       heze] at l5 r5 l6 r6
     exact ⟨SszType.serialize_injective l5 r5, SszType.serialize_injective l6 r6⟩
-  have pqLists : ∀ pq : .pq ≤ fork,
+  have pqLists : ∀ pq : .izar ≤ fork,
       requests.voluntaryExits pq = other.voluntaryExits pq ∧
         requests.validatorPreregistrations pq = other.validatorPreregistrations pq ∧
         requests.builderPreregistrations pq = other.builderPreregistrations pq := by

@@ -153,6 +153,12 @@ theorem Run.pqUncrossed_prefix {x middle y : ForkedBeaconState preset}
     PqUncrossed x.fork middle.fork :=
   within.prefix (fork_le_of_chainSteps tail.chainSteps)
 
+/-- The start of a run that does not cross into Izar does not cross into Izar. -/
+theorem Run.izarUncrossed_prefix {x middle y : ForkedBeaconState preset}
+    (tail : Run config checks middle y) (within : IzarUncrossed x.fork y.fork) :
+    IzarUncrossed x.fork middle.fork :=
+  within.prefix (fork_le_of_chainSteps tail.chainSteps)
+
 /-- A step from a state at a consensus fork reaches a state at a consensus fork. -/
 theorem Step.consensus {x y : ForkedBeaconState preset} (step : Step config checks x y)
     (holds : x.fork.consensus = x.fork) : y.fork.consensus = y.fork := by

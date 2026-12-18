@@ -802,9 +802,9 @@ private theorem down_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey
   intro earlier found
   exact ⟨earlier, addValidatorToRegistry_balance computed inside found, UInt64.le_refl _⟩
 
-/-- Before PQ, a deposit to another key does not raise the balance at a validator's position. -/
+/-- Before Izar, a deposit to another key does not raise the balance at a validator's position. -/
 private theorem down_applyPendingDeposit {index : Nat} {validator : Validator}
-    {deposit : PendingDeposit} (before : fork < .pq)
+    {deposit : PendingDeposit} (before : fork < .izar)
     (computed : applyPendingDeposit config checks state deposit = .ok after)
     (found : state.validators.data[index]? = some validator)
     (other : deposit.pubkey ≠ validator.pubkey) : BalanceDown index state after := by
@@ -1085,8 +1085,8 @@ private theorem DownZ.foldlM {index : Nat} {α ε : Type}
     (computed : items.foldlM step state = .ok after) : DownZ index state after :=
   foldlM_ok_rel (DownZ index) (DownZ.refl index) DownZ.trans each computed
 
-/-- From PQ, an exit request by a PQ key keeps a balance from rising and keeps the fields. -/
-private theorem downZ_processVoluntaryExitRequest {pq : .pq ≤ fork}
+/-- From Izar, an exit request by a PQ key keeps a balance from rising and keeps the fields. -/
+private theorem downZ_processVoluntaryExitRequest {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest} {index : Nat}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     DownZ index state after := by
@@ -1094,10 +1094,10 @@ private theorem downZ_processVoluntaryExitRequest {pq : .pq ≤ fork}
   · exact DownZ.refl _ _
   · exact ⟨down_initiateValidatorExit exited index, fixed_initiateValidatorExit exited⟩
 
-/-- From PQ, a preregistration request writes only the list of preregistrations. -/
-private theorem downZ_processValidatorPreregistrationRequest {pq : .pq ≤ fork}
+/-- From Izar, a preregistration request writes only the list of preregistrations. -/
+private theorem downZ_processValidatorPreregistrationRequest {izar : .izar ≤ fork}
     {request : ValidatorPreregistrationRequest} {index : Nat}
-    (computed : processValidatorPreregistrationRequest state pq request = .ok after) :
+    (computed : processValidatorPreregistrationRequest state izar request = .ok after) :
     DownZ index state after := by
   unfold processValidatorPreregistrationRequest at computed
   dsimp only at computed
@@ -1293,7 +1293,7 @@ theorem signers_elsewhere_of_unseated {n : Nat}
   exact (List.of_mem_zip onCommittee).1
 
 /-- The sync aggregate raises no balance other than the proposer's, whose key never signs. -/
-private theorem down_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .pq}
+private theorem down_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset} {proposer : ValidatorIndex} {index : Nat}
     {validator : Validator}
     (computed : processSyncAggregate config checks state altair aggregate = .ok after)
@@ -1331,7 +1331,7 @@ private theorem down_processBlock
     (computed : processBlock config checks engine state block = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator)
     (notProposer : block.proposerIndex.toNat ≠ index)
-    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .pq,
+    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .izar,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.2 = true → member.1 ≠ validator.pubkey)
@@ -1415,7 +1415,7 @@ theorem balanceNotRaised_processBlock
     -- From Altair until PQ, each member of the sync committee that signs earns a reward.
     --
     -- So no member that signs the sync aggregate has its key.
-    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .pq,
+    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .izar,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.2 = true → member.1 ≠ validator.pubkey)
@@ -1440,7 +1440,7 @@ theorem balance_lt_size_processBlock
     {validator : Validator} (found : state.validators.data[index]? = some validator)
     (held : index < state.balances.data.size)
     (notProposer : block.proposerIndex.toNat ≠ index)
-    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .pq,
+    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .izar,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.2 = true → member.1 ≠ validator.pubkey)

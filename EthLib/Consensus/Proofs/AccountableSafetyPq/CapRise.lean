@@ -193,7 +193,8 @@ theorem key_rise_capRise {g x u : ForkedBeaconState preset}
   set j := keyPosition u.state k
   -- The key sits at its position at `u`, with its effective balance there at most its cap.
   have uniqueU :=
-    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).2 unique
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le (Nat.le_trans
+      (by decide) pq))).2 unique
   obtain ⟨i', v', found', key'⟩ := present_of_held held
   obtain ⟨vk, readK, keyK⟩ := keyPosition_spec (s := u.state) (k := k)
     ⟨v', by simpa using Array.mem_of_getElem? found', key'⟩
@@ -223,7 +224,8 @@ theorem key_rise_capRise {g x u : ForkedBeaconState preset}
       omega
   obtain ⟨vx, foundX⟩ : ∃ vx, x.state.validators.data[j]? = some vx :=
     ⟨_, Array.getElem?_eq_getElem inside⟩
-  obtain ⟨kept, -⟩ := validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)
+  obtain ⟨kept, -⟩ := validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le
+    (Nat.le_trans (by decide) pq))
   obtain ⟨vu, foundU, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix kept foundX
   have keyX : vx.pubkey = k := by
     rw [foundU, Option.some.injEq] at readK

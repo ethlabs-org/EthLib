@@ -682,6 +682,8 @@ theorem Execution.quorumDriftWithin
     (altair : .altair ≤ fork)
     -- The anchor is before PQ; `Execution.quorumDriftWithin_of_pq` covers PQ.
     (early : fork < .pq)
+    -- From Izar the upgrade delays fit.
+    (delays : .izar ≤ fork → config.UpgradeDelayFits)
     -- An assumption on the run: the stores stay before the next fork through the horizon.
     --
     -- It keeps every run inside one fork, and says nothing about a run that crosses a fork.
@@ -717,7 +719,8 @@ theorem Execution.quorumDriftWithin
   -- The counting state ends a run from the anchor within the horizon, so its registry fits.
   have within := Run.registryWithinLimit_of_room (toMiddle.append toState) inside room
   rw [← pulledEpoch] at counted later near
-  exact quorumDrift_le_quorumReserve genesis toBoundary edge tail toState within altair early bands
+  exact quorumDrift_le_quorumReserve genesis toBoundary edge tail toState within altair early
+    delays bands
     withdrawDelay caps maxLookahead banded single counted queue
     (middleEpoch.trans boundaryEpoch.symm) (pulledEpoch.trans boundaryEpoch.symm) later near
     voting totalOk pulledTotalOk

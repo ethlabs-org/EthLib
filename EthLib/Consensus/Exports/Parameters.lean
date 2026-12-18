@@ -177,9 +177,19 @@ def consensusForkUpTo (last : Fork) (name : ByteArray) : Result Fork := do
   if .phase0 ≤ fork then return fork.consensus
   else rejectArgument none s!"{fork.name} is not a fork of the beacon chain"
 
-/-- The consensus fork in force at the fork of a name, for the forks from Phase 0 to Hegotá. -/
+/-- The consensus fork in force at the fork of a name, for the forks from Phase 0 to Izar.
+
+Each export that reads its fork with `forkOf` holds Izar, and runs the rules of Izar.
+
+The gossip message exports (`Gossip.lean`) and the req/resp exports (`ReqResp.lean`) reach Izar too.
+
+They read their fork with `forkUpTo .izar`.
+
+From Izar the gossip messages carry XMSS signatures, as in stage 2 of pq-orbit-swarm task 525.
+
+Gossip validation (`gossipValidationOf`) reads its fork with `forkOf`. -/
 def forkOf (name : ByteArray) : Result Fork :=
-  consensusForkUpTo .hegota name
+  consensusForkUpTo .izar name
 
 /-- The configuration of a name, as JSON. -/
 def configJson (config : Config) : Json := entriesJson (BeaconApi.configEntries config)

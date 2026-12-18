@@ -71,7 +71,7 @@ theorem votingDrift_le_prefix {g : ForkedBeaconState preset} {fork : Fork} (pq :
     twoSlots horizon room inHorizon keys pq within
   have charged := balanceChargesAt_le_derived high pre within
   have mono := derivedBalanceCharges_le_append high pre post
-  have clear := noLegacyKeyCollision_append_of_pq shared pre pq keys
+  have clear := noLegacyKeyCollision_append_of_pq shared pre (Nat.le_trans (by decide) pq) keys
   obtain ⟨booked, okE, law⟩ := votingMembershipDrift_le_with window caps order fits twoSlots
     genesis pq shared pre post clear high within acc V extra chargedExtra apartExtra
   exact ⟨booked, okE, by omega⟩
@@ -113,12 +113,14 @@ theorem recent_active_later (window : RingWindow preset)
   -- The run from `u` keeps that activity.
   have fixed : e ≤ activityFixedEpoch u :=
     UInt64.le_trans early (getCurrentEpoch_le_activityFixedEpoch u)
-  have kept := activeKept_of_chainSteps_of_pq post.chainSteps pq e fixed index.toNat
+  have kept := activeKept_of_chainSteps_of_pq post.chainSteps (Nat.le_trans (by decide) pq) e
+    fixed index.toNat
   obtain ⟨w', foundA, activeA⟩ := isActiveAt_eq_true_iff.mp
     (kept.trans (isActiveAt_eq_true_iff.mpr ⟨vu, foundU, activeU⟩))
   -- The position keeps its key, and keys at `a` are distinct, so it is `j`.
   obtain ⟨current, atA, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps post.chainSteps (.of_pq_le pq)).1 foundU
+    (validatorKeys_prefix_and_distinct_of_chainSteps post.chainSteps (.of_izar_le (Nat.le_trans
+      (by decide) pq))).1 foundU
   rw [foundA] at atA
   cases atA
   have listedW' : w' ∈ a.validators.data.toList := by simpa using Array.mem_of_getElem? foundA
@@ -229,14 +231,17 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
   -- Keys are distinct at `x`, at the left quorum state and at `a`.
   have uniqueX := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
   have uniqueU := Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append preL) genesis
-    (noLegacyKeyCollision_append_of_pq shared preL pq keys)
+    (noLegacyKeyCollision_append_of_pq shared preL (Nat.le_trans (by decide) pq) keys)
   have uniqueA := Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append left) genesis
-    (noLegacyKeyCollision_append_of_pq shared left pq keys)
+    (noLegacyKeyCollision_append_of_pq shared left (Nat.le_trans (by decide) pq) keys)
   have sets := (Run.attestingSetsWellFormed window.seedRoom shared
     (.of_lt (by rw [genesis.phase0]; decide) _)).active
   have nodup := departureCharges_run_indices left
   have pqEpoch := UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
   change config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at pqEpoch
+  have izarEpoch := UInt64.le_iff_toNat_le.mp
+    (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
+  change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at izarEpoch
   -- Each exited key was queued at `x` or booked on the left tail (`exitedKey_cases`).
   have reference : ∀ k ∈ X, k ∈ refKeys x := fun k member =>
     (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).1
@@ -306,7 +311,8 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
       have inB := subF inF
       -- The position keeps its key from `x` to the left quorum state.
       obtain ⟨current, atU, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
-        (validatorKeys_prefix_and_distinct_of_chainSteps preL.chainSteps (.of_pq_le pq)).1
+        (validatorKeys_prefix_and_distinct_of_chainSteps preL.chainSteps (.of_izar_le
+          (Nat.le_trans (by decide) pq))).1
         (found k (Finset.mem_filter.mp inB).1)
       rw [read, Option.some.injEq] at atU
       subst atU
@@ -344,7 +350,8 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
         True ∧ True ∧ True ∧ True := ⟨v, atA, trivial, trivial, trivial, trivial⟩
     -- The position at `a` holds the key.
     obtain ⟨current, atA', sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
-      (validatorKeys_prefix_and_distinct_of_chainSteps left.chainSteps (.of_pq_le pq)).1
+      (validatorKeys_prefix_and_distinct_of_chainSteps left.chainSteps (.of_izar_le (Nat.le_trans
+        (by decide) pq))).1
       (found k (Finset.mem_filter.mp inB).1)
     rw [atA, Option.some.injEq] at atA'
     subst atA'

@@ -250,7 +250,7 @@ def pqTestConfig : Consensus.Config :=
   { Consensus.Config.minimal with
     ALTAIR_FORK_EPOCH := 0, BELLATRIX_FORK_EPOCH := 0, CAPELLA_FORK_EPOCH := 0,
     DENEB_FORK_EPOCH := 0, ELECTRA_FORK_EPOCH := 0, FULU_FORK_EPOCH := 0, GLOAS_FORK_EPOCH := 0,
-    HEZE_FORK_EPOCH := 0, PQ_FORK_EPOCH := 0 }
+    HEZE_FORK_EPOCH := 0, IZAR_FORK_EPOCH := 0, PQ_FORK_EPOCH := 0 }
 
 /-- The bytes of an `ssz_snappy` file of a reference test, or none when it does not decompress. -/
 def snappyFile (path : System.FilePath) : IO (Option ByteArray) := do
@@ -284,11 +284,21 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
       Option ByteArray := (Serialization.Ssz.SszType.serialize state).toOption
   match runner with
   | "fork" =>
-    -- The fork tests schedule no fork, and the upgrade takes the Heze state as it is.
-    let config := pqReftestConfig Consensus.Config.minimal yaml
+    -- The fork tests schedule no fork, and the upgrade takes the state before PQ as it is.
+    --
+    -- Their pre-state is a Heze state, from pq-orbit eda0e51e7, which upgrades to PQ in one step.
+    --
+    -- The spec now upgrades Heze to Izar, then Izar to PQ, so the runner runs both upgrades.
+    --
+    -- Those vectors have no Izar version, so the Izar version is set to Heze's.
+    --
+    -- Then the PQ state records the Heze version as its previous version, as the vectors expect.
+    let base := pqReftestConfig Consensus.Config.minimal yaml
+    let config := { base with IZAR_FORK_VERSION := base.HEZE_FORK_VERSION }
     let some state := (Serialization.Ssz.SszType.deserialize
       (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption | return none
-    match Consensus.upgradeNext config .bls ⟨.hegota, state⟩ with
+    let .ok izar := Consensus.upgradeNext config .bls ⟨.hegota, state⟩ | return none
+    match Consensus.upgradeNext config .bls izar.val with
     | .ok post => return if h : post.val.fork = .pq then encode (h ▸ post.val.state) else none
     | .error _ => return none
   | _ =>

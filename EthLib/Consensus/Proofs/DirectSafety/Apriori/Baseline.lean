@@ -160,8 +160,8 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
     {s reset deposited consolidated z : BeaconState preset fork}
     {next : Epoch}
     (electra : .pectra ≤ fork) (early : fork < .glamsterdam) (matched : BalancesMatch s)
-    -- The window starts before PQ as well.
-    (startBeforePq : x.fork < .pq)
+    -- The window starts before Izar as well.
+    (startBeforePq : x.fork < .izar)
     (epoch : ReplayedPrefix config checks s reset)
     (depositsOk : EpochStage.Edge config checks .pendingDeposits reset deposited)
     (consolidationsOk : EpochStage.Edge config checks .pendingConsolidations deposited consolidated)
@@ -184,9 +184,9 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
           v.withdrawableEpoch.toNat)
     (delayTwo : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- From PQ a pending deposit may create a key exited before it activates.
+    -- From Izar a pending deposit may create a key exited before it activates.
     (activationOrder : ∀ v ∈ s.validators.data,
-      v.activationEpoch ≤ v.exitEpoch ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v))
+      v.activationEpoch ≤ v.exitEpoch ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v))
     (nextOk : Uint64.addChecked (getCurrentEpoch s) 1 = .ok next)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (caps : ∀ v ∈ s.validators.data,

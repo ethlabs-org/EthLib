@@ -40,8 +40,8 @@ theorem activity_shared {g : ForkedBeaconState preset}
     rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
     have := e.toNat_lt
     omega
-  exact (activeKept_of_chainSteps_of_beforePq rp.chainSteps h.beforePq e inside i).trans
-    (activeKept_of_chainSteps_of_beforePq rc.chainSteps h.beforePq e inside i).symm
+  exact (activeKept_of_chainSteps_of_beforePq rp.chainSteps h.beforeIzar e inside i).trans
+    (activeKept_of_chainSteps_of_beforePq rc.chainSteps h.beforeIzar e inside i).symm
 
 /-- A key active at C's epoch is activated by then at R, when that epoch is within the lookahead.
 
@@ -1473,9 +1473,9 @@ theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
 
 /-- From Electra, the upgrades of a slot keep the withdrawal credentials at each position.
 
-Before PQ they keep the registry.
+Before Izar they keep the registry, and the upgrade to PQ carries it.
 
-The upgrade to PQ keeps the first byte of the credentials at every old index.
+The upgrade to Izar keeps the first byte of the credentials at every old index.
 
 That is all `MergeKeep` records of them; the filter keeps them whole. -/
 private theorem processUpgrades_credentials {forked after : ForkedBeaconState preset}
@@ -1489,25 +1489,33 @@ private theorem processUpgrades_credentials {forked after : ForkedBeaconState pr
     (fun {pre post} ⟨preElectra, w, read, same⟩ stepOk => ?_) ⟨electra, v, found, rfl⟩
     computed).2
   refine ⟨Nat.le_trans preElectra (Nat.le_of_lt post.2), ?_⟩
-  by_cases pq : .pq ≤ post.val.fork
-  · -- The upgrade to PQ keeps the credentials at every index of the Heze registry.
+  by_cases late : .izar ≤ post.val.fork
+  · by_cases started : .izar ≤ pre.fork
+    · -- From Izar the upgrade to PQ carries the registry.
+      rw [upgradeNext_validators_of_izar_le stepOk started]
+      exact ⟨w, read, same⟩
+    -- The upgrade to Izar keeps the credentials at every index of the Heze registry.
     have size := upgradeNext_validators_size_eq stepOk
-    obtain ⟨state, merged, rfl, mergeOk, upgradedOk⟩ := upgradeNext_validators_of_pq stepOk pq
+    have izar := upgradeNext_eq_izar_of_crossing stepOk (Nat.lt_of_not_le started) late
+    obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ := upgradeNext_toIzar stepOk izar
+    obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged upgradedOk
     have positions := removeUnfinalizedPqRegistrations_positions mergeOk
     have hi : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
     have old : state.validators.data[i] = w :=
       Option.some.inj ((Array.getElem?_eq_getElem hi).symm.trans read)
     obtain ⟨m, mRead, keep⟩ := positions.2.2 i w (old ▸ Array.getElem?_eq_getElem hi)
     have him : i < merged.validators.data.size := (Array.getElem?_eq_some_iff.mp mRead).1
-    have ho : i < post.val.state.validators.data.size := by
+    rw [reached] at size ⊢
+    have ho : i < upgraded.validators.data.size := by
       simp only at size
       omega
-    obtain ⟨credentials, -⟩ := computeValidators_kept upgradedOk i him ho
+    obtain ⟨credentials, -⟩ :=
+      computeValidators_kept (upgradeToIzar_validators upgradedOk mergeOk) i him ho
     have mOld : merged.validators.data[i] = m :=
       Option.some.inj ((Array.getElem?_eq_getElem him).symm.trans mRead)
     refine ⟨_, Array.getElem?_eq_getElem ho, ?_⟩
     rw [credentials, mOld, keep.2.2.2.2.1, same]
-  · rw [upgradeNext_validators_of_electra preElectra stepOk (Nat.lt_of_not_le pq)]
+  · rw [upgradeNext_validators_of_electra preElectra stepOk (Nat.lt_of_not_le late)]
     exact ⟨w, read, same⟩
 
 /-- From Electra, a slot keeps whether each validator of its first state compounds.
@@ -2069,7 +2077,7 @@ private theorem joinedKeys_exit_late {g : ForkedBeaconState preset}
   obtain ⟨rs⟩ := h.fromFin
   obtain ⟨rp⟩ := h.toPulled
   have gap := Run.exit_activation_gap ((rf.append rs).append rp) h.genesis v.toNat w found far
-    |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
+    |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforeIzar)
   have called := UInt64.le_iff_toNat_le.mp (Internal.Setting.called h)
   have later := UInt64.le_iff_toNat_le.mp h.later
   have shareA := Internal.activity_shared h (e := w.activationEpoch) (by omega) v.toNat
@@ -2119,7 +2127,7 @@ theorem no_charge_of_settled {g : ForkedBeaconState preset}
       omega
     obtain ⟨c, member, -, epoch⟩ := rp.departure_charge_of_assigned i _ w oldFound found unset
       wAssigned
-    replace epoch := epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
+    replace epoch := epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforeIzar)
     have late : (getCurrentEpoch split).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ c.epoch :=
       DirectSafety.Run.departureCharges_epoch_ge_start rp h.electra
         h.early c member
@@ -2236,7 +2244,7 @@ theorem joinedKeys_class {g : ForkedBeaconState preset}
       by_cases far : w.exitEpoch = FAR_FUTURE_EPOCH
       · exact .inl far
       · exact .inr (Run.exit_activation_gap chain h.genesis v.toNat w found far
-          |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq))
+          |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforeIzar))
     · -- Beyond the shared window, the finalized epoch is before R's epoch.
       by_cases first : w.activationEpoch.toNat = (getCurrentEpoch pulled).toNat + 1
       · left
@@ -2244,7 +2252,7 @@ theorem joinedKeys_class {g : ForkedBeaconState preset}
         by_cases farExit : w.exitEpoch = FAR_FUTURE_EPOCH
         · exact .inl farExit
         · exact .inr (Run.exit_activation_gap chain h.genesis v.toNat w found farExit
-            |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq))
+            |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforeIzar))
       · rcases Internal.late_or_pending h found (by omega) (by omega) with late | pending
         · exact .inr (.inl late)
         · exact .inr (.inr (.inr (.inr pending)))
@@ -2255,7 +2263,7 @@ theorem joinedKeys_class {g : ForkedBeaconState preset}
       rw [far, farNat] at exited
       omega
     have gap := Run.exit_activation_gap chain h.genesis v.toNat w found exitNear
-      |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
+      |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforeIzar)
     have afterFin : anc.finalizedCheckpoint.epoch.toNat + 1 +
         preset.MAX_SEED_LOOKAHEAD.toNat ≤ w.exitEpoch.toNat := by
       rcases joinedKeys_exit_late h found rActive cActive uExit notActive with far | late
@@ -2276,7 +2284,7 @@ theorem joinedKeys_class {g : ForkedBeaconState preset}
         · right
           have slashed : w.slashed = true := by simpa using unslashed
           have delayed := Internal.slashed_waits (rf.append rs) h.genesis
-            (.of_lt_pq (rf.append rs) (Setting.beforePq h)) rp rc h.caps
+            (.of_lt_pq (rf.append rs) (Setting.beforeIzar h)) rp rc h.caps
             (Internal.Setting.delay h)
             found slashed (by simp [foundU, uUnslashed])
           omega
@@ -2436,11 +2444,11 @@ theorem exit_charged (h : Setting config checks g split fin pulled anc counted V
   · exfalso
     obtain ⟨old, oldFound, oldAssigned⟩ := inherited
     obtain ⟨uC, foundUC, keptC⟩ :=
-      (tailC.registryLifecycle h.beforePq).validators v.toNat old oldFound
+      (tailC.registryLifecycle h.beforeIzar).validators v.toNat old oldFound
     have sameU : uC = u := Option.some.inj (foundUC.symm.trans foundU)
     rw [sameU] at keptC
     obtain ⟨w, foundW, keptP⟩ :=
-      (toPulled.registryLifecycle h.beforePq).validators v.toNat old oldFound
+      (toPulled.registryLifecycle h.beforeIzar).validators v.toNat old oldFound
     have exitU : u.exitEpoch = old.exitEpoch := keptC.exitEpoch oldAssigned
     have exitW : w.exitEpoch = old.exitEpoch := keptP.exitEpoch oldAssigned
     have exitWU : w.exitEpoch = u.exitEpoch := exitW.trans exitU.symm
@@ -2454,7 +2462,7 @@ theorem exit_charged (h : Setting config checks g split fin pulled anc counted V
       cases slashed : w.slashed
       · exact .inl rfl
       · have delayed := Internal.slashed_waits (shared.append fromFin) h.genesis
-          (.of_lt_pq (shared.append fromFin) (Setting.beforePq h)) toPulled tailC
+          (.of_lt_pq (shared.append fromFin) (Setting.beforeIzar h)) toPulled tailC
           h.caps (Internal.Setting.delay h) foundW slashed (by simp [foundU, unslashedC])
         have := UInt64.le_iff_toNat_le.mp h.finalized
         exact .inr (Nat.le_trans (Nat.add_le_add_right this _) delayed)
@@ -2532,7 +2540,7 @@ theorem previousOnlyKeys_charged (h : Setting config checks g split fin pulled a
     (fun w foundW sameExit => ?_) flag
   have gap := ((shared.append fromFin).append toPulled).exit_activation_gap h.genesis v.toNat w
     foundW (sameExit ▸ assignedC)
-    |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
+    |>.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforeIzar)
   have exitW : w.exitEpoch.toNat = (getCurrentEpoch counted).toNat := by
     rw [sameExit]
     exact exitC.2
@@ -2832,7 +2840,7 @@ private theorem charges_le_queueWindow (h : Setting config checks g split fin pu
         max (fin.consolidationBalanceToConsume electra).toNat
           (Apriori.consolidationChurn preset config (PinTerms.wide pulled)) :=
     queueCarry_le_of_run shared h.genesis fromFin electra h.early electra _ consFin
-  have window := departure_charges_le_window_electra_cap tailC electra h.beforePq
+  have window := departure_charges_le_window_electra_cap tailC electra h.beforeIzar
     ((getCurrentEpoch counted).toNat - 1)
     (Apriori.consolidationChurn preset config (PinTerms.wide pulled))
     (Apriori.activationExitChurn preset config (PinTerms.wide pulled))
@@ -3104,8 +3112,8 @@ A key that has exited is not withdrawable, since a withdrawable key is not slash
 A key that has not exited has a withdrawable epoch at or after its exit, which is later. -/
 theorem newly_slashed_unwithdrawable {g m n : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
-    -- From PQ an unseated entrant exits at the current epoch, with this delay.
-    (delay : .pq ≤ n.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From Izar an entrant with a legacy key exits at the current epoch, with this delay.
+    (delay : .izar ≤ n.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (toM : Run config checks g m) (step : Step config checks m n) {i : ℕ} {old new : Validator}
     (foundOld : m.state.validators.data[i]? = some old)
     (foundNew : n.state.validators.data[i]? = some new)
@@ -3170,8 +3178,8 @@ private theorem slashed_deposit_held (h : Setting config checks g split fin pull
   obtain ⟨bm, foundM⟩ : ∃ bm, m.state.validators.data[i]? = some bm := by
     by_cases inside : i < m.state.validators.data.size
     · exact ⟨_, Array.getElem?_eq_getElem inside⟩
-    · have nEarly : n.fork < .pq :=
-        Nat.lt_of_le_of_lt (fork_le_of_chainSteps postR.chainSteps) (Setting.beforePq h)
+    · have nEarly : n.fork < .izar :=
+        Nat.lt_of_le_of_lt (fork_le_of_chainSteps postR.chainSteps) (Setting.beforeIzar h)
       have := Internal.fresh_unslashed toM step h.genesis
         (.of_lt_pq toM (Nat.lt_of_le_of_lt step.chainStep.fork_le nEarly))
         (Nat.le_of_not_lt inside) foundN
@@ -3201,7 +3209,7 @@ private theorem slashed_deposit_held (h : Setting config checks g split fin pull
       obtain ⟨charge, member, -, charged⟩ := Run.departure_charge_of_assigned
         ((Run.nil.snoc (Step.slot ok)).append post) i au later foundU readC unset
         (by rw [lifeL.exitEpoch assigned]; exact assigned)
-      replace charged := charged.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
+      replace charged := charged.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforeIzar)
       have late := DirectSafety.Run.departureCharges_epoch_ge_start
         ((Run.nil.snoc (Step.slot ok)).append post) electraU h.early charge
         member
@@ -3333,7 +3341,7 @@ theorem slashing_charge (h : Setting config checks g split fin pulled anc counte
   obtain ⟨unslashedA, slashedB⟩ := flag
   have insideCounted : i < counted.validators.data.size :=
     Nat.lt_of_lt_of_le (Finset.mem_range.mp inside)
-      (post.registryLifecycle h.beforePq).size_le
+      (post.registryLifecycle h.beforeIzar).size_le
   have unslashedSplit : (split.validators.data[i]?.map (·.slashed)).getD false = false := by
     cases found : split.validators.data[i]? with
     | none => rfl
@@ -3565,7 +3573,7 @@ theorem charge_epoch_le_of_previousOnlyKeys
       c.epoch ≤ (getCurrentEpoch counted).toNat := by
   intro c charged same
   obtain ⟨w, found, assigned, epoch⟩ := Run.departure_charge_exit tail c charged
-  replace epoch := epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
+  replace epoch := epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforeIzar)
   obtain ⟨u, foundU, activeBefore, notNow⟩ := previousOnlyKeys_previous_only h member
   rw [same] at found
   have equal : u = w := Option.some.inj (foundU.symm.trans found)

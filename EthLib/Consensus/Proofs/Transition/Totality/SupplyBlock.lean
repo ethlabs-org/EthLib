@@ -236,7 +236,7 @@ Each sync committee member earns at most the participant reward, and the propose
 
 It is zero outside the sync forks, and when the total or the reward cannot be computed. -/
 def syncRewardCap (preset : Preset) (state : BeaconState preset fork) : Nat :=
-  if .altair ≤ fork ∧ fork < .pq then
+  if .altair ≤ fork ∧ fork < .izar then
     match getTotalActiveBalance state with
     | .ok total =>
       match getBaseRewardPerIncrement preset total with
@@ -887,17 +887,17 @@ private theorem Fixed.calm {a b : BeaconState preset fork} (fixed : Fixed a b) :
   ⟨fixed.rise, fixed.2.2.2⟩
 
 /-- From PQ, a voluntary exit request exits a validator or does nothing. -/
-private theorem fixed_voluntaryExitRequest {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+private theorem fixed_voluntaryExitRequest {s t : BeaconState preset fork} {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config s pq request = .ok t) : Fixed s t := by
   rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
   · exact Fixed.refl _
   · exact fixed_exit exited
 
-/-- From PQ, a preregistration request writes only the preregistrations. -/
-private theorem fixed_preregistration {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+/-- From Izar, a preregistration request writes only the preregistrations. -/
+private theorem fixed_preregistration {s t : BeaconState preset fork} {izar : .izar ≤ fork}
     {request : ValidatorPreregistrationRequest}
-    (ok : processValidatorPreregistrationRequest s pq request = .ok t) : Fixed s t := by
+    (ok : processValidatorPreregistrationRequest s izar request = .ok t) : Fixed s t := by
   unfold processValidatorPreregistrationRequest at ok
   dsimp only at ok
   repeat' split at ok
@@ -2322,7 +2322,7 @@ private def participantReward (preset : Preset) (total perIncrement : Gwei) : Na
       preset.SYNC_COMMITTEE_SIZE.toNat
 
 /-- The sync aggregate pays each seat at most the participant reward and the proposer share. -/
-private theorem rise_syncAggregate {altair : .altair ≤ fork ∧ fork < .pq}
+private theorem rise_syncAggregate {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     {last after : BeaconState preset fork}
     (computed : processSyncAggregate config checks last altair aggregate = .ok after) :
@@ -2339,7 +2339,7 @@ private theorem rise_syncAggregate {altair : .altair ≤ fork ∧ fork < .pq}
   rw [Uint64.mulChecked_ok_iff] at scaledOk
   rw [Uint64.divChecked_ok_iff] at proposerRewardOk
   obtain ⟨total, perIncrement, totalOk, perIncrementOk, -, rewardValue⟩ :=
-    syncParticipantReward_ok altair.2 run.rewardOk
+    syncParticipantReward_ok (Nat.lt_trans altair.2 (by decide)) run.rewardOk
   refine ⟨total, perIncrement, totalOk, perIncrementOk, ?_⟩
   have folded := run.nextOk
   rw [← Array.foldlM_toList] at folded
@@ -2444,11 +2444,12 @@ private theorem attestationsStart_same {engine : ExecutionEngine preset fork}
 theorem syncStart_same {engine : ExecutionEngine preset fork}
     {state last after : BeaconState preset fork} {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after)
-    (altair : .altair ≤ fork ∧ fork < .pq)
+    (altair : .altair ≤ fork ∧ fork < .izar)
     (synced : processSyncAggregate config checks last altair (block.body.syncAggregate altair) =
       .ok after) :
     getTotalActiveBalance last = getTotalActiveBalance state := by
-  have whole := total_congr_of_lt altair.2 (frame_processBlock computed).slot
+  have whole := total_congr_of_lt (Nat.lt_trans altair.2 (by decide))
+    (frame_processBlock computed).slot
     (activeKept_processBlock computed) (effectiveKept_processBlock computed)
   obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
   exact whole
@@ -3240,8 +3241,8 @@ private theorem slashed_requestsStart {input last changed : BeaconState preset f
     subst depositedOk
     unfold processBlsToExecutionChanges at changesOk
     have capella : .shapella ≤ fork := Nat.le_trans (by decide) gloas
-    have early : fork < .pq := Nat.lt_trans before (by decide)
-    -- Before PQ the exits and the changes are those that the body holds.
+    have early : fork < .izar := Nat.lt_trans before (by decide)
+    -- Before Izar the exits and the changes are those that the body holds.
     have runExits := run.exitedOk
     have runChanges := run.changedOk
     simp only [BeaconBlockBody.exits, early, ↓reduceDIte] at runExits
@@ -3463,7 +3464,7 @@ theorem syncRewardCap_le {state : BeaconState preset fork} {budget : Nat}
   have incLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ budget :=
     le_trans (le_max_left _ _) budgeted
   unfold syncRewardCap syncRewardBound
-  by_cases altair : .altair ≤ fork ∧ fork < .pq
+  by_cases altair : .altair ≤ fork ∧ fork < .izar
   · simp only [ite_eq_left altair]
     cases totalState : getTotalActiveBalance state with
     | error => simp

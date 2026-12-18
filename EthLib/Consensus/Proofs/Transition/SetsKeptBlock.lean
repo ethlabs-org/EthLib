@@ -164,7 +164,7 @@ private theorem setsSame_processConsolidationRequest {electra : .pectra ≤ fork
     show SetsSame state run.written
     exact (setsSame_setValidator run.writtenOk).trans rfl
 
-private theorem setsSame_processVoluntaryExitRequest {pq : .pq ≤ fork}
+private theorem setsSame_processVoluntaryExitRequest {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     SetsSame state after := by

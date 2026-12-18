@@ -96,9 +96,9 @@ def since : ConsensusKey → Fork
   -- The fork of the consensus layer is Fulu, which the timeline names Fusaka.
   | .cgc | .nfd => .fusaka
 
-/-- Ring spec `c2c712dc8` removes the sync committee bitfield at PQ. -/
+/-- Izar removes the sync committee bitfield (izar p2p-interface:904-909 at pq-orbit 9950691c4). -/
 def atFork (key : ConsensusKey) (fork : Fork) : Prop :=
-  key.since ≤ fork ∧ (key ≠ .syncnets ∨ fork < .pq)
+  key.since ≤ fork ∧ (key ≠ .syncnets ∨ fork < .izar)
 
 instance (key : ConsensusKey) (fork : Fork) : Decidable (key.atFork fork) :=
   inferInstanceAs (Decidable (_ ∧ _))

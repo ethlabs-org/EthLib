@@ -28,61 +28,151 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-! ## A core member's exit -/
 
+/-- The cores that a PQ state reads hold only validators of its registry with no exit. -/
+private def CoresUnexited (s : BeaconState preset .pq) : Prop :=
+  ∀ read attestingSet, getAttestingSet s (Nat.le_refl _) read = .ok attestingSet →
+    ∀ index ∈ attestingSet.core.data.toList, ∃ w,
+      s.validators.data[index.toNat]? = some w ∧ w.exitEpoch = FAR_FUTURE_EPOCH
+
+/-- A ring of default sets holds no core member. -/
+private theorem CoresUnexited.of_replicate {s : BeaconState preset .pq}
+    (empty : s.attestingSets (Nat.le_refl _) = Vector.replicate _ default) : CoresUnexited s := by
+  intro read attestingSet readOk index member
+  unfold getAttestingSet at readOk
+  rw [empty] at readOk
+  unfold readCircular at readOk
+  dsimp only at readOk
+  by_cases nonzero : preset.ATTESTING_SET_EPOCHS = 0
+  · simp [nonzero, bind, Except.bind] at readOk
+  simp only [nonzero, ↓reduceDIte, Vector.getElem_replicate, bind, Except.bind] at readOk
+  split at readOk
+  · simp only [pure, Except.pure, Except.ok.injEq] at readOk
+    subst readOk
+    change index ∈ (AttestingSet.empty 0 : AttestingSet preset).core.data.toList at member
+    simp [AttestingSet.empty] at member
+  · simp [throw, throwThe, MonadExceptOf.throw] at readOk
+
+/-- A write of a set whose core has no exit keeps every core read unexited. -/
+private theorem CoresUnexited.of_writeCircular {s : BeaconState preset .pq} {epoch : Epoch}
+    {written : AttestingSet preset}
+    {ring : Vector (AttestingSet preset) preset.ATTESTING_SET_EPOCHS.toNat}
+    (computed : writeCircular (s.attestingSets (Nat.le_refl _)) epoch written = .ok ring)
+    (writtenEpoch : written.epoch = epoch)
+    (writtenCore : ∀ index ∈ written.core.data.toList, ∃ w,
+      s.validators.data[index.toNat]? = some w ∧ w.exitEpoch = FAR_FUTURE_EPOCH)
+    (held : CoresUnexited s) : CoresUnexited { s with attestingSets := fun _ => ring } := by
+  intro read attestingSet readOk
+  rcases getAttestingSet_of_writeCircular computed writtenEpoch readOk with ⟨-, rfl⟩ | old
+  · exact writtenCore
+  · exact held read attestingSet old
+
+/-- The upgrade core takes only candidates that are not exiting (`compute_upgrade_core`). -/
+private theorem computeUpgradeCore_unexited {s : BeaconState preset .pq}
+    {upgradeCore : List ValidatorIndex} (computed : computeUpgradeCore config s = .ok upgradeCore) :
+    ∀ index ∈ upgradeCore, ∃ w,
+      s.validators.data[index.toNat]? = some w ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
+  unfold computeUpgradeCore at computed
+  obtain ⟨candidates, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨eligible, eligibleOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨sorted, sortedOk, computed⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq] at computed
+  subst computed
+  intro index member
+  exact mem_nonExiting eligibleOk
+    ((sortByCoreRank_perm sortedOk).mem_iff.mp (List.mem_of_mem_take member))
+
+/-- The core of a computed attesting set is the core it was given. -/
+private theorem computeAttestingSet_core {s : BeaconState preset .pq} {epoch : Epoch}
+    {core candidates : List ValidatorIndex} {attestingSet : AttestingSet preset}
+    (computed : computeAttestingSet config s epoch core candidates = .ok attestingSet) :
+    attestingSet.core.data.toList = core := by
+  unfold computeAttestingSet at computed
+  obtain ⟨orbit, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨storedCore, coreOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨storedOrbit, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨count, -, computed⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq] at computed
+  subst computed
+  exact toAttestingSetIndices_ok coreOk
+
+/-- Writing the attesting sets from a ring of default sets, the upgrade keeps the cores unexited. -/
+private theorem upgradeAttestingSets_coresUnexited {p q : BeaconState preset .pq}
+    (ok : upgradeAttestingSets config p = .ok q)
+    (empty : p.attestingSets (Nat.le_refl _) = Vector.replicate _ default) : CoresUnexited q := by
+  rw [upgradeAttestingSets_eq (upgradeAttestingSets_next ok)] at ok
+  obtain ⟨middle, middleOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨next, -, folded⟩ := bind_ok_iff.mp ok
+  -- The set of the epoch before the upgrade is empty.
+  have start : CoresUnexited middle := by
+    unfold writeUpgradePreviousSet at middleOk
+    dsimp only at middleOk
+    split at middleOk
+    · obtain ⟨ring, ringOk, middleOk⟩ := bind_ok_iff.mp middleOk
+      simp only [pure, Except.pure, Except.ok.injEq] at middleOk
+      subst middleOk
+      refine (CoresUnexited.of_replicate empty).of_writeCircular ringOk rfl ?_
+      intro index inCore
+      simp [AttestingSet.empty] at inCore
+    · cases middleOk
+      exact CoresUnexited.of_replicate empty
+  refine foldlM_ok_invariant_of_mem (fun s : BeaconState preset .pq => CoresUnexited s)
+    ?_ start folded
+  intro s nextEpoch t _ unexited step
+  obtain ⟨attestingSet, setOk, step⟩ := bind_ok_iff.mp step
+  obtain ⟨ring, ringOk, step⟩ := bind_ok_iff.mp step
+  simp only [pure, Except.pure, Except.ok.injEq] at step
+  subst step
+  have setEpoch := (computeUpgradeAttestingSet_spec setOk).1
+  refine unexited.of_writeCircular ringOk setEpoch fun index inCore => ?_
+  unfold computeUpgradeAttestingSet at setOk
+  obtain ⟨upgradeCore, coreOk, setOk⟩ := bind_ok_iff.mp setOk
+  obtain ⟨candidates, -, setOk⟩ := bind_ok_iff.mp setOk
+  rw [computeAttestingSet_core setOk] at inCore
+  exact computeUpgradeCore_unexited coreOk index (List.mem_filter.mp inCore).1
+
 /-- **The cores of the first PQ state hold only validators with no exit.**
 
-Each member is active at its core's epoch, no earlier than the upgrade epoch's previous one.
+The upgrade writes an empty set for the epoch before it.
 
-The epoch before the upgrade holds an empty set, and the upgrade keeps no exit of an active one. -/
-theorem upgradeToPq_heldCores_unexited {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (eligible : RegisteredValidatorsEligible.Eligible pre (by decide))
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {v : ValidatorIndex}
+The sets of the upgrade epoch and the next take their cores from the upgrade core.
+
+That core holds only candidates that are not exiting. -/
+theorem upgradeToPq_heldCores_unexited {pre : BeaconState preset .izar}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {v : ValidatorIndex}
     (member : v ∈ heldCores (Nat.le_refl _) post) :
     ∃ w, post.validators.data[v.toNat]? = some w ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
-  have sets := upgradeToPq_attestingSetsWellFormed ok
-  have size := upgradeToPq_validators_size ok
-  -- A member of a core held from the upgrade epoch on has no exit.
-  have of_core : ∀ e, v ∈ heldCore (Nat.le_refl _) post e → getCurrentEpoch post ≤ e →
+  have held : CoresUnexited post := by
+    -- The redraw writes only the window, and the lookahead no set, which no set read sees.
+    obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPq_redraw ok
+    unfold upgradeToPqLookahead at midOk
+    obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
+    obtain ⟨lookahead, -, midOk⟩ := bind_ok_iff.mp midOk
+    simp only [pure, Except.pure, Except.ok.injEq] at midOk
+    subst midOk
+    rw [liftAccessor, mapError_ok_iff] at setsOk
+    have done := upgradeAttestingSets_coresUnexited setsOk (by rfl)
+    exact done
+  -- Each of the three cores that the state holds is one that it reads.
+  have of_core : ∀ e, v ∈ heldCore (Nat.le_refl _) post e →
       ∃ w, post.validators.data[v.toNat]? = some w ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
-    intro e held late
-    unfold heldCore at held
-    split at held
+    intro e inCore
+    unfold heldCore at inCore
+    split at inCore
     · rename_i attestingSet read
-      have inMembers : v ∈ attestingSet.members := by
-        rw [AttestingSet.members_eq_mergeSort]
-        exact (List.mergeSort_perm _ _).symm.subset
-          (List.mem_append_left _ (List.mem_toFinset.mp held))
-      have inRange := sets.inRange (Nat.le_refl _) e attestingSet read v inMembers
-      have found := Array.getElem?_eq_getElem inRange
-      have active := sets.active (Nat.le_refl _) e attestingSet read v inMembers _ found
-      have before := Array.getElem?_eq_getElem (size ▸ inRange)
-      exact ⟨_, found,
-        (upgradeToPq_exit_far_of_active_from ok eligible before found late active).2⟩
-    · simp at held
+      exact held e attestingSet read v (List.mem_toFinset.mp inCore)
+    · simp at inCore
   unfold heldCores at member
   rcases Finset.mem_union.mp member with member | next
   · rcases Finset.mem_union.mp member with previous | current
-    · -- The epoch before the upgrade holds the empty set.
-      unfold heldCore at previous
-      split at previous
-      · rename_i attestingSet read
-        rw [upgradeToPq_previousSet ok read] at previous
-        simp [AttestingSet.empty] at previous
-      · simp at previous
-    · exact of_core _ current (UInt64.le_refl _)
-  · -- With two slots an epoch, the next epoch does not wrap.
-    have room := getCurrentEpoch_succ_lt_farFuture twoSlots post
-    have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-    exact of_core _ next (UInt64.le_iff_toNat_le.mpr (by
-      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
-      omega))
+    · exact of_core _ previous
+    · exact of_core _ current
+  · exact of_core _ next
 
 /-- **The step that enters PQ ends at a state whose cores hold only validators with no exit.**
 
-Its slot runs the upgrades in turn; the upgrade to PQ starts from an eligible Heze state. -/
-theorem Step.crossing_heldCores_unexited {g m n : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    (toM : Run config checks g m) (step : Step config checks m n) (early : m.fork < .pq)
+Its slot runs the upgrades in turn; the upgrade to PQ starts from an Izar state. -/
+theorem Step.crossing_heldCores_unexited {m n : ForkedBeaconState preset}
+    (step : Step config checks m n) (early : m.fork < .pq)
     (pq : .pq ≤ n.fork) {v : ValidatorIndex} (member : v ∈ heldCores pq n.state) :
     ∃ w, n.state.validators.data[v.toNat]? = some w ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
   cases step with
@@ -90,22 +180,17 @@ theorem Step.crossing_heldCores_unexited {g m n : ForkedBeaconState preset}
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     exact absurd pq (Nat.not_le_of_lt early)
   | slot ok =>
-    obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
+    obtain ⟨advanced, -, upgrades⟩ := bind_ok_iff.mp ok
     have reached := processUpgrades_induction (forked := ⟨m.fork, advanced⟩)
-      (property := fun z =>
-        (∀ (h : .hegota ≤ z.fork) (e : z.fork < .pq), RegisteredValidatorsEligible z.state ⟨h, e⟩) ∧
-        ∀ (p : .pq ≤ z.fork), ∀ v ∈ heldCores p z.state,
+      (property := fun z => ∀ (p : .pq ≤ z.fork), ∀ v ∈ heldCores p z.state,
           ∃ w, z.state.validators.data[v.toNat]? = some w ∧ w.exitEpoch = FAR_FUTURE_EPOCH)
-      (fun {pre post} held stepOk => by
-        refine ⟨fun h e => upgradeNext_registeredEligible stepOk h e, fun p v member => ?_⟩
+      (fun {pre post} _ stepOk p v member => by
         obtain ⟨state, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq stepOk p
-        have eligible := (held.1 (Nat.le_refl _) (show Fork.hegota < Fork.pq by decide)).eligible
         generalize post.val = q at reached p member ⊢
         subst reached
-        exact upgradeToPq_heldCores_unexited upgradeOk eligible twoSlots member)
-      ⟨fun h e => advanceSlot_registeredEligible slot (Run.registeredEligible toM genesis h early),
-        fun p => absurd p (Nat.not_le_of_lt early)⟩ upgrades
-    exact reached.2 pq v member
+        exact upgradeToPq_heldCores_unexited upgradeOk member)
+      (fun p => absurd p (Nat.not_le_of_lt early)) upgrades
+    exact reached pq v member
 
 /-- **(a) A member of a core that a PQ state holds had no exit at a PQ state of the run.**
 
@@ -116,7 +201,7 @@ From there an update admits only a validator with no exit, at its input (`coreLe
 The state after that update has the input's registry. -/
 theorem Run.heldCores_unexited_at {g : ForkedBeaconState preset} {fork : Fork}
     {x : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
+    (window : RingWindow preset) (pq : .pq ≤ fork)
     (run : Run config checks g ⟨fork, x⟩) {v : ValidatorIndex} (member : v ∈ heldCores pq x) :
     ∃ (m : ForkedBeaconState preset) (pre : Run config checks g m)
       (post : Run config checks m ⟨fork, x⟩), pre.append post = run ∧ .pq ≤ m.fork ∧
@@ -131,7 +216,7 @@ theorem Run.heldCores_unexited_at {g : ForkedBeaconState preset} {fork : Fork}
   obtain ⟨updates, ledger, -⟩ :=
     Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis (toM.snoc step) rest
   rcases coreLedger_joined window.lookahead ledger member with old | ⟨u, inside, -, w, atU, far⟩
-  · obtain ⟨w, found, far⟩ := Step.crossing_heldCores_unexited genesis twoSlots toM step
+  · obtain ⟨w, found, far⟩ := Step.crossing_heldCores_unexited step
       (Nat.lt_of_not_le notPq) nPq old
     exact ⟨_, toM.snoc step, rest, split.symm, nPq, w, found, far⟩
   · obtain ⟨i, h, rfl⟩ := List.getElem_of_mem inside
@@ -273,7 +358,7 @@ theorem Run.departureCharge_epoch_le_queues {fork : Fork} (pq : .pq ≤ fork)
     Run.departureCallTraces_seatsLowered tail electra (2 ^ 64) (2 ^ 64) indexable
       (fun _ _ rate _ => (UInt64.toNat_lt rate).le) (fun _ _ _ rate _ => (UInt64.toNat_lt rate).le)
   obtain ⟨-, empty, exitTrace⟩ := exitCases.resolve_right fun ⟨early, _⟩ =>
-    absurd (Nat.lt_of_lt_of_le early pq) (Nat.lt_irrefl _)
+    absurd (Nat.lt_of_lt_of_le early (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _)
   subst empty
   rcases matched charge member with ⟨called, inCalls, -, epoch, -⟩ | ⟨atEnd, -⟩
   · rw [← epoch]
@@ -412,7 +497,7 @@ theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : 
     obtain ⟨charge, inRest, index⟩ : ∃ charge ∈ rest.departureCharges,
         charge.index = v.toNat := by
       rcases coreLedger_joined window.lookahead ledger held with old | ⟨u, inside, -, wu, atU, far⟩
-      · obtain ⟨w0, found0, far0⟩ := Step.crossing_heldCores_unexited genesis twoSlots toM step
+      · obtain ⟨w0, found0, far0⟩ := Step.crossing_heldCores_unexited step
           mEarly nPq old
         obtain ⟨c, mem, idx, -⟩ := Run.departure_charge_of_assigned rest v.toNat w0 w found0 read
           far0 set
@@ -435,7 +520,7 @@ theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : 
       cases read'
       rcases ends with same | ⟨startEarly, -⟩
       · omega
-      · exact absurd startEarly (Nat.not_lt_of_le nPq)
+      · exact absurd startEarly (Nat.not_lt_of_le (Nat.le_trans (by decide) nPq))
     · exact Run.departureCharge_epoch_le_queues pq rest indexable inRest
   have startLe : (getCurrentEpoch ns).toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)

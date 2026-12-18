@@ -163,9 +163,9 @@ namespace ValidatorIdentityResponse
     (fun r => (r.index, r.pubkey.xmssForm, r.activationEpoch))
     (fun (index, pubkey, activationEpoch) => ⟨index, .xmss pubkey, activationEpoch⟩)
 
-/-- The layout of an identity at a fork: the PQ one from PQ. -/
+/-- The layout of an identity at a fork: the PQ one from Izar. -/
 @[instance_reducible] def sszAt (fork : Fork) : SszType ValidatorIdentityResponse :=
-  if .pq ≤ fork then sszPq else sszPhase0
+  if .izar ≤ fork then sszPq else sszPhase0
 
 end ValidatorIdentityResponse
 

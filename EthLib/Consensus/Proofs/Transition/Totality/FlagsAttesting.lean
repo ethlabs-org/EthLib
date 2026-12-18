@@ -90,37 +90,16 @@ theorem FlagsAttesting.flagsActive_at (holds : FlagsAttesting state) (pq : .pq �
 /-! ## The upgrade to PQ -/
 
 /-- The upgrade to PQ carries both lists of flags, and starts the fork at the current epoch. -/
-private theorem upgradeToPq_flagsFork {pre : BeaconState preset .hegota}
+private theorem upgradeToPq_flagsFork {pre : BeaconState preset .izar}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     (post.previousEpochParticipation (by decide)).data =
         (pre.previousEpochParticipation (by decide)).data ∧
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data ∧
       post.forkVersions.epoch = getCurrentEpoch pre ∧ post.slot = pre.slot := by
-  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
-  -- The filter writes neither list nor the slot, nor do the set writes.
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
-  subst midPost
-  replace upgraded := upgradeToPqMerged_redraw upgraded
-  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-  unfold upgradeToPqMergedLookahead at upgraded
-  obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  dsimp only at upgraded
-  split at upgraded
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-  simp only [pure, Except.pure, bind, Except.bind] at upgraded
-  split at upgraded
-  · cases upgraded
-  rename_i sets setsOk
-  split at upgraded
-  · cases upgraded
-  simp only [Except.ok.injEq] at upgraded
-  subst upgraded
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  rw [upgradeAttestingSets_frame setsOk]
-  exact ⟨rfl, rfl, rfl, rfl⟩
+  obtain ⟨-, -, previous, current, -, -, -, -, slot, -, -, -, -, -, -, versions, -⟩ :=
+    upgradeToPq_carry ok
+  exact ⟨previous, current, by rw [versions], slot⟩
 
 /-- The upgrade to PQ keeps the flags attesting.
 
@@ -129,7 +108,7 @@ The epoch transition before it must have cleared the current flags.
 The previous flags are from before the fork epoch, so they do not count yet.
 
 That needs the fork epoch to be after genesis: at epoch 0 the previous epoch is the fork epoch. -/
-theorem FlagsAttesting.of_upgradeToPq {pre : BeaconState preset .hegota}
+theorem FlagsAttesting.of_upgradeToPq {pre : BeaconState preset .izar}
     {post : BeaconState preset .pq}
     (fresh : ∀ flags ∈ (pre.currentEpochParticipation (by decide)).data, flags = 0)
     (started : 0 < (getCurrentEpoch pre).toNat)
@@ -461,10 +440,10 @@ theorem ChainStep.flagsAttesting {forked after : ForkedBeaconState preset}
         obtain ⟨fork, _⟩ := pre
         cases fork <;> first | exact absurd latePre (by dsimp only; decide) |
           simp [upgradeDue, Config.nextFork])
-    -- Only the upgrade from Heze reaches PQ.
+    -- Only the upgrade from Izar reaches PQ.
     obtain ⟨fork, state⟩ := pre
     cases fork
-    case hegota =>
+    case izar =>
       simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
       obtain ⟨_, upgradedOk, rfl⟩ := stepOk
       obtain ⟨-, -, forkEpoch, slot⟩ := upgradeToPq_flagsFork upgradedOk

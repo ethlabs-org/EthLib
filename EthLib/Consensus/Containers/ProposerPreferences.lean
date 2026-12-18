@@ -50,15 +50,15 @@ instance : SszType ProposerPreferences :=
 
 /-- Preferences with the signature of their proposer.
 
-From PQ the signature is leanXMSS, as PQ `SignedProposerPreferences` at spec 71f90794f specifies.
+From Izar the signature is leanXMSS, as PQ `SignedProposerPreferences` at spec 71f90794f specifies.
 -/
 structure SignedProposerPreferences (fork : Fork) where
   /-- The preferences. -/
   message : ProposerPreferences
-  /-- Before PQ: the BLS signature of the preferences by the proposer. -/
-  signature : Until .pq fork BLSSignature
-  /-- From PQ: the leanXMSS signature of the preferences by the proposer. -/
-  xmssSignature : Since .pq fork XMSSSignature
+  /-- Before Izar: the BLS signature of the preferences by the proposer. -/
+  signature : Until .izar fork BLSSignature
+  /-- From Izar: the leanXMSS signature of the preferences by the proposer. -/
+  xmssSignature : Since .izar fork XMSSSignature
   deriving DecidableEq
 
 instance {fork : Fork} : SszType (SignedProposerPreferences fork) :=

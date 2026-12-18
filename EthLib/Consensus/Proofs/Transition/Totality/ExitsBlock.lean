@@ -687,9 +687,9 @@ private theorem moves_partialWithdrawal (rates : Rates preset config)
   · cases computed
     exact (Moves.refl a).mono (Nat.zero_le _)
 
-/-- From PQ, an exit request keeps the state or starts an exit. -/
+/-- From Izar, an exit request keeps the state or starts an exit. -/
 private theorem moves_voluntaryExitRequest (rates : Rates preset config)
-    {a b : BeaconState preset fork} {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    {a b : BeaconState preset fork} {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config a pq request = .ok b) :
     Moves config start ceiling 0 a b := by
   rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
