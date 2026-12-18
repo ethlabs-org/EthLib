@@ -1127,6 +1127,8 @@ theorem accountableDriftBoundPqCreditedNet (W L T U bound : Nat) :
 
 The rows read task 494's reference state, with scores 0 at `x`.
 
+`formBRows_mainnet` reads W = 860 epochs, and `formBWindowRows_mainnet` reads W = 256 and 1,575.
+
 Every row is conditional on `floor` (T = 34,000,000 ETH) on each prefix of either tail.
 
 Each such prefix ends by `fin(b) + 1`.
@@ -1186,6 +1188,24 @@ theorem formBRows_mainnet :
     (creditlessPointsWithin (rate 860 51) d 3639 ∧ formBPointsWithin (rate 860 51) d 1818) ∧
     (creditlessPointsWithin (rate 860 860) d 29678 ∧
       formBPointsWithin (rate 860 860) d 14768) := by
+  have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  simp only [penaltyRateNum, penaltyRateDen, referenceFloorMainnet, root]
+  decide +kernel
+
+/-- **The leak points at W = 256 and 1,575 epochs with `L = W`, decided from `Config.mainnet`.**
+
+ℓ is at least 0.20176% and 7.43255%, below the next ten-millionth, and `2ℓ ≤ 3` in both.
+
+Without the credit 0.2690 and 9.9100 points, with form B 0.1344 and 4.8851. -/
+theorem formBWindowRows_mainnet :
+    let rate := fun W => penaltyRateNum Preset.mainnet Config.mainnet W W referenceFloorMainnet 0
+    let d := penaltyRateDen Preset.mainnet Config.mainnet referenceFloorMainnet
+    (2 * rate 1575 ≤ 3 * d) ∧
+    (d * 20176 ≤ 10 ^ 7 * rate 256 ∧ 10 ^ 7 * rate 256 < d * 20177) ∧
+    (creditlessPointsWithin (rate 256) d 2690 ∧ formBPointsWithin (rate 256) d 1344) ∧
+    (d * 743255 ≤ 10 ^ 7 * rate 1575 ∧ 10 ^ 7 * rate 1575 < d * 743256) ∧
+    (creditlessPointsWithin (rate 1575) d 99100 ∧ formBPointsWithin (rate 1575) d 48851) := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [penaltyRateNum, penaltyRateDen, referenceFloorMainnet, root]

@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Form B's rows at 256 and 1,575 epochs
+
+pq-orbit-swarm task 479, item 5. No existing statement changes.
+
+- New: `formBWindowRows_mainnet` (`Proofs/AccountableSafetyPq/QuorumCreditPriced.lean`): at W = 256 and 1,575 epochs with every epoch a leak epoch, form B's leak takes 0.1344 and 4.8851 points of the core, against 0.2690 and 9.9100 without the credit.
+
 ### `notify_ptc_messages` drops its unreachable slot 0 check
 
 pq-orbit-swarm task 523, porting pq-orbit b157da784.
