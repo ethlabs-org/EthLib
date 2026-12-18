@@ -275,11 +275,11 @@ private theorem parentPayload_partials_calls_pq {fork : Fork} (pq : .pq ≤ fork
   -- An empty parent runs no request.
   · exact ⟨[], [], .refl _, .of_data rfl, .of_kept rfl, .nil _ _, .nil _ _, by simp, by simp⟩
   -- The arm before PQ does not occur.
-  · exact absurd pq (Nat.not_le_of_lt early)
+  · exact absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt early)
   obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
     builderPreregistered, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
     buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
-    applyParentExecutionPayload_ok_of_pq pq applied
+    applyParentExecutionPayload_ok_of_pq (Nat.le_trans (by decide) pq) applied
   -- The payment, the deposit requests and the withdrawal requests.
   have settledSites : IndexedPqExitPartials config electra s settled := by
     obtain ⟨kept, validators, queues⟩ := settle_sitePrefix electra settledOk
@@ -337,7 +337,7 @@ private theorem parentPayload_partials_calls_pq {fork : Fork} (pq : .pq ≤ fork
       obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq step
       exact .of_same electra rfl rfl rfl ⟨rfl, rfl⟩) builderPreregisteredOk
   have requestedSites : IndexedPqExitPartials config electra builderPreregistered requested :=
-    .fold (fun _ _ _ step => .exitRequest pq electra step) requestedOk
+    .fold (fun _ _ _ step => .exitRequest (Nat.le_trans (by decide) pq) electra step) requestedOk
   have recordedSites : IndexedPqExitPartials config electra requested { requested with
       executionPayloadAvailability := fun _ => ⟨bits⟩
       latestBlockHash := fun _ => (s.latestExecutionPayloadBid gloas).blockHash } :=
@@ -417,7 +417,8 @@ private theorem block_departures_partials_pq {fork : Fork} (pq : .pq ≤ fork)
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨_, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
   -- From PQ no sync aggregate runs, so the block ends with its operations.
-  rw [dite_eq_right (fun during : .altair ≤ fork ∧ fork < .izar => Nat.not_le_of_lt (Nat.lt_trans during.2 (by decide)) pq)]
+  rw [dite_eq_right (fun during : .altair ≤ fork ∧ fork < .izar =>
+    Nat.not_le_of_lt (Nat.lt_trans during.2 (by decide)) pq)]
     at synced
   simp only [pure, Except.pure, Except.ok.injEq] at synced
   subst synced
