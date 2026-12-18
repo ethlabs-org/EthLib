@@ -20,6 +20,7 @@ import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 import EthLib.Consensus.Proofs.Transition.Withdrawals
 import EthLib.Consensus.Proofs.Transition.BlockRewards
+import EthLib.Consensus.Proofs.Transition.IneligibleRewardsPq
 import EthLib.Consensus.Proofs.Transition.Block
 import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 import EthLib.Consensus.Proofs.Transition.Slot
@@ -4130,5 +4131,115 @@ theorem effectiveFall_le
   effectiveFall_le_of_scales genesis history boundary tailP tailS caps bands withdrawDelay delays
     lookahead (scale := fun _ => scale) (fun pq set read _ _ => orbit pq set read) hysteresis
     within boundaryEpoch callEpoch next single counted credit
+
+/-- **From PQ, a key that was not active at the previous epoch falls at an end only to its band.**
+
+The end pays it nothing: it is unslashed and was not active at the previous epoch.
+
+So its balance after the rewards is its balance at the epoch's last state `z`.
+
+Its effective balance then falls only if that balance is below it by more than the band.
+
+The deep pin reads it for a key that is still pending at the end (pq-orbit-swarm task 350). -/
+theorem effective_le_at_crossing_of_idle {g z z' : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g z)
+    (ok : advanceSlotAcross config checks z = .ok z') (pq : .pq ≤ z.fork)
+    (within : z.state.RegistryWithinLimit)
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {v : ValidatorIndex} {old : Validator} (found : z.state.validators.data[v.toNat]? = some old)
+    (exits : getCurrentEpoch z.state < old.exitEpoch) (unslashed : old.slashed = false)
+    (capped : old.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset z.fork old)
+    (idle : isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false) :
+    let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    let effective := old.effectiveBalance.toNat
+    let low := actualBalanceAt z v.toNat
+    effective ≤ effectiveAt z' v.toNat +
+      (if effective ≤ low + preset.downwardBand then 0 else effective - (low - low % inc)) := by
+  intro inc effective low
+  have altairZ : .altair ≤ z.fork := Nat.le_trans (by decide) pq
+  have delayPos : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := withdrawDelay
+  have inv := reach_invariant genesis history
+  have holds : PendingConsolidationInvariant config z.state :=
+    fun electra => Run.pendingConsolidation_invariant history genesis electra delayPos
+      fun _ => delays
+  obtain ⟨cached, justified, scored, rewarded, cachedOk, justifiedOk, scoredOk, rewardedOk,
+    fallZ⟩ := crossing_fall ok within next bands holds inv.balancesMatch delayPos found exits
+      (fun early => absurd pq (Nat.not_le_of_lt early)) unslashed capped
+  have mergeZero : (Step.slot ok : Step config checks z z').mergeLoss v.toNat = 0 := by
+    have zero := Run.mergeLoss_eq_zero_of_pq (Run.nil.snoc (Step.slot ok)) pq v.toNat
+    simpa only [Run.mergeLoss, Nat.zero_add] using zero
+  rw [mergeZero, Nat.add_zero] at fallZ
+  -- The states before the rewards keep the validators, the balances and the slot of `z`.
+  obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
+  have justifiedSame := justification_same justifiedOk
+  have scoredEq : processInactivityUpdates config justified altairZ = .ok scored := by
+    simpa only [EpochStage.Edge, altairZ, ↓reduceDIte] using scoredOk
+  have frame := processInactivityUpdates_frame scoredEq
+  have Svalidators : scored.validators = z.state.validators := by
+    rw [frame]; exact justifiedSame.1.trans (by rw [cachedEq])
+  have Sbalances : scored.balances = z.state.balances := by
+    rw [frame]; exact justifiedSame.2.1.trans (by rw [cachedEq])
+  have Sslot : scored.slot = z.state.slot := by
+    rw [frame]; exact justifiedSame.2.2.1.trans (by rw [cachedEq])
+  have prevS : getPreviousEpoch scored = getPreviousEpoch z.state := by
+    unfold getPreviousEpoch getCurrentEpoch
+    rw [Sslot]
+  have insideZ := (Array.getElem?_eq_some_iff.mp found).1
+  have foundS : scored.validators.data[v.toNat]? = some old := by rw [Svalidators]; exact found
+  -- The sets that the rewards read are those of `z`, whose members are active at their epoch.
+  have wellFormedZ : AttestingSetsWellFormed z.state :=
+    Run.attestingSetsWellFormed lookahead history (.of_lt (by rw [genesis.phase0]; decide) _)
+  have setsS : ∀ (pq' : .pq ≤ z.fork) e, getAttestingSet scored pq' e =
+      getAttestingSet z.state pq' e := by
+    intro pq' e
+    have setsJ : SetsKept z.state justified :=
+      (show SetsKept z.state cached by rw [cachedEq]; exact SetsKept.of_eq).trans
+        (setsKept_processJustificationAndFinalization justifiedOk)
+    rw [← setsJ.getAttestingSet_eq, frame]
+    rfl
+  have activeS : AttestingSetsActive scored := by
+    intro pq' e set read index member w foundW
+    rw [setsS] at read
+    exact wellFormedZ.active pq' e set read index member w (by rw [← Svalidators]; exact foundW)
+  -- The key is not eligible, so the rewards keep its balance.
+  have ineligible : eligibleAtPosition scored old v.toNat = false := by
+    cases eligible : eligibleAtPosition scored old v.toNat
+    · rfl
+    exfalso
+    rcases eligibleAtPosition_active_or_slashed activeS foundS eligible with active | ⟨flag, -⟩
+    · rw [prevS] at active
+      have : isActiveAt z.state (getPreviousEpoch z.state) v.toNat = true :=
+        isActiveAt_eq_true_iff.mpr ⟨old, found, active⟩
+      rw [idle] at this
+      exact Bool.false_ne_true this
+    · rw [unslashed] at flag
+      exact Bool.false_ne_true flag
+  have indexable : scored.RegistryIndexable := by
+    unfold BeaconState.RegistryIndexable
+    rw [Svalidators]
+    exact inv.registryIndexable
+  have insideS : v.toNat < scored.validators.data.size := by rw [Svalidators]; exact insideZ
+  have readS : scored.balances.data[v.toNat]? =
+      z.state.balances.data[v.toNat]? := by rw [Sbalances]
+  have kept : actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat = low := by
+    cases readZ : z.state.balances.data[v.toNat]? with
+    | none =>
+      have size := inv.balancesMatch
+      unfold BalancesMatch at size
+      have : v.toNat < z.state.balances.data.size := by omega
+      simp [Array.getElem?_eq_getElem this] at readZ
+    | some b =>
+      have oldEq : scored.validators.data[v.toNat] = old :=
+        Option.some.inj ((Array.getElem?_eq_getElem insideS).symm.trans foundS)
+      have keptB := processRewardsAndPenalties_balance_of_ineligible_pq pq indexable rewardedOk
+        insideS (oldEq ▸ ineligible) (readS.trans readZ)
+      simp only [low, actualBalanceAt, keptB, readZ]
+  unfold fallGap at fallZ
+  rw [kept] at fallZ
+  exact fallZ
 
 end EthLib.Consensus
