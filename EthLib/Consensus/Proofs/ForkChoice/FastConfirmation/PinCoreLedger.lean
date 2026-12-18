@@ -370,7 +370,7 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset) (window : RingWi
         have found := Array.getElem?_eq_getElem inside
         exact isActiveAt_eq_true_iff.mpr ⟨_, found,
           wellFormed.active pq e1 set readOk v inMembers _ found⟩
-    have kept := activeKept_of_chainSteps_of_pq toLastM.chainSteps pq
+    have kept := activeKept_of_chainSteps_of_pq toLastM.chainSteps (Nat.le_trans (by decide) pq)
     have activeL : isActiveAt last e1 v.toNat = true := by
       rw [kept e1 e1Fixed]
       exact activeM
@@ -651,7 +651,7 @@ theorem Run.pinRunBranchLedger_of_genesis (caps : CapOrder preset) (window : Rin
         have found := Array.getElem?_eq_getElem inside
         exact isActiveAt_eq_true_iff.mpr ⟨_, found,
           wellFormed.active pq e1 set readOk v inMembers _ found⟩
-    have kept := activeKept_of_chainSteps_of_pq toLastM.chainSteps pq
+    have kept := activeKept_of_chainSteps_of_pq toLastM.chainSteps (Nat.le_trans (by decide) pq)
     have activeL : isActiveAt last e1 v.toNat = true := by
       rw [kept e1 e1Fixed]
       exact activeM

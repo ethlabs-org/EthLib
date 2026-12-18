@@ -1314,8 +1314,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis heldEarly enough terminal absent
       (pinnedRun i within n calls.1) signedAll
-      beforeAltair pqDrift pqFits band withdrawDelay delays caps activation forkWindow included stale
-      reference caller
+      beforeAltair pqDrift pqFits band withdrawDelay delays caps activation forkWindow included
+      stale reference caller
       confirmationEpoch anchorEpochBefore upToDate atSlots calls bound
       (obligations i n fcr after calls)
       -- The run's calls are ordered in time, so an earlier call is also by the limit.
@@ -1528,7 +1528,7 @@ Every up-to-date honest head descends from it, from the slot after the last call
 
 The alternatives are a collision of two honest stores and four kinds of accountable-safety evidence.
 
-Before PQ the run derives no legacy key, so no two such keys collide.
+Before Izar the run derives no legacy key, so no two such keys collide; from Izar `keys` says so.
 -/
 theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ : ℕ}
     {anchor : Store preset fork} {limit : ℕ} {horizon anchorEpoch : Epoch}
@@ -1623,6 +1623,10 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- From Izar the upgrade delays fit.
     (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    -- From Izar no two keys of the run to the anchor derive one legacy key.
+    --
+    -- Before Izar the run derives no legacy key, so this premise says nothing.
+    (keys : .izar ≤ fork → NoLegacyKeyCollision pre)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (included : TargetIncluded (e := e) limit) (stale : StaleHeadVotersInWindow (e := e) limit)
@@ -1676,9 +1680,10 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
     scoreFits parameters genesis enough terminal absent pinned pinOrGuard anchorHeader
     anchorZero delay byzantine beforeAltair (fun pq => absurd pq (Nat.not_le_of_lt early))
     (fun pq => absurd pq (Nat.not_le_of_lt early)) band withdrawDelay delays caps activation
-    forkWindow included (fun _ => stale) reference caller confirmationEpoch anchorEpochBefore upToDate atSlots
-    folded
+    forkWindow included (fun _ => stale) reference caller confirmationEpoch anchorEpochBefore
+    upToDate atSlots folded
     obligations lastEvent slotOk nextOk followingOk followingLe).resolve_right
-    (NoLegacyKeyCollision.of_lt_pq pre early)
+    (if izar : fork < .izar then NoLegacyKeyCollision.of_lt_pq pre izar
+      else keys (Nat.le_of_not_lt izar))
 
 end EthLib.Consensus.Models.Network

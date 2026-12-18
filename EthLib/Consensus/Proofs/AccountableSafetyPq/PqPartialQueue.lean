@@ -86,8 +86,9 @@ private theorem gloasBlock_partials_pq {fork : Fork} (pq : .pq ≤ fork)
   have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
   have notHeze : ¬ fork < .hegota := Nat.not_lt_of_le heze
   have notBefore : ¬ fork < .pq := Nat.not_lt_of_le pq
+  have notIzar : ¬ fork < .izar := fun izar => notBefore (Nat.lt_trans izar (by decide))
   unfold gloasBlockBalanceReplay at replayed
-  simp only [bind_ok_iff, notHeze, notBefore, ↓reduceDIte] at replayed
+  simp only [bind_ok_iff, notHeze, notBefore, notIzar, ↓reduceDIte] at replayed
   obtain ⟨p1, p1ok, p2, p2ok, p3, p3ok, p4, p4ok, p5, p5ok, p6, p6ok, p7, p7ok, p8, p8ok,
     lastOk⟩ := replayed
   simp only [pure, Except.pure, Except.ok.injEq] at p5ok lastOk
@@ -168,7 +169,7 @@ private theorem step_partials_paid_pq {x y : ForkedBeaconState preset}
     change processBlock config checks engine _ signed.message = .ok run.result at processed
     rw [← afterEq] at processed
     obtain ⟨exits, removed, trace, sites, queue, due, paid⟩ :=
-      block_partials_pq pq indexable processed
+      block_partials_pq (Nat.le_trans (by decide) pq) indexable processed
     refine ⟨exits, removed, trace, sites, queue, due, fun events replayed i => ?_⟩
     have postOk := Step.balanceEvents_block_gloas (Nat.le_trans (by decide) pq) replayed
     obtain ⟨parented, headed, parentOk, headerOk, partials⟩ := gloasBlock_partials_pq pq postOk

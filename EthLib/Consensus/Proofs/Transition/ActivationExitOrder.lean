@@ -2059,6 +2059,59 @@ theorem Run.pqForkEpoch_le {first last : ForkedBeaconState preset}
         simp only [getCurrentEpoch, slot], epoch]
       exact UInt64.le_refl _
 
+/-- From PQ, a state reached from genesis shows that the Izar fork epoch is at most the PQ one.
+
+The upgrade to PQ is due only at the PQ fork epoch, and it starts from an Izar state.
+
+An Izar state is at the Izar fork epoch or later. -/
+theorem Run.izarForkEpoch_le_pq {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first) :
+    .pq ≤ last.fork → config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH := by
+  induction run with
+  | nil =>
+    intro late
+    rw [genesis.phase0] at late
+    exact absurd late (by decide)
+  | @snoc middle last pre step ih =>
+    intro late
+    by_cases earlier : .pq ≤ middle.fork
+    · exact ih earlier
+    have stepLe := step.chainStep.currentEpoch_le
+    cases step with
+    | block => exact absurd late earlier
+    | slot ok =>
+      obtain ⟨advanced, -, upgrades⟩ := bind_ok_iff.mp ok
+      -- The slot keeps its epoch through the upgrades, and it is at least the epoch of `middle`.
+      have lastSlot : last.state.slot = advanced.slot := processUpgrades_slot upgrades
+      have start : middle.fork = .izar → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch advanced :=
+        fun izar => by
+          have reached := pre.izarForkEpoch_le genesis (by rw [izar]; decide)
+          have same : getCurrentEpoch advanced = getCurrentEpoch last.state := by
+            simp only [getCurrentEpoch, lastSlot]
+          rw [same]
+          exact UInt64.le_trans reached stepLe
+      refine (processUpgrades_induction_due (forked := ⟨middle.fork, advanced⟩)
+        (property := fun u => (u.fork = .izar → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch u.state) ∧
+          (.pq ≤ u.fork → config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH))
+        (fun {pre post} due held stepOk => ?_) ⟨start, fun pq => absurd pq earlier⟩ upgrades).2 late
+      have slot := (upgradeFrame_upgradeNext stepOk).slot
+      have epochEq : getCurrentEpoch post.val.state = getCurrentEpoch pre.state := by
+        simp only [getCurrentEpoch, slot]
+      refine ⟨fun izar => ?_, fun reached => ?_⟩
+      · by_cases started : .izar ≤ pre.fork
+        · have later := Nat.lt_of_le_of_lt started post.property
+          rw [izar] at later
+          exact absurd later (Nat.lt_irrefl _)
+        obtain ⟨state, -, rfl, -, -⟩ := upgradeNext_toIzar stepOk izar
+        rw [epochEq, upgradeDue_izar_epoch due]
+        exact UInt64.le_refl _
+      · by_cases before : .pq ≤ pre.fork
+        · exact absurd (fork_lt_pq_of_upgradeNext stepOk) (Nat.not_lt_of_le before)
+        obtain ⟨state, -, rfl, -, -⟩ := upgradeNext_toPq stepOk reached
+        rw [← upgradeDue_pq_epoch due]
+        exact held.1 rfl
+
 /-- From genesis, every validator exits no later than it can withdraw. -/
 theorem Run.exitWithdrawableOrder {first last : ForkedBeaconState preset}
     (run : Run config checks first last)

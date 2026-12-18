@@ -196,6 +196,12 @@ theorem Setting.beforePq {g : ForkedBeaconState preset}
     (h : Setting config checks g split fin pulled anc counted V) : fork < .pq :=
   Nat.lt_trans h.early (by decide)
 
+/-- The setting is before Izar. -/
+theorem Setting.beforeIzar {g : ForkedBeaconState preset}
+    {split fin pulled anc counted : BeaconState preset fork} {V : Finset ValidatorIndex}
+    (h : Setting config checks g split fin pulled anc counted V) : fork < .izar :=
+  Nat.lt_trans h.early (by decide)
+
 /-- Each position of the registry of the finalized state fits a 64-bit index. -/
 theorem Setting.finIndexable {g : ForkedBeaconState preset}
     {split fin pulled anc counted : BeaconState preset fork} {V : Finset ValidatorIndex}
@@ -1246,7 +1252,7 @@ theorem netScan_append (v high : ℕ) {x m y : ForkedBeaconState preset}
 
 /-- A key keeps its public key at its position along a run. -/
 private theorem key_persists {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (within : PqUncrossed x.fork y.fork)
+    (within : IzarUncrossed x.fork y.fork)
     {i : ℕ} {w : Validator} (found : x.state.validators.data[i]? = some w) :
     ∃ w', y.state.validators.data[i]? = some w' ∧ w'.pubkey = w.pubkey :=
   validators_getElem?_of_validatorKeys_prefix
@@ -1738,7 +1744,7 @@ private theorem processDeposit_one_key {f : Fork} {before : f < .hegota}
     · -- Before Electra the added validator is the whole result.
       obtain ⟨added, addedOk, result⟩ := added
       have after : t = added := by
-        have notPq : ¬ .pq ≤ f := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+        have notPq : ¬ .izar ≤ f := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
         rcases result with rfl | ⟨_, _, _, pq, _⟩
         · rfl
         · exact absurd pq notPq
@@ -2707,9 +2713,9 @@ theorem seat_union_card (h : Setting config checks g split fin pulled anc counte
         h.facts.syncPeriod (by rw [hP]; simp only; omega) alt altairF
   -- the positions that hold a key of the committees of each run
   have distinctR : PubkeysDistinct pulled :=
-    ((toFin.append fromFin).append tail).pubkeysDistinct h.genesis h.beforePq
+    ((toFin.append fromFin).append tail).pubkeysDistinct h.genesis h.beforeIzar
   have distinctC : PubkeysDistinct counted :=
-    (toFin.append (fromFin.append tailC)).pubkeysDistinct h.genesis h.beforePq
+    (toFin.append (fromFin.append tailC)).pubkeysDistinct h.genesis h.beforeIzar
   have eachC : ∀ L ∈ (List.range (nC + 1)).map LsC, L.length ≤ preset.SYNC_COMMITTEE_SIZE.toNat :=
     fun L member => by
       obtain ⟨j, hj, rfl⟩ := List.mem_map.mp member
@@ -2731,9 +2737,9 @@ theorem seat_union_card (h : Setting config checks g split fin pulled anc counte
   rw [List.length_map, List.length_range] at cardC
   rw [List.length_map, List.length_range'] at cardR
   have keptR := (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps
-    (.inl h.beforePq)).1
+    (.inl h.beforeIzar)).1
   have keptC := (validatorKeys_prefix_and_distinct_of_chainSteps tailC.chainSteps
-    (.inl h.beforePq)).1
+    (.inl h.beforeIzar)).1
   have union_le := le_trans (Finset.card_union_le _ _) (Nat.add_le_add cardC cardR)
   refine le_trans (Finset.card_le_card ?_) (le_trans union_le ?_)
   · intro i member

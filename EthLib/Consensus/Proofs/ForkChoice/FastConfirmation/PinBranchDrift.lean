@@ -215,6 +215,7 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) pq
   have notEarly : ¬ fork < .pq := Nat.not_lt.mpr pq
+  have notIzar : ¬ fork < .izar := fun izar => notEarly (Nat.lt_trans izar (by decide))
   have genesisBefore : g.fork < .pq := by rw [genesis.phase0]; decide
   have wfS : AttestingSetsWellFormed start :=
     AttestingSetsWellFormed.of_run_of_lt window.seedRoom history genesisBefore
@@ -255,7 +256,7 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
       -- From PQ no validator has a sync seat.
       have gain := (gainSide v off).trans
         (Nat.add_le_add_left (Nat.mul_le_mul_right _ counted) _)
-      simp only [altair, notEarly, and_false, ↓reduceIte, ↓reduceDIte, syncSeats,
+      simp only [altair, notIzar, and_false, ↓reduceIte, ↓reduceDIte, syncSeats,
         Nat.mul_zero, Nat.zero_mul] at gain ⊢
       exact gain)
     capsKept
@@ -264,10 +265,10 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
   have maxAttester : ∀ i, max 1 (attesterScaleAt z i) = attesterScaleAt z i :=
     fun i => Nat.max_eq_right (one_le_attesterScaleAt z i)
   simp only [Nat.add_zero, pq, altair,
-    electra, capella, notEarly, and_false, ↓reduceIte, ↓reduceDIte, maxOrbit, maxAttester,
+    electra, capella, notIzar, and_false, ↓reduceIte, ↓reduceDIte, maxOrbit, maxAttester,
     capMaxAt, Nat.zero_mul, Nat.mul_zero, Nat.add_zero] at bound
   unfold pinEndGainLoss reserveGainLoss reserveCredit
-  simp (config := { zetaDelta := true }) only [pq, altair, electra, capella, notEarly,
+  simp (config := { zetaDelta := true }) only [pq, altair, electra, capella, notIzar,
     and_false, ↓reduceIte, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero, Nat.add_zero]
   exact bound
 
@@ -307,6 +308,7 @@ theorem pinEndRise_sub_inflow_le {g y : ForkedBeaconState preset}
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) pq
   have notEarly : ¬ fork < .pq := Nat.not_lt.mpr pq
+  have notIzar : ¬ fork < .izar := fun izar => notEarly (Nat.lt_trans izar (by decide))
   have genesisBefore : g.fork < .pq := by rw [genesis.phase0]; decide
   have wfS : AttestingSetsWellFormed start :=
     AttestingSetsWellFormed.of_run_of_lt window.seedRoom history genesisBefore
@@ -348,7 +350,7 @@ theorem pinEndRise_sub_inflow_le {g y : ForkedBeaconState preset}
       -- From PQ no validator has a sync seat.
       have gain := (gainSide v off).trans
         (Nat.add_le_add_left (Nat.mul_le_mul_right _ counted) _)
-      simp only [altair, notEarly, and_false, ↓reduceIte, ↓reduceDIte, syncSeats,
+      simp only [altair, notIzar, and_false, ↓reduceIte, ↓reduceDIte, syncSeats,
         Nat.mul_zero, Nat.zero_mul] at gain ⊢
       exact gain)
     capsKept).2
@@ -356,10 +358,10 @@ theorem pinEndRise_sub_inflow_le {g y : ForkedBeaconState preset}
     fun i => Nat.max_eq_right (one_le_pinOrbitScaleAt z i)
   have maxAttester : ∀ i, max 1 (attesterScaleAt z i) = attesterScaleAt z i :=
     fun i => Nat.max_eq_right (one_le_attesterScaleAt z i)
-  simp only [Nat.add_zero, pq, altair, electra, capella, notEarly, and_false, ↓reduceIte,
+  simp only [Nat.add_zero, pq, altair, electra, capella, notIzar, and_false, ↓reduceIte,
     ↓reduceDIte, maxOrbit, maxAttester, capMaxAt, Nat.zero_mul, Nat.mul_zero, Nat.add_zero] at bound
   unfold pinEndGainLoss reserveGainLoss reserveCredit
-  simp (config := { zetaDelta := true }) only [pq, altair, electra, capella, notEarly,
+  simp (config := { zetaDelta := true }) only [pq, altair, electra, capella, notIzar,
     and_false, ↓reduceIte, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero, Nat.add_zero]
   omega
 
@@ -408,6 +410,7 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
       (pinEndGainLoss config z anc windowEnd).falls := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have notEarly : ¬ fork < .pq := Nat.not_lt.mpr pq
+  have notIzar : ¬ fork < .izar := fun izar => notEarly (Nat.lt_trans izar (by decide))
   have edge := Run.nil.snoc (Step.slot ok)
   have growsZ' := registryGrows_of_chainSteps edge.chainSteps
   have withinZ : z.RegistryWithinLimit := within
@@ -439,7 +442,7 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
   have fallsEq : falls' = ∑ i ∈ positions with pinUpcomingAt z windowEnd i = true, fall i := rfl
   have syncZero : ∀ i, syncP i = 0 := by
     intro i
-    simp only [syncP, sync, seats, notEarly, and_false, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero]
+    simp only [syncP, sync, seats, notIzar, and_false, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero]
   -- Each riser falls over the end by at most its fall, read at `z`.
   have each : ∀ v ∈ keys, balanceAt z v.toNat - effectiveAt y v.toNat ≤ fall v.toNat := by
     intro v key
@@ -461,7 +464,7 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
       (penalty v.toNat)
     dsimp only at cross
     have penLe := cross (by
-      simp only [penalty, reservePenalty, altair, notEarly, and_false, ↓reduceIte, ↓reduceDIte,
+      simp only [penalty, reservePenalty, altair, notIzar, and_false, ↓reduceIte, ↓reduceDIte,
         Nat.zero_mul, Nat.mul_zero, Nat.add_zero, UInt64.ofNat_toNat, scEq,
         Nat.max_eq_right (one_le_pinOrbitScaleAt z _), balanceAt, found, Option.map_some,
         Option.getD_some]
@@ -1093,7 +1096,8 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
   have keep : ∀ {z : BeaconState preset .pq}, Run config checks ⟨.pq, split⟩ ⟨.pq, z⟩ →
       ∀ ep, ep ≤ (getCurrentEpoch pulled + 1) → ∀ i, isActiveAt z ep i = isActiveAt split ep i :=
     fun run ep le i =>
-    activeKept_of_chainSteps_of_pq run.chainSteps (Nat.le_refl _) ep (UInt64.le_trans le fixedS) i
+    activeKept_of_chainSteps_of_pq run.chainSteps (show Fork.izar ≤ Fork.pq by decide)
+      ep (UInt64.le_trans le fixedS) i
   -- Each state of a branch before the call's epoch ends has its registry within the limit.
   have within : ∀ {z : BeaconState preset .pq}, Run config checks ⟨.pq, split⟩ ⟨.pq, z⟩ →
       (getCurrentEpoch z).toNat ≤ (getCurrentEpoch pulled).toNat → z.RegistryWithinLimit :=

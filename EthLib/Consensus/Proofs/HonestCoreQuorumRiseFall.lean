@@ -37,7 +37,7 @@ theorem Run.isActiveAt_of_late {s t : ForkedBeaconState preset} (run : Run confi
     (pq : .pq ≤ s.fork) (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) {epoch : Epoch}
     (early : epoch.toNat ≤ (getCurrentEpoch s.state).toNat + 2) {i : Nat}
     (active : isActiveAt t.state epoch i = true) : isActiveAt s.state epoch i = true := by
-  have kept := activeKept_of_chainSteps_of_pq run.chainSteps pq
+  have kept := activeKept_of_chainSteps_of_pq run.chainSteps (Nat.le_trans (by decide) pq)
   have fixed : epoch ≤ activityFixedEpoch s.state := by
     rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
     have := epoch.toNat_lt
@@ -209,7 +209,7 @@ theorem processBlock_capChanged_le {fork : Fork} (pq : .pq ≤ fork)
   -- From PQ no validator has a sync seat, and no block credits a deposit.
   have syncZero : sync v = 0 := by
     have seat := (syncs altair).1 v
-    have none : ¬ fork < .pq := Nat.not_lt_of_le pq
+    have none : ¬ fork < .izar := fun izar => Nat.not_lt_of_le pq (Nat.lt_trans izar (by decide))
     simp only [syncSeats, none, ↓reduceDIte, Nat.zero_mul] at seat
     omega
   have depositZero : deposit v = 0 := by
@@ -237,7 +237,7 @@ theorem processBlock_capChanged_le {fork : Fork} (pq : .pq ≤ fork)
       | none => simp [slashedAt, old]
       | some u => simp [slashedAt, old, before u old]
   have bounded := credited v
-  have shareZero := noShare pq
+  have shareZero := noShare (Nat.le_trans (by decide) pq)
   simp only [Pi.add_apply] at bound
   by_cases atProposer : v = proposer
   · subst atProposer
