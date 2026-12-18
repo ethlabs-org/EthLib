@@ -231,6 +231,19 @@ EthLib's `upgradeToIzar` does not transfer consolidations yet; that rule is task
 - `Run.mergeLoss_eq_zero` and `Run.mergeGain_eq_zero`. The merge ghosts `Step.mergeLoss` and `Step.mergeGain` now sit on the Izar crossing;
 - `intervalGain_existing_funding`, through `effective_gain_from_balance_of_lt`, which counts the upgrade edge: the upgrade to Izar keeps every effective balance.
 
+EthLib's upgrade also keeps an older rule for the withdrawable epoch (U3); that rule is task 529's too.
+Let `F` be the fork epoch and `D` be `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`.
+EthLib gives an unslashed validator without a valid self-registration the withdrawable epoch `min(W, F + D)`, as spec 0272625d3 did (pq/fork.md:253).
+The current spec sets it to exactly `F + D`, even for a validator that is already withdrawable but not yet swept ([pq-orbit 707e09e5f izar/fork.md:266](https://github.com/ethlabs-org/consensus-specs/blob/707e09e5f081b6c12173a15c9b326fd4863a524f/specs/izar/fork.md?plain=1#L266)).
+So the statements below describe the `min` rule, and task 529 must restate them when it ports the exact date:
+
+- `upgradedValidator` and `upgradeToIzar_source_withdrawable`, which state `min W (F + D)`.
+- `Run.withdrawable_eq_exit_delay` (ActivationExitOrder).
+  Under the exact date it fails for an unregistered, unslashed validator that exited before `F` with `W = exit + MIN_VALIDATOR_WITHDRAWABILITY_DELAY < F + D`.
+  The spec gives that validator `F + D`, which is not `exit + delay`.
+  An activated validator whose exit is below `F` meets no case of `PqUnqueuedExit` either.
+- The upgrade line under "New lemmas" below, which says the upgrade lowers the withdrawable epoch.
+
 `intervalGain_carry_cases` keeps `< .pq` through the new `Run.registryActivationsKept` with `Run.registryLifecycleTo`: along any run an assigned activation stays, and an assigned exit never rises.
 
 ### New lemmas
@@ -1440,6 +1453,7 @@ The full period P is not covered, as the limits below say. No figure here is pre
 - `withdrawable_of_accepted`: the target of an accepted vote is the epoch of its slot and is the previous or current epoch of the state before its block (`processBlock_attestation_checked`, an existing lemma). The voting position is active at that target there (`isActiveAt_of_getAttestingIndices`), and the run keeps that activity to its end (`Run.activeKeptTo`), unless the exit is the fork epoch.
 - `withdrawable_of_active`: a validator active in epoch e at the end of a run from genesis has its withdrawable epoch at least e + 1 + the delay, or the far future. An active validator with a far-future exit has a far-future withdrawable epoch; an activation at the far future or an exit before entry cannot be active.
 - **The upgrade.** It never raises an exit: it lowers an unregistered validator's exit to `min(exit, fork epoch)` and its withdrawable epoch to `min(withdrawable, fork epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)`, which `UpgradeDelayFits` keeps at least the delay past any vote before the fork.
+  That is the rule of spec 0272625d3. The current spec sets the withdrawable epoch to exactly `fork epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` (izar/fork.md:266 at pq-orbit 707e09e5f), which task 529 ports (see "Rows that hold only while the Izar upgrade transfers nothing").
 
 ### Limits of the proof
 
@@ -2581,7 +2595,7 @@ Each of these entries is a staker's balance. In plain words:
    - Finality and the per-pass limit of `MAX_PENDING_DEPOSITS_PER_EPOCH` can defer it further.
    - Once applied, the deposit is credited to the balance; payable if the validator has a withdrawal address and a later sweep selects its positive balance. A credited, unregistered legacy validator can keep `0x00` BLS credentials (fork.md:160), which name no withdrawal address. The credit need not follow a sweep of the balance.
 3. **A pending consolidation whose source the upgrade exits still moves to its target.**
-   - The source's exit falls to `F`. Unless it is slashed, its withdrawable epoch becomes `min(W, F + 16,384)` (`upgradeToPq_source_withdrawable`). It stays at the booked `W` when `W ≤ F + 16,384` (`upgradeToPq_source_below_threshold`).
+   - The source's exit falls to `F`. Unless it is slashed, its withdrawable epoch becomes `min(W, F + 16,384)` (`upgradeToIzar_source_withdrawable`). It stays at the booked `W` when `W ≤ F + 16,384` (`upgradeToIzar_source_below_threshold`). This is the `min` rule that task 529 replaces with exactly `F + 16,384`.
    - When the source is an unslashed, ready head of the queue, the pass moves `min(balance, effective_balance)` on entering its withdrawable epoch (`passPendingConsolidations_moves`). A slashed source is skipped.
    - The churn booked for the exit is not returned. `upgradeToPq_exits` states that `consolidation_balance_to_consume` and `earliest_consolidation_epoch` after the upgrade equal their values before it, so no later consolidation speeds up.
    - **Compared with Heze, a source with `W > F + 16,384` becomes eligible earlier, at `F + 16,384`, and, if it remains unslashed, moves then.** The stake is not redirected.
