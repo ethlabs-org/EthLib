@@ -246,6 +246,22 @@ theorem fallB_at (d e : ℕ) (other counted follows : Bool)
     simp only [placed rfl, ↓reduceIte, Nat.cast_ofNat]
     exact bound
 
+-- A consolidation is processed at the same end on both branches.
+--
+-- So its target's rise weighs A's and B's rise coefficients at that end together.
+/-- A rise that both branches take at one end weighs at most `3 + 6`, at every depth.
+
+It is the deep coefficient of `pinConsolidationInflow` (pq-orbit-swarm task 350). -/
+theorem riseShared_le (prev cur next voter creditedA late other counted creditedB : Bool)
+    (inCur : (!voter || cur) = true) (gone : (!creditedA || (!cur && !next)) = true)
+    (early : (!(creditedA && !late) || !prev) = true)
+    (last : (!(creditedA && late) || prev) = true) :
+    weightA prev cur next voter + 3 * bit creditedA +
+      (weightB other counted + 3 * bit creditedB) ≤ 3 + 6 := by
+  have a := riseA_le prev cur next voter creditedA late inCur gone early last
+  have b := riseB_le other counted creditedB
+  split at a <;> split at b <;> omega
+
 /-! ## The extras at depth `d`
 
 They sum the per-end extras of `riseA_at`, `riseB_at`, `fallA_at` and `fallB_at`.
