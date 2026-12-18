@@ -402,8 +402,10 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --f
 `tests/consensus/fork_choice/minimal/pq/fast_confirmation/` holds the PQ fast confirmation cases (pq-orbit-swarm task 313).
 They come from the inherited fast confirmation tests at ethlabs-org/consensus-specs `5a402b3c53814b8bbcd91d713899fa3d8cf9f45b`, the merge of consensus-specs PR 10.
 It keeps every case of six suites: basic, current_epoch, empty_slots, ffg, is_one_confirmed and previous_epoch.
-`bindings/python/tests/consensus/test_fork_choice.py` runs them through the Lean fork choice, as it runs the fast confirmation cases of every other fork.
-No known-answers family reads them.
+`bindings/python/tests/consensus/test_fork_choice.py` holds them as strict expected failures.
+The fork choice export reads its fork through a bound that stops at Izar, so it rejects the fork name `pq` before any case runs.
+It runs them like every other fork once the bound rises.
+Pinned; no checker reads these cases at PQ until pq-orbit-swarm task 540 raises the fork-choice bound and adds the family.
 
 The command below generates them, after `make build` at that commit.
 The run writes `reftests/minimal/pq/fast_confirmation/`; copy its six suites under `tests/consensus/fork_choice/minimal/pq/fast_confirmation/`.

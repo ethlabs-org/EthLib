@@ -1,6 +1,6 @@
 """The beacon containers that EthLib defines, and the forks that have each."""
 
-# Each fork of the beacon chain that the tests run, as consensus-specs names it, with its name in Lean.
+# The forks that the tests run, as consensus-specs names them, with their names in Lean.
 FORKS = {
     "phase0": "phase0",
     "altair": "altair",
@@ -133,4 +133,8 @@ def case_forks(container: str) -> tuple[str, ...]:
     first, dropped = CONTAINERS[container]
     forks = list(FORKS)
     held = forks[forks.index(first) : len(forks) if dropped is None else forks.index(dropped)]
-    return tuple(fork for fork in held if fork != "heze" or container not in NO_HEZE_CASES)
+    # The release holds no ssz_static cases at PQ; task 313 vendors fork choice cases only.
+    # PQ returns when a case set holds PQ ssz_static cases and the export reads PQ.
+    return tuple(
+        fork for fork in held if fork != "pq" and (fork != "heze" or container not in NO_HEZE_CASES)
+    )

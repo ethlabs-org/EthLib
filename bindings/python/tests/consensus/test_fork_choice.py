@@ -10,6 +10,7 @@ from ruamel.yaml import YAML
 import archives
 from ethlib import JsonValue, consensus
 from ethlib.cryptography.kzg import BYTES_PER_BLOB
+from ethlib.errors import ForkChoiceError
 from ethlib.networking import snappy
 from json_values import as_int, as_list, as_object, as_str
 from raising import raises
@@ -349,7 +350,19 @@ def _cases() -> list[pytest.ParameterSet]:
     for steps in sorted(FILES.rglob("steps.yaml")):
         case = steps.parent
         preset, fork = case.relative_to(FILES).parts[:2]
-        cases.append(pytest.param(preset, fork, case, id=case.relative_to(FILES).as_posix()))
+        marks = []
+        # The fork choice export reads its fork through a bound that stops at Izar.
+        if fork == "pq":
+            marks.append(
+                pytest.mark.xfail(
+                    strict=True,
+                    raises=ForkChoiceError,
+                    reason="fork pq not yet specified: forkUpTo bound in Exports.lean",
+                )
+            )
+        cases.append(
+            pytest.param(preset, fork, case, id=case.relative_to(FILES).as_posix(), marks=marks)
+        )
     return cases
 
 

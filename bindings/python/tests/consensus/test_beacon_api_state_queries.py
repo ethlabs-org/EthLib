@@ -16,7 +16,9 @@ CASES = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "fork" / "
 
 # The forks of the beacon chain in order, each with an upgrade case to read a state from.
 # The Heze cases of the release hold EIP-7805, which Heze dropped, so Heze has none.
-ORDER = tuple(fork for fork in FORKS if fork != "heze")
+# The release has no PQ upgrade case either, and the export's fork bound stops at Izar.
+# PQ returns when the bound rises and a case set holds a PQ upgrade case.
+ORDER = tuple(fork for fork in FORKS if fork not in ("heze", "pq"))
 
 # Each query that a fork adds, with that fork; the key of the field in the state is the query.
 SINCE = {
