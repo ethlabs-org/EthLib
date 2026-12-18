@@ -5198,6 +5198,13 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, one definition reads the code of an account ([#6715](https://github.com/ethereum/EthLib/pull/6715)).
+  `TransactionState.getAccountCode` (new, `Execution/State/Tracker.lean`) is the code of the account at an address, through the code hash of that account.
+  `Blocks.codeAt` (`Execution/Blocks/SystemCall/Call.lean`) and `Evm.accountCode` (`Execution/Evm/Instructions/AccountData.lean`) are removed; their callers, the message call of a transaction, the check of an authority and the check of a sender read the code through `TransactionState.getAccountCode`.
+  Each hypothesis `codeAt block target = .ok code` becomes `(TransactionState.ofBlock block).getAccountCode target = .ok code`, and each `accountCode evm address` becomes `(evm.state.getAccountCode address).mapError EvmError.state`.
+  `Evm.aborts_of_accountCode`, `Evm.extcodesizeStep_of_accountCode`, `Evm.extcodecopyStep_of_accountCode` and `Evm.Logic.Tracks.accountCode` become `Evm.aborts_of_getAccountCode`, `Evm.extcodesizeStep_of_getAccountCode`, `Evm.extcodecopyStep_of_getAccountCode` and `Evm.Logic.Tracks.getAccountCode`.
+  No definition computes anything new.
+
 - In Lean, the state of a transaction names the block state that it runs on ([#6712](https://github.com/ethereum/EthLib/pull/6712)).
   The field `TransactionState.parent` (`Execution/State/Tracker.lean`) becomes `TransactionState.blockState`, and the binder of `TransactionState.ofBlock` becomes `blockState`.
   Each theorem named `parent_X` about a transaction state becomes `blockState_X`, such as `TransactionState.parent_setStorage` → `TransactionState.blockState_setStorage` and `parent_runFrame` → `blockState_runFrame`; `buyGas_parent`, `processMessage_parent` and `stepRules_parent` become `buyGas_blockState`, `processMessage_blockState` and `stepRules_blockState`.
