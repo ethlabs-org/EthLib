@@ -2024,7 +2024,7 @@ theorem inactive_from_exit {x y : ForkedBeaconState preset} (tail : Run config c
     (found : x.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) {e : Epoch} (reached : v.exitEpoch ≤ e) :
     isActiveAt y.state e i = false := by
-  have life : RegistryLifecycleTo config.PQ_FORK_EPOCH x.state y.state := tail.registryLifecycleTo
+  have life : RegistryLifecycleTo config.IZAR_FORK_EPOCH x.state y.state := tail.registryLifecycleTo
   obtain ⟨later, foundLater, kept⟩ := life.validators i v found
   have inactive : isActiveValidator later e = false := by
     unfold isActiveValidator
@@ -2267,9 +2267,9 @@ theorem lowB_intro (config : Config)
 
 The hypothesis `site` is the split of the run at the step that assigns the charged exit.
 
-Before PQ the transition can assign an exit only after activation has been assigned. -/
+Before Izar the transition can assign an exit only after activation has been assigned. -/
 theorem charge_activated {x y : ForkedBeaconState preset} (electra : .pectra ≤ x.fork)
-    (tail : Run config checks x y) (beforePq : y.fork < .pq) (charge : DepartureCharge)
+    (tail : Run config checks x y) (beforePq : y.fork < .izar) (charge : DepartureCharge)
     (site : ∃ a b, ∃ pre : Run config checks x a, ∃ step : Step config checks a b,
       ∃ post : Run config checks b y, (pre.snoc step).append post = tail ∧
         ∃ v w, a.state.validators.data[charge.index]? = some v ∧
@@ -2315,14 +2315,14 @@ theorem activated_key_at_pulled (h : Setting config checks g split fin pulled an
   have near := h.near
   -- the key at the split, at R and at C, with the activation of the finalized state
   obtain ⟨x, foundSplit, lifeFin⟩ :=
-    (fromFin.registryLifecycle h.beforePq).validators v.toNat w found
+    (fromFin.registryLifecycle h.beforeIzar).validators v.toNat w found
   obtain ⟨u, foundPulled, lifeSplit⟩ :=
-    (toPulled.registryLifecycle h.beforePq).validators v.toNat x foundSplit
+    (toPulled.registryLifecycle h.beforeIzar).validators v.toNat x foundSplit
   have actSplit : x.activationEpoch = w.activationEpoch := lifeFin.activationEpoch activated
   have actPulled : u.activationEpoch = w.activationEpoch :=
     (lifeSplit.activationEpoch (actSplit ▸ activated)).trans actSplit
   obtain ⟨c, foundCounted, lifeAll⟩ :=
-    ((fromFin.append tailC).registryLifecycle h.beforePq).validators v.toNat w found
+    ((fromFin.append tailC).registryLifecycle h.beforeIzar).validators v.toNat w found
   have actCounted : c.activationEpoch = w.activationEpoch := lifeAll.activationEpoch activated
   have atPulled : u.activationEpoch.toNat ≤ (getCurrentEpoch pulled).toNat := by
     rw [actPulled, ← actCounted]
@@ -2600,7 +2600,7 @@ private theorem exitQ_potential (h : Setting config checks g split fin pulled an
         ∀ u, m.state.validators.data[v.toNat]? = some u →
           (getCurrentEpoch pulled).toNat + 1 < u.withdrawableEpoch.toNat := by
     intro m n b step a _ w found
-    obtain ⟨last, located, kept⟩ := (a.registryLifecycle h.beforePq).validators v.toNat w found
+    obtain ⟨last, located, kept⟩ := (a.registryLifecycle h.beforeIzar).validators v.toNat w found
     by_cases e : w.exitEpoch = FAR_FUTURE_EPOCH
     · rw [e]
       exact .inl (getCurrentEpoch_succ_lt_farFuture h.twoSlots pulled)
@@ -3322,7 +3322,8 @@ private theorem floorC_stay (h : Setting config checks g split fin pulled anc co
     have wSame := Internal.fork_eq_of_run pre post (Nat.le_refl _)
     obtain ⟨wF, wS⟩ := w
     obtain rfl : fork = wF := wSame.symm
-    obtain ⟨valW, initialW, -⟩ := (pre.registryLifecycle h.beforePq).validators i.toNat val initial
+    obtain ⟨valW, initialW, -⟩ :=
+      (pre.registryLifecycle h.beforeIzar).validators i.toNat val initial
     have hwhole : (pre.append (post.snoc step)).append (after.append rest) =
         fromFin.append tailC := by
       show ((pre.append post).snoc step).append (after.append rest) = _
@@ -3430,7 +3431,7 @@ theorem retained_of_exit (h : Setting config checks g split fin pulled anc count
   refine .inr fun u foundU => ?_
   have holds := Run.invariant (Genesis.invariant h.genesis) (toFin.append before)
   obtain ⟨last, located, kept⟩ :=
-    (((Run.nil.snoc step).append after).registryLifecycle h.beforePq).validators i.toNat u foundU
+    (((Run.nil.snoc step).append after).registryLifecycle h.beforeIzar).validators i.toNat u foundU
   by_cases unset : u.exitEpoch = FAR_FUTURE_EPOCH
   · have ordered := holds.exitsOrdered u (Array.mem_of_getElem? foundU)
     rw [unset] at ordered
@@ -3441,7 +3442,7 @@ theorem retained_of_exit (h : Setting config checks g split fin pulled anc count
     have lastEq : last = wE := Option.some.inj (located.symm.trans foundE)
     have delayed := (toFin.append before).exit_withdrawable_delay_of_lt_pq h.genesis
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps ((Run.nil.snoc step).append after).chainSteps)
-        h.beforePq) i.toNat u foundU unset
+        h.beforeIzar) i.toNat u foundU unset
     subst lastEq
     omega
 
@@ -3478,11 +3479,11 @@ theorem exit_kept_of_le_fin (h : Setting config checks g split fin pulled anc co
     by_cases unset : u.exitEpoch = FAR_FUTURE_EPOCH
     · obtain ⟨charge, member, -, epoch⟩ := (fromFin.append toPulled).departure_charge_of_assigned
         i u w foundFin foundPulled unset assigned
-      replace epoch := epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
+      replace epoch := epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforeIzar)
       have := late charge member
       omega
     · obtain ⟨last, located, kept⟩ :=
-        ((fromFin.append toPulled).registryLifecycle h.beforePq).validators i u foundFin
+        ((fromFin.append toPulled).registryLifecycle h.beforeIzar).validators i u foundFin
       have lastEq : last = w := Option.some.inj (located.symm.trans foundPulled)
       rw [← lastEq]
       exact (kept.exitEpoch unset).symm
@@ -3746,7 +3747,7 @@ private theorem V_left (h : Setting config checks g split fin pulled anc counted
         obtain ⟨x, found, -, epoch⟩ := Run.departure_charge_exit tailC c' mem'
         rw [idx'] at found
         obtain rfl : x = u := Option.some.inj (found.symm.trans foundU)
-        exact epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforePq)
+        exact epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt h.beforeIzar)
       have startC := DirectSafety.Run.departureCharges_epoch_ge_start tailC
         h.electra h.early c mem
       simp only at startC

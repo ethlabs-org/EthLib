@@ -306,7 +306,10 @@ private theorem activatedEligible_stage_prePq (before : fork < .pq) {k : EpochSt
   case slashingsReset => obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact h
   case randaoReset =>
     obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact h
-  case attestingSetUpdate | preregistrationExpiry => subst edge; exact h
+  case attestingSetUpdate => subst edge; exact h
+  case preregistrationExpiry =>
+    -- The expiry writes only the preregistrations.
+    split at edge <;> subst edge <;> exact h
   case inactivity =>
     split at edge
     · rw [processInactivityUpdates_frame edge]; exact h
@@ -610,6 +613,11 @@ theorem activatedEligible_upgradeNext {pre : ForkedBeaconState preset}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     exact activatedEligible_upgradeToPq (finalized_ne_far holds) upgraded held
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    -- The upgrade to PQ carries the registry.
+    exact qOfData (upgradeToPq_carry upgraded).1 held
   all_goals
     simp only [upgradeNext] at computed
     cases computed

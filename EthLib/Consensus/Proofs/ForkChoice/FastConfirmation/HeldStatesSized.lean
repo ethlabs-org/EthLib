@@ -48,8 +48,8 @@ theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset for
       (state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256 ∧
       (state.builders (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256 ∧
       (state.builderPendingWithdrawals (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256 ∧
-      (state.validatorPreregistrations pq).data.size < 2 ^ 256 ∧
-      (state.builderPreregistrations pq).data.size < 2 ^ 256) :
+      (state.validatorPreregistrations (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256 ∧
+      (state.builderPreregistrations (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256) :
     SszType.Sized state := by
   have gloas : Fork.glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) pq
@@ -61,7 +61,8 @@ theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset for
   have n1 : ¬fork < Fork.altair := Nat.not_lt_of_le altair
   have n6 : ¬fork < Fork.glamsterdam := Nat.not_lt_of_le gloas
   have n7 : ¬fork < Fork.hegota := Nat.not_lt_of_le heze
-  have n8 : ¬fork < Fork.pq := Nat.not_lt_of_le pq
+  have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+  have n9 : ¬fork < Fork.izar := Nat.not_lt_of_le izar
   have bound : ∀ x : UInt64, x.toNat <
       115792089237316195423570985008687907853269984665640564039457584007913129639936 :=
     fun x => Nat.lt_of_lt_of_le (UInt64.toNat_lt x) (by decide)
@@ -78,8 +79,8 @@ theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset for
     · exact commitmentSized_of_countsBounded bounded (each pair member)
     · have fitted := each pair member
       simp only [SszFields.descs, SszFields.toValues, gloas, heze, pq, altair, bellatrix, capella,
-        electra, fulu, n1, n6, n7, n8, and_false, ↓reduceIte, ↓reduceDIte, List.zip_cons_cons,
-        List.mem_cons] at member
+        electra, fulu, izar, n1, n6, n7, n9, and_false, ↓reduceIte, ↓reduceDIte,
+        List.zip_cons_cons, List.mem_cons] at member
       rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
         rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
         rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
@@ -97,8 +98,8 @@ theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset for
            · simpa using ‹_ < 2 ^ 256›
            · first
              | decide
-             | (rw [Validator.sszAt, ite_eq_left pq]; decide)
-             | (rw [Builder.sszAt, ite_eq_left pq]; decide))
+             | (rw [Validator.sszAt, ite_eq_left izar]; decide)
+             | (rw [Builder.sszAt, ite_eq_left izar]; decide))
 
 /-- **From PQ, a state of a chain is sized.**
 
@@ -123,6 +124,8 @@ theorem ChainHolds.sized [LawfulSszProjection (BeaconState preset fork)] {start 
   have n6 : ¬fork < Fork.glamsterdam := Nat.not_lt_of_le gloas
   have n7 : ¬fork < Fork.hegota := Nat.not_lt_of_le heze
   have n8 : ¬fork < Fork.pq := Nat.not_lt_of_le pq
+  have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+  have n9 : ¬fork < Fork.izar := Nat.not_lt_of_le izar
   have bound : ∀ x : UInt64, x.toNat <
       115792089237316195423570985008687907853269984665640564039457584007913129639936 :=
     fun x => Nat.lt_of_lt_of_le (UInt64.toNat_lt x) (by decide)
@@ -160,8 +163,8 @@ theorem ChainHolds.sized [LawfulSszProjection (BeaconState preset fork)] {start 
   have spe := UInt64.toNat_lt preset.SLOTS_PER_EPOCH
   have builders := run.builders gloas
   have withdrawals := run.builderWithdrawals gloas
-  have validatorPreregistrations := run.validatorPreregistrations pq
-  have builderPreregistrations := run.builderPreregistrations pq
+  have validatorPreregistrations := run.validatorPreregistrations (Nat.le_trans (by decide) pq)
+  have builderPreregistrations := run.builderPreregistrations (Nat.le_trans (by decide) pq)
   have elapsed : (getCurrentEpoch state).toNat - startEpoch < 2 ^ 64 := by omega
   have released := Nat.mul_lt_mul_of_lt_of_lt elapsed spe
   have requested := Nat.mul_le_mul (Nat.le_of_lt (UInt64.toNat_lt
@@ -176,7 +179,7 @@ theorem ChainHolds.sized [LawfulSszProjection (BeaconState preset fork)] {start 
   have startBuilderPreregistrations := UInt64.toNat_lt (start.afterChain step blocks
     ((getCurrentEpoch state).toNat - startEpoch)).builderPreregistrations
   have preregistrationLimit := UInt64.toNat_lt preset.PREREGISTRATIONS_LIMIT
-  simp only [pq, ↓reduceIte] at withdrawals
+  simp only [show Fork.izar ≤ fork from Nat.le_trans (by decide) pq, ↓reduceIte] at withdrawals
   have := Nat.max_lt.mpr ⟨startValidatorPreregistrations, preregistrationLimit⟩
   have := Nat.max_lt.mpr ⟨startBuilderPreregistrations, preregistrationLimit⟩
   have counts : state.validators.data.size < 2 ^ 256 ∧ state.balances.data.size < 2 ^ 256 ∧
@@ -188,8 +191,8 @@ theorem ChainHolds.sized [LawfulSszProjection (BeaconState preset fork)] {start 
       (state.pendingConsolidations electra).data.size < 2 ^ 256 ∧
       (state.builders gloas).data.size < 2 ^ 256 ∧
       (state.builderPendingWithdrawals gloas).data.size < 2 ^ 256 ∧
-      (state.validatorPreregistrations pq).data.size < 2 ^ 256 ∧
-      (state.builderPreregistrations pq).data.size < 2 ^ 256 := by
+      (state.validatorPreregistrations (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256 ∧
+      (state.builderPreregistrations (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256 := by
     have := UInt64.toNat_lt preset.PENDING_PARTIAL_WITHDRAWALS_LIMIT
     have := UInt64.toNat_lt preset.PENDING_CONSOLIDATIONS_LIMIT
     unfold BeaconState.RegistryIndexable BalancesMatch at *
@@ -296,7 +299,13 @@ theorem advanceSlotAcross_headerSlot {checks : SignatureChecks}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
     obtain ⟨_, upgradedOk, rfl⟩ := stepOk
-    exact (upgradeToPq_lists upgradedOk).1.trans preSlot
+    exact (upgradeToIzar_lists upgradedOk).1.trans preSlot
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
+    obtain ⟨_, upgradedOk, rfl⟩ := stepOk
+    have carry := upgradeToPq_carry upgradedOk
+    simp only [carry]
+    exact preSlot
   all_goals first
     | (exfalso; revert preGloas; dsimp only; decide)
     | (simp only [upgradeNext] at stepOk; cases stepOk)

@@ -327,14 +327,15 @@ structure ExecutionRequests (preset : Preset) (fork : Fork) where
   validatorPqRegistrations : Since .hegota fork (ValidatorPQRegistrationRequests preset)
   /-- From Heze: the PQ registration requests of builders. -/
   builderPqRegistrations : Since .hegota fork (BuilderPQRegistrationRequests preset)
-  /-- From PQ: voluntary exits requested with a validator's XMSS key. -/
-  voluntaryExits : Since .pq fork (LimitedProgressiveList VoluntaryExitRequest
+  /-- From Izar: voluntary exits requested with a validator's XMSS key. -/
+  voluntaryExits : Since .izar fork (LimitedProgressiveList VoluntaryExitRequest
     preset.MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD.toNat)
-  /-- From PQ: bindings of validator keys for later deposits. -/
-  validatorPreregistrations : Since .pq fork (LimitedProgressiveList ValidatorPreregistrationRequest
-    preset.MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
-  /-- From PQ: bindings of builder keys for later deposits. -/
-  builderPreregistrations : Since .pq fork (LimitedProgressiveList BuilderPreregistrationRequest
+  /-- From Izar: bindings of validator keys for later deposits. -/
+  validatorPreregistrations : Since .izar fork
+    (LimitedProgressiveList ValidatorPreregistrationRequest
+      preset.MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
+  /-- From Izar: bindings of builder keys for later deposits. -/
+  builderPreregistrations : Since .izar fork (LimitedProgressiveList BuilderPreregistrationRequest
     preset.MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
 
 namespace ExecutionRequests
@@ -357,7 +358,8 @@ def names (fork : Fork) : List String :=
   ["deposits", "withdrawals", "consolidations"] ++
   sinceNames .glamsterdam fork ["builder_deposits", "builder_exits"] ++
   sinceNames .hegota fork ["validator_pq_registrations", "builder_pq_registrations"] ++
-  sinceNames .pq fork ["validator_preregistrations", "builder_preregistrations", "voluntary_exits"]
+  sinceNames .izar fork
+    ["validator_preregistrations", "builder_preregistrations", "voluntary_exits"]
 
 /-- From Gloas: the layout of the requests, their five fields in their order.
 
@@ -365,7 +367,7 @@ From Heze the two lists of PQ registrations follow them.
 
 Ring spec `b98ed259c` places builder preregistrations at position 8. -/
 def activeFields (fork : Fork) : List Bool :=
-  if .pq ≤ fork then List.replicate 10 true
+  if .izar ≤ fork then List.replicate 10 true
   else if .hegota ≤ fork then List.replicate 7 true else List.replicate 5 true
 
 instance {preset : Preset} {fork : Fork} : SszType (ExecutionRequests preset fork) :=
@@ -409,13 +411,13 @@ def typedLists {preset : Preset} {fork : Fork} (requests : ExecutionRequests pre
       ⟨BUILDER_PQ_REGISTRATION_REQUEST_TYPE, (requests.builderPqRegistrations heze).data.size,
         SszType.serialize (requests.builderPqRegistrations heze)⟩]
   else []) ++
-  if pq : .pq ≤ fork then
-    [⟨VALIDATOR_PREREGISTRATION_REQUEST_TYPE, (requests.validatorPreregistrations pq).data.size,
-      SszType.serialize (requests.validatorPreregistrations pq)⟩,
-     ⟨BUILDER_PREREGISTRATION_REQUEST_TYPE, (requests.builderPreregistrations pq).data.size,
-      SszType.serialize (requests.builderPreregistrations pq)⟩,
-     ⟨VOLUNTARY_EXIT_REQUEST_TYPE, (requests.voluntaryExits pq).data.size,
-      SszType.serialize (requests.voluntaryExits pq)⟩]
+  if izar : .izar ≤ fork then
+    [⟨VALIDATOR_PREREGISTRATION_REQUEST_TYPE, (requests.validatorPreregistrations izar).data.size,
+      SszType.serialize (requests.validatorPreregistrations izar)⟩,
+     ⟨BUILDER_PREREGISTRATION_REQUEST_TYPE, (requests.builderPreregistrations izar).data.size,
+      SszType.serialize (requests.builderPreregistrations izar)⟩,
+     ⟨VOLUNTARY_EXIT_REQUEST_TYPE, (requests.voluntaryExits izar).data.size,
+      SszType.serialize (requests.voluntaryExits izar)⟩]
   else []
 
 end ExecutionRequests

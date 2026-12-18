@@ -83,6 +83,29 @@ theorem forkOfScheduledDigest_of_found {genesisValidatorsRoot : Root} {digest : 
     forkOfScheduledDigest config genesisValidatorsRoot digest = .ok (config.forkAtEpoch start) := by
   simp [forkOfScheduledDigest, found, scheduled, supported, pure, Except.pure]
 
+/-- **A digest whose first epoch is at Izar is accepted, and names Izar.**
+
+Izar runs the rules of Heze until task 525 stage 2, so its wire types are known. -/
+theorem forkOfScheduledDigest_izar {genesisValidatorsRoot : Root} {digest : ForkDigest}
+    {start : Epoch} (found : forkOfDigest config genesisValidatorsRoot digest = some start)
+    (scheduled : start ≠ FAR_FUTURE_EPOCH) (izar : config.forkAtEpoch start = .izar) :
+    forkOfScheduledDigest config genesisValidatorsRoot digest = .ok .izar := by
+  rw [← izar]
+  exact forkOfScheduledDigest_of_found found scheduled (by rw [izar]; decide)
+
+/-- **A digest whose first epoch is at PQ is refused as not specified, unless PQ is allowed.**
+
+With `allowPq` it names PQ. -/
+theorem forkOfScheduledDigest_pq {genesisValidatorsRoot : Root} {digest : ForkDigest}
+    {start : Epoch} (found : forkOfDigest config genesisValidatorsRoot digest = some start)
+    (scheduled : start ≠ FAR_FUTURE_EPOCH) (pq : config.forkAtEpoch start = .pq) :
+    forkOfScheduledDigest config genesisValidatorsRoot digest =
+        .error (.forkNotSpecified .pq) ∧
+      forkOfScheduledDigest config genesisValidatorsRoot digest true = .ok .pq := by
+  constructor
+  · simp [forkOfScheduledDigest, found, scheduled, pq, throw, throwThe, MonadExceptOf.throw]
+  · simp [forkOfScheduledDigest, found, scheduled, pq, pure, Except.pure]
+
 /-- A digest that only the far future epoch has is refused, with the digest. -/
 theorem forkOfScheduledDigest_unscheduled {genesisValidatorsRoot : Root} {digest : ForkDigest}
     {allowPq : Bool}

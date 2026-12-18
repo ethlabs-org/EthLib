@@ -39,7 +39,7 @@ theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run confi
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {i : Nat} {v : Validator} (found : y.state.validators.data[i]? = some v) {e : Epoch}
     (active : isActiveValidator v e = true)
-    (fell : .pq ≤ y.fork → v.exitEpoch ≠ config.PQ_FORK_EPOCH) :
+    (fell : .izar ≤ y.fork → v.exitEpoch ≠ config.IZAR_FORK_EPOCH) :
     e.toNat + 1 + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤ v.withdrawableEpoch.toNat ∨
       v.withdrawableEpoch = FAR_FUTURE_EPOCH := by
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
@@ -81,11 +81,11 @@ theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run confi
 
 The position cast the run's vote for `d` under `key`.
 
-The exception is an exit at the PQ fork epoch, by its value, whatever set it. -/
+The exception is an exit at the Izar fork epoch, by its value, whatever set it. -/
 def VoteHeldToDelay {g y : ForkedBeaconState preset} (run : Run config checks g y)
     (key : BLSPubkey) (d : AttestationData) : Prop :=
   ∃ (i : Nat) (w : Validator), run.AcceptedAt i key d ∧ y.state.validators.data[i]? = some w ∧
-    (w.exitEpoch = config.PQ_FORK_EPOCH ∨
+    (w.exitEpoch = config.IZAR_FORK_EPOCH ∨
       d.target.epoch.toNat + 1 + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
         w.withdrawableEpoch.toNat ∨ w.withdrawableEpoch = FAR_FUTURE_EPOCH)
 
@@ -100,7 +100,7 @@ Take a run from genesis and a vote for the data `d` under `key` that one of its 
 
 The bound is `d.target.epoch + 1 + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, or the far future.
 
-It holds at the end of the run for the voting position, unless its exit is the PQ fork epoch. -/
+It holds at the end of the run for the voting position, unless its exit is the Izar fork epoch. -/
 theorem withdrawable_of_accepted (window : RingWindow preset) (caps : CapOrder preset)
     (fits : config.UpgradeDelayFits)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -132,13 +132,13 @@ theorem withdrawable_of_accepted (window : RingWindow preset) (caps : CapOrder p
       · rw [previous]
         exact UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat]; omega)
       · exact UInt64.le_of_eq current
-    -- The rest of the run keeps that activity, or lowers the exit to the PQ fork epoch.
+    -- The rest of the run keeps that activity, or lowers the exit to the Izar fork epoch.
     have kept := ((Run.nil.snoc (Step.block engine signed due applied)).append post).activeKeptTo
     rcases kept d.target.epoch targetLe i.toNat with same | ⟨-, -, later, laterFound, laterExit⟩
     · rw [← same] at activeBefore
       obtain ⟨w, foundY, activeW⟩ := isActiveAt_eq_true_iff.mp activeBefore
       refine ⟨i.toNat, w, cast, foundY, ?_⟩
-      by_cases atFork : w.exitEpoch = config.PQ_FORK_EPOCH
+      by_cases atFork : w.exitEpoch = config.IZAR_FORK_EPOCH
       · exact .inl atFork
       · exact .inr (withdrawable_of_active run genesis caps fits delay foundY activeW
           (fun _ => atFork))
@@ -152,7 +152,8 @@ Each vote's position cannot withdraw before its target, one epoch and the withdr
 
 That holds at the end of the run that accepted the vote.
 
-The exception is an exit at the PQ fork epoch, by its value: the upgrade's exit, or a queued one. -/
+The exception is an exit at the Izar fork epoch, by its value: the upgrade's exit, or a queued one.
+-/
 theorem accountable_slashable_after_vote (window : RingWindow preset) (caps : CapOrder preset)
     (fits : config.UpgradeDelayFits)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)

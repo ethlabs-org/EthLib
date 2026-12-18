@@ -625,4 +625,27 @@ def upgradeToHeze (config : Config) (pre : BeaconState preset .glamsterdam) :
   -- The fields of the deposit contract go, the PQ data starts empty, and the others carry over.
   pure (upgradeHezeFields config pre)
 
+/-! ## Lists and bids carried across a fork from Gloas on -/
+
+/-- A list of a state from Gloas on as the same list at another fork from Gloas on. -/
+def recastList {fork post : Fork} {α : Type} {limit : Nat} (later : .glamsterdam ≤ post)
+    (list : ForkList .glamsterdam fork α limit) : ForkList .glamsterdam post α limit :=
+  ⟨list.data, fun before => absurd before (Nat.not_lt.mpr later)⟩
+
+/-- The latest bid of a state as the bid of another fork, field by field. -/
+def recastBid {fork : Fork} (post : Fork) (bid : ExecutionPayloadBid preset fork) :
+    ExecutionPayloadBid preset post :=
+  { parentBlockHash := bid.parentBlockHash
+    parentBlockRoot := bid.parentBlockRoot
+    blockHash := bid.blockHash
+    prevRandao := bid.prevRandao
+    feeRecipient := bid.feeRecipient
+    gasLimit := bid.gasLimit
+    builderIndex := bid.builderIndex
+    slot := bid.slot
+    value := bid.value
+    executionPayment := bid.executionPayment
+    blobKzgCommitments := bid.blobKzgCommitments.cast post
+    executionRequestsRoot := bid.executionRequestsRoot }
+
 end EthLib.Consensus

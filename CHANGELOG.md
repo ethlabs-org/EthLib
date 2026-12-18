@@ -13,6 +13,62 @@ pq-orbit-swarm task 479, item 5. No existing statement changes.
 
 - New: `formBWindowRows_mainnet` (`Proofs/AccountableSafetyPq/QuorumCreditPriced.lean`): at W = 256 and 1,575 epochs with every epoch a leak epoch, form B's leak takes 0.1344 and 4.8851 points of the core, against 0.2690 and 9.9100 without the credit.
 
+### Izar takes the gates and the registry rewrite from PQ
+
+pq-orbit-swarm task 525, stage 2. Breaking: three signed headlines change, pending the owners' decision; under `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` new corollaries keep their old statements. PQ-FORK summarises the plain MOVE rows of the accepted statement list in one row, and lists every statement that changes more.
+
+- Changed: `upgradeToIzar` filters the registrations, runs `compute_validators`, computes the builders and their payments, and draws the lookahead and the PTC window on the Izar state. `upgradeToPq` takes the Izar state, carries every field and writes the attesting sets. New: `upgradeToIzarMerged`, `upgradeToIzarMergedLookahead`, `upgradeToPqLookahead`, `upgradeToPq_carry`, `upgradeToIzar_exists_ok` and `upgradeToPq_exists_ok`.
+- Removed: `upgradeToPqFromHeze`, `upgradeToPqMerged`, `upgradeToPqMergedLookahead`, `upgradeIzarFields`, `izarAsHeze`, `upgradeToIzar_ok_iff` and the module `Proofs/Transition/Totality/IzarPremises.lean` with its equivalence lemmas.
+- Changed: from Izar, block attestations carry no signature, the subnet vote, the block, the header, the payload attestation and the proposer preferences are XMSS-signed, the sync committees end, and preregistrations, voluntary exit requests and the request key form start. The attesting sets, the signature counts and the core and orbit stay at PQ.
+- Changed: `validateSingleAttestationIzar` (task 530) checks the XMSS `SingleAttestationPq`, and `GossipMessage.validate` rejects the BLS single attestation from Izar. `validateSingleAttestationIzar_of_before` and `GossipMessage.validate_singleAttestation_izar` are restated on the XMSS form.
+- Changed: the gossip message exports and the req/resp exports read their fork with `forkUpTo .izar`, so they reach Izar.
+- Changed headlines: `accountable_safety_signed` and `accountable_safety_signed_third` take the antecedent from `.izar` and the premise `votes : VoteChecksSigned shared` on the shared prefix, as do their `_or_keySplit` forms; new `VoteChecksSigned.append`; `Execution.confirmedRoot_covers_of_lt_pq` takes `delays` and `keys` from `.izar`. New corollaries `accountable_safety_signed_of_izar_eq_pq`, `accountable_safety_signed_third_of_izar_eq_pq` and `Execution.confirmedRoot_covers_of_lt_pq_of_izar_eq_pq`, with `processUpgrades_fork_ne_izar`, `Run.fork_ne_izar`, `Run.pq_le_of_izar_le` and `VoteChecksSigned.of_izar_eq_pq`.
+- Changed run premises: the Heze arm of `UpgradeReady` is `UpgradeReadyIzar`, no longer `True`; `IzarUpgradeTotal`, `IzarUpgradeDrawsEnd`, `IzarUpgradeLiveAt`, `IzarUpgradeContext` and `IzarUpgradeObligations` cover the upgrade to Izar, and `PqUpgradeTotal`, `PqUpgradeDrawsEnd`, `PqUpgradeLiveAt` and `PqUpgradeContext` the upgrade to PQ from the Izar state.
+- Changed: `ForkEpochsSeparated` asks for Electra before Izar, not before PQ.
+- Changed: the plain MOVE rows change `< .pq` to `< .izar` and `.pq ≤` to `.izar ≤`; the statements listed in PQ-FORK move from PQ to Izar, give up the span from Izar to before PQ (which no successful run from genesis reaches under equal epochs), or ask `UpgradeDelayFits` from Izar.
+- PqRing review controls: the ring mirror runs `upgradeToIzarRing`, then `upgradeToPqRing` on the Izar state; every control runs both upgrades. None is removed, and no pinned value changes.
+- Task 526: its Heze registration lemmas and `writeValidatorPqRegistration` take `fork < .izar`, and its self-registration key selection is read at the upgrade to Izar (`upgradeToIzarMerged_pubkeysDistinct`). The PQ known answers, with its 52 Heze registration cases, all agree.
+- Removed: `HasBuilderApi.lt_pq`, which no caller reads; `HasBuilderApi.lt_izar` replaces it.
+- Known answers: the PQ fork runner decodes the Heze pre-state of each vector and runs the upgrade to Izar, then the upgrade to PQ. The vectors predate Izar, so the runner sets the Izar version to Heze's. No vector changes.
+- Python: the duty-signature errors say "from Izar", where they said "from PQ".
+
+### The fork-choice and gossip gates read Izar
+
+pq-orbit-swarm task 530. Breaking: six statements change; no headline.
+
+- `validateProposerPreferences` IGNOREs preferences for the upgrade epoch, unless it is `GENESIS_EPOCH` (new `preferencesUpgradeEpoch`, `proposalAtUpgrade`): `IZAR_FORK_EPOCH` at Izar, `PQ_FORK_EPOCH` from PQ. `validateProposerPreferences_eq_accept` gains the conjunct `proposalAtUpgrade config fork e = false`; `proposalAtUpgrade_mainnet` is the witness.
+- `Store.getHeadState` reads a pre-upgrade head at `IZAR_FORK_EPOCH` at Izar (new `Store.getHeadState_of_izar`).
+- At Izar, subnet attestation gossip ignores a target before `IZAR_FORK_EPOCH` and reads its committees from the head state (new `validateSingleAttestationIzar`, `validateSingleAttestationIzar_of_before`, `GossipMessage.validate_singleAttestation_izar`). The signature stays BLS until task 525 stage 2.
+- `payloadAttestationEpochFloor` is `IZAR_FORK_EPOCH` from Izar, PQ included, with the reason "pre-izar" (new `payloadAttestationEpochFloor_mainnet`).
+- New `forkOfScheduledDigest_izar` and `forkOfScheduledDigest_pq`: an Izar digest is accepted, and a PQ digest is refused as not specified unless allowed.
+- The light client gossip topics and the four v1 light client req/resp methods end at Izar (new `lightClientProtocols`, `lightClientBootstrap_izar`). `mem_protocolIds_of_le` gains `(kept : id.protocol ∉ lightClientProtocols ∨ later < .izar)`.
+- `Config.gossipTopics` has an Izar list. `gossipTopics_gloas` and `topicBound_eq_pectra` now take `fork < .izar`; new `gossipTopics_izar_mainnet`.
+- `GetMetaData` v4 starts at Izar, and `MetaData` and the ENR hold `syncnets` until Izar (`metadataFork 4 = some .izar`, `ConsensusKey.atFork`). `keysAt_mono` takes `g < .izar` and `MetaData.names_nodup` reads `duringNames .altair .izar`.
+
+### Izar is a fork between Heze and PQ, under the rules of Heze
+
+pq-orbit-swarm task 525, stage 1. No headline statement changes; the statement changes are listed in PQ-FORK.
+
+- New fork and configuration: `Fork.izar`, `Config.IZAR_FORK_VERSION` and `Config.IZAR_FORK_EPOCH`. `Fork.name`, `Fork.consensus`, `Config.forkAtEpoch`, `Config.forkVersion`, `Config.nextFork`, the fork digest epochs, the Beacon API configuration and `forksBeforePq` list Izar.
+- New upgrade: `recastList`, `recastBid`, `upgradeIzarFields`, `upgradeToIzar` and `izarAsHeze` (`Transition/Upgrade.lean`); `upgradeNext` upgrades Heze to Izar and Izar to PQ.
+- Changed: `forkOf` (`Exports/Parameters.lean`) accepts every fork up to Izar, so the consensus exports that read a fork name, such as `process_slots` and `state_transition`, run at an Izar state. PQ is still not yet specified there. `forkOf_of_forkUpTo` and `forkOf_of_fusaka` read the name up to Izar (`forkUpTo .izar`).
+- Kernel control `QuorumWitness`: `cfg` sets `IZAR_FORK_EPOCH := 10` with PQ, and the written states follow the upgrade through Izar: `q80`'s previous version is `IZAR_FORK_VERSION`, and the state roots of `q81` to `q103` are rewritten. No other field changes.
+- `tests/execution/history/rules.tsv` lists each fork-indexed rule at Izar, with the value it has at Heze.
+- Scope: `ScheduledFrom` fixes `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` through `withForkEpochs`, so the headline forms that take it cover no schedule with Izar before PQ. PQ-FORK has the row.
+- Changed: `upgradeToPq` takes an Izar state and reads it as a Heze state. The Heze form is renamed `upgradeToPqFromHeze`.
+- Renamed, same statements: `BuilderDebtCovered.upgradeToPq`, `GenesisFirstHalfEmpty.upgradeToPq`, `PaymentFacts.upgradeToPq`, `ValuedBidAtLatestBlock.upgradeToPq` and `WeightedPaymentsFunded.upgradeToPq`, each to `.upgradeToPqFromHeze`.
+- Changed: the run premises of the upgrade to PQ name its Izar input, namely `UpgradeReady`, `UpgradeDraws`, `UpgradeDrawsEnd`, the side condition of `DrawsEnd`, `PqUpgradeOkAt`, `PqUpgradesOk`, `PqUpgradesTotal`, `PqUpgradesDrawEnd`, and the `pqTotal` and `delayRoom` premises of `upgradeNext_exists_ok`. Their Heze bodies are new: `UpgradeReadyPq`, `UpgradeDrawsPq` and `UpgradeDrawsEndPq`.
+- Changed statements: `ForkEpochsOrdered`, `withForkEpochs`, `forkAtEpoch_eq_glamsterdam_iff`, `forkAtEpoch_eq_hegota_iff`, `stateForkAtSlot_gindices`, `forkAtEpoch_started`, `blockToLightClientHeader_valid`, `bootstrapFor_valid` and their reachable forms, `forkEpochs_mem_digestEpochs`, `length_digestEpochs_le`, `forkAtEpoch_nextDigestEpoch`, `nextForkVersion_of_nextDigestEpoch`, `upgradeNext_toPq`, `upgradeNext_validators_of_pq`, `upgradeDue_pq_epoch`, `upgradeNext_registeredEligible`, `upgradeNext_ownersDistinct`, `upgradeNext_pqKeysDistinct`, `Run.PqUpgrade`, `upgradeBalanceReplay` and `upgradeBalanceReplay_electra_crossing`.
+- New lemmas of the upgrade to Izar:
+  - in `Proofs/Transition/Upgrade.lean`: `upgradeIzarFields_lists`, `upgradeIzarFields_kept`, `upgradeToIzar_ok_iff`, `izarAsHeze_lists`, `izarAsHeze_kept`, `upgradeFrame_upgradeToIzar`, `upgradeToIzar_invariant` and `Invariant.asHeze`;
+  - elsewhere: `forkAtEpoch_eq_izar_iff`, `upgradeNext_toIzar`, `upgradeDue_izar_epoch`, `upgradeToIzar_registryLoad_le`, `processUpgrades_effectiveAt_of_izar`, `BuilderDebtCovered.upgradeToIzar`, `BuilderDebtCovered.asHeze`, `PaymentFacts.upgradeToIzar`, `PaymentFacts.asHeze`, `FlagsActive.asHeze`, `RunBounded.asHeze`, `RunBounded.withVersions`, `RunBounded.ofVersions` and `Shaped.asHeze`.
+- New module `Proofs/Transition/Totality/IzarPremises.lean`:
+  - `upgradeNext_hegota` and `izarAsHeze_upgradeIzarFields`: the carry to Izar, and its Heze reading;
+  - `BeaconState.withPreviousVersion`, `upgradeAttestingSets_withPreviousVersion`, `upgradeToPqMergedLookahead_withVersions`, `upgradeToPqMerged_withVersions`, `upgradeToPqFromHeze_withVersions` and `PtcDrawable.withPreviousVersion_iff`: the upgrade to PQ reads the fork versions only to write the previous version;
+  - `upgradeToPqFromHeze_izar_iff`, `UpgradeReady.izar_iff`, `UpgradeDraws.izar_iff`, `UpgradeDrawsEnd.izar_iff`, `PqUpgradeTotal.izar_iff`, `PqUpgradeDrawsEnd.izar_iff` and `PqUpgradeContext.izar_iff`: each premise at the Izar state is the premise as it was at the Heze state it carries;
+  - `upgradeDue_izar_of_hegota`, `UpgradesPass.fork_le`, `UpgradesPass.snoc_due`, `UpgradesPass.izar_of`, `processUpgrades_upgradesPass`, `processUpgrades_fork_ne_izar`, `advanceSlotsAcross_fork_ne_izar` and `Run.fork_ne_izar`: with `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`, no state of a run from genesis is at Izar;
+  - `PqUpgradesDrawEnd.iff_heze`, `PqUpgradesTotal.iff_heze`, `PqUpgradeOkAt.iff_heze`, `PqUpgradesOk.iff_heze`, `DrawsEnd.iff_heze` and `DrawsAtCap.iff_heze`: the run premises at the Izar input are the premises as they were.
+
 ### Heze consolidation registrations, and only self-registrations keyed at the upgrade
 
 pq-orbit-swarm task 526, porting pq-orbit 9950691c4 (consensus-specs PR 5987).

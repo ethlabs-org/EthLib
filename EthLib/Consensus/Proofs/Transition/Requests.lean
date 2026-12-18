@@ -695,8 +695,8 @@ theorem sameSizes_processConsolidationRequest {electra : .pectra ≤ fork}
 structure ConsolidationAccepted (config : Config) (state : BeaconState preset fork)
     (electra : .pectra ≤ fork) (request : ConsolidationRequest) (sourceIndex : ValidatorIndex)
     (source : Validator) (targetIndex : ValidatorIndex) (target : Validator) : Prop where
-  -- From PQ neither key is legacy (3d396fa7a beacon-chain.md:2976–2979).
-  current : .pq ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
+  -- From Izar neither key is legacy (3d396fa7a beacon-chain.md:2976–2979).
+  current : .izar ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
     isLegacyPubkey request.targetPubkey.bytes = false
   -- The two keys differ.
   different : request.sourcePubkey ≠ request.targetPubkey
@@ -778,9 +778,9 @@ theorem processConsolidationRequest_eq_queueConsolidation {electra : .pectra ≤
     targetAt, execution, address, compounding, sourceActive, targetActive, sourceStays, targetStays,
     served, owed⟩ := accepted
   -- The legacy guard of PQ does not fire.
-  have guard : (decide (.pq ≤ fork) && (isLegacyPubkey request.sourcePubkey.bytes ||
+  have guard : (decide (.izar ≤ fork) && (isLegacyPubkey request.sourcePubkey.bytes ||
       isLegacyPubkey request.targetPubkey.bytes)) = false := by
-    by_cases pq : .pq ≤ fork
+    by_cases pq : .izar ≤ fork
     · simp [pq, (current pq).1, (current pq).2]
     · simp [pq]
   obtain ⟨sourcePosition, sourceFound, sourceValue⟩ := Option.map_eq_some_iff.mp sourceFirst
@@ -823,7 +823,7 @@ theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pect
   · cases computed
     exact .inl rfl
   rename_i guarded
-  have current : .pq ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
+  have current : .izar ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
       isLegacyPubkey request.targetPubkey.bytes = false := fun pq => by
     simpa [pq, not_or] using guarded
   split at computed

@@ -218,14 +218,14 @@ def LightClientError.liftRoot {α : Type} (result : Except Err α) : Except Ligh
 
 /-- The forks that have a sync-committee light client: Altair through Heze. -/
 def LightClientError.requireFork (fork : Fork) : Except LightClientError Unit :=
-  if .altair ≤ fork ∧ fork < .pq then .ok () else .error (.forkNotSpecified fork)
+  if .altair ≤ fork ∧ fork < .izar then .ok () else .error (.forkNotSpecified fork)
 
 /-- The proof that a fork has a state with sync committees, Altair through Heze, or the error.
 
-From PQ the state has no sync committee to read. -/
+From Izar the state has no sync committee to read. -/
 def LightClientError.specifiedFork (fork : Fork) :
-    Except LightClientError (PLift (.altair ≤ fork ∧ fork < .pq)) :=
-  if h : .altair ≤ fork ∧ fork < .pq then .ok ⟨h⟩ else .error (.forkNotSpecified fork)
+    Except LightClientError (PLift (.altair ≤ fork ∧ fork < .izar)) :=
+  if h : .altair ≤ fork ∧ fork < .izar then .ok ⟨h⟩ else .error (.forkNotSpecified fork)
 
 open Base (ensure)
 open LightClientError (liftRoot requireFork)

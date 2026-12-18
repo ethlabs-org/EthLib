@@ -402,30 +402,25 @@ private theorem upgradeToElectra_partials {pre : BeaconState preset .dencun}
     one compounded
   simpa [departureQueues] using two
 
-/-- The merged PQ upgrade carries the queue of the Heze state. -/
-private theorem upgradeToPqMerged_partials {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+/-- The merged upgrade to Izar carries the queue of the Heze state. -/
+private theorem upgradeToIzarMerged_partials {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzarMerged config pre = .ok post) :
     (post.pendingPartialWithdrawals (by decide)).data =
       (pre.pendingPartialWithdrawals (by decide)).data := by
-  replace ok := upgradeToPqMerged_redraw ok
-  obtain ⟨_, _, ok, -, rfl⟩ := ok
-  unfold upgradeToPqMergedLookahead at ok
-  obtain ⟨validators, computed, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨payments, paymentsOk, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨withdrawals, withdrawalsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, _, midOk, -, rfl⟩ := upgradeToIzarMerged_redraw ok
+  clear ok
+  unfold upgradeToIzarMergedLookahead at midOk
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp midOk
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
   dsimp only at ok
   split at ok
   case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
   simp only [pure, Except.pure, bind, Except.bind] at ok
   split at ok
   · cases ok
-  rename_i sets setsOk
-  split at ok
-  · cases ok
   simp only [Except.ok.injEq] at ok
   subst ok
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  rw [upgradeAttestingSets_frame setsOk]
   rfl
 
 /-- **Each upgrade carries the queue, or starts an empty one at Electra.**
@@ -471,11 +466,18 @@ private theorem carried_upgradeNext {pre : ForkedBeaconState preset}
     have carried := (upgradeHezeFields_lists (config := config) state).2.2.2.2.2.2.1
     simpa [carried] using member
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    obtain ⟨merged, mid, merge, mergedOk, rfl⟩ := upgradeToPq_merged upgraded
+    obtain ⟨merged, mid, merge, mergedOk, rfl⟩ := upgradeToIzar_merged upgraded
     subst merge
     intro et entry member
     refine ⟨(by decide : Fork.pectra ≤ .hegota), ?_⟩
-    have carried := upgradeToPqMerged_partials mergedOk
+    have carried := upgradeToIzarMerged_partials mergedOk
+    rw [← Array.toList_inj] at carried
+    rw [carried] at member
+    exact member
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    intro et entry member
+    refine ⟨(by decide : Fork.pectra ≤ .izar), ?_⟩
+    have carried := (upgradeToPq_carry upgraded).2.2.2.2.2.2.1
     rw [← Array.toList_inj] at carried
     rw [carried] at member
     exact member

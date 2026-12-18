@@ -38,6 +38,7 @@ def consensus (fork : Fork) : Fork :=
   --
   -- So does a fork of only the blob schedule: BPO1 to BPO5 are Fusaka on the consensus layer.
   if pq ≤ fork then pq
+  else if izar ≤ fork then izar
   else if hegota ≤ fork then hegota
   else if glamsterdam ≤ fork then glamsterdam
   else if fusaka ≤ fork then fusaka
@@ -63,6 +64,7 @@ It is the latest consensus fork whose first epoch is at or before the epoch. -/
 def forkAtEpoch (config : Config) (epoch : Epoch) : Fork :=
   -- From the latest fork down, the first whose fork epoch is at most the epoch.
   if config.PQ_FORK_EPOCH ≤ epoch then .pq
+  else if config.IZAR_FORK_EPOCH ≤ epoch then .izar
   else if config.HEZE_FORK_EPOCH ≤ epoch then .hegota
   else if config.GLOAS_FORK_EPOCH ≤ epoch then .glamsterdam
   else if config.FULU_FORK_EPOCH ≤ epoch then .fusaka
@@ -87,6 +89,7 @@ def forkVersion (config : Config) (fork : Fork) : Version :=
   | .fusaka => config.FULU_FORK_VERSION
   | .glamsterdam => config.GLOAS_FORK_VERSION
   | .hegota => config.HEZE_FORK_VERSION
+  | .izar => config.IZAR_FORK_VERSION
   | .pq => config.PQ_FORK_VERSION
   -- Phase 0 has the genesis version.
   | _ => config.GENESIS_FORK_VERSION
@@ -107,7 +110,8 @@ def nextFork (config : Config) : Fork → Option (Fork × Epoch)
   | .pectra => some (.fusaka, config.FULU_FORK_EPOCH)
   | .fusaka => some (.glamsterdam, config.GLOAS_FORK_EPOCH)
   | .glamsterdam => some (.hegota, config.HEZE_FORK_EPOCH)
-  | .hegota => some (.pq, config.PQ_FORK_EPOCH)
+  | .hegota => some (.izar, config.IZAR_FORK_EPOCH)
+  | .izar => some (.pq, config.PQ_FORK_EPOCH)
   -- PQ has none yet.
   --
   -- A fork that is not a consensus fork has none: no state is of it, so nothing upgrades from it.

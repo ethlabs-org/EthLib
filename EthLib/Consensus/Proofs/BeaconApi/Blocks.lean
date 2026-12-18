@@ -38,7 +38,7 @@ variable {preset : Preset} {fork : Fork}
 
 /-- The header of a signed block has the root of the block, and carries its signatures.
 
-Before PQ that is its BLS signature, and from PQ its XMSS signature. -/
+Before Izar that is its BLS signature, and from Izar its XMSS signature. -/
 theorem signedHeader_root {block : SignedBeaconBlock preset fork}
     {header : SignedBeaconBlockHeader fork} (computed : block.signedHeader = .ok header) :
     Serialization.Ssz.SszType.hashTreeRoot header.message = blockRoot block ∧
@@ -54,7 +54,7 @@ theorem signedHeader_root {block : SignedBeaconBlock preset fork}
 theorem blindedBlock_total (block : SignedBeaconBlock preset fork) (range : HasBuilderApi fork) :
     ∃ blinded, blindedBlock block range = .ok blinded := by
   obtain ⟨message, made⟩ := block.message.blind_total range
-  exact ⟨⟨message, block.signature range.lt_pq⟩,
+  exact ⟨⟨message, block.signature range.lt_izar⟩,
     by simp [blindedBlock, made, bind, Except.bind, pure, Except.pure]⟩
 
 /-- From Bellatrix to Fulu, the blinded block has the root of its block, and its signature.
@@ -65,7 +65,7 @@ theorem blindedBlock_root [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     {blinded : SignedBlindedBeaconBlock preset fork}
     (computed : blindedBlock block range = .ok blinded) :
     Serialization.Ssz.SszType.hashTreeRoot blinded.message = blockRoot block ∧
-      blinded.signature = block.signature range.lt_pq := by
+      blinded.signature = block.signature range.lt_izar := by
   cases made : block.message.blind range with
   | error e => simp [blindedBlock, made, bind, Except.bind] at computed
   | ok body =>

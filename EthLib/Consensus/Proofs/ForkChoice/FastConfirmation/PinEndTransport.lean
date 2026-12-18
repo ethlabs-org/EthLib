@@ -48,7 +48,7 @@ theorem pinWindow_active_eq {fin z : BeaconState preset fork} (pq : .pq ≤ fork
     (toZ : Relation.ReflTransGen (ChainStep config checks) ⟨fork, fin⟩ ⟨fork, z⟩) {epoch : Epoch}
     (fixed : epoch ≤ activityFixedEpoch fin) (i : ℕ) :
     isActiveAt z epoch i = isActiveAt fin epoch i :=
-  activeKept_of_chainSteps_of_pq toZ pq epoch fixed i
+  activeKept_of_chainSteps_of_pq toZ (Nat.le_trans (by decide) pq) epoch fixed i
 
 /-- A key joins the active set at an end of the window exactly when `fin` schedules it so.
 

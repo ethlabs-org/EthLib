@@ -61,7 +61,7 @@ theorem sign_of_getAttestationSignature {config : Config} {state : BeaconState p
   subst rooted'
   exact mapError_ok_iff.mp signed
 
-/-- Before PQ, an attestation passes its indexed check when its BLS signature verifies.
+/-- Before Izar, an attestation passes its indexed check when its BLS signature verifies.
 
 Its attesters must permute distinct signers, whose keys the registry holds.
 
@@ -69,7 +69,7 @@ The signature must verify under those keys, on the signing root of the data.
 
 From Gloas, the number of signers must also fit the bound of the check. -/
 theorem isValidIndexedAttestation_of_fastAggregateVerify {config : Config}
-    {state : BeaconState preset fork} (before : fork < .pq) {data : AttestationData}
+    {state : BeaconState preset fork} (before : fork < .izar) {data : AttestationData}
     {attestation : Attestation preset fork} {indices signers : List ValidatorIndex}
     {key : ValidatorIndex → Signatures.SecretKey} {domain : Domain} {root : Root}
     (computed : getAttestingIndices state attestation = .ok indices)
@@ -118,10 +118,11 @@ theorem isValidIndexedAttestation_of_fastAggregateVerify {config : Config}
       (Base.packBytes root) (attestation.signature.bls before) = true := by
     simpa only [List.map_map, Function.comp_def] using permutes.trans verifies
   refine ⟨indexed, indexedOf, ?_⟩
-  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+  have notIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬ .pq ≤ fork := fun pq => notIzar (Nat.le_trans (by decide) pq)
   unfold isValidIndexedAttestation
-  -- Before PQ the check reads the BLS branch, which does not depend on a size proof.
-  simp only [notPq, ↓reduceDIte]
+  -- Before Izar the check reads the BLS branch, which does not depend on a size proof.
+  simp only [notPq, notIzar, ↓reduceDIte]
   have readIndices : indexed.attestingIndices.data.toList = indices := by
     rw [sameIndices]
   rw [readIndices]
@@ -138,7 +139,7 @@ theorem isValidIndexedAttestation_of_fastAggregateVerify {config : Config}
 
 /-- Attesters that permute distinct honest signers give an indexed form that passes its check. -/
 private theorem indexed_attestation_of_aggregate {config : Config}
-    {state : BeaconState preset fork} (before : fork < .pq) {data : AttestationData}
+    {state : BeaconState preset fork} (before : fork < .izar) {data : AttestationData}
     {attestation : Attestation preset fork} {indices signers : List ValidatorIndex}
     {key : ValidatorIndex → Signatures.SecretKey} {signatures : List BLSSignature}
     {domain : Domain} {root : Root}
@@ -258,7 +259,7 @@ theorem isValidIndexedAttestation_constructAggregateOfSingleAttestations {config
       getValidator state index = .ok validator ∧ validator.pubkey = Signatures.skToPk (key index))
     (sum : ((signers.map key).map (·.val)).sum ≠ 0)
     (bounded : .glamsterdam ≤ fork → signers.length ≤ maxAttesters preset fork)
-    {before : fork < .pq}
+    {before : fork < .izar}
     (built : constructAggregateOfSingleAttestations state before data committeeIndex singles =
       .ok aggregate) :
     ∃ indexed, getIndexedAttestation state aggregate = .ok indexed ∧
@@ -390,7 +391,7 @@ theorem validateAggregateInCommittee_constructAggregateOfSingleAttestations_eq_a
         validator.pubkey = Signatures.skToPk (key validatorIndex))
     (sum : ((signers.map key).map (·.val)).sum ≠ 0)
     (bounded : .glamsterdam ≤ fork → signers.length ≤ maxAttesters preset fork)
-    {before : fork < .pq}
+    {before : fork < .izar}
     (built : constructAggregateOfSingleAttestations state before data committeeIndex singles =
       .ok signed.message.aggregate)
     (rootOf : SszType.hashTreeRoot signed.message.aggregate.data = .ok root)

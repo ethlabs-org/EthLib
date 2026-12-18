@@ -161,7 +161,8 @@ theorem Run.recentCreditRises_le_depositChurn {g x u : ForkedBeaconState preset}
   classical
   have sources := Run.creditRises_le_sources genesis history tail pq replayed C sub
   have uniqueU :=
-    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).2 unique
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le (Nat.le_trans
+      (by decide) pq))).2 unique
   have pqU : .pq ≤ u.fork := Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)
   have deposits := Run.depositCredits_le genesis history tail Run.nil pq caps within replayed
     delay (C.image (keyPosition u.state)) (by

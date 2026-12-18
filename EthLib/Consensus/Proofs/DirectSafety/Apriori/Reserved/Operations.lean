@@ -2689,12 +2689,12 @@ From PQ an unqueued exit of the upgrade may sit closer to its withdrawable epoch
 
 Its schedule is the six stages of the epoch prefix.
 
-It holds before PQ:
+It holds before Izar:
 
-from PQ one stage alone does not keep the exit delays.
+from Izar one stage alone does not keep the exit delays.
 
-From PQ only the pins of a run bound them (`EpochStage.Edge.exit_withdrawable_delay`). -/
-theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork} (early : fork < .pq)
+From Izar only the pins of a run bound them (`EpochStage.Edge.exit_withdrawable_delay`). -/
+theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork} (early : fork < .izar)
     (trace : EpochTrace (EpochStage.action config checks)
       [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset]
       s t)
@@ -2703,13 +2703,13 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork} (earl
     (delay : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-          v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)) :
+          v.withdrawableEpoch.toNat ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v)) :
     t.slot = s.slot ∧
       PendingConsolidationsOrdered config (getCurrentEpoch t).toNat t ∧ ExitsOrdered t ∧
         ∀ (i : Nat) (v : Validator), t.validators.data[i]? = some v →
           v.exitEpoch ≠ FAR_FUTURE_EPOCH →
             v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-              v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v) := by
+              v.withdrawableEpoch.toNat ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v) := by
   let schedule : List EpochStage :=
     [.justification, .inactivity, .rewards, .registry, .slashings, .eth1Reset]
   let Q (rest : List EpochStage) (u : BeaconState preset fork) :=
@@ -2718,7 +2718,7 @@ theorem deposit_prefix_facts {fork : Fork} {s t : BeaconState preset fork} (earl
         ∀ (i : Nat) (v : Validator), u.validators.data[i]? = some v →
           v.exitEpoch ≠ FAR_FUTURE_EPOCH →
             v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-              v.withdrawableEpoch.toNat ∨ (.pq ≤ fork ∧ PqUnqueuedExit config v)
+              v.withdrawableEpoch.toNat ∨ (.izar ≤ fork ∧ PqUnqueuedExit config v)
   have start : Q schedule s := ⟨fun _ member => member, rfl, ordered, exits, delay⟩
   have finish := trace.induction_on Q start (fun k rest a b ok prior => by
     have edge := EpochStage.action_cases.mp ok

@@ -583,10 +583,10 @@ theorem effectiveKept_withdrawalRequest {f : Fork} {s t : BeaconState preset f}
   · exact effectiveKept_exit exited
   · exact effectiveKept_partial withdrawn
 
-/-- From PQ, an exit request keeps every effective balance and the size of the registry. -/
+/-- From Izar, an exit request keeps every effective balance and the size of the registry. -/
 theorem effectiveKept_voluntaryExitRequest {f : Fork} {s t : BeaconState preset f}
-    {pq : .pq ≤ f} {request : VoluntaryExitRequest}
-    (ok : processVoluntaryExitRequest config s pq request = .ok t) :
+    {izar : .izar ≤ f} {request : VoluntaryExitRequest}
+    (ok : processVoluntaryExitRequest config s izar request = .ok t) :
     EffectiveKept s t ∧ t.validators.data.size = s.validators.data.size := by
   rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
   · exact ⟨EffectiveKept.refl _, rfl⟩
@@ -1460,6 +1460,8 @@ private theorem balanceDrift_upgrade_upper {s : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact Nat.le_refl _
   · obtain ⟨_, upgraded, rfl⟩ := ok
+    exact Nat.le_of_eq (upgradeToIzar_effectiveBalance upgraded i)
+  · obtain ⟨_, upgraded, rfl⟩ := ok
     exact absurd early (Nat.lt_irrefl _)
 
 /-- Before PQ, the upgrades of a slot never raise an effective balance. -/
@@ -1493,7 +1495,9 @@ theorem balanceDrift_upgrades_upper {s t : ForkedBeaconState preset}
       obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ :=
         upgradeNext_toPq nextOk (Nat.le_of_not_lt early)
       rw [reached]
-      have kept := upgradeToPq_effectiveBalance upgradedOk i
+      -- The upgrade carries the registry of the Izar state.
+      have kept : _ = (state.validators.data[i]?.map (·.effectiveBalance.toNat)).getD 0 :=
+        upgradeToPq_effectiveBalance upgradedOk i
       simp only [effectiveAt] at kept ⊢
       omega
   | case2 s notDue => cases ok; exact Nat.le_max_left _ _
@@ -2066,6 +2070,8 @@ private theorem balanceDrift_upgrade_active {s : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
   · obtain ⟨_, upgraded, rfl⟩ := ok
+    exact upgradeToIzar_effectiveBalance upgraded i
+  · obtain ⟨_, upgraded, rfl⟩ := ok
     exact absurd early (Nat.lt_irrefl _)
 
 /-- The upgrades of a slot keep an activated validator's effective balance. -/
@@ -2079,9 +2085,21 @@ theorem balanceDrift_upgrades_active {s t : ForkedBeaconState preset}
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
     -- Before PQ the upgrade keeps the activation; the upgrade to PQ is the last one.
     by_cases early : next.val.fork < .pq
-    · obtain ⟨w, located, lifecycle⟩ :=
-        (registryLifecycle_upgradeNext nextOk early).validators i v found
-      exact (ih next rest w located (by rwa [lifecycle.activationEpoch activated])).trans
+    · obtain ⟨w, located, kept⟩ : ∃ w, next.val.state.validators.data[i]? = some w ∧
+          w.activationEpoch = v.activationEpoch := by
+        by_cases beforeIzar : next.val.fork < .izar
+        · obtain ⟨w, located, lifecycle⟩ :=
+            (registryLifecycle_upgradeNext nextOk beforeIzar).validators i v found
+          exact ⟨w, located, lifecycle.activationEpoch activated⟩
+        · -- The upgrade to Izar rewrites only keys and departures.
+          have atIzar : next.val.fork = .izar := by
+            revert early beforeIzar
+            generalize next.val.fork = f
+            cases f <;> decide
+          obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ := upgradeNext_toIzar nextOk atIzar
+          rw [reached]
+          exact upgradeToIzar_activationEpoch upgradedOk found
+      exact (ih next rest w located (by rwa [kept])).trans
         (balanceDrift_upgrade_active nextOk early i v found activated)
     · rw [processUpgrades_eq_of_pq (Nat.le_of_not_lt early) rest]
       obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ :=
@@ -2157,12 +2175,12 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
         (registryGrows_of_chainSteps pre.chainSteps)
       obtain ⟨w, located⟩ : ∃ w, middle.state.validators.data[i]? = some w :=
         ⟨_, Array.getElem?_eq_getElem inside⟩
-      -- Before PQ the run keeps the activation.
-      have assigned (early : middle.fork < .pq) : w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
-        obtain ⟨u, read, lifecycle⟩ := (pre.registryLifecycle early).validators i v found
+      -- The run keeps the activation assigned; the upgrade to Izar can only lower it.
+      have assigned : w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+        obtain ⟨u, read, lifecycle⟩ := pre.registryLifecycleTo.validators i v found
         rw [located, Option.some.injEq] at read
         subst read
-        rwa [lifecycle.activationEpoch activated]
+        exact lifecycle.activated activated
       obtain ⟨m, atMiddle, below, origin⟩ :=
         ih (fun p member => floor p (List.mem_append_left _ member))
       have earlier : (reference.toNat ≤ m ∨ (∃ p ∈ pre.balancePath, capAt p i ≤ m)) →
@@ -2189,7 +2207,7 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
           · obtain ⟨a, read, life⟩ :=
               (registryLifecycle_advanceSlot early advanced).validators i w located
             exact balanceDrift_upgrades_active upgraded i a read
-              (by rw [life.activationEpoch (assigned early)]; exact assigned early)
+              (by rw [life.activationEpoch assigned]; exact assigned)
           · rw [processUpgrades_eq_of_pq (forked := ⟨middle.fork, next⟩)
               (Nat.le_of_not_lt early) upgraded]
         refine ⟨min m (capAt ⟨middle.fork, next⟩ i), by rw [kept]; exact bound,
@@ -2407,12 +2425,12 @@ private theorem effectiveAt_eq_of_balanceBand_outside
       (registryGrows_of_chainSteps pre.chainSteps)
     obtain ⟨w, located⟩ : ∃ w, middle.state.validators.data[i]? = some w :=
       ⟨_, Array.getElem?_eq_getElem inside⟩
-    -- Before PQ the run keeps the activation.
-    have assigned (early : middle.fork < .pq) : w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
-      obtain ⟨u, read, lifecycle⟩ := (pre.registryLifecycle early).validators i v found
+    -- The run keeps the activation assigned; the upgrade to Izar can only lower it.
+    have assigned : w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+      obtain ⟨u, read, lifecycle⟩ := pre.registryLifecycleTo.validators i v found
       rw [located, Option.some.injEq] at read
       subst read
-      rwa [lifecycle.activationEpoch activated]
+      exact lifecycle.activated activated
     have prior := ih outside.pre
       fun p member => band p (List.mem_append_left _ member)
     have later (p : ForkedBeaconState preset) (member : p ∈ step.balancePath) :=
@@ -2435,7 +2453,7 @@ private theorem effectiveAt_eq_of_balanceBand_outside
         · obtain ⟨a, read, life⟩ :=
             (registryLifecycle_advanceSlot early advanced).validators i w located
           exact balanceDrift_upgrades_active upgraded i a read
-            (by rw [life.activationEpoch (assigned early)]; exact assigned early)
+            (by rw [life.activationEpoch assigned]; exact assigned)
         · rw [processUpgrades_eq_of_pq (forked := ⟨middle.fork, next⟩) (Nat.le_of_not_lt early)
             upgraded]
       rw [kept]
@@ -2608,12 +2626,12 @@ private theorem balanceDrift_escape_run {x y : ForkedBeaconState preset}
       (registryGrows_of_chainSteps pre.chainSteps)
     obtain ⟨w, located⟩ : ∃ w, middle.state.validators.data[i]? = some w :=
       ⟨_, Array.getElem?_eq_getElem inside⟩
-    -- Before PQ the run keeps the activation.
-    have assigned (early : middle.fork < .pq) : w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
-      obtain ⟨u, read, lifecycle⟩ := (pre.registryLifecycle early).validators i v found
+    -- The run keeps the activation assigned; the upgrade to Izar can only lower it.
+    have assigned : w.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+      obtain ⟨u, read, lifecycle⟩ := pre.registryLifecycleTo.validators i v found
       rw [located, Option.some.injEq] at read
       subst read
-      rwa [lifecycle.activationEpoch activated]
+      exact lifecycle.activated activated
     have prior := ih outside.pre
       (fun p member => capped p (List.mem_append_left _ member))
       (fun p member => low p (List.mem_append_left _ member))
@@ -2649,7 +2667,7 @@ private theorem balanceDrift_escape_run {x y : ForkedBeaconState preset}
         · obtain ⟨a, read, life⟩ :=
             (registryLifecycle_advanceSlot early advanced).validators i w located
           exact balanceDrift_upgrades_active upgraded i a read
-            (by rw [life.activationEpoch (assigned early)]; exact assigned early)
+            (by rw [life.activationEpoch assigned]; exact assigned)
         · rw [processUpgrades_eq_of_pq (forked := ⟨middle.fork, next⟩) (Nat.le_of_not_lt early)
             upgraded]
       rw [kept]
@@ -2840,7 +2858,7 @@ private theorem balanceDrift_old_key {f h : Fork} {s : BeaconState preset f}
     exact ⟨j, by simpa [validatorKeys] using inside, v, found, by simpa [found] using later⟩
 
 private theorem admissionFunded_sync {f : Fork} {s t : BeaconState preset f}
-    {n : Nat} {altair : .altair ≤ f ∧ f < .pq} {aggregate : SyncAggregate preset}
+    {n : Nat} {altair : .altair ≤ f ∧ f < .izar} {aggregate : SyncAggregate preset}
     (holds : AdmissionFunded n s)
     (old : ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toArray,
       ∀ index, validatorIndexOfPubkey s key = .ok index → index.toNat < n)
@@ -3149,12 +3167,12 @@ The sync aggregate then pays only validators whose keys were in the registry bef
 private theorem admissionFunded_block {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
     (matched : BalancesMatch s)
-    (keys : ∀ altair : .altair ≤ f ∧ f < .pq,
+    (keys : ∀ altair : .altair ≤ f ∧ f < .izar,
       ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toList, key ∈ validatorKeys s)
     (ok : processBlock config checks engine s block = .ok t) :
     AdmissionFunded s.validators.data.size t := by
   obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
-  have head (altair : .altair ≤ f ∧ f < .pq) :
+  have head (altair : .altair ≤ f ∧ f < .izar) :
       input.currentSyncCommittee altair = s.currentSyncCommittee altair :=
     OperationsInput.step_of (fun a b : BeaconState preset f =>
         b.currentSyncCommittee altair = a.currentSyncCommittee altair) (fun _ => rfl)
@@ -3655,7 +3673,7 @@ Every effective balance is within the downward band.
 
 This covers the slot that crosses into PQ.
 
-There `upgradeToPq` keeps the effective balances, the balances and the credentials.
+There `upgradeToIzar` and `upgradeToPq` keep the effective balances, the balances and credentials.
 
 PQ keeps Electra's caps, so no cap rises there. -/
 theorem updateHysteresisAt_of_run_slot {g middle last : ForkedBeaconState preset}

@@ -44,7 +44,7 @@ theorem Run.registeredValidator {g : ForkedBeaconState preset} {pre : BeaconStat
       v.slashed = false ∧ hasExecutionWithdrawalCredential v = true := by
   obtain ⟨v, found, stays, compound⟩ :=
     (run.registeredEligible genesis (Nat.le_refl _)
-      (show Fork.hegota < .pq by decide)).eligible r mem
+      (show Fork.hegota < .izar by decide)).eligible r mem
   exact ⟨v, found, stays, (run.unassignedExit genesis caps delay found stays).2, compound⟩
 
 /-- Every compounding validator in a reachable Heze state is within the Electra cap. -/
@@ -76,7 +76,7 @@ theorem Run.registeredValidator_afterSlot {g : ForkedBeaconState preset}
       v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
   obtain ⟨v, found, stays, compound⟩ := (advanceSlot_registeredEligible slot
     (run.registeredEligible genesis (Nat.le_refl _)
-      (show Fork.hegota < .pq by decide))).eligible r mem
+      (show Fork.hegota < .izar by decide))).eligible r mem
   have kept := (Internal.CapStep.run run caps).1.trans
     (Internal.CapStep.slot slot).1
   have bound := kept.capped

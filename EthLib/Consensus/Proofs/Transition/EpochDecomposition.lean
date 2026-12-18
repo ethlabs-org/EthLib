@@ -103,7 +103,7 @@ def action (config : Config) (checks : SignatureChecks) (stage : EpochStage)
     if altair : .altair ≤ fork then pure (processParticipationFlagUpdates state altair)
     else processParticipationRecordUpdates state (Nat.lt_of_not_le altair)
   | .syncCommittees =>
-    if h : .altair ≤ fork ∧ fork < .pq then processSyncCommitteeUpdates state h else pure state
+    if h : .altair ≤ fork ∧ fork < .izar then processSyncCommitteeUpdates state h else pure state
   | .proposerLookahead =>
     if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead state fulu)
     else pure state
@@ -114,7 +114,7 @@ def action (config : Config) (checks : SignatureChecks) (stage : EpochStage)
     if gloas : .glamsterdam ≤ fork then liftAccessor (processPtcWindow state gloas)
     else pure state
   | .preregistrationExpiry =>
-    pure (if pq : .pq ≤ fork then processPreregistrationExpiry state pq else state)
+    pure (if izar : .izar ≤ fork then processPreregistrationExpiry state izar else state)
 
 /-- A stage equation in the operation's native error type, or an identity when disabled. -/
 def Edge (config : Config) (checks : SignatureChecks) (stage : EpochStage)
@@ -144,7 +144,7 @@ def Edge (config : Config) (checks : SignatureChecks) (stage : EpochStage)
     if h : .altair ≤ fork then processParticipationFlagUpdates s h = t
     else processParticipationRecordUpdates s (Nat.lt_of_not_le h) = .ok t
   | .syncCommittees =>
-    if h : .altair ≤ fork ∧ fork < .pq then processSyncCommitteeUpdates s h = .ok t else s = t
+    if h : .altair ≤ fork ∧ fork < .izar then processSyncCommitteeUpdates s h = .ok t else s = t
   | .proposerLookahead =>
     if h : .fusaka ≤ fork then processProposerLookahead s h = .ok t else s = t
   | .attestingSetUpdate =>
@@ -152,7 +152,7 @@ def Edge (config : Config) (checks : SignatureChecks) (stage : EpochStage)
   | .ptcWindow =>
     if h : .glamsterdam ≤ fork then processPtcWindow s h = .ok t else s = t
   | .preregistrationExpiry =>
-    if h : .pq ≤ fork then processPreregistrationExpiry s h = t else s = t
+    if h : .izar ≤ fork then processPreregistrationExpiry s h = t else s = t
 
 /-- The lower fork bound of a stage, before which the stage keeps the state.
 
@@ -166,7 +166,8 @@ def startsAt : EpochStage → Fork
   | .pendingDeposits | .pendingConsolidations => .pectra
   | .proposerLookahead => .fusaka
   | .payments | .ptcWindow => .glamsterdam
-  | .attestingSetUpdate | .preregistrationExpiry => .pq
+  | .preregistrationExpiry => .izar
+  | .attestingSetUpdate => .pq
 
 /-- Before the fork at which it starts, a stage keeps the state. -/
 theorem action_of_lt_startsAt {config : Config} {checks : SignatureChecks} {stage : EpochStage}
@@ -304,9 +305,8 @@ theorem epochBeforePayments_eq_run (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) :
     epochBeforePayments config checks state = run (action config checks) prefixStages state := by
   by_cases electra : Fork.pectra ≤ fork <;>
-    by_cases pq : Fork.pq ≤ fork <;>
     simp [epochBeforePayments, processPendingBalances, run, prefixStages,
-      List.foldlM_cons, action, electra, pq]
+      List.foldlM_cons, action, electra]
 
 /-- The Altair transition is the fixed schedule, including its error results. -/
 theorem processEpochAltair_eq_run (config : Config) (checks : SignatureChecks)
@@ -315,13 +315,17 @@ theorem processEpochAltair_eq_run (config : Config) (checks : SignatureChecks)
       run (action config checks) epochStages state := by
   by_cases electra : Fork.pectra ≤ fork <;>
     by_cases capella : Fork.shapella ≤ fork <;>
-    by_cases pq : Fork.pq ≤ fork
-  -- The sync committee step tests `fork < .pq`, the PQ steps test `.pq ≤ fork`.
+    by_cases pq : Fork.pq ≤ fork <;>
+    by_cases izar : Fork.izar ≤ fork
+  -- The sync committee and expiry steps test Izar, and the attesting set step tests PQ.
+  all_goals first
+    | exact absurd (Nat.le_trans (by decide) ‹Fork.pq ≤ fork›) ‹¬ Fork.izar ≤ fork›
+    | skip
   all_goals
-    have before : (fork < .pq) = ¬ Fork.pq ≤ fork := propext Nat.not_le.symm
+    have before : (fork < .izar) = ¬ Fork.izar ≤ fork := propext Nat.not_le.symm
     simp [processEpochAltair, processPendingBalances, run, epochStages, prefixStages,
-      middleStages, tailStages, List.foldlM_cons, action, altair, electra, capella, pq, before,
-      bind_assoc]
+      middleStages, tailStages, List.foldlM_cons, action, altair, electra, capella, pq, izar,
+      before, bind_assoc]
 
   all_goals by_cases gloas : Fork.glamsterdam ≤ fork <;> simp [gloas]
 
@@ -347,9 +351,10 @@ theorem processEpoch_eq_run (config : Config) (checks : SignatureChecks)
     have capella : ¬ Fork.shapella ≤ fork :=
       fun h => altair (Nat.le_trans (by decide) h)
     have before : fork < .hegota := Nat.lt_trans (Nat.lt_of_not_le altair) (by decide)
-    have noExpiry : ¬ Fork.pq ≤ fork := fun h => altair (Nat.le_trans (by decide) h)
+    have noExpiry : ¬ Fork.izar ≤ fork := fun h => altair (Nat.le_trans (by decide) h)
+    have noSets : ¬ Fork.pq ≤ fork := fun h => altair (Nat.le_trans (by decide) h)
     simp [processEpoch, run, epochStages, prefixStages, middleStages, tailStages,
-      List.foldlM_cons, action, altair, electra, gloas, fulu, capella, before, noExpiry]
+      List.foldlM_cons, action, altair, electra, gloas, fulu, capella, before, noExpiry, noSets]
 
 /-- A successful epoch exposes the equations of all its stages. -/
 theorem processEpoch_trace {config : Config} {checks : SignatureChecks}
@@ -681,7 +686,7 @@ theorem processEpochAltair_eq_epochBeforePayments_bind (config : Config) (checks
       let state ← if capella : .shapella ≤ fork then processHistoricalSummariesUpdate state capella
         else processHistoricalRootsUpdate state (Nat.lt_of_not_le capella)
       let state := processParticipationFlagUpdates state altair
-      let state ← if before : fork < .pq then processSyncCommitteeUpdates state ⟨altair, before⟩
+      let state ← if before : fork < .izar then processSyncCommitteeUpdates state ⟨altair, before⟩
         else pure state
       let state ← (if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead state fulu)
         else pure state)
@@ -689,15 +694,19 @@ theorem processEpochAltair_eq_epochBeforePayments_bind (config : Config) (checks
         else pure state
       let state ← if gloas : .glamsterdam ≤ fork then liftAccessor (processPtcWindow state gloas)
         else pure state
-      return if pq : .pq ≤ fork then processPreregistrationExpiry state pq else state) := by
+      return if izar : .izar ≤ fork then processPreregistrationExpiry state izar else state) := by
   rw [processEpochAltair_eq_run, epochBeforePayments_eq_run]
   by_cases capella : Fork.shapella ≤ fork <;>
-    by_cases pq : Fork.pq ≤ fork
-  -- The sync committee step tests `fork < .pq`, the PQ steps test `.pq ≤ fork`.
+    by_cases pq : Fork.pq ≤ fork <;>
+    by_cases izar : Fork.izar ≤ fork
+  -- The sync committee and expiry steps test Izar, and the attesting set step tests PQ.
+  all_goals first
+    | exact absurd (Nat.le_trans (by decide) ‹Fork.pq ≤ fork›) ‹¬ Fork.izar ≤ fork›
+    | skip
   all_goals
-    have before : (fork < .pq) = ¬ Fork.pq ≤ fork := propext Nat.not_le.symm
+    have before : (fork < .izar) = ¬ Fork.izar ≤ fork := propext Nat.not_le.symm
     simp [epochStages, run, List.foldlM_append, middleStages, tailStages,
-      List.foldlM_cons, action, altair, capella, pq, before]
+      List.foldlM_cons, action, altair, capella, pq, izar, before]
 
   all_goals by_cases gloas : Fork.glamsterdam ≤ fork <;> simp [gloas]
 

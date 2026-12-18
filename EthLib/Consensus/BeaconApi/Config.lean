@@ -233,6 +233,8 @@ def configEntries (config : Config) : List (String × SpecValue) := [
   ("GLOAS_FORK_EPOCH", spec config.GLOAS_FORK_EPOCH),
   ("HEZE_FORK_VERSION", spec config.HEZE_FORK_VERSION),
   ("HEZE_FORK_EPOCH", spec config.HEZE_FORK_EPOCH),
+  ("IZAR_FORK_VERSION", spec config.IZAR_FORK_VERSION),
+  ("IZAR_FORK_EPOCH", spec config.IZAR_FORK_EPOCH),
   ("PQ_FORK_VERSION", spec config.PQ_FORK_VERSION),
   ("PQ_FORK_EPOCH", spec config.PQ_FORK_EPOCH),
   ("UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY",
@@ -323,7 +325,8 @@ def nextForkEntry (config : Config) (fork : Fork) : Option ForkVersions :=
 
 /-- The consensus forks before PQ, in order: those that have a next fork. -/
 def forksBeforePq : List Fork :=
-  [.phase0, .altair, .bellatrix, .shapella, .dencun, .pectra, .fusaka, .glamsterdam, .hegota]
+  [.phase0, .altair, .bellatrix, .shapella, .dencun, .pectra, .fusaka, .glamsterdam, .hegota,
+    .izar]
 
 /-- The fork schedule of a configuration, Phase 0 first. -/
 def forkSchedule (config : Config) : List ForkVersions :=

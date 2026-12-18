@@ -548,7 +548,7 @@ private theorem pooled_of_step {u v : ForkedBeaconState preset}
     (holds : Invariant u.state) (i : Nat) (w : Validator)
     (found : u.state.validators.data[i]? = some w) (unslashed : w.slashed = false)
     (later : pooled v i = true ∨ (v.state.validators.data[i]?.map (·.slashed)).getD false = true)
-    (early : v.fork < .pq) :
+    (early : v.fork < .izar) :
     pooled u i = true := by
   simp only [pooled, found, Option.map_some, Option.getD_some, unslashed, Bool.not_false,
     Bool.true_and, decide_eq_true_eq]
@@ -874,7 +874,7 @@ private theorem pooled_before {g u v : ForkedBeaconState preset}
     (shared : Run config checks g u) (genesis : Genesis (config := config) (checks := checks) g)
     (step : Step config checks u v) (caps : CapOrder preset)
     (i : Nat) (present : i < u.state.validators.data.size) (member : pooled v i = true)
-    (early : v.fork < .pq) :
+    (early : v.fork < .izar) :
     pooled u i = true := by
   have found : u.state.validators.data[i]? = some u.state.validators.data[i] := by
     simp [present]
@@ -979,7 +979,7 @@ private theorem pass_le_freed {g u v : ForkedBeaconState preset}
       ∑ i ∈ Finset.range u.state.validators.data.size,
         if pooled u i && !pooled v i then weight u i else 0 := by
   have uEarly := Nat.lt_of_le_of_lt step.chainStep.fork_le early
-  have uBefore : ¬.pq ≤ u.fork := fun pq => absurd (Nat.lt_of_le_of_lt pq uEarly) (by decide)
+  have uBefore : ¬.izar ≤ u.fork := fun izar => absurd (Nat.lt_of_le_of_lt izar uEarly) (by decide)
   have invariant := Run.pendingConsolidation_invariant shared genesis electra delay
     (absurd · uBefore)
   have ordered :=

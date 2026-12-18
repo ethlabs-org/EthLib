@@ -627,8 +627,8 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
         rw [List.map_append, List.sum_append]
       have bound := total (index r + 1)
       -- Both ends are before Gloas, so neither PQ premise applies.
-      have lPq : ¬ Fork.pq ≤ _ := Nat.not_le_of_lt (Nat.lt_trans lEarly (by decide))
-      have uPq : ¬ Fork.pq ≤ _ := Nat.not_le_of_lt (Nat.lt_trans uEarly (by decide))
+      have lPq : ¬ Fork.izar ≤ _ := Nat.not_le_of_lt (Nat.lt_trans lEarly (by decide))
+      have uPq : ¬ Fork.izar ≤ _ := Nat.not_le_of_lt (Nat.lt_trans uEarly (by decide))
       have funded := funding_le_ceiling shared toNext genesis false (fun _ => lEarly) delay
         (absurd · lPq) high
         lEpoch _ nextOk (start := start) (by omega)
@@ -818,7 +818,7 @@ theorem activeStake_le_ceiling {g x y : ForkedBeaconState preset}
 `PreU` is the pre-active stake of the validators with no assigned activation epoch. -/
 private theorem unassigned_resources_eq_pre {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (finite : getCurrentEpoch x.state < FAR_FUTURE_EPOCH) (beforePq : x.fork < .pq) :
+    (finite : getCurrentEpoch x.state < FAR_FUTURE_EPOCH) (beforeIzar : x.fork < .izar) :
     (∑ i ∈ Finset.range x.state.validators.data.size,
       if (x.state.validators.data[i]?.map (·.activationEpoch)).getD FAR_FUTURE_EPOCH =
           FAR_FUTURE_EPOCH then
@@ -843,10 +843,10 @@ private theorem unassigned_resources_eq_pre {g x : ForkedBeaconState preset}
   | some v =>
     by_cases pending : v.activationEpoch = FAR_FUTURE_EPOCH
     · have exit : v.exitEpoch = FAR_FUTURE_EPOCH := by
-        -- Before PQ no validator has an unqueued exit.
+        -- Before Izar no validator has an unqueued exit.
         have ordered := UInt64.le_iff_toNat_le.mp
           ((order v (Array.mem_of_getElem? found)).resolve_right
-          fun pq => absurd pq.1 (Nat.not_le_of_lt beforePq))
+          fun izar => absurd izar.1 (Nat.not_le_of_lt beforeIzar))
         have limit := v.exitEpoch.toNat_lt
         apply UInt64.toNat_inj.mp
         rw [pending] at ordered
@@ -928,14 +928,15 @@ theorem windowAssignments_le_budget {g x u : ForkedBeaconState preset}
           config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat *
             ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat + 1)) /
           preset.MAX_EFFECTIVE_BALANCE.toNat := by
-  have xEarly : x.fork < .pq :=
+  have xIzar : x.fork < .izar :=
     Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps head.chainSteps) early) (by decide)
+  have xEarly : x.fork < .pq := Nat.lt_trans xIzar (by decide)
   -- Before PQ the active registry positions are the active validators.
   exact head.windowAssignments_le_initial_add_new.trans
     (Nat.add_le_add (Nat.add_le_add_right
       ((activeCount_eq_activePositionCount xEarly x.state).symm.le.trans
         (activeCount_le_refCount shared genesis (AttestingSetsWellFormed.of_lt xEarly _).nodup
-          (.of_lt_pq shared xEarly))) _)
+          (.of_lt_pq shared xIzar))) _)
       (unassigned_assignment_count shared genesis head caps aligned electra early finite positive))
 
 /-- A newly slashed assigned key is a window assignment or an initially slashable exited key. -/
@@ -1032,7 +1033,7 @@ The epoch prefix starts after slot processing, and may hold any stages. -/
 private theorem newly_slashed_epoch_prefix {x m : ForkedBeaconState preset}
     (pre : Run config checks x m) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     {s t : BeaconState preset m.fork} {stages : List EpochStage}
     (cached : processSlot m.state = .ok s)
@@ -1123,7 +1124,7 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
   -- Before Heze no registered validator needs to be eligible.
   have xEarly : x.fork < .glamsterdam := Nat.lt_of_le_of_lt
     ((fork_le_of_chainSteps pre.chainSteps).trans step.chainStep.fork_le) early
-  have startPair : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+  have startPair : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩ :=
     ⟨activated, fun heze => absurd heze (Nat.not_le_of_lt (Nat.lt_trans xEarly (by decide)))⟩
   have same : cached.validators = m.state.validators := by
@@ -2039,7 +2040,7 @@ private theorem FloorTrace.slot_transport {g x y : ForkedBeaconState preset}
     {advanced : BeaconState preset x.fork}
     (advanceOk : advanceSlot config checks x.state = .ok advanced)
     (upgrades : processUpgrades config checks ⟨x.fork, advanced⟩ = .ok y)
-    (early : x.fork < .pq) (endEarly : y.fork < .pq)
+    (early : x.fork < .pq) (endIzar : y.fork < .izar)
     (i : Nat) (v w : Validator) (initial : x.state.validators.data[i]? = some v)
     (final : y.state.validators.data[i]? = some w)
     (route : (v.activationEpoch ≠ FAR_FUTURE_EPOCH ∨ .pectra ≤ x.fork) ∨
@@ -2054,13 +2055,14 @@ private theorem FloorTrace.slot_transport {g x y : ForkedBeaconState preset}
       max low last.high ≤ (withdrawalMaxEffectiveBalance preset y.fork w).toNat ∧
       last.high = max b.high (effectiveAt y i) := by
   obtain ⟨u, found, life⟩ := (registryLifecycle_advanceSlot early advanceOk).validators i v initial
+  have endEarly : y.fork < .pq := Nat.lt_trans endIzar (by decide)
   have kept : effectiveAt y i = effectiveAt ⟨x.fork, advanced⟩ i := by
     rcases route with (activated | electra) | fixed
     · -- The slot ends before PQ, so no upgrade to PQ runs.
       exact balanceDrift_upgrades_active upgrades i u found
         (by rwa [life.activationEpoch activated])
     · simp only [effectiveAt, processUpgrades_validators_of_electra (s := ⟨x.fork, advanced⟩)
-        electra upgrades endEarly]
+        electra upgrades endIzar]
     · rw [processUpgrades_eq_of_fork_le upgrades fixed]
   obtain ⟨last, done, balance, debt, slashed, raised⟩ := trace.slot_update advanceOk i
     (Array.getElem?_eq_some_iff.mp initial).1 early balance high

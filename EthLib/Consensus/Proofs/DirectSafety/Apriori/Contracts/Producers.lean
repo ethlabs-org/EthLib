@@ -118,15 +118,15 @@ theorem floor_le_initial (x : ForkedBeaconState preset) (high t : Nat) :
 theorem floor_le_ceiling
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (electra : .pectra ≤ x.fork)
-    (before : x.fork < .pq) (t : Nat) :
+    (before : x.fork < .izar) (t : Nat) :
     stakeFloorAt config x high t ≤ stakeCeilingAt config x high t :=
   (floor_le_initial x high t).trans ((floor_initial_le_reference x high).trans
     ((reference_le_ceiling_initial shared genesis (.of_lt_pq shared before) electra
-      (.of_lt before _)).trans
+      (.of_lt (Nat.lt_trans before (by decide)) _)).trans
       (ceilingAt_mono electra high (Nat.zero_le t))))
 /-- `floor_le_ceiling` at every fork, when the seed lookahead keeps the attesting sets well formed.
 
-No two keys of the run may derive one legacy key at the PQ upgrade. -/
+No two keys of the run may derive one legacy key at the Izar upgrade. -/
 theorem floor_le_ceiling_of_lookahead
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (shared : Run config checks g x)
@@ -186,14 +186,14 @@ theorem ceiling_unit_of_guard
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
     (aligned : MaxEffectiveBalancesAligned preset) (electra : .pectra ≤ x.fork)
-    (before : x.fork < .pq) (guard : aprioriGuardAt config x high) :
+    (before : x.fork < .izar) (guard : aprioriGuardAt config x high) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0 :=
   (increment_le_reference shared genesis (.of_lt_pq shared before) aligned guard).trans
     (reference_le_ceiling_initial shared genesis (.of_lt_pq shared before) electra
-      (.of_lt before _))
+      (.of_lt (Nat.lt_trans before (by decide)) _))
 /-- `ceiling_unit_of_guard` at every fork, when the seed lookahead keeps the attesting sets sound.
 
-No two keys of the run may derive one legacy key at the PQ upgrade. -/
+No two keys of the run may derive one legacy key at the Izar upgrade. -/
 theorem ceiling_unit_of_guard_of_lookahead
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (shared : Run config checks g x)
@@ -679,15 +679,19 @@ end RunContracts
 
 /-- Assigned exits before the earlier target cannot reappear in either call's recent support.
 
-Before PQ only: from PQ the clash reads active attesting sets, which need the seed lookahead fit.
+Before Izar only: from Izar the upgrade rewrites the keys.
 
-The PQ form `cachedAbsence_of_lookahead` also needs uncrossed tails and no colliding legacy keys.
+Also, from PQ the clash reads active attesting sets, which need the seed lookahead fit.
+
+The form at every fork is `cachedAbsence_of_lookahead`.
+
+It also needs tails that do not cross into Izar, and no colliding legacy keys.
 
 The only reader runs before Gloas. -/
 def CachedAbsenceProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}
   (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b),
   Genesis (config := config) (checks := checks) g → Parameters preset →
-  a.fork < .pq → b.fork < .pq →
+  a.fork < .izar → b.fork < .izar →
   ∀ one two : EitherCall (shared.append left) (shared.append right),
   (getCurrentEpoch x.state).toNat < min one.targetEpoch two.targetEpoch →
   exitedBefore x (min one.targetEpoch two.targetEpoch) ∩ recentKeys one.state.state = ∅ ∧
@@ -696,7 +700,7 @@ def CachedAbsenceProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}
 def ReducedTransferProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}
   (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b),
   Parameters preset → Genesis (config := config) (checks := checks) g →
-  a.fork < .pq → b.fork < .pq →
+  a.fork < .izar → b.fork < .izar →
   EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat →
   EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat →
   a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch →

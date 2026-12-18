@@ -864,7 +864,8 @@ theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.active_of_x
     have := Nat.mod_le ((getCurrentEpoch x).toNat + 2) (2 ^ 64)
     have := Nat.mod_lt ((getCurrentEpoch x).toNat + 2) (show 0 < 2 ^ 64 by decide)
     omega
-  have kept := activeKept_of_chainSteps_of_pq toAfter.chainSteps (Nat.le_refl _)
+  have kept := activeKept_of_chainSteps_of_pq toAfter.chainSteps (show Fork.izar ≤ Fork.pq by
+    decide)
     (getCurrentEpoch x + 2) fixed v.toNat
   rw [active v member] at kept
   obtain ⟨validator, found, isActive⟩ := isActiveAt_eq_true_iff.mp kept

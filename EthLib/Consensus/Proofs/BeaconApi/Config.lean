@@ -92,6 +92,9 @@ theorem forkSchedule_lastStarted (epoch : Epoch) :
   by_cases h0 : config.PQ_FORK_EPOCH ≤ epoch <;> simp only [h0, decide_true, decide_false,
     ite_true, ite_false]
   · rfl
+  by_cases hi : config.IZAR_FORK_EPOCH ≤ epoch <;> simp only [hi, decide_true, decide_false,
+    ite_true, ite_false]
+  · simp +decide [Config.forkVersion]
   by_cases h1 : config.HEZE_FORK_EPOCH ≤ epoch <;> simp only [h1, decide_true, decide_false,
     ite_true, ite_false]
   · simp +decide [Config.forkVersion]

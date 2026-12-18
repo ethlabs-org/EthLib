@@ -458,7 +458,7 @@ private theorem block_credits_generic {f : Fork} {b t : BeaconState preset f}
   have normalized := replay
   unfold blockBalanceReplay at normalized
   -- Before PQ the block carries a sync aggregate.
-  have syncPre : f < .pq := Nat.lt_trans early (by decide)
+  have syncPre : f < .izar := Nat.lt_trans early (by decide)
   simp only [altair, syncPre, true_and, ↓reduceDIte] at normalized
   simp only [← bind_assoc, except_dite_bind] at normalized
   simp only [bind_assoc] at normalized
@@ -472,7 +472,8 @@ private theorem block_credits_generic {f : Fork} {b t : BeaconState preset f}
   obtain ⟨balances, rfl⟩ := processSyncAggregate_eq synced
   obtain ⟨reward, rewardOk, proposer, proposerOk, rfl, rfl⟩ := limitsOk
   have reads := rewardOk
-  simp only [syncParticipantReward, show ¬Fork.pq ≤ f from Nat.not_le_of_lt syncPre,
+  simp only [syncParticipantReward,
+    show ¬Fork.pq ≤ f from Nat.not_le_of_lt (Nat.lt_trans syncPre (by decide)),
     ↓reduceIte, bind_ok_iff, liftAccessor_ok] at reads
   obtain ⟨total, totalEnd, perIncrement, per, _⟩ := reads
   refine ⟨total, perIncrement, totalEnd, per, ?_⟩
@@ -571,7 +572,8 @@ private theorem block_credits_generic {f : Fork} {b t : BeaconState preset f}
     rw [proposerValue, scaledValue, show PROPOSER_WEIGHT.toNat = 8 from rfl,
       show (WEIGHT_DENOMINATOR - PROPOSER_WEIGHT).toNat = 56 from rfl]
     omega
-  obtain ⟨bound, positive⟩ := syncCredit_le syncPre rewardOk share totalEnd
+  obtain ⟨bound, positive⟩ :=
+    syncCredit_le (Nat.lt_trans syncPre (by decide)) rewardOk share totalEnd
   refine ⟨?_, ?_, ?_, positive⟩
   · calc _ = flagPotential previous current base ⟨f, b⟩ +
           448 * sourceCredits .rewards consolidated.2 := by
@@ -721,7 +723,8 @@ private theorem step_credits_generic {r m l : ForkedBeaconState preset}
     have mPre : f < .pq := Nat.lt_trans mEarly (by decide)
     have rootRead : getTotalActiveBalance r.state = .ok read :=
       (total_active_congr
-        ((activeKept_of_chainSteps_of_beforePq whole.chainSteps mPre).mono
+        ((activeKept_of_chainSteps_of_beforePq whole.chainSteps
+            (Nat.lt_trans mEarly (by decide))).mono
           (getCurrentEpoch_le_activityFixedEpoch _)) same
         effectiveEnd rPre mPre).symm.trans readOk
     refine ⟨.inl ⟨read, readPer, rootRead, readComputed⟩, ?_⟩
@@ -730,7 +733,8 @@ private theorem step_credits_generic {r m l : ForkedBeaconState preset}
     subst read
     -- The block starts with the effective balances, the activity and the total of `r`.
     have effective := prefixEffective
-    have activeR := activeKept_of_chainSteps_of_beforePq pre.chainSteps mPre
+    have activeR :=
+      activeKept_of_chainSteps_of_beforePq pre.chainSteps (Nat.lt_trans mEarly (by decide))
     have sizeR := registryGrows_of_chainSteps pre.chainSteps
     have totalBefore : getTotalActiveBalance before = .ok total :=
       (total_active_congr
@@ -1054,7 +1058,7 @@ theorem epoch_total_transport {r s : ForkedBeaconState preset}
   have rPre : r.fork < .pq :=
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) sPre
   exact (total_active_congr
-    ((activeKept_of_chainSteps_of_beforePq inner.chainSteps sPre).mono
+    ((activeKept_of_chainSteps_of_beforePq inner.chainSteps (Nat.lt_trans early (by decide))).mono
       (getCurrentEpoch_le_activityFixedEpoch _)) same effective rPre sPre).symm.trans computed
 
 end

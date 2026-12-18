@@ -40,7 +40,7 @@ def pqConsolidation (pqData : PQData) : Bool :=
 
 A registration of the same validator takes it, and otherwise it joins the end. -/
 def writeValidatorPqRegistration (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork ∧ fork < .pq) (registration : ValidatorPQRegistration) :
+    (heze : .hegota ≤ fork ∧ fork < .izar) (registration : ValidatorPQRegistration) :
     BeaconState preset fork :=
   let registrations := (state.validatorPqRegistrations heze).data
   let registrations :=
@@ -61,7 +61,7 @@ A consolidation (spec af30c331f) names another validator, active and registered 
 
 Its threshold is zero, and it stores zero data and the target (heze/beacon-chain.md:628-709). -/
 def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork ∧ fork < .pq) (request : ValidatorPQRegistrationRequest) :
+    (heze : .hegota ≤ fork ∧ fork < .izar) (request : ValidatorPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
   -- The key is that of a validator.
   let some position := findValidatorByPubkey state request.validatorPubkey | return state
@@ -110,7 +110,7 @@ The request comes from the execution address of the builder, and its data is not
 From spec 621f48f1c each write records the slot of the state (heze/beacon-chain.md:686–729).
 -/
 def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
-    (heze : .hegota ≤ fork ∧ fork < .pq) (request : BuilderPQRegistrationRequest) :
+    (heze : .hegota ≤ fork ∧ fork < .izar) (request : BuilderPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze.1
   -- The key is that of a builder.
@@ -144,15 +144,15 @@ A pending deposit names `compute_validator_deposit_pubkey` of its key and its cr
 
 That is `is_pending_validator` at 9b46ad6ce (beacon-chain.md:1332–1347).
 
-From PQ a validator holds the request form of its XMSS key, which the key test compares. -/
-def processValidatorPreregistrationRequest (state : BeaconState preset fork) (pq : .pq ≤ fork)
+From Izar a validator holds the request form of its XMSS key, which the key test compares. -/
+def processValidatorPreregistrationRequest (state : BeaconState preset fork) (izar : .izar ≤ fork)
     (request : ValidatorPreregistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
-  let entries := (state.validatorPreregistrations pq).data
+  let entries := (state.validatorPreregistrations izar).data
   if entries.size ≥ preset.PREREGISTRATIONS_LIMIT.toNat ||
       entries.any (·.pubkey == request.pubkey) then return state
   if state.validators.data.any (·.pubkey == requestPubkey request.pubkey) ||
-      (state.pendingDeposits (Nat.le_trans (by decide) pq)).data.any
+      (state.pendingDeposits (Nat.le_trans (by decide) izar)).data.any
         (fun deposit => computeValidatorDepositPubkey deposit.pubkey.bytes
           deposit.withdrawalCredentials == request.pubkey) then
     return state
@@ -164,39 +164,40 @@ def processValidatorPreregistrationRequest (state : BeaconState preset fork) (pq
 
 It stores a preregistration unless the list is full, or the key is already preregistered.
 
-It also refuses the key of a builder, which from PQ holds the request form of its XMSS key. -/
-def processBuilderPreregistrationRequest (state : BeaconState preset fork) (pq : .pq ≤ fork)
+It also refuses the key of a builder, which from Izar holds the request form of its XMSS key. -/
+def processBuilderPreregistrationRequest (state : BeaconState preset fork) (izar : .izar ≤ fork)
     (request : BuilderPreregistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
-  let entries := (state.builderPreregistrations pq).data
+  let entries := (state.builderPreregistrations izar).data
   if entries.size ≥ preset.PREREGISTRATIONS_LIMIT.toNat ||
       entries.any (·.pubkey == request.pubkey) then return state
-  if (findBuilderByPubkey state (Nat.le_trans (by decide) pq) (requestPubkey request.pubkey)).isSome
+  if (findBuilderByPubkey state (Nat.le_trans (by decide) izar)
+      (requestPubkey request.pubkey)).isSome
   then return state
   let expiry ← liftAccessor (liftArith
     (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))
   return { state with builderPreregistrations := fun _ => ⟨entries.push ⟨request, expiry⟩⟩ }
 
 /-- Expire bindings against the latest payload bid, which can lag behind the beacon state. -/
-def processPreregistrationExpiry (state : BeaconState preset fork) (pq : .pq ≤ fork) :
+def processPreregistrationExpiry (state : BeaconState preset fork) (izar : .izar ≤ fork) :
     BeaconState preset fork :=
-  let bid := state.latestExecutionPayloadBid (Nat.le_trans (by decide) pq)
+  let bid := state.latestExecutionPayloadBid (Nat.le_trans (by decide) izar)
   let epoch := computeEpochAtSlot preset bid.slot
   { state with
     validatorPreregistrations := fun _ =>
-      ⟨(state.validatorPreregistrations pq).data.filter (epoch < ·.expiryEpoch)⟩
+      ⟨(state.validatorPreregistrations izar).data.filter (epoch < ·.expiryEpoch)⟩
     builderPreregistrations := fun _ =>
-      ⟨(state.builderPreregistrations pq).data.filter (epoch < ·.expiryEpoch)⟩ }
+      ⟨(state.builderPreregistrations izar).data.filter (epoch < ·.expiryEpoch)⟩ }
 
 /-- PQ `process_voluntary_exit_request` at 3d396fa7a (beacon-chain.md:3109–3128).
 
 It starts the exit of the first validator with the XMSS key of the request.
 
-From PQ a validator holds the request form of that key, which the lookup compares.
+From Izar a validator holds the request form of that key, which the lookup compares.
 
 An unknown key, or a validator that may not exit, changes nothing. -/
 def processVoluntaryExitRequest (config : Config) (state : BeaconState preset fork)
-    (pq : .pq ≤ fork) (request : VoluntaryExitRequest) :
+    (izar : .izar ≤ fork) (request : VoluntaryExitRequest) :
     Except TransitionError (BeaconState preset fork) := do
   let some position := findValidatorByPubkey state (requestPubkey request.pubkey) | return state
   let index ← liftAccessor (liftArith (ofNatChecked position.val))
@@ -204,7 +205,7 @@ def processVoluntaryExitRequest (config : Config) (state : BeaconState preset fo
   -- It is active, its exit epoch is `FAR_FUTURE_EPOCH`, and it has been active long enough.
   unless ← canRequest config state validator do return state
   -- It owes no pending partial withdrawal.
-  let owed ← liftAccessor (getPendingBalanceToWithdraw state (Nat.le_trans (by decide) pq) index)
+  let owed ← liftAccessor (getPendingBalanceToWithdraw state (Nat.le_trans (by decide) izar) index)
   if owed != 0 then return state
   liftAccessor (initiateValidatorExit config state index)
 

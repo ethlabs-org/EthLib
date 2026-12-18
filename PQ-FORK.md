@@ -9,6 +9,318 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The fork-choice and gossip gates read Izar (pq-orbit-swarm task 530)
+
+**Status: specified and proved at pq-orbit 9950691c4, on task 525 stage 1 (EthLib PR 291). The changed statements are listed below; no headline changes. The backfill skip (`ReqResp/Serving.lean`) waits for task 525 stage 2, and the signature gates belong to it.**
+
+The gates listed below move from PQ to Izar, as the specification gives them; the gates held for stage 2 are listed at the end. `getCheckpointState` and `validateOnAttestation` stay at PQ with `PQ_FORK_EPOCH`, since only PQ modifies them ([pq fork-choice.md:39–68](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/_features/pq/fork-choice.md#L39-L68)), and so does the PQ attestation gossip.
+
+- **Head state** (`Store.getHeadState`, `Gossip/Seen.lean`). At Izar, a head state from before `IZAR_FORK_EPOCH` is read at the checkpoint `(IZAR_FORK_EPOCH, head root)`, stored first ([izar p2p-interface.md:107–118](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/p2p-interface.md#L107-L118); `Store.getHeadState_of_izar`). The store that the read puts the state in is discarded, since the gossip checks return no store: nothing is proved about a persistent cache of checkpoint states, or about the store as it moves across the fork. The PQ arm is unchanged ([pq p2p-interface.md:146–158](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/_features/pq/p2p-interface.md#L146-L158)). Block, proposer-slashing, attester-slashing and payload-attestation gossip read it, so their checks at the upgrade follow.
+- **Payload attestation floor** (`payloadAttestationEpochFloor`, `payloadAttestationEpochReason`, `Gossip/Payload.lean`). From Izar the floor is `IZAR_FORK_EPOCH` and the reason "payload attestation's slot is pre-izar" ([izar p2p-interface.md:358–360](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/p2p-interface.md#L358-L360)). PQ does not modify the check, so **the PQ floor moves from `PQ_FORK_EPOCH` to `IZAR_FORK_EPOCH`**; with equal epochs it is the same. Witness: `payloadAttestationEpochFloor_mainnet` (with `IZAR_FORK_EPOCH = 1`, `PQ_FORK_EPOCH = 2`, the floor is 1 at both forks).
+- **Gossip topics** (`Config.gossipTopics`, `Gossip/Topics.lean`). Izar drops the aggregate, voluntary exit, sync committee contribution, sync committee subnet and BLS change topics ([izar p2p-interface.md:139–149](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/p2p-interface.md#L139-L149)), and the two light client topics with the light client protocol ([izar p2p-interface.md:51–52 at b73d7584e](https://github.com/ethlabs-org/consensus-specs/blob/b73d7584ea95e67838d12441c898216855480293/specs/izar/p2p-interface.md#L51-L52)). It keeps the attestation subnets. PQ's list is unchanged. Witness: `gossipTopics_izar_mainnet` (Heze lists the light client topics; Izar and PQ do not).
+- **Light client req/resp** (`ReqRespProtocol.versions`, `lightClientProtocols`, `ReqResp/Messages.lean`). The four v1 light client methods end at Izar, and Heze keeps them (same spec line). Witness: `lightClientBootstrap_izar` (`light_client_bootstrap/1` is an ID at Heze, and not at Izar or PQ).
+- **Metadata and ENR** (`ReqRespProtocol.versions`, `MetaData`, `metadataFork`, `ReqResp/Messages.lean`; `ConsensusKey.atFork`, `Networking/Enr/Consensus.lean`). Izar removes `syncnets` from the metadata and the ENR, and adds `GetMetaData` v4 ([izar p2p-interface.md:121–133, 880, 904–909](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/p2p-interface.md#L880)). So from Izar the versions are 1 to 4, version 4 carries Izar's metadata, and the metadata and the ENR hold `syncnets` from Altair until Izar.
+- **Attestation subnet gossip** (`GossipMessage.validate`, `Gossip/Message.lean`; new `validateSingleAttestationIzar`, `Gossip/Attestation.lean`). At Izar a single attestation is ignored when its target is before `IZAR_FORK_EPOCH`, once its block is known and valid, and its committees then come from `Store.getHeadState`, not from the voted block's state advanced to the target epoch ([izar p2p-interface.md:678–683](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/p2p-interface.md#L678-L683)). The committee and subnet checks come before the clock checks, in the specification's order. Before Izar the Gloas checks are unchanged, and PQ's XMSS path is unchanged. Witnesses: `GossipMessage.validate_singleAttestation_izar` (the dispatch at Izar) and `validateSingleAttestationIzar_of_before` (the IGNORE). **Held for task 525 stage 2:** the signature is still checked with BLS against the head state; Izar's `xmss_verify` needs stage 2's attestation layout.
+- **Preferences at the upgrade epoch** (`preferencesUpgradeEpoch`, `proposalAtUpgrade`, `Gossip/ProposerPreferences.lean`). Gossip IGNOREs preferences whose proposal epoch is the upgrade epoch, unless that is `GENESIS_EPOCH`: `IZAR_FORK_EPOCH` at Izar ([izar p2p-interface.md:577–580](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/p2p-interface.md#L577-L580)), `PQ_FORK_EPOCH` from PQ, which replaces it ([pq p2p-interface.md:402–405](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/_features/pq/p2p-interface.md#L402-L405)). EthLib had neither. The check follows the pre-Gloas IGNORE, as in the specification. Witness: `proposalAtUpgrade_mainnet`. The PQ signature known answers for `proposer_preferences` test the signature alone and do not change.
+
+- **Wire decoding of Izar digests** (`forkOfScheduledDigest`, `ReqResp/Bounds.lean`). Its `forkNotSpecified` throw stays at PQ: Izar runs the rules of Heze until task 525 stage 2, so its wire types are known and its digests are accepted. `forkOfScheduledDigest_izar` and `forkOfScheduledDigest_pq` check the two cases apart: a digest first scheduled at Izar names Izar, and one at PQ is refused as not specified unless PQ is allowed. `responseChunkFork_digest`, `decodeChunkAtFork_response`, `decodeGossipAtTopic_message`, `forkOfScheduledDigest_of_found` and `forkOfScheduledDigest_computed` keep their statements; their premise `¬ .pq ≤ forkAtEpoch _` already admits Izar. They are revisited when stage 2 changes Izar's wire types.
+- **Checked, unchanged at PQ:** `getCheckpointState_of_lt_pq`, `shouldExtendPayload_of_votes` and `shouldExtendPayload_of_votes_or_no_boost`, since only PQ modifies `get_checkpoint_state` and the payload vote margin ([pq fork-choice.md:39–54, 105–156](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/_features/pq/fork-choice.md#L39-L54)).
+- **Held for task 525 stage 2:** `onPayloadAttestationMessage_from_block` and the `notifyPtcMessages` gate. At Izar a vote is checked with `xmss_verify` and blocks carry no payload attestations ([izar fork-choice.md:103–140](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/fork-choice.md#L103-L140)), which needs stage 2's signatures and block body at Izar; so does the backfill skip.
+
+No statement here takes `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`.
+
+| statement | old | new | reason |
+|---|---|---|---|
+| `validateProposerPreferences_eq_accept` (`Proofs/Gossip/ProposerPreferences.lean`) | accept ↔ unseen ∧ `GLOAS_FORK_EPOCH ≤ e` ∧ `past = false` ∧ … | accept ↔ unseen ∧ `GLOAS_FORK_EPOCH ≤ e` ∧ `proposalAtUpgrade config fork e = false` ∧ `past = false` ∧ … | the new IGNORE; the old right side accepts preferences the specification ignores (`proposalAtUpgrade_mainnet`: slot 32 with `PQ_FORK_EPOCH = 1`) |
+| `gossipTopics_gloas` (`Proofs/Gossip/Topics.lean`) | `fork < .pq` | `fork < .izar` | Izar's topics are not Fulu's and Gloas's (`gossipTopics_izar_mainnet`) |
+| `topicBound_eq_pectra` (`Proofs/Gossip/Bounds.lean`) | `fork < .pq` | `fork < .izar` | Izar drops the aggregate topic, so its list differs from Electra's |
+| `mem_protocolIds_of_le` (`Proofs/ReqResp/Messages.lean`) | `fork ≤ later → id ∈ protocolIds fork → id ∈ protocolIds later` | adds `(kept : id.protocol ∉ lightClientProtocols ∨ later < .izar)` | Izar removes the light client methods: `light_client_bootstrap/1` is an ID at Heze and not at Izar (`lightClientBootstrap_izar`) |
+| payload attestation floor at PQ (`payloadAttestationEpochFloor config .pq`) | `PQ_FORK_EPOCH` | `IZAR_FORK_EPOCH` | PQ does not modify Izar's check (izar p2p-interface:358–360); equal when the epochs are equal (`payloadAttestationEpochFloor_mainnet`: 1 at both forks with `IZAR_FORK_EPOCH = 1`, `PQ_FORK_EPOCH = 2`) |
+| `keysAt_mono` (`Networking/Proofs/Enr/Consensus.lean`) | `k ≠ .syncnets ∨ g < .pq` | `k ≠ .syncnets ∨ g < .izar` | Izar drops `syncnets` from the ENR (`keysAt .izar` has no `syncnets`, by the definition of `atFork`) |
+| `MetaData.names_nodup` (`Proofs/ReqResp/Messages.lean`) | `duringNames .altair .pq fork ["syncnets"]` | `duringNames .altair .izar fork ["syncnets"]` | it states the field names of `MetaData`, whose `syncnets` ends at Izar |
+| subnet attestation gossip at Izar (`GossipMessage.validate` on `.singleAttestation`, `izar ≤ fork < pq`) | the Gloas `validateSingleAttestation`: no epoch gate, committees from the voted block's state at the target epoch | `validateSingleAttestationIzar`: IGNORE when `target < IZAR_FORK_EPOCH`, committees from `Store.getHeadState` | izar p2p-interface:678–683; the old checks accept a target before the upgrade that the specification ignores (`validateSingleAttestationIzar_of_before`); before Izar and at PQ unchanged |
+| `Store.getHeadState`, `payloadAttestationEpochFloor`, `payloadAttestationEpochReason`, `Config.gossipTopics`, `ReqRespProtocol.versions`, `MetaData`, `metadataFork`, `ConsensusKey.atFork` (definitions; new `lightClientProtocols`) | gated at `.pq`, or no Izar arm | gated at `.izar`, with the Izar arm above | the specification at 9950691c4; the theorems that read them by name keep their text and now hold for the Izar arm |
+
+## Izar takes the gates and the registry rewrite from PQ (pq-orbit-swarm task 525, stage 2)
+
+**Status: proved. Three signed headlines change, and an owners' decision on them is pending. Under `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` each keeps its old statement through a new corollary.**
+The rules follow `pq-orbit` at b73d7584e (`specs/izar/fork.md`, `specs/izar/beacon-chain.md`, `specs/_features/pq/fork.md`).
+Stage 1 gave Izar the rules of Heze. Stage 2 moves to Izar the rules that the spec puts there.
+Rows that read the flag weights, the base reward or `syncParticipantReward` stay at PQ until the owners choose the target of the port.
+Nine rows that the classification deferred belong to task 530.
+
+**The plain MOVE rows are summarised, not listed.** The MOVE rows of the accepted statement list of pq-orbit-swarm task 525 (orbit-122's list of 2026-12-17, 18:29 UTC, on that task) change only `fork < .pq` to `fork < .izar` (or `During x .pq` to `During x .izar`), together with the matching `.pq ≤ fork` to `.izar ≤ fork`. Their names are unchanged. The tables below list the statements that change more than that, and the statements outside that list.
+
+Wherever a statement below moves from "before PQ" to "before Izar", the span it gives up runs from Izar to before PQ.
+When `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`, no state that a successful run from genesis reaches is at Izar (`Run.fork_ne_izar`), so such runs lose nothing.
+That says nothing about an arbitrary input state given to one of these lemmas: an Izar state given directly, not reached from genesis, is still excluded.
+
+### Behaviour that changes
+
+- **The upgrade is split.** `upgradeToIzar` takes the Heze state. It drops the unfinalized registrations, runs `compute_validators`, computes the builders and their payments, cuts the PTC window to `PTC_SIZE_PQ` and draws the proposer lookahead and the PTC window again on the Izar state. `upgradeToPq` takes the Izar state. It carries every field, writes the attesting sets and draws the proposers and the PTC window again on the PQ state. The stage 1 Heze reading of an Izar state (`izarAsHeze`, `upgradeIzarFields`, `upgradeToPqFromHeze`) and the module `Totality/IzarPremises.lean` are removed.
+- **The gates move to Izar.** From Izar the attestation in a block carries no signature, and the single gossip attestation is XMSS-signed. The block header is XMSS-signed. Sync committees, the sync aggregate and its rewards end. Preregistrations, voluntary exit requests and the deposit key form start. The PQ registration lists end. The attesting sets, the block signature counts, the core and orbit and their weights stay at PQ.
+- **The registry rewrite is at Izar.** The upgrade to Izar gives each validator its XMSS key and VRF root and exits each unregistered one at its epoch. So exits that the upgrade lowers fall at `IZAR_FORK_EPOCH`, and the derived keys appear at the Izar crossing.
+- **The upgrade to Izar can fail on its draws.** The Heze arm of `UpgradeReady` stops being `True` (see the run premises below).
+- **The known answers keep their vectors.** The PQ fork vectors come from pq-orbit eda0e51e7, which upgrades Heze to PQ in one step and has no Izar version. The runner now decodes their Heze pre-state, sets the Izar version to Heze's, and runs the upgrade to Izar, then the upgrade to PQ. All 74 PQ known answers agree, and no vector changes.
+
+### Gossip, req/resp and their exports at Izar
+
+| Statement | Old | New |
+|---|---|---|
+| `validateSingleAttestationIzar` (task 530's Izar check of a subnet attestation) | the BLS `SingleAttestation`, its signature checked with BLS | the XMSS `SingleAttestationPq` with `izar : .izar ≤ fork`, its signature checked with the attester's XMSS key. The epoch gate and the head state read are task 530's, unchanged |
+| `GossipMessage.validate` on `.singleAttestation` | at Izar, task 530's checks | rejected from Izar, unchecked: from Izar a subnet vote carries an XMSS signature (izar beacon-chain.md:716–727). The XMSS form `.singleAttestationPq` runs the Izar checks at Izar and the PQ checks from PQ |
+| `GossipMessage.validate_singleAttestation_izar`, `validateSingleAttestationIzar_of_before` | on the BLS form | on the XMSS form |
+| The gossip message exports (`Exports/Gossip.lean`) and the req/resp exports (`Exports/ReqResp.lean`) | `forkUpTo .hegota`: they stop at Heze | `forkUpTo .izar`: they reach Izar, whose signature gates this stage moves. PQ is still not specified there |
+| `Store.onPayloadAttestationMessage` and `isValidPtcMessageXmssSignature` (task 530 held them for this stage) | the signature of a vote from a block is skipped before PQ; XMSS from PQ | skipped before Izar; XMSS from Izar, where blocks stop carrying payload attestations (izar fork-choice.md:103–140) |
+| `Store.notifyPtcMessages` | not specified from PQ | not specified from Izar, since Izar blocks carry no payload attestations |
+| The backfill checks in `ReqResp/Serving.lean` (task 530 held the skip for this stage) | BLS before PQ, XMSS from PQ; the envelope skip at `PQ_FORK_EPOCH` | BLS before Izar, XMSS from Izar; the skip at `IZAR_FORK_EPOCH` |
+
+### The signed headlines and their equal-epoch corollaries
+
+An Izar attestation in a block verifies no signature.
+So a run with Izar before PQ can accept an unsigned vote, even in the shared prefix, and the signed-evidence chain has no signature to give for it.
+The general forms below state what then remains. The owners decide among this general form, a premise `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` on the headlines, and a condition at the vote sites.
+The corollaries are proved for the equal-epoch choice.
+
+```text
+accountable_safety_signed, accountable_safety_signed_third (DirectSafety/Signatures.lean)
+  old: (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
+  new: (upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x)
+       (votes : VoteChecksSigned shared)
+  VoteChecksSigned run := ∀ key (c : AttestationCheck run key), c.fork < .izar ∨ .pq ≤ c.fork
+
+Execution.confirmedRoot_covers_of_lt_pq (ForkChoice/FastConfirmation)
+  new: (delays : .izar ≤ fork → config.UpgradeDelayFits)
+       (keys : .izar ≤ fork → NoLegacyKeyCollision pre)
+```
+
+- The new antecedent restricts what the two accountable-safety headlines claim: a run that reaches Izar needs PQ in its shared prefix.
+- `votes` asks only about the shared prefix. With `upgraded`, a tail that reaches Izar starts at PQ or later, so every check of a tail is before Izar or at PQ, and any unsigned Izar vote lies in the shared prefix (`VoteChecksSigned.append`, through `Run.contains_append`). One premise on the prefix therefore covers both runs, and it is weaker than a premise on each run.
+- `VoteChecksSigned` holds on any run that ends before Izar (`VoteChecksSigned.of_lt_izar`).
+- In `confirmedRoot_covers_of_lt_pq`, an anchor from Izar to before PQ has crossed the key rewrite, so `keys` is a premise there. Before Izar, `NoLegacyKeyCollision.of_lt_pq` still gives it.
+- `signedConflict_of_accountable` and `accountableKeys_subset_signedConflictKeys` take no `upgraded` antecedent, so they take `votesA : VoteChecksSigned (shared.append left)` and `votesB : VoteChecksSigned (shared.append right)`, one for each run.
+- The two `_or_keySplit` signed forms take `votes : VoteChecksSigned shared`, as the headlines do. They read it only where `upgraded` holds and they call a headline; otherwise their key-split alternative holds.
+- **`aggregateCalls` and `verifyCalls` cover checks before Izar, not before PQ.** That narrows the BLS assumptions to the checks that verify a BLS signature.
+- **`xmssHeaderCalls` covers headers from Izar, not from PQ.** That widens the XMSS header assumption to the headers the spec signs with XMSS.
+- `IzarUncrossed` (the span ends before Izar or starts at Izar) replaces `PqUncrossed` wherever the premise guards keys, in these headlines and in `cachedAbsence_of_lookahead`, `ScheduledAllocation.ofReads`, `stake_le_add_referenceLoss` and `slashed_waits`.
+
+The corollaries take the schedule premise in place of the new premises, and keep the old antecedent:
+
+```text
+accountable_safety_signed_of_izar_eq_pq, accountable_safety_signed_third_of_izar_eq_pq
+  + (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
+  (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)   -- the old antecedent
+  − votes
+
+Execution.confirmedRoot_covers_of_lt_pq_of_izar_eq_pq
+  + (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
+  − delays, − keys
+```
+
+They rest on new run lemmas (Transition/ActivationExitOrder and DirectSafety/Signatures):
+`processUpgrades_fork_ne_izar`, `Run.fork_ne_izar` and `Run.pq_le_of_izar_le`, which say that with equal epochs no reached state is at Izar, because the upgrade to PQ is due at the state that the upgrade to Izar makes; and `VoteChecksSigned.of_izar_eq_pq`.
+
+### Statements that give up the span from Izar to before PQ
+
+Under equal epochs, no successful run from genesis reaches a state in any span below. A lemma given an arbitrary Izar state as input still excludes it.
+
+| Statement | Old | New | Why, and what covers the span |
+|---|---|---|---|
+| DepartureQueue/Window: `departure_charges_le_window_electra_cap`, `Run.departureCallTraces`, `Run.departureCallTraces_ofStepRates`, `crossing_queueCarry`, `queueCarry_le_of_tail` | run ends before PQ | run ends before Izar | The upgrade to Izar now lowers exits outside the queues. A run that crosses Izar is covered by `Run.departureCallTraces_seats` and `_seatsLowered` (Seats), which cross at Izar. They cover a run that crosses Izar and ends before PQ, and a run that crosses both upgrades |
+| `exists_honestBlock_gathersVotes` (LivenessBlock) | block before PQ | block before Izar | **No honest-block liveness theorem covers states from Izar to before PQ**, because honest aggregates exist only before Izar. Under equal epochs no successful run from genesis reaches that span |
+| `accountable_safety_of_lt_pq`, `_third_of_lt_pq`, the signed `_of_beforePq` forms, `keySplitKeys_eq_empty_of_lt_pq`, `xmssHeaderCalls_before` | before PQ | before Izar | BLS attestation and header signatures end at Izar. The names are kept |
+| `applySignedBlock_of_processBlock`, the single attester slashing forms in Includable | before PQ | before Izar | The block signature and the attestation signature are BLS only before Izar |
+| `depositRecordPubkey_of_lt_pq`, `validatorDepositRecordPubkey_of_lt_pq`, `depositTargetPosition_of_lt_pq`, `depositRecordKeys_of_lt_pq`, `applyPendingDeposit_new_cases_of_lt_pq`, `applyPendingDeposit_cases_of_lt_pq` (Transition/Operations) | `fork < .pq` | `fork < .izar` | From Izar a deposit names its validator by the request key form, under Izar's deposit identity rule (izar beacon-chain.md:1018ff). The names are kept. Their twins `depositRecordPubkey_of_pq` and `applyPendingDeposit_new_pq` widen from `.pq ≤ fork` to `.izar ≤ fork` |
+| `syncCommitteeOf_ok` (BeaconApi/Committees), **an existential conclusion** | concludes `∃ before : fork < .pq, …` | concludes `∃ before : fork < .izar, …`: a stronger conclusion. `epochSyncCommittees_ok_of_keys` and `syncCommitteesResponse_error_code_of_keys` read their sync committee premise before Izar | Sync committees end at Izar |
+| `Run.registryKept_of_sides`, `Run.registryKept` | `y.fork < .pq ∨ .pq ≤ x.fork` | `y.fork < .izar ∨ .izar ≤ x.fork` | The sides move with the upgrade that lowers exits |
+| `Run.pubkeysDistinct`, `EpochCall.pubkeysDistinct`, `processUpgrades_validators_of_electra`, `processUpgrades_retained_data`, `advanceSlotAcross_consolidationQueue`, `Run.departureCharge_endpoint`, the `chargesExact_*` lemmas, `Run.depositsWitnessed` and `_of_before`, `Run.exitCohorts_le_beforeElectra`, the slot arm of `Step.new_validators_unassigned_any_fork` | before PQ | before Izar | The upgrade to Izar rewrites the keys, puts exits on one epoch, and exits new legacy validators |
+| `floor_le_ceiling` and `ceiling_unit_of_guard` (their `_of_lookahead` forms still cover every fork), `first_floor_of_guard`, `deposit_prefix_facts`, `reservedReplay_epochPrefixDeposits_facts`, `reservedReplay_epochNext(_lowered)`, `reservedReplay_upgrades` (`v.fork < .izar` in place of `PqUncrossed`), the `CachedAbsenceProducer` and `ReducedTransferProducer` contracts, `ExitFarFrom.of_chainStep`, `ExitFarFrom.of_epoch`, `Run.charge_of_exit`, `charge_activated` (BalanceBounds) | before PQ | before Izar | The upgrade to Izar moves keys or exits. Each caller is before Gloas |
+| `PlausibleLivenessSteps.active_of_run` | `noCrossing : w.fork < .pq ∨ .pq ≤ x.fork` | `w.fork < .izar ∨ .pq ≤ x.fork` | Its callers are before Gloas |
+| `RegisteredValidatorsEligible`, `OwnersDistinct`, `PqKeysDistinct` and their run lemmas | `fork < .pq` | `fork < .izar` | The registrations exist only at Heze |
+| ProposerLookahead, AssignedProposersRun, LookaheadActive run lemmas | the run does not cross into PQ | the run ends before Izar or keeps its fork | Both upgrades draw the proposer lookahead again |
+
+### The run premises cover both upgrades
+
+| Statement | Old | New |
+|---|---|---|
+| `UpgradeReady`, Heze arm | `True` | `UpgradeReadyIzar pre`: the stage 1 PQ conditions, with the proposers drawn on the Izar state. The spec's upgrade to Izar draws again on the Izar state, as the Pectra and Fusaka arms already assume. Its two preset conjuncts have `decide` lemmas for mainnet and minimal |
+| `UpgradeReady`, Izar arm | `UpgradeReadyPq (izarAsHeze pre)` | the PQ draw conditions on the Izar state itself |
+| `PqUpgradeTotal` and `pqTotal` of `upgradeNext_exists_ok` | the whole upgrade, at `izarAsHeze pre` | `IzarUpgradeTotal` on the Heze state, with `delayRoom`; `pqTotal` on the Izar state keeps `AttestingSetFits`, the ring length and the PQ draws |
+| `UpgradeDraws`, `UpgradeDrawsEnd`, `PqUpgradeDrawsEnd` | one Heze body | split into `UpgradeDrawsIzar`/`UpgradeDrawsEndIzar`/`IzarUpgradeDrawsEnd` on the Heze state, and `UpgradeDrawsPq`/`UpgradeDrawsEndPq`/`PqUpgradeDrawsEnd` on the Izar state |
+| `PqUpgradeLiveAt` | on the filtered Heze state | renamed `IzarUpgradeLiveAt`; a new `PqUpgradeLiveAt` on the Izar state asks for `SLOTS_PER_EPOCH` active, unslashed validators with no exit |
+| `PqUpgradeContext`, `PqUpgradeObligations`, `upgradeToPq_exists_ok_of_run(_draws)` | Heze input | `IzarUpgradeContext`, `IzarUpgradeObligations`, `upgradeToIzar_exists_ok_of_run(_draws)` on the Heze state; a new `PqUpgradeContext` on the Izar state |
+| `PqUpgradeOkAt`, `PqUpgradesTotal`, `PqUpgradesDrawEnd` | the upgrade to PQ | each a conjunction of an Izar arm on the Heze state and a PQ arm on the Izar state |
+| `DrawsEnd` and its siblings, side condition | `upgrading.fork ≠ .izar` | `upgrading.fork ≠ .hegota → upgrading.fork ≠ .izar`: both upgrades read their success from the run premises |
+| `PqUpgradesDrawEnd`, PQ liveness part | | **stays a premise.** Under equal epochs `PqUpgradeLiveAt.of_upgradeToIzar` derives it from the Izar liveness for one state. Dropping it from the run premise needs the Izar step of the same slot; that is pq-orbit-swarm task 535. The proposer and PTC parts stay premises, as at every upgrade |
+| `CandidatesFillAtEnds.of_upgradeToPq` | registration premise | dropped: the liveness premise now states that the validators have no exit |
+| `RunBounded` | builder withdrawal and preregistration bounds from PQ | from Izar, where `upgrade_to_izar` writes them |
+| `EpochElectra`, premises `keys` and `syncEnds` | `fork < .pq →` | `fork < .izar →`: a weaker premise, since sync committees end at Izar |
+| `FlagsActive.of_upgradeNext`, `FlagsActive.of_processUpgrades` | `fresh` at the crossing into PQ | at the crossing into Izar |
+
+### Upgrade delays and the withdrawal delay are asked from Izar
+
+The upgrade to Izar exits validators, so the conditions on the delays apply from Izar. Each row asks more of the caller where Izar comes before PQ, and nothing more under equal epochs.
+
+| Statement | Old | New |
+|---|---|---|
+| `ChainHolds.of_chainReaches`, `ChainHolds.of_processUpgrades`, `ChainHolds.advanceSlotAcross`, ChainBlock, `Run.chainHolds_of_inputs`, `Store.Reachable.chainHolds_of_blockState`, `Run.pqBlocksCharged_of_floored`, the EffectiveRise, EffectiveFall and EffectiveRiseCredits theorems that take `delays`, `funding_step_of_run`, `funding_le_ceiling` | `UpgradeDelayFits` from `.pq ≤` | from `.izar ≤` |
+| `quorumDrift_le_quorumReserve`, `Execution.quorumDriftWithin`, `Execution.callInvariant_of_run`, `Execution.confirmedRoot_covers`, `Run.effectiveBalanceSum_le_of_depositBudget`, `ReachedWithinDepositBudget`, `effectiveRise_le` | | keep `fork < .pq` and gain `delays : .izar ≤ fork → UpgradeDelayFits`. The fast-confirmation safety headlines already take `UpgradeDelayFits` and are unchanged |
+| `funding_deposit_run_rate`, `funding_deposit_capacity_rate` | `.pq ≤ fork → 0 < MIN_VALIDATOR_WITHDRAWABILITY_DELAY` | from `.izar ≤`: Izar entrants of a legacy deposit exit at once |
+| `newly_slashed_unwithdrawable` | delay premise from `.pq ≤` | from `.izar ≤` |
+| `processPendingBalances_total`, `processPendingBalances_total_of_beforePq`, `processPendingDeposits_total` and its helpers | `exitRoom` from `.pq ≤` | from `.izar ≤`, the same body, moved with the legacy-deposit exit. `EpochElectra` discharges it from the existing epoch room law, as it does PQ's, so no new open premise reaches a run |
+
+### `ForkEpochsSeparated` asks for Electra before Izar
+
+`ForkEpochsSeparated` now says that Electra starts before Izar, where it said before PQ.
+The premise is stronger only when Izar comes before PQ; mainnet and minimal still pass by `decide`.
+The reason: the upgrade to Izar lowers exits and keeps the carried queues, so it lowers the churn they are measured against. If the Electra upgrade ran at the same slot, nothing would bound the carry.
+`Run.upgradeCarries_le`, `Run.upgradeCarryExcess_le` and their `_of_run` forms take `ELECTRA_FORK_EPOCH < IZAR_FORK_EPOCH`, and the `_of_separated` forms derive it.
+
+### Exits and keys move to the Izar crossing
+
+| Statement | Old | New |
+|---|---|---|
+| `RegistryLifecycleTo.chainStep`, `Run.registryLifecycleTo`, `ChainStep.activeKeptTo`, `activeKept_of_chainSteps`, `PqUnqueuedExit`, `ChainStep.exit_assigned_activated`, `not_held_of_exit_fork`, the lifecycle bound in TailChargesPricing | exits lowered to `PQ_FORK_EPOCH` | to `IZAR_FORK_EPOCH` |
+| `VoteHeldToDelay`, `withdrawable_of_active` | exception exit at the PQ epoch, `fell` from `.pq ≤` | at the Izar epoch, from `.izar ≤` |
+| `Run.departure_charge_of_assigned`, `Run.departure_charge_exit` | lowered-exit disjunct from `.pq ≤ y.fork` | from `.izar ≤ y.fork`, at `IZAR_FORK_EPOCH` |
+| `Run.departureCallTraces_seats`, `_seatsLowered`, `Run.PqUpgrade` | crossing at PQ, unmatched exit at the PQ epoch | crossing at Izar (`x < .izar ∧ .izar ≤ y`), named by `Run.IzarUpgrade`; unmatched exit at the Izar epoch |
+| CandidateDecay theorems | `PQ_FORK_EPOCH ≤ epoch x` | `IZAR_FORK_EPOCH ≤ epoch x` |
+| `RegistryLifecycle.chainStep_of_pq`, `Run.registryLifecycle_of_pq`, `ChainStep.activeKept_of_pq`, `activeKept_of_chainSteps_of_pq` | from PQ | widened to from Izar, since the upgrade to PQ carries the registry |
+| `Run.legacyKeys_eq_nil_of_pq`, `noLegacyKeyCollision_append_of_pq` | a tail from PQ | widened to a tail from Izar, as ruled |
+| `Step.legacyKeys`, `Run.legacyKeys_eq_nil`, `NoLegacyKeyCollision.of_lt_pq`, `upgradeNext_pubkeysDistinct_of_pq`, `UpgradeFrame.pubkeysPrefix`, `UpgradeFrame.pubkeysDistinct` | derived keys at the crossing into PQ | at the crossing into Izar |
+| BoundKeyProvenance: `Run.carriedLegacyDeposit_cases_of_contains`, `Run.carriedLegacyDeposit_refund_of_genesis` and their structures | anchored at the first PQ state | anchored at the first Izar state (`upgradeToIzar config pre = .ok p`), with the upgrade to PQ as a step; endpoints at Izar or PQ. `processUpgrades_reaches_pq` and `Step.upgradeToPq_of_lt_pq` become `processUpgrades_reaches_izar` and `Step.upgradeToIzar_of_lt_izar` |
+| BoundKeySteps deposit and block lemmas, `applySignedBlock_of_processBlock_pq`, `activeStep_processVoluntaryExitRequest`, `activatedLifecycle_processVoluntaryExitRequest` | from PQ | widened to from Izar |
+| The honest-block theorems in HonestBlock | proposer key premise before PQ, `inTree` from PQ | proposer key premise before Izar, `inTree` from Izar (the VRF reveal starts at Izar) |
+| `BlockCredits.block_balances` | no sync share from PQ | from Izar |
+| `upgradeToPq_heldCores_unexited` | from a Heze state | from an Izar state, with a new proof: the upgrade core takes only candidates that are not exiting |
+| `Step.crossing_heldCores_unexited`, `Run.heldCores_unexited_at` | | drop `genesis`, `twoSlots` and `toM`, which they no longer use |
+| `Run.start_state` (PinDriftBound) | `noCrossing` premise | none: the upgrade to Izar keeps each activation and only lowers exits |
+| `BuilderDebtCovered.exitedClearBeforePq`, its `BuilderDebtSettled` twin, the exact-withdrawal clause of `PendingConsolidationsOrdered` | gated at PQ | gated at Izar |
+| Task 526's Heze registration statements: `writeValidatorPqRegistration` (definition), `validatorPqKeys`, `processValidatorPqRegistrationRequest_cases`, `mem_writeValidatorPqRegistration`, `writeValidatorPqRegistration_keys_nodup`, `writeValidatorPqRegistration_indices_nodup` | `heze : .hegota ≤ fork ∧ fork < .pq` | `fork < .izar`: the registration lists end at Izar. A plain MOVE, recorded here because the accepted statement list predates task 526 |
+| Task 526's key selection at the upgrade: `getValidatorPqRegistrations` keys only self-registrations; `upgradeToPqMerged_pubkeysDistinct` takes `keys : (validatorPqKeys pre _).Nodup`; the wrapper `upgradeToPq_pubkeysDistinct` takes `keys : PqKeysDistinct pre _`, with `post : BeaconState preset .pq` and success of `upgradeToPq` from Heze | read by the upgrade to PQ from Heze | read by the upgrade to Izar (izar fork.md:164-179 at b73d7584e). The helper is `upgradeToIzarMerged_pubkeysDistinct`, with the same `keys` premise. The wrapper is `upgradeToIzar_pubkeysDistinct`, with `post : BeaconState preset .izar`, success of `upgradeToIzar` and the same `keys : PqKeysDistinct pre _`; the upgrade to PQ carries the registry, so it adds no key. H3 keeps task 526's cause `consolidationRegistered` beside the two upgrades |
+| `stateForkAtSlot_gindices`, `bootstrapFor_ok_of_reachable`, `bootstrapFor_error_iff_of_reachable` | `(before : fork < .pq)` and `(hezeIzar : HEZE_FORK_EPOCH ≤ IZAR_FORK_EPOCH)` | `(before : fork < .izar)`, and `hezeIzar` dropped. The store is now before Izar, where the states still hold the sync committees, so the schedule premise on Izar is no longer read. The theorems cover fewer stores and need one premise less |
+| `Run.registryLifecycle_cases` (Transition/ActiveKeptPq) | `RegistryLifecycleTo PQ_FORK_EPOCH` ∧ (`last.fork < .pq ∨ .pq ≤ first.fork` → `RegistryLifecycle`) | `RegistryLifecycleTo IZAR_FORK_EPOCH` ∧ (`last.fork < .izar ∨ .izar ≤ first.fork` → `RegistryLifecycle`). Both conjuncts move to the Izar rewrite. A run that starts at Izar now keeps each assigned epoch exactly; a run that crosses into Izar no longer does just by ending before PQ |
+| `upgradeNext_pq_assigned` (Transition/PendingConsolidations) | `(pq : .pq ≤ post.val.fork)`, `eligible` before PQ | `(early : pre.fork < .izar) (late : .izar ≤ post.val.fork)`, `eligible` before Izar: it covers the upgrade into Izar only. The upgrade to PQ carries the registry, so the assigned-exit fact is needed only at the Izar rewrite |
+| `processUpgrades_epoch_of_crossing`, `advanceSlotAcross_epoch_of_crossing` (Transition/UpgradeActiveExit) | a crossing into PQ happens at `PQ_FORK_EPOCH` | a crossing into Izar happens at `IZAR_FORK_EPOCH`. Reclassified from STAY to MOVE: the exit-lowering rewrite they locate moved to Izar, and the PQ form is gone |
+| `Setting.beforePq` (PinDriftBound/Setting) | | unchanged, though the list classified it MOVE, beside a new `Setting.beforeIzar`. This is intended: a `Setting` is before Gloas (`Setting.early`), so both hold, and its callers that read `fork < .pq` keep it |
+| `Run.pq_or_pqForkEpoch_le`, `PqSettledFrom.of_lt_pq` | | renamed `Run.izar_or_izarForkEpoch_le`, `PqSettledFrom.of_lt_izar` |
+| `upgradeNext_toPq`, `upgradeNext_toIzar`, `upgradeNext_validators_of_pq` | read through the Heze reading of an Izar state | read `upgradeToPq` on the Izar state and `upgradeToIzar` on the Heze state |
+| `BuilderDebtCovered`, `PaymentFacts` and the other `.upgradeToPqFromHeze` lemmas, `upgradeToPq_{carried,exitBalanceToConsume,hashAndDeposits,lists}`, `FlagsActive.previous_of_upgradeToPq`, `FlagsActive.of_upgradeToPq` | on the upgrade from Heze | renamed `.upgradeToIzar` and `upgradeToIzar_*`; new `.upgradeToPq` carries on the Izar state, and `upgradeToPq_carry` |
+| `FlagsAttesting.of_upgradeToPq` | from a Heze state | from an Izar state |
+| The slack-finality genesis forms (FfgFinalityChain, FfgFinalityMonotonicity) | | keep `last.fork < .pq` and gain `ForkEpochsOrdered` and `0 < ALTAIR_FORK_EPOCH`, which the sibling genesis headlines already take. `SlackStepHypotheses.of_activeSetAt` takes a side condition per step in place of one run-wide `PqUncrossed` |
+
+### Rows that hold only while the Izar upgrade transfers nothing (`529-sensitive`)
+
+EthLib's `upgradeToIzar` does not transfer consolidations yet; that rule is task 529's. Each statement below keeps its scope for that rewrite, and task 529 must move or split it, with an upgrade-transfer case, when it adds the transfer.
+
+- the two private preservation lemmas behind `step_decrease_of_regime` (DirectSafety/Apriori/Contracts/FirstDrop);
+- `Run.mergeLoss_eq_zero` and `Run.mergeGain_eq_zero`. The merge ghosts `Step.mergeLoss` and `Step.mergeGain` now sit on the Izar crossing;
+- `intervalGain_existing_funding`, through `effective_gain_from_balance_of_lt`, which counts the upgrade edge: the upgrade to Izar keeps every effective balance.
+
+`intervalGain_carry_cases` keeps `< .pq` through the new `Run.registryActivationsKept` with `Run.registryLifecycleTo`: along any run an assigned activation stays, and an assigned exit never rises.
+
+### New lemmas
+
+`upgradeToPq_carry`, `upgradeToIzar_exists_ok`, `upgradeToPq_exists_ok`, `IzarUncrossed`, `within_izar_split`, `processUpgrades_induction_within_izar`, `upgradeNext_validators_of_izar_le`, `upgradeNext_eq_izar_of_crossing`, `Run.izarForkEpoch_le_pq`, `RegistryActivationsKept` with its step and run lemmas, `PqUpgradeLiveAt.of_upgradeToIzar`, `izarSide_of_onSchedule`, `SlackStepHypotheses.of_activeSetAt_of_chainSteps_onSchedule`, `Internal.upgradeToIzar_epoch_ne_far`, `upgradeToIzar_activationEpoch`, `upgradeToPq_effectiveBalance`, `ValidatorLifecycleTo.activated`, `Setting.beforeIzar`, `AttestationSignature.ofXmss`, `VoteChecksSigned`, and the equal-epoch lemmas and corollaries above.
+
+### The PqRing review controls run both upgrades
+
+The ring mirror follows the spec: `upgradeToIzarRing` mirrors `upgrade_to_izar` on the Heze state, and `upgradeToPqRing` mirrors `upgrade_to_pq` on the Izar state. No merged step remains.
+`upgradeToIzarRing_agrees` shows that the ring's Izar state is EthLib's `upgradeToIzar` result. `upgradeToPqRing_agrees` shows that its PQ state is EthLib's `upgradeToPq` result, apart from the lookahead.
+Every ring statement on the upgrade (U4, K0, K1, K2, the accountable safety from the upgrade) takes both steps.
+Every control is ported, and none is deleted.
+The controls that pin the crossing pin it at both upgrades, which run at slot 80 because the two fork epochs are equal there (`BoundaryControl.upgradeDue_izar`, `slot_post`).
+No pinned value changes.
+`CrossingReplayControl` no longer sets the previous version of the PQ state, because `upgrade_to_pq` writes it from the Izar state.
+In `RegistrationsKeptHeze` the Heze arm (`Run.held`, H1 `Run.lostRegistration_exit`, H2 `Run.lostStake_le` and their companions) ends before Izar, where it ended before PQ. The upgrade to Izar drops the registration lists, so no registration is held across it, and H3 (`registration_crossing`) takes both upgrades.
+
+## Izar is a fork between Heze and PQ, under the rules of Heze (pq-orbit-swarm task 525, stage 1)
+
+**Status: proved. No headline statement changes. The run premises of the upgrade to PQ now name its Izar input, and an equivalence lemma for each shows that they mean what they meant.**
+`Fork.izar` sits between `hegota` and `pq`, and `pq` stays last. `Config` gains `IZAR_FORK_VERSION`, which is `0x09000000` on mainnet and `0x09000001` on minimal, and `IZAR_FORK_EPOCH`, at the far future on both.
+In this stage an Izar state has the layout of a Heze state and runs the rules of Heze: every gate stays at `.pq`.
+`upgradeToIzar` carries every field and moves the fork version.
+`upgradeToPq` takes the Izar state and reads it as a Heze state (`izarAsHeze`), for the upgrade that EthLib did from Heze, now named `upgradeToPqFromHeze`.
+Stage 2 moves the gates and the registry rewrite to Izar.
+
+### Behaviour that changes
+
+- **`fork.previous_version` of the first PQ state** is now `IZAR_FORK_VERSION`, where it was `HEZE_FORK_VERSION`. This is the specification's behaviour: the upgrade to PQ writes the current version of its input as the previous one.
+  `getDomain` reads the previous version for an epoch before the fork epoch of the state. So at the first PQ state, the domain of a message from before the PQ fork epoch is computed with `IZAR_FORK_VERSION`.
+  The state root of that state changes with it.
+  No re-keyed premise body reads the previous version of a PQ state, as the equivalence lemmas below check.
+  Other proofs may read it: `forkVersions_ofConfig_of_genesis_chainSteps` (`Proofs/Transition/ForkVersions.lean`) proves that every state of a chain holds versions of the config, which it still does with Izar's.
+- **The fork schedule** of the Beacon API lists Izar (`forksBeforePq`). The digest epochs and the ENR fork lists include `IZAR_FORK_EPOCH`.
+- **A finite PQ fork epoch now needs an Izar epoch.** A configuration that sets `PQ_FORK_EPOCH` to a finite epoch must also set `IZAR_FORK_EPOCH`, at most that epoch. Set equal to it, the configuration keeps its old meaning.
+  If Izar is left at `FAR_FUTURE_EPOCH`, the schedule is not ordered (`ForkEpochsOrdered` fails). `forkAtEpoch` then names PQ from the PQ epoch, while `upgradeDue` at a Heze state waits for the Izar epoch, so no state upgrades past Heze.
+  The Python bindings read the configuration as given and do not fill in the Izar epoch.
+- **Izar-only epochs** exist only when `IZAR_FORK_EPOCH < PQ_FORK_EPOCH`, and they run Heze's rules. With the two epochs equal, no state of a run from genesis is at Izar (`Run.fork_ne_izar`).
+- **The known answers** keep their vectors. The PQ fork runner reads the Heze pre-state of each vector as an Izar state and calls `upgradeNext`. The Izar state's current version is the vector's Heze version, so the expected `previous_version` holds.
+
+### The run premises of the upgrade to PQ name its Izar input
+
+Each definition below singled out the PQ upgrade by its Heze input, `⟨.hegota, pre⟩`.
+It now names the Izar input `⟨.izar, pre⟩`, and states the same conditions, word for word, on `izarAsHeze pre`.
+Its Heze arm is `True`, because the upgrade to Izar succeeds and only carries the fields (`upgradeNext_hegota`).
+The text of every headline that reads these premises is unchanged.
+
+Let `h` be the Heze state at which the upgrade to Izar is due, and `upgradeIzarFields h` the Izar state it makes.
+The Heze reading of that state differs from `h` only in `forkVersions` (`izarAsHeze_upgradeIzarFields`): Heze's version becomes the previous one, Izar's the current one, and the current epoch the fork epoch.
+No premise body reads the fork versions:
+
+- every function that the bodies reach is unchanged under a change of them, by `rfl`;
+- the upgrade to PQ reads the current version only to write the previous version of the PQ state (`upgradeToPqFromHeze_withVersions`);
+- the conditions on the PQ state read through no previous version (`PtcDrawable.withPreviousVersion_iff`).
+
+These proofs unfold the definitions as written. A later port that makes a body call `getDomain` or read the versions breaks them.
+The schedule hypothesis `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` is used only in the equivalences of the run-level premises, through `upgradeDue_izar_of_hegota`, `UpgradesPass.izar_of` and `advanceSlotsAcross_fork_ne_izar`.
+With it, the upgrades of a slot reach Izar only from the due Heze state of that slot, and the upgrade to PQ is due at the Izar state they reach.
+
+| Definition | Before | Now | Equivalence lemma |
+|---|---|---|---|
+| `UpgradeReady` (`Totality/UpgradeNext.lean`) | arm `⟨.hegota, pre⟩` with the PQ conditions | arm `⟨.izar, pre⟩`, `UpgradeReadyPq (izarAsHeze pre)`; Heze arm `True` | `UpgradeReady.izar_iff` |
+| `PqUpgradeTotal`, read by `upgradeNext_exists_ok` | `pqTotal` and `delayRoom` at `⟨.hegota, pre⟩` | at `⟨.izar, pre⟩`, with `PqUpgradeTotal config (izarAsHeze pre)` | `PqUpgradeTotal.izar_iff` |
+| `UpgradeDraws`, read by `DrawsAtCap` | arm `⟨.hegota, pre⟩` | arm `⟨.izar, pre⟩`, `UpgradeDrawsPq (izarAsHeze pre)` | `UpgradeDraws.izar_iff`, `DrawsAtCap.iff_heze` |
+| `UpgradeDrawsEnd` | arm `⟨.hegota, pre⟩` | arm `⟨.izar, pre⟩`, `UpgradeDrawsEndPq (izarAsHeze pre)` | `UpgradeDrawsEnd.izar_iff` |
+| `DrawsEnd`, side condition | `upgrading.fork ≠ .hegota` | `upgrading.fork ≠ .izar` | `DrawsEnd.iff_heze`, at every schedule |
+| `DrawsEndOfCandidates` (`Totality/CandidateDraws.lean`), side condition | `upgrading.fork ≠ .hegota` | `upgrading.fork ≠ .izar` | as `DrawsEnd`: the excluded input is the input of the upgrade to PQ, and a Heze input now upgrades by the carry to Izar, which draws nothing (`upgradeNext_hegota`) |
+| `RunHolds.advanceSlotAcross_exists_ok` (`Totality/Run.lean`), premise `upgradeDraws` | `upgrading.fork ≠ .hegota` | `upgrading.fork ≠ .izar` | as `DrawsEnd`; the upgrade to PQ is still covered by `pqOk` |
+| `ChainHolds.advanceSlotAcross_exists_ok` (`Totality/ChainHolds.lean`), premise `upgradeDraws` | `upgrading.fork ≠ .hegota` | `upgrading.fork ≠ .izar` | as `DrawsEnd`; the upgrade to PQ is still covered by `pqOk` |
+| `PqUpgradeOkAt` and `PqUpgradesOk` | `upgrading = ⟨.hegota, pre⟩`, context and success at `pre` | `upgrading = ⟨.izar, pre⟩`, at `izarAsHeze pre` | `PqUpgradeOkAt.iff_heze`, `PqUpgradesOk.iff_heze` |
+| `PqUpgradesTotal` | success at `⟨.hegota, pre⟩` | success at `izarAsHeze pre`, `⟨.izar, pre⟩` | `PqUpgradesTotal.iff_heze` |
+| `PqUpgradesDrawEnd` | `PqUpgradeDrawsEnd config pre` at `⟨.hegota, pre⟩` | `PqUpgradeDrawsEnd config (izarAsHeze pre)` at `⟨.izar, pre⟩` | `PqUpgradesDrawEnd.iff_heze` |
+
+The per-state lemmas take any Heze state. The run-level ones take `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` and a run that starts outside Izar, which a run from genesis does.
+All of them are in `Proofs/Transition/Totality/IzarPremises.lean`.
+
+### Other statement changes
+
+None of these changes the text of a headline. The `ScheduledFrom` row states the scope of the headline forms that take it.
+
+| Statement | Old | New |
+|---|---|---|
+| `Fork` timeline (`pairwise_lt_timeline`, `mem_timeline`), `consensus_eq_self_iff` | no Izar | lists Izar |
+| `ForkEpochsOrdered` | `HEZE ≤ PQ` | `HEZE ≤ IZAR ∧ IZAR ≤ PQ` |
+| `withForkEpochs` | sets no Izar epoch | sets `IZAR_FORK_EPOCH := PQ_FORK_EPOCH`, so each family keeps its meaning |
+| `ScheduledFrom`, and the headline forms that take it: `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet`, `_minimal` and their `_of_windowsRead` forms (`FastConfirmationSafety.lean`), `Run.admits_mainnet` and `Run.admits_minimal` (`CoreEntryProgress.lean`), `voterLossIn_le_capacity_mainnet` (`SourceWindowMargin.lean`) | a schedule of nine fork epochs, with no Izar epoch | the same nine, through `withForkEpochs`, so they fix `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`. This is the schedule hypothesis that the owners have yet to decide for distinct epochs, kept as an explicit scope. Coverage is unchanged against the base, which had no Izar epoch. Schedules with Izar before PQ wait for that decision |
+| `forkAtEpoch_eq_glamsterdam_iff`, `forkAtEpoch_eq_hegota_iff` | bounded by the next epoch | also `epoch < IZAR_FORK_EPOCH`; new `forkAtEpoch_eq_izar_iff` |
+| `stateForkAtSlot_gindices` (light client) | | gains `HEZE ≤ IZAR`. With Izar before Gloas, the slot would read Gloas indices while the epoch reads an older fork |
+| `forkAtEpoch_started`, `blockToLightClientHeader_valid`, `bootstrapFor_valid` and their reachable forms | `ordered` up to `HEZE ≤ PQ` | `ordered` gains `HEZE ≤ IZAR ∧ IZAR ≤ PQ`; the reachable forms gain `HEZE ≤ IZAR` |
+| `forkEpochs_mem_digestEpochs`, `length_digestEpochs_le` | no Izar; at most 10 | lists Izar; at most 11 |
+| `forkAtEpoch_nextDigestEpoch`, `nextForkVersion_of_nextDigestEpoch` | excluded fork epochs | also exclude `IZAR_FORK_EPOCH` |
+| `upgradeToPq` | Heze input | Izar input, `upgradeToPqFromHeze config (izarAsHeze pre)`; the Heze form is renamed `upgradeToPqFromHeze` |
+| `BuilderDebtCovered`, `GenesisFirstHalfEmpty`, `PaymentFacts`, `ValuedBidAtLatestBlock`, `WeightedPaymentsFunded` `.upgradeToPq` | | renamed `.upgradeToPqFromHeze`, same statements |
+| `upgradeNext_toPq`, `upgradeNext_validators_of_pq`, `upgradeDue_pq_epoch` | Heze input | Izar input, read through `izarAsHeze` |
+| `upgradeNext_registeredEligible`, `upgradeNext_ownersDistinct`, `upgradeNext_pqKeysDistinct` | no premise | the property at the state before the upgrade, which the carry to Izar keeps |
+| `Run.PqUpgrade` | the Heze state the run upgrades | the Izar state, with `upgradeToPq` |
+| `upgradeBalanceReplay` and `upgradeBalanceReplay_electra_crossing` | crossing event from Heze | from Izar |
+| `forksBeforePq` | up to Heze | up to Izar |
+| `forkOf` (consensus exports), `forkOf_of_forkUpTo`, `forkOf_of_fusaka` | names up to Heze, `forkUpTo .hegota` | names up to Izar, `forkUpTo .izar`; the transition exports run at an Izar state |
+| Kernel control `QuorumWitness` (`cfg`, `q80` to `q103`) | PQ at epoch 10, upgraded from the Heze state | `IZAR_FORK_EPOCH := 10` with `PQ_FORK_EPOCH := 10`; `q80`'s previous version is `IZAR_FORK_VERSION`, and the state roots of `q81` to `q103` follow. No other field changes |
+| PqRing review controls: `BoundaryControl.config`, `CrossingReplayControl.upgrades_crossing`, `HonestKeysWitness.upgradeNext_of_upgradeToPq` | the PQ upgrade due at a Heze state | `IZAR_FORK_EPOCH := 10` with `PQ_FORK_EPOCH := 10`; the crossing passes through the carry to Izar, from the Izar state, to `post.withPreviousVersion IZAR_FORK_VERSION`; the step from an Izar input |
+
+`runCharged_crossing`, `processUpgrades_effectiveAt_of_heze`, `processUpgrades_not_pq_of_lt` and `Step.hegota_le_of_pq` keep their statements. A slot from Heze to PQ now passes through the carry to Izar.
+
 ## Heze consolidation registrations, and only self-registrations keyed at the upgrade (pq-orbit-swarm task 526)
 
 **Status: ported from pq-orbit 9950691c4 (consensus-specs PR 5987), with Izar's key selection at the upgrade, as the integrator ruled. Checked against pq-orbit b73d7584e, whose later commits touch no Heze file.**
@@ -26,7 +338,7 @@ Finalized and upgraded by the old `getValidatorPqRegistrations`, both would take
 Izar keys only self-registrations (`get_validator_pq_registrations`, izar/fork.md:164-179 at b73d7584e), and so does EthLib now.
 Applying consolidations at the upgrade (U1) stays with pq-orbit-swarm task 529; until then the upgrade treats a consolidating validator as unregistered, as Izar does when it skips one.
 
-**`Run.pubkeysDistinct_or_legacyKeyCollision` and `upgradeToPq_pubkeysDistinct` keep their statements.**
+**`Run.pubkeysDistinct_or_legacyKeyCollision` and `upgradeToPq_pubkeysDistinct` keep their statements in this task.** Task 525 stage 2 later moves the wrapper to the upgrade to Izar, as `upgradeToIzar_pubkeysDistinct`; its PQ-FORK section has the row.
 
 - **Changed (container):** `ValidatorPQRegistrationRequest` (`Containers/Requests.lean`).
   - Old: `(source_address, validator_pubkey, pq_data)`, 148 bytes.
@@ -49,7 +361,7 @@ Applying consolidations at the upgrade (U1) stays with pq-orbit-swarm task 529; 
   - New: the finalized self-registrations without a derived key.
   - Reason: izar/fork.md:164-179; the counterexample above. The sixteen fork cases still agree.
 - **Changed:** `upgradePqData_eq_some` (`Proofs/Transition/ValidatorKeysPq.lean`) also concludes `r.targetIndex = r.validatorIndex`; `upgradeToPqMerged_pubkeysDistinct` takes `keys : (validatorPqKeys pre _).Nodup`.
-  - Reason: the upgrade reads only self-registrations, so only their keys need to be distinct. Proof: both build, and `upgradeToPq_pubkeysDistinct` keeps its statement.
+  - Reason: the upgrade reads only self-registrations, so only their keys need to be distinct. Proof: both build, and `upgradeToPq_pubkeysDistinct` keeps its statement in this task (task 525 stage 2 later moves both to the upgrade to Izar).
 - **New:** `pqTargetPubkey`, `pqConsolidation`, `writeValidatorPqRegistration`; `processValidatorPqRegistrationRequest_cases`, `writeValidatorPqRegistration_keys_nodup`, `writeValidatorPqRegistration_indices_nodup` and `mem_writeValidatorPqRegistration`.
 
 ### Ring
@@ -1593,7 +1905,9 @@ The witness of task 465 starts from a constructed state upgraded to PQ, not a ru
 
 ### A consistency witness on a two-constant change of minimal
 
-`review/kernel-controls/KernelControls/QuorumWitness*.lean` runs on `cfg`, `Config.minimal` with `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` at one increment and `CHURN_LIMIT_QUOTIENT_GLOAS = 256`, so that the core churn read at 8 validators of 32 ETH is 1 ETH; the PQ fork is at epoch 10.
+`review/kernel-controls/KernelControls/QuorumWitness*.lean` runs on `cfg`, `Config.minimal` with `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` at one increment and `CHURN_LIMIT_QUOTIENT_GLOAS = 256`, so that the core churn read at 8 validators of 32 ETH is 1 ETH; the Izar and PQ forks are both at epoch 10.
+Since Izar (pq-orbit-swarm task 525), the slot that reaches epoch 10 upgrades Heze to Izar, then to PQ, so `q80` records `IZAR_FORK_VERSION` as its previous fork version, where it recorded the Heze state's.
+Every other field of `q80` is as before. The state roots of `q81` to `q103` change with it, since each holds the root of the state before; every other field of those states is as before.
 It is not a member of the minimal family, and it is a constructed state, not a run from genesis: task 354's constructed Heze state at slot 80, with eight registered validators at 32 ETH, upgraded by `processUpgrades cfg .bls` to the PQ state `x` (`q80`), then advanced by 23 empty slots to slot 103, crossing into epochs 11 and 12.
 
 - `QuorumWitnessStates`: the 24 states, `q80` to `q103`, written out with the shared `StatePrinter`.

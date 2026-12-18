@@ -190,9 +190,9 @@ private theorem scheduled_charge {w x : ForkedBeaconState preset}
     (late : (getCurrentEpoch x.state).toNat < v.exitEpoch.toNat) :
     ∃ c ∈ suffix.departureCharges, c.index = i ∧ c.epoch = v.exitEpoch.toNat := by
   -- Before PQ no exit is outside the queue.
-  have xEarly : x.fork < .pq := Nat.lt_trans early (by decide)
+  have xEarly : x.fork < .izar := Nat.lt_trans early (by decide)
   have queued {c : DepartureCharge} {u : Validator}
-      (epoch : c.epoch = u.exitEpoch.toNat ∨ .pq ≤ x.fork ∧ PqUnqueuedExit config u) :
+      (epoch : c.epoch = u.exitEpoch.toNat ∨ .izar ≤ x.fork ∧ PqUnqueuedExit config u) :
       c.epoch = u.exitEpoch.toNat :=
     epoch.resolve_right fun pq => absurd pq.1 (Nat.not_le_of_lt xEarly)
   cases initial : w.state.validators.data[i]? with

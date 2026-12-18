@@ -116,6 +116,15 @@ theorem gossipTopics_beaconAttestation {config : Config} {fork : Fork} {subnet :
   · simp [pq, subnetTopics, GossipTopic.gloas] at member ⊢
     exact member
   · simp only [pq, ↓reduceIte] at member ⊢
+    by_cases izar : .izar ≤ fork
+    · simp only [izar, ↓reduceIte, subnetTopics, List.mem_append, List.mem_cons, List.mem_map,
+        List.mem_range, List.mem_nil_iff, reduceCtorEq, or_false, false_or,
+        GossipTopic.gloas] at member
+      rcases member with ⟨a, lt, same⟩ | ⟨_, _, impossible⟩
+      · cases same
+        exact Base.Uint64.toUInt64_lt_of_lt lt
+      · exact impossible.elim
+    simp only [izar, ↓reduceIte] at member
     -- Only the attestation subnets hold an attestation topic.
     simp only [subnetTopics, List.mem_append, List.mem_cons, List.mem_map, List.mem_range,
       List.mem_nil_iff, reduceCtorEq, or_false, false_or] at member
@@ -124,17 +133,34 @@ theorem gossipTopics_beaconAttestation {config : Config} {fork : Fork} {subnet :
       exact Base.Uint64.toUInt64_lt_of_lt lt
     all_goals simp [GossipTopic.gloas] at other
 
-/-- From Gloas until PQ, the topics are those of Fulu, then the four topics that Gloas adds. -/
+/-- **Izar drops the aggregate, exit and light client topics that Heze lists.**
+
+It keeps the attestation subnets, which PQ narrows to one.
+
+So from Izar the topics are no longer those of Fulu and Gloas (`gossipTopics_gloas`). -/
+theorem gossipTopics_izar_mainnet :
+    .beaconAggregateAndProof ∈ Config.mainnet.gossipTopics .hegota ∧
+      .beaconAggregateAndProof ∉ Config.mainnet.gossipTopics .izar ∧
+      .voluntaryExit ∉ Config.mainnet.gossipTopics .izar ∧
+      .beaconAttestation 63 ∈ Config.mainnet.gossipTopics .izar ∧
+      .lightClientFinalityUpdate ∈ Config.mainnet.gossipTopics .hegota ∧
+      .lightClientFinalityUpdate ∉ Config.mainnet.gossipTopics .izar ∧
+      .lightClientOptimisticUpdate ∉ Config.mainnet.gossipTopics .pq ∧
+      .beaconAttestation 63 ∉ Config.mainnet.gossipTopics .pq := by
+  decide
+
+/-- From Gloas until Izar, the topics are those of Fulu, then the four topics that Gloas adds. -/
 theorem gossipTopics_gloas {config : Config} {fork : Fork} (gloas : .glamsterdam ≤ fork)
-    (before : fork < .pq) :
+    (before : fork < .izar) :
     config.gossipTopics fork = config.gossipTopics .fusaka ++ GossipTopic.gloas := by
   have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) gloas
   have shapella : Fork.shapella ≤ fork := Nat.le_trans (by decide) gloas
   have fusaka : Fork.fusaka ≤ fork := Nat.le_trans (by decide) gloas
   have blobs : config.blobSidecarSubnetCount fork = config.blobSidecarSubnetCount .fusaka := by
     simp (config := { decide := true }) [Config.blobSidecarSubnetCount, fusaka]
-  have notPq : ¬ .pq ≤ fork := Nat.not_le.mpr before
-  simp only [Config.gossipTopics, notPq, altair, shapella, fusaka, gloas, blobs,
+  have notPq : ¬ .pq ≤ fork := Nat.not_le.mpr (Nat.lt_trans before (by decide))
+  have notIzar : ¬ .izar ≤ fork := Nat.not_le.mpr before
+  simp only [Config.gossipTopics, notPq, notIzar, altair, shapella, fusaka, gloas, blobs,
     ↓reduceIte, List.append_assoc]
   simp (config := { decide := true }) [List.append_assoc]
 

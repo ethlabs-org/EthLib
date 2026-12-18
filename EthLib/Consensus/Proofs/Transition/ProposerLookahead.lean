@@ -177,23 +177,17 @@ theorem getBeaconProposerIndex_of_proposerLookahead (fulu : .fusaka ≤ fork)
 
 end Moves
 
-/-- No fork comes after PQ. -/
-private theorem not_pq_lt (fork : Fork) : ¬ Fork.pq < fork := by
-  cases fork <;> decide
-
-/-- A fork at or after PQ is PQ. -/
-private theorem eq_pq_of_pq_le {fork : Fork} (late : .pq ≤ fork) : fork = .pq := by
-  cases fork <;> first | rfl | exact absurd late (by decide)
-
-/-- From Fulu, an upgrade that does not reach PQ keeps the lookahead.
+/-- From Fulu, an upgrade that does not reach Izar keeps the lookahead.
 
 Those upgrades are the ones to Gloas and to Heze, which copy it.
 
-The upgrade to PQ draws a new lookahead instead: see `upgradeNext_proposerLookahead_redraw`. -/
+The upgrades to Izar and to PQ draw a new lookahead instead.
+
+See `upgradeNext_proposerLookahead_redraw`. -/
 theorem upgradeNext_proposerLookahead {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (early : .fusaka ≤ pre.fork)
-    (below : post.val.fork ≠ .pq) :
+    (below : post.val.fork < .izar) :
     post.val.state.proposerLookahead (Nat.le_trans early (Nat.le_of_lt post.property)) =
       pre.state.proposerLookahead early := by
   obtain ⟨fork, state⟩ := pre
@@ -210,24 +204,24 @@ theorem upgradeNext_proposerLookahead {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
-  -- The upgrade from Heze reaches PQ.
-  case hegota =>
+  -- The upgrades from Heze and from Izar reach Izar or later.
+  case hegota | izar =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, -, rfl⟩ := computed
-    exact absurd rfl below
+    exact absurd below (by dsimp only; decide)
   -- Every earlier fork is before Fulu, and PQ and the blob forks have no next fork.
   all_goals first
     | exact absurd early (by dsimp only; decide)
     | (simp only [upgradeNext] at computed; cases computed)
 
-/-- An upgrade that reaches PQ draws the lookahead again, on the upgraded state.
+/-- An upgrade that reaches Izar or PQ draws the lookahead again, on the upgraded state.
 
-That upgrade starts from Heze and does not read the Heze lookahead.
+It does not read the lookahead of the state before it.
 
 The draw reads the upgraded registry, the mixes and the slot. -/
 theorem upgradeNext_proposerLookahead_redraw {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (reached : post.val.fork = .pq)
+    (computed : upgradeNext config checks pre = .ok post) (reached : .izar ≤ post.val.fork)
     (late : .fusaka ≤ post.val.fork) :
     initializeProposerLookahead post.val.state =
       .ok (post.val.state.proposerLookahead late) := by
@@ -236,8 +230,12 @@ theorem upgradeNext_proposerLookahead_redraw {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
+    exact upgradeToIzar_proposerLookahead upgraded
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
     exact upgradeToPq_proposerLookahead upgraded
-  -- Every other upgrade reaches a fork before PQ, and PQ has no next fork.
+  -- Every other upgrade reaches a fork before Izar, and PQ has no next fork.
   all_goals
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw, throwThe,
       MonadExceptOf.throw, reduceCtorEq] at computed
@@ -245,10 +243,10 @@ theorem upgradeNext_proposerLookahead_redraw {pre : ForkedBeaconState preset}
     obtain ⟨_, -, rfl⟩ := computed
     exact absurd reached (by dsimp only; decide)
 
-/-- An upgrade keeps the slot, and from Fulu the lookahead, when it does not reach PQ. -/
+/-- An upgrade keeps the slot, and from Fulu the lookahead, when it does not reach Izar. -/
 private theorem proposerLookaheadShifted_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (below : post.val.fork ≠ .pq) :
+    (computed : upgradeNext config checks pre = .ok post) (below : post.val.fork < .izar) :
     ProposerLookaheadShifted pre post.val := by
   have epoch : getCurrentEpoch post.val.state = getCurrentEpoch pre.state := by
     simp only [getCurrentEpoch, (upgradeFrame_upgradeNext computed).slot]
@@ -256,31 +254,32 @@ private theorem proposerLookaheadShifted_upgradeNext {pre : ForkedBeaconState pr
   refine ⟨Nat.le_of_eq (by rw [epoch]), fun early late _ _ _ => ?_⟩
   rw [epoch, upgradeNext_proposerLookahead computed early below]
 
-/-- A chain step that does not cross into PQ keeps the proposer of each slot both lookaheads cover.
--/
+/-- A chain step that crosses no redraw keeps the proposer of each slot both lookaheads cover.
+
+The upgrades to Izar and to PQ redraw the lookahead.
+
+So the step either ends before Izar or keeps its fork. -/
 private theorem ChainStep.proposerLookaheadShifted {x y : ForkedBeaconState preset}
-    (step : ChainStep config checks x y) (stays : y.fork = .pq → x.fork = .pq) :
+    (step : ChainStep config checks x y) (stays : y.fork < .izar ∨ x.fork = y.fork) :
     ProposerLookaheadShifted x y := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
     -- The slot, then each upgrade due at the slot it reaches.
     --
-    -- An upgrade that reaches PQ ends at PQ, so it is excluded when the step does not cross.
+    -- An upgrade to Izar or PQ changes the fork, so it is excluded when the step crosses none.
     refine (processUpgrades_induction (forked := ⟨x.fork, advanced⟩)
       (property := fun u => x.fork ≤ u.fork ∧
-        ((u.fork = .pq → x.fork = .pq) → ProposerLookaheadShifted x u))
+        ((u.fork < .izar ∨ x.fork = u.fork) → ProposerLookaheadShifted x u))
       (fun {pre post} ⟨le, holds⟩ stepOk => ⟨Nat.le_trans le (Nat.le_of_lt post.property),
         fun stays => ?_⟩)
       ⟨Nat.le_refl _, fun _ => proposerLookaheadShifted_advanceSlot advancedOk⟩ upgraded).2 stays
-    -- From PQ no upgrade succeeds, so a step that reaches PQ starts before it.
-    have before : pre.fork ≠ .pq := fun same =>
-      not_pq_lt post.val.fork (same ▸ post.property : Fork.pq < post.val.fork)
-    have below : post.val.fork ≠ .pq := fun reached => by
-      have crossed : x.fork < post.val.fork := Nat.lt_of_le_of_lt le post.property
-      rw [stays reached] at crossed
-      exact not_pq_lt _ crossed
-    exact (holds fun same => absurd same before).trans
+    have crossed : x.fork < post.val.fork := Nat.lt_of_le_of_lt le post.property
+    have below : post.val.fork < .izar := by
+      rcases stays with early | same
+      · exact early
+      · exact absurd crossed (by rw [same]; exact Nat.lt_irrefl _)
+    exact (holds (.inl (Nat.lt_trans post.property below))).trans
       (proposerLookaheadShifted_upgradeNext stepOk below) le
   | @block _ state after engine signed validated ok =>
     -- A block keeps the slot and the lookahead.
@@ -294,60 +293,69 @@ private theorem ChainStep.proposerLookaheadShifted {x y : ForkedBeaconState pres
     dsimp only
     rw [epoch, look]
 
-/-- A run that does not cross into PQ keeps the proposer of each slot both lookaheads cover. -/
+/-- A run that crosses no redraw keeps the proposer of each slot both lookaheads cover.
+
+It ends before Izar, or keeps its fork. -/
 private theorem Run.proposerLookaheadShifted {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (stays : y.fork = .pq → x.fork = .pq) :
+    (run : Run config checks x y) (stays : y.fork < .izar ∨ x.fork = y.fork) :
     ProposerLookaheadShifted x y := by
   induction run with
   | nil => exact .refl _
-  | snoc pre step ih =>
+  | @snoc middle last pre step ih =>
     have early := fork_le_of_chainSteps pre.chainSteps
     have next := step.chainStep.fork_le
-    -- Neither part of the run crosses into PQ.
-    exact (ih fun reached => stays (eq_pq_of_pq_le (reached ▸ next))).trans
-      (step.chainStep.proposerLookaheadShifted fun reached =>
-        eq_pq_of_pq_le (stays reached ▸ early)) early
+    -- Neither part of the run crosses a redraw.
+    have first : middle.fork < .izar ∨ x.fork = middle.fork := by
+      rcases stays with below | same
+      · exact .inl (Nat.lt_of_le_of_lt next below)
+      · exact .inr (Fork.ctorIdx_injective (Nat.le_antisymm early (same ▸ next)))
+    have second : last.fork < .izar ∨ middle.fork = last.fork := by
+      rcases stays with below | same
+      · exact .inl below
+      · exact .inr (Fork.ctorIdx_injective (Nat.le_antisymm next (same ▸ early)))
+    exact (ih first).trans (step.chainStep.proposerLookaheadShifted second) early
 
-/-- A run that crosses into PQ passes through the state that the upgrade to PQ gives.
+/-- A run that crosses into Izar or PQ passes through the state that the last upgrade gives.
 
-That state draws its lookahead on its own registry, and the run from it stays at PQ.
+That state draws its lookahead on its own registry, and the run from it keeps its fork.
 
 So the two results below apply to the rest of the run, with the lookahead of that state. -/
 theorem Run.exists_redraw {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (before : x.fork ≠ .pq) (reached : y.fork = .pq) :
+    (before : x.fork ≠ y.fork) (reached : .izar ≤ y.fork) :
     ∃ z : ForkedBeaconState preset, Nonempty (Run config checks x z) ∧
-      Nonempty (Run config checks z y) ∧ z.fork = .pq ∧
+      Nonempty (Run config checks z y) ∧ z.fork = y.fork ∧
       ∀ late : .fusaka ≤ z.fork,
         initializeProposerLookahead z.state = .ok (z.state.proposerLookahead late) := by
   induction run with
-  | nil => exact absurd reached before
+  | nil => exact absurd rfl before
   | @snoc middle last pre step ih =>
-    by_cases crossed : middle.fork = .pq
-    · -- The run reached PQ before this step.
-      obtain ⟨z, head, ⟨tail⟩, pq, drawn⟩ := ih crossed
-      exact ⟨z, head, ⟨tail.snoc step⟩, pq, drawn⟩
-    · -- This step crosses into PQ, so it is a slot whose last upgrade is the one to PQ.
-      refine ⟨last, ⟨pre.snoc step⟩, ⟨.nil⟩, reached, ?_⟩
+    by_cases crossed : middle.fork = last.fork
+    · -- The run reached the fork of its end before this step.
+      obtain ⟨z, head, ⟨tail⟩, same, drawn⟩ := ih (crossed ▸ before) (crossed ▸ reached)
+      exact ⟨z, head, ⟨tail.snoc step⟩, same.trans crossed, drawn⟩
+    · -- This step changes the fork, so it is a slot whose last upgrade redraws.
+      refine ⟨last, ⟨pre.snoc step⟩, ⟨.nil⟩, rfl, ?_⟩
       cases step with
-      | block _ _ _ _ => exact absurd reached crossed
+      | block _ _ _ _ => exact absurd rfl crossed
       | slot ok =>
         obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp ok
         exact processUpgrades_induction (forked := ⟨middle.fork, advanced⟩)
-          (property := fun u => u.fork = .pq → ∀ late : .fusaka ≤ u.fork,
+          (property := fun u => u.fork = last.fork → ∀ late : .fusaka ≤ u.fork,
             initializeProposerLookahead u.state = .ok (u.state.proposerLookahead late))
-          (fun _ stepOk pq late => upgradeNext_proposerLookahead_redraw stepOk pq late)
-          (fun pq => absurd pq crossed) upgraded reached
+          (fun _ stepOk same late =>
+            upgradeNext_proposerLookahead_redraw stepOk (same ▸ reached) late)
+          (fun same => absurd same crossed) upgraded rfl
 
-/-- From Fulu, a run that does not cross into PQ keeps the proposer named for a slot at its start.
+/-- From Fulu, a run that crosses no redraw keeps the proposer named for a slot at its start.
 
 The slot is in the epochs that the lookahead covers, and the run ends at or before it.
 
 The last state then names the same proposer at the position of that slot.
 
-A run that crosses into PQ splits at the redraw, by `Run.exists_redraw`. -/
+A run that crosses into Izar or PQ splits at the redraw, by `Run.exists_redraw`. -/
 theorem Run.proposerLookahead_getElem? {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (fulu : .fusaka ≤ x.fork)
-    (stays : y.fork = .pq → x.fork = .pq) {slot : Nat}
+    (stays : y.fork < .izar ∨ x.fork = y.fork) {slot : Nat}
     (started : currentEpochStart x.state ≤ slot)
     {proposer : ValidatorIndex}
     (found : (x.state.proposerLookahead fulu)[slot - currentEpochStart x.state]? = some proposer)
@@ -365,14 +373,14 @@ theorem Run.proposerLookahead_getElem? {x y : ForkedBeaconState preset}
 
 /-- From Fulu, the state that a run reaches at a slot computes the proposer named for it earlier.
 
-The run does not cross into PQ.
+The run crosses no redraw: it ends before Izar, or keeps its fork.
 
 The name is the entry of that slot in the lookahead of the first state of the run.
 
-A run that crosses into PQ splits at the redraw, by `Run.exists_redraw`. -/
+A run that crosses into Izar or PQ splits at the redraw, by `Run.exists_redraw`. -/
 theorem Run.getBeaconProposerIndex_of_proposerLookahead {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (fulu : .fusaka ≤ x.fork)
-    (stays : y.fork = .pq → x.fork = .pq) {slot : Nat}
+    (stays : y.fork < .izar ∨ x.fork = y.fork) {slot : Nat}
     (started : currentEpochStart x.state ≤ slot)
     {proposer : ValidatorIndex}
     (found : (x.state.proposerLookahead fulu)[slot - currentEpochStart x.state]? = some proposer)

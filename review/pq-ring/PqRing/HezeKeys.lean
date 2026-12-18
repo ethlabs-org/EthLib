@@ -41,7 +41,7 @@ open Base Uint64
 variable {preset : Preset} {fork : Base.Fork}
 
 /-- The registrations of a state that name validator `i`, in order. -/
-def regsNaming (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .pq) (i :
+def regsNaming (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .izar) (i :
   ValidatorIndex) :
     List ValidatorPQRegistration :=
   (state.validatorPqRegistrations heze).data.toList.filter (·.validatorIndex == i)
@@ -69,7 +69,7 @@ set_option linter.unusedTactic false in
 /-- **#5852, one request.** Take a Heze registration request that does not name validator `i`.
 
 It leaves the validators and the registrations of `i` as they are. -/
-theorem processValidatorPqRegistrationRequest_regsNaming {heze : .hegota ≤ fork ∧ fork < .pq}
+theorem processValidatorPqRegistrationRequest_regsNaming {heze : .hegota ≤ fork ∧ fork < .izar}
     {state next : BeaconState preset fork} {request : ValidatorPQRegistrationRequest}
     {i : ValidatorIndex} (ok : processValidatorPqRegistrationRequest state heze request = .ok next)
     (other : ¬ NamesValidator state request.validatorPubkey i) :
@@ -116,7 +116,7 @@ theorem processValidatorPqRegistrationRequest_regsNaming {heze : .hegota ≤ for
       · simpa using notI
 
 /-- A Heze builder registration request keeps the validators and the validator registrations. -/
-theorem processBuilderPqRegistrationRequest_keeps {heze : .hegota ≤ fork ∧ fork < .pq}
+theorem processBuilderPqRegistrationRequest_keeps {heze : .hegota ≤ fork ∧ fork < .izar}
     {state next : BeaconState preset fork} {request : BuilderPQRegistrationRequest}
     (ok : processBuilderPqRegistrationRequest state heze request = .ok next) :
     next.validators = state.validators ∧
@@ -152,7 +152,7 @@ theorem NamesValidator.congr {a b : BeaconState preset fork}
 Suppose none of its validator registration requests names validator `i`.
 
 Then the payload leaves the registrations of `i` as they are. -/
-theorem processParentPqRegistrations_regsNaming {heze : .hegota ≤ fork ∧ fork < .pq}
+theorem processParentPqRegistrations_regsNaming {heze : .hegota ≤ fork ∧ fork < .izar}
     {state after : BeaconState preset fork} {requests : ExecutionRequests preset fork}
     {i : ValidatorIndex} (ok : processParentPqRegistrations state requests = .ok after)
     (none : ∀ r ∈ (requests.validatorPqRegistrations heze.1).data,
