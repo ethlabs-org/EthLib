@@ -996,9 +996,8 @@ theorem accountable_safety_signed_or_keySplit {g x a b : ForkedBeaconState prese
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
-    -- Neither run accepted a vote from Izar to PQ, where a vote carries no signature.
-    (votesA : VoteChecksSigned (shared.append left))
-    (votesB : VoteChecksSigned (shared.append right))
+    -- The shared prefix accepted no vote from Izar to PQ, where a vote carries no signature.
+    (votes : VoteChecksSigned shared)
     {signed : BLSPubkey → ByteArray → Prop}
     (aggregate : checks.AggregateSoundOn
       (· ∈ aggregateCalls (shared.append left) ∪ aggregateCalls (shared.append right)) signed)
@@ -1020,7 +1019,7 @@ theorem accountable_safety_signed_or_keySplit {g x a b : ForkedBeaconState prese
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
   by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
   · rcases accountable_safety_signed shared left right parameters genesis upgraded enoughA
-      enoughB ordered conflict votesA votesB aggregate xmss single pqHeaders with
+      enoughB ordered conflict votes aggregate xmss single pqHeaders with
       bound | hashes | signing | collision
     · exact .inl bound
     · exact .inr (.inl hashes)
@@ -1046,9 +1045,8 @@ theorem accountable_safety_signed_third_or_keySplit {g x a b : ForkedBeaconState
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
-    -- Neither run accepted a vote from Izar to PQ, where a vote carries no signature.
-    (votesA : VoteChecksSigned (shared.append left))
-    (votesB : VoteChecksSigned (shared.append right))
+    -- The shared prefix accepted no vote from Izar to PQ, where a vote carries no signature.
+    (votes : VoteChecksSigned shared)
     {signed : BLSPubkey → ByteArray → Prop}
     (aggregate : checks.AggregateSoundOn
       (· ∈ aggregateCalls (shared.append left) ∪ aggregateCalls (shared.append right)) signed)
@@ -1076,7 +1074,7 @@ theorem accountable_safety_signed_third_or_keySplit {g x a b : ForkedBeaconState
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
   by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
   · rcases accountable_safety_signed_third shared left right parameters genesis upgraded enoughA
-      enoughB ordered conflict votesA votesB aggregate xmss single pqHeaders stableA stableB with
+      enoughB ordered conflict votes aggregate xmss single pqHeaders stableA stableB with
       bound | hashes | signing | collision
     · exact .inl bound
     · exact .inr (.inl hashes)

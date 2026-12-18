@@ -50,7 +50,8 @@ Rows that read the flag weights, the base reward or `syncParticipantReward` stay
 Nine rows that the classification deferred belong to task 530.
 
 Wherever a statement below moves from "before PQ" to "before Izar", the span it gives up runs from Izar to before PQ.
-That span is empty when `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`, because then no state of a run from genesis is at Izar (`Run.fork_ne_izar`).
+When `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`, no state that a successful run from genesis reaches is at Izar (`Run.fork_ne_izar`), so such runs lose nothing.
+That says nothing about an arbitrary input state given to one of these lemmas: an Izar state given directly, not reached from genesis, is still excluded.
 
 ### Behaviour that changes
 
@@ -83,8 +84,7 @@ The corollaries are proved for the equal-epoch choice.
 accountable_safety_signed, accountable_safety_signed_third (DirectSafety/Signatures.lean)
   old: (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
   new: (upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x)
-       (votesA : VoteChecksSigned (shared.append left))
-       (votesB : VoteChecksSigned (shared.append right))
+       (votes : VoteChecksSigned shared)
   VoteChecksSigned run := ∀ key (c : AttestationCheck run key), c.fork < .izar ∨ .pq ≤ c.fork
 
 Execution.confirmedRoot_covers_of_lt_pq (ForkChoice/FastConfirmation)
@@ -93,9 +93,11 @@ Execution.confirmedRoot_covers_of_lt_pq (ForkChoice/FastConfirmation)
 ```
 
 - The new antecedent restricts what the two accountable-safety headlines claim: a run that reaches Izar needs PQ in its shared prefix.
+- `votes` asks only about the shared prefix. With `upgraded`, a tail that reaches Izar starts at PQ or later, so every check of a tail is before Izar or at PQ, and any unsigned Izar vote lies in the shared prefix (`VoteChecksSigned.append`, through `Run.contains_append`). One premise on the prefix therefore covers both runs, and it is weaker than a premise on each run.
 - `VoteChecksSigned` holds on any run that ends before Izar (`VoteChecksSigned.of_lt_izar`).
 - In `confirmedRoot_covers_of_lt_pq`, an anchor from Izar to before PQ has crossed the key rewrite, so `keys` is a premise there. Before Izar, `NoLegacyKeyCollision.of_lt_pq` still gives it.
-- The same `votesA` and `votesB` premises reach `signedConflict_of_accountable`, `accountableKeys_subset_signedConflictKeys` and the two `_or_keySplit` signed forms.
+- `signedConflict_of_accountable` and `accountableKeys_subset_signedConflictKeys` take no `upgraded` antecedent, so they take `votesA : VoteChecksSigned (shared.append left)` and `votesB : VoteChecksSigned (shared.append right)`, one for each run.
+- The two `_or_keySplit` signed forms take `votes : VoteChecksSigned shared`, as the headlines do. They read it only where `upgraded` holds and they call a headline; otherwise their key-split alternative holds.
 - **`aggregateCalls` and `verifyCalls` cover checks before Izar, not before PQ.** That narrows the BLS assumptions to the checks that verify a BLS signature.
 - **`xmssHeaderCalls` covers headers from Izar, not from PQ.** That widens the XMSS header assumption to the headers the spec signs with XMSS.
 - `IzarUncrossed` (the span ends before Izar or starts at Izar) replaces `PqUncrossed` wherever the premise guards keys, in these headlines and in `cachedAbsence_of_lookahead`, `ScheduledAllocation.ofReads`, `stake_le_add_referenceLoss` and `slashed_waits`.
@@ -106,7 +108,7 @@ The corollaries take the schedule premise in place of the new premises, and keep
 accountable_safety_signed_of_izar_eq_pq, accountable_safety_signed_third_of_izar_eq_pq
   + (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
   (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)   -- the old antecedent
-  − votesA, − votesB
+  − votes
 
 Execution.confirmedRoot_covers_of_lt_pq_of_izar_eq_pq
   + (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
@@ -118,7 +120,7 @@ They rest on new run lemmas (Transition/ActivationExitOrder and DirectSafety/Sig
 
 ### Statements that give up the span from Izar to before PQ
 
-Each span below is empty under equal epochs.
+Under equal epochs, no successful run from genesis reaches a state in any span below. A lemma given an arbitrary Izar state as input still excludes it.
 
 | Statement | Old | New | Why, and what covers the span |
 |---|---|---|---|
@@ -126,6 +128,8 @@ Each span below is empty under equal epochs.
 | `exists_honestBlock_gathersVotes` (LivenessBlock) | block before PQ | block before Izar | **No honest-block liveness theorem covers states from Izar to before PQ**, because honest aggregates exist only before Izar |
 | `accountable_safety_of_lt_pq`, `_third_of_lt_pq`, the signed `_of_beforePq` forms, `keySplitKeys_eq_empty_of_lt_pq`, `xmssHeaderCalls_before` | before PQ | before Izar | BLS attestation and header signatures end at Izar. The names are kept |
 | `applySignedBlock_of_processBlock`, the single attester slashing forms in Includable | before PQ | before Izar | The block signature and the attestation signature are BLS only before Izar |
+| `depositRecordPubkey_of_lt_pq`, `validatorDepositRecordPubkey_of_lt_pq`, `depositTargetPosition_of_lt_pq`, `depositRecordKeys_of_lt_pq`, `applyPendingDeposit_new_cases_of_lt_pq`, `applyPendingDeposit_cases_of_lt_pq` (Transition/Operations) | `fork < .pq` | `fork < .izar` | From Izar a deposit names its validator by the request key form, under Izar's deposit identity rule (izar beacon-chain.md:1018ff). The names are kept. Their twins `depositRecordPubkey_of_pq` and `applyPendingDeposit_new_pq` widen from `.pq ≤ fork` to `.izar ≤ fork` |
+| `syncCommitteeOf_ok` (BeaconApi/Committees), **an existential conclusion** | concludes `∃ before : fork < .pq, …` | concludes `∃ before : fork < .izar, …`: a stronger conclusion. `epochSyncCommittees_ok_of_keys` and `syncCommitteesResponse_error_code_of_keys` read their sync committee premise before Izar | Sync committees end at Izar |
 | `Run.registryKept_of_sides`, `Run.registryKept` | `y.fork < .pq ∨ .pq ≤ x.fork` | `y.fork < .izar ∨ .izar ≤ x.fork` | The sides move with the upgrade that lowers exits |
 | `Run.pubkeysDistinct`, `EpochCall.pubkeysDistinct`, `processUpgrades_validators_of_electra`, `processUpgrades_retained_data`, `advanceSlotAcross_consolidationQueue`, `Run.departureCharge_endpoint`, the `chargesExact_*` lemmas, `Run.depositsWitnessed` and `_of_before`, `Run.exitCohorts_le_beforeElectra`, the slot arm of `Step.new_validators_unassigned_any_fork` | before PQ | before Izar | The upgrade to Izar rewrites the keys, puts exits on one epoch, and exits new legacy validators |
 | `floor_le_ceiling` and `ceiling_unit_of_guard` (their `_of_lookahead` forms still cover every fork), `first_floor_of_guard`, `deposit_prefix_facts`, `reservedReplay_epochPrefixDeposits_facts`, `reservedReplay_epochNext(_lowered)`, `reservedReplay_upgrades` (`v.fork < .izar` in place of `PqUncrossed`), the `CachedAbsenceProducer` and `ReducedTransferProducer` contracts, `ExitFarFrom.of_chainStep`, `ExitFarFrom.of_epoch`, `Run.charge_of_exit`, `charge_activated` (BalanceBounds) | before PQ | before Izar | The upgrade to Izar moves keys or exits. Each caller is before Gloas |
