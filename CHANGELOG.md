@@ -5205,6 +5205,29 @@ Not yet released.
   `Evm.aborts_of_accountCode`, `Evm.extcodesizeStep_of_accountCode`, `Evm.extcodecopyStep_of_accountCode` and `Evm.Logic.Tracks.accountCode` become `Evm.aborts_of_getAccountCode`, `Evm.extcodesizeStep_of_getAccountCode`, `Evm.extcodecopyStep_of_getAccountCode` and `Evm.Logic.Tracks.getAccountCode`.
   No definition computes anything new.
 
+- In Lean, a block body observer now runs the frames of this specification by construction ([#6724](https://github.com/ethereum/EthLib/pull/6724)).
+  `BodyObserver` (`Execution/Blocks/SystemCall/Observer.lean`) took any run of a system call and of a transaction, and nothing checked that they were the runs of this specification.
+  It now holds two observers of the events of the frames: `observeSystemCall` and `observeTransaction`.
+  The body passes them to the system calls and the transactions of this specification.
+  `systemCall` and `runTransaction` are gone; `abort` and `onTransaction` stay, and `onTransaction` names its arguments.
+  `BodyObserver.ofRun` is gone: build the structure with its fields instead, as `BodyObserver.none` and `hashGuardedBody` do.
+  `BodyObserver.none_eq_ofRun` (`Execution/Proofs/Blocks/Unfold.lean`) is gone with it.
+  `applyTransactionWith` and `applyTransactionsWith` (`Execution/Blocks/Transition.lean`) take `[Monad M] [MonadExceptOf EvmError M]`, as the other body functions do.
+  No other theorem statement changes.
+
+- In Lean, the signing loop of ECDSA returns the signature with the point of its nonce as a structure with named fields ([#6723](https://github.com/ethereum/EthLib/pull/6723)).
+  `SignatureWithPoint` (new, `Cryptography/Ecdsa/Curve.lean`) holds `r`, `s`, `nonceX` and `nonceY`, which `Ecdsa.Curve.signWith` returns in place of a 4-tuple.
+  A caller reads them by name instead of matching `(r, s, x, y)`.
+  `signWith_spec` (`Cryptography/Proofs/Ecdsa/Curve.lean`) states the result as that structure; its meaning does not change.
+
+- In Lean, the fields and constructors of the readers of DER, e2store and SSZ get names that say which position or number they hold ([#6722](https://github.com/ethereum/EthLib/pull/6722)).
+  The definitions and the statements of the lemmas are unchanged up to these names, and no Python name changes.
+  - `Der.Header.offset`, `start` and `stop` → `encodingStart`, `contentStart` and `contentEnd` (`Serialization/Der.lean`): where the encoding of the value starts, where its contents start, and where they end.
+  - `E2store.Index.start` → `startingNumber` (`Serialization/E2store.lean`): the number of the first entry, the `starting-number` of the format.
+  - `Ere.DynamicIndex.start` → `startingNumber` (`Execution/History/Ere.lean`): the number of the first block.
+  - `FixedPartSlot.body` → `FixedPartSlot.offset` (`Serialization/Ssz/Codec/Deserialize.lean`): a slot of the fixed part that holds the offset of a body.
+  - `ChunkPosition.start` and `stop` → `byteStart` and `byteEnd` (`Serialization/Ssz/Type/Paths.lean`): the bytes of an element inside its chunk.
+
 - In Lean, the state of a transaction names the block state that it runs on ([#6712](https://github.com/ethereum/EthLib/pull/6712)).
   The field `TransactionState.parent` (`Execution/State/Tracker.lean`) becomes `TransactionState.blockState`, and the binder of `TransactionState.ofBlock` becomes `blockState`.
   Each theorem named `parent_X` about a transaction state becomes `blockState_X`, such as `TransactionState.parent_setStorage` → `TransactionState.blockState_setStorage` and `parent_runFrame` → `blockState_runFrame`; `buyGas_parent`, `processMessage_parent` and `stepRules_parent` become `buyGas_blockState`, `processMessage_blockState` and `stepRules_blockState`.
@@ -7632,7 +7655,7 @@ Not yet released.
 - An observer of the interpreter, `RunObserver` (`Execution/Evm/Interpreter.lean`), was `StepObserver`, a function of a step.
   It is now a function of a `RunEvent`: a step as before, or the frame that ends a message that a step ran.
   An observer that ignores the new event, such as `fun _ => pure ()`, runs as before, and the opcode logger ignores it.
-  `BodyObserver.ofSteps` is now `BodyObserver.ofRun`.
+  `BodyObserver.ofSteps` is gone: a body observer is built with its fields, as an entry above says.
   In Lean, the observed-run theorems, such as `processTransactionWith_modify` and the `_map` theorems, take a record of events.
   The invariant theorems of the depth, such as `processTransactionWith_inv_of_depth_le`, take a hypothesis `ends` for the new event.
 
