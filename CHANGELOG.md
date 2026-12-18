@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The task 350 chain reads the Izar rewrite
+
+pq-orbit-swarm task 536. Breaking: part 2a's crossing statements move to the Izar rewrite, and the price lemma of the deep inflow prices fewer sources. PQ-FORK lists the old and new statements.
+
+- Removed: `upgradeNext_pq_exit_le`. New: `upgradeNext_izar_exit_le` and `upgradeNext_pq_validators_eq` (`Proofs/Transition/PendingConsolidations.lean`).
+- Changed: `Step.pqCrossing_exits_le` bounds the exits by `IZAR_FORK_EPOCH`, only when its step also crosses into Izar. `Run.withdrawable_eq_exit_delay_of_ne_fork` excludes `IZAR_FORK_EPOCH`. `Run.withdrawable_gt_of_exit_after` and `Run.withdrawable_gt_of_active` read `late` from Izar.
+- Changed: `Run.pinConsolidationInflow_le_bookings` takes `drained` at `IZAR_FORK_EPOCH`, and its priced sources are those with no exit at the first PQ state. The sources queued during Izar count at their whole measure.
+
 ### Form B's rows at 256 and 1,575 epochs
 
 pq-orbit-swarm task 479, item 5. No existing statement changes.

@@ -598,7 +598,7 @@ theorem gloasBlockBalanceReplay_noPenaltyFallWhileClean {fork : Fork} (pq : .pq 
   -- From PQ the block ends with its attestations.
   split at rest
   · rename_i before
-    exact absurd pq (Nat.not_le.mpr before)
+    exact absurd pq (Nat.not_le.mpr (Nat.lt_of_lt_of_le before (by decide)))
   · simp only [pure, Except.pure, Except.ok.injEq] at rest
     exact rest ▸ attestedHeld
 
@@ -1653,7 +1653,7 @@ theorem pinFinIdleMember_of_gate {fin : BeaconState preset .pq} {z : ForkedBeaco
     exact (Array.getElem?_eq_some_iff.mp found).1
   obtain ⟨a, finFound⟩ : ∃ a, fin.validators.data[i]? = some a :=
     ⟨_, Array.getElem?_eq_getElem lt⟩
-  have kept := Run.registryKept_of_sides fromFin (.inr (Nat.le_refl _))
+  have kept := Run.registryKept_of_sides fromFin (.inr (show Fork.izar ≤ Fork.pq by decide))
   obtain ⟨w, read, life⟩ := kept.life.validators i a finFound
   rw [found, Option.some.injEq] at read
   subst read
@@ -2117,7 +2117,7 @@ theorem _root_.EthLib.Consensus.Run.balance_le_of_inactive_same_epoch
       simp only [getCurrentEpoch, ApplySignedBlockRun.result, processBlock_slot run.processedOk]
     have pqS : .pq ≤ f := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
     have reach := history.append pre
-    have kept := activeKept_of_chainSteps_of_pq pre.chainSteps pq
+    have kept := activeKept_of_chainSteps_of_pq pre.chainSteps (Nat.le_trans (by decide) pq)
     have inactiveS : isActiveAt s (getCurrentEpoch s) i = false := by
       rw [epochS, kept _ (getCurrentEpoch_le_activityFixedEpoch _) i]
       exact inactive

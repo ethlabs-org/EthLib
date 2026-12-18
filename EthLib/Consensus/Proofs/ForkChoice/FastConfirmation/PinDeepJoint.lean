@@ -652,7 +652,7 @@ theorem active_now_of_prev_of_later {x X : ForkedBeaconState preset}
   obtain ⟨v, found, active⟩ := isActiveAt_eq_true_iff.mp prev
   obtain ⟨w, read, activeW⟩ := isActiveAt_eq_true_iff.mp later
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active activeW
-  have kept := Run.registryKept holds run (.inr pq)
+  have kept := Run.registryKept holds run (.inr (Nat.le_trans (by decide) pq))
   obtain ⟨w', read', life⟩ := kept.life.validators i v found
   rw [read, Option.some.injEq] at read'
   subst read'
@@ -865,7 +865,7 @@ theorem exits_after_of_active_later {x X : ForkedBeaconState preset} (holds : In
     getCurrentEpoch x.state < v.exitEpoch := by
   obtain ⟨w, read, activeW⟩ := isActiveAt_eq_true_iff.mp later
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeW
-  have kept := Run.registryKept holds run (.inr pq)
+  have kept := Run.registryKept holds run (.inr (Nat.le_trans (by decide) pq))
   obtain ⟨w', read', life⟩ := kept.life.validators i v found
   rw [read, Option.some.injEq] at read'
   subst read'

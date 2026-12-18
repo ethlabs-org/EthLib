@@ -104,7 +104,7 @@ theorem pinEndEntry_charged {g fin m : ForkedBeaconState preset}
   have invF := history.invariant genesis.invariant
   have sourcesF := (history.pendingConsolidation_invariant genesis electraF delay
     fun _ => delays).2
-  have kept := Run.registryKept invF pre (.inr pq)
+  have kept := Run.registryKept invF pre (.inr (Nat.le_trans (by decide) pq))
   have dueM := Run.consolidationsDue_subset_of_pq genesis history pre pq delay delays
     (getCurrentEpoch call).toNat short
   -- The source is unslashed and withdrawable at the next epoch, and not sooner.

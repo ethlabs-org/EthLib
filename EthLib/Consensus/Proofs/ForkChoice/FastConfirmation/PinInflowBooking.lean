@@ -53,44 +53,64 @@ theorem queueConsolidation_booking {state after : BeaconState preset fork}
 
 variable {checks : SignatureChecks}
 
--- Only a slot step changes the fork, and its upgrades reach PQ from a due Heze state.
+-- Only a slot step changes the fork, and its last upgrade reaches PQ from a due Izar state.
 --
--- The Heze registrations stay eligible through the slot and each upgrade before PQ.
-/-- From genesis, the step into PQ ends at the PQ fork epoch, with every assigned exit by it.
+-- When the slot also crosses into Izar, the Heze registrations stay eligible up to that upgrade.
+/-- From genesis, the step into PQ ends at the PQ fork epoch.
 
-A registered validator has no exit, and the upgrade lowers every other assigned exit. -/
+If the step also crosses into Izar, every assigned exit after it is at most the Izar fork epoch.
+
+A registered validator has no exit, and the Izar upgrade lowers every other assigned exit.
+
+The PQ upgrade then copies the validators. -/
 theorem Step.pqCrossing_exits_le {g x p : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (run : Run config checks g x)
     (step : Step config checks x p) (early : x.fork < .pq) (late : .pq ≤ p.fork) :
     getCurrentEpoch p.state = config.PQ_FORK_EPOCH ∧
-      ∀ (i : Nat) (w : Validator), p.state.validators.data[i]? = some w →
-        w.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch ≤ config.PQ_FORK_EPOCH := by
+      (x.fork < .izar → ∀ (i : Nat) (w : Validator), p.state.validators.data[i]? = some w →
+        w.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch ≤ config.IZAR_FORK_EPOCH) := by
   cases step with
   | block engine signed due ok => exact absurd (Nat.lt_of_lt_of_le early late) (Nat.lt_irrefl _)
   | slot ok =>
     obtain ⟨advanced, slotOk, upgraded⟩ := bind_ok_iff.mp ok
     have eligibleX := run.registeredEligible genesis
-    refine (processUpgrades_induction_due (config := config) (checks := checks)
+    refine (fun all => ⟨all.2.2.1 late, fun before =>
+      (all.2.2.2 before (Nat.le_trans (by decide) late)).2⟩) (processUpgrades_induction_due
+      (config := config) (checks := checks)
       (forked := ⟨x.fork, advanced⟩) (property := fun z => z.state.slot = advanced.slot ∧
-        (∀ (heze : .hegota ≤ z.fork) (before : z.fork < .pq),
+        (∀ (heze : .hegota ≤ z.fork) (before : z.fork < .izar),
           RegisteredValidatorsEligible z.state ⟨heze, before⟩) ∧
-        (.pq ≤ z.fork → getCurrentEpoch z.state = config.PQ_FORK_EPOCH ∧
-          ∀ (i : Nat) (w : Validator), z.state.validators.data[i]? = some w →
-            w.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch ≤ config.PQ_FORK_EPOCH))
+        (.pq ≤ z.fork → getCurrentEpoch z.state = config.PQ_FORK_EPOCH) ∧
+        (x.fork < .izar → .izar ≤ z.fork →
+          getCurrentEpoch z.state = config.IZAR_FORK_EPOCH ∧
+            ∀ (i : Nat) (w : Validator), z.state.validators.data[i]? = some w →
+              w.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch ≤ config.IZAR_FORK_EPOCH))
       (fun {pre post} due held nextOk => ?_)
       ⟨rfl, fun heze before => advanceSlot_registeredEligible slotOk (eligibleX heze before),
-        fun pq => absurd (Nat.lt_of_lt_of_le early pq) (Nat.lt_irrefl _)⟩ upgraded).2.2 late
-    obtain ⟨slot, eligible, -⟩ := held
+        fun pq => absurd (Nat.lt_of_lt_of_le early pq) (Nat.lt_irrefl _),
+        fun before izar => absurd (Nat.lt_of_lt_of_le before izar) (Nat.lt_irrefl _)⟩ upgraded)
+    obtain ⟨slot, eligible, -, crossed⟩ := held
     have slotPost : post.val.state.slot = advanced.slot :=
       (upgradeFrame_upgradeNext nextOk).slot.trans slot
-    refine ⟨slotPost, fun heze before => upgradeNext_registeredEligible nextOk heze before,
-      fun pq => ?_⟩
-    obtain ⟨epoch, exits⟩ := upgradeNext_pq_exit_le due nextOk pq eligible
     have same : getCurrentEpoch post.val.state = getCurrentEpoch pre.state := by
       simp only [getCurrentEpoch, slotPost, slot]
-    refine ⟨same.trans epoch, fun i w found assigned => ?_⟩
-    rw [← epoch]
-    exact exits i w found assigned
+    refine ⟨slotPost, fun heze before => upgradeNext_registeredEligible nextOk eligible heze before,
+      fun pq => same.trans (upgradeNext_pq_validators_eq due nextOk pq).1,
+      fun before izar => ?_⟩
+    by_cases preEarly : pre.fork < .izar
+    · -- The upgrade into Izar lowers each assigned exit to its epoch.
+      obtain ⟨epoch, exits⟩ := upgradeNext_izar_exit_le due nextOk preEarly izar eligible
+      refine ⟨same.trans epoch, fun i w found assigned => ?_⟩
+      rw [← epoch]
+      exact exits i w found assigned
+    · -- From Izar the next upgrade is into PQ, which keeps the validators.
+      have preIzar : .izar ≤ pre.fork := Nat.le_of_not_lt preEarly
+      obtain ⟨epoch, exits⟩ := crossed before preIzar
+      have pq : .pq ≤ post.val.fork := Nat.succ_le_of_lt (Nat.lt_of_le_of_lt preIzar post.property)
+      have kept := (upgradeNext_pq_validators_eq due nextOk pq).2
+      refine ⟨same.trans epoch, fun i w found assigned => ?_⟩
+      rw [kept] at found
+      exact exits i w found assigned
 
 end EthLib.Consensus
 
@@ -126,9 +146,11 @@ theorem Run.pinWindowBookings_le {g : ForkedBeaconState preset} (genesis : Genes
   classical
   set M := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-  -- An exit outside the queues is at the PQ fork epoch, at or before the split's.
+  -- An exit outside the queues is at the Izar fork epoch, at or before the PQ one and the split's.
   have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch split).toNat :=
     UInt64.le_iff_toNat_le.mp (toSplit.pqForkEpoch_le genesis pq)
+  have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ config.PQ_FORK_EPOCH.toNat :=
+    UInt64.le_iff_toNat_le.mp (toSplit.izarForkEpoch_le_pq genesis pq)
   -- Each step of the run reads a total of at most `pinCoreTotal`.
   have stepTotals {a b : ForkedBeaconState preset} {step : Step config checks a b}
       (member : toLast.Contains step) :
@@ -150,7 +172,7 @@ theorem Run.pinWindowBookings_le {g : ForkedBeaconState preset} (genesis : Genes
         consolidationChurnLimit_le_capAt order (stepTotals member) computed)
   -- The run stays at PQ, so one exit trace runs from the split.
   obtain ⟨-, empty, exitTrace⟩ := exitCases.resolve_right fun ⟨early, _⟩ =>
-    absurd (Nat.lt_of_lt_of_le early pq) (Nat.lt_irrefl _)
+    absurd (Nat.lt_of_lt_of_le early (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _)
   subst empty
   rw [List.append_nil] at exitRates matched
   -- Each key has a call of its own, which its charge matches.
@@ -236,22 +258,24 @@ theorem Run.pinWindowBookings_le {g : ForkedBeaconState preset} (genesis : Genes
   rw [Nat.mul_add]
   omega
 
--- The run passes its first PQ state, at the fork epoch, where each assigned exit is at most it.
+-- The run passes its first PQ state, at the PQ fork epoch.
 --
--- A due source in that registry exits after the fork epoch, so its exit was booked on the run.
+-- A charged source with no exit there was booked on the run after it.
 /-- **The charged consolidations at `fin` fit the churns of the call's window, plus their rise.**
 
 Split the run from genesis at its first PQ state, `split`.
 
-The charged sources in `split`'s registry, `post`, were booked on the run from `split` to `fin`.
+The charged sources with no exit in `split`'s registry, `post`, were booked from `split` to `fin`.
 
 Their bookings fit the window's churns and `pinCarryExcess split`.
 
 Each source adds its rise from its booking to `fin`.
 
-The other charged sources were created after the upgrade, and count at their measure at `fin`.
+The other charged sources count at their measure at `fin`.
 
-`drained` says that no charged source has the PQ fork epoch as its exit.
+They were created after the upgrade, or their exits were booked during Izar, before `split`.
+
+`drained` says that no charged source has the Izar fork epoch as its exit.
 
 So each booked exit is the exit at `fin`, the withdrawal delay before its withdrawable epoch.
 
@@ -266,11 +290,12 @@ theorem Run.pinConsolidationInflow_le_bookings {g : ForkedBeaconState preset}
     (late : config.PQ_FORK_EPOCH.toNat + preset.MAX_SEED_LOOKAHEAD.toNat +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤ (getCurrentEpoch fin).toNat)
     (drained : ∀ i, pinInflowCharged call fin i → ∀ v, fin.validators.data[i]? = some v →
-      v.exitEpoch ≠ config.PQ_FORK_EPOCH) :
+      v.exitEpoch ≠ config.IZAR_FORK_EPOCH) :
     ∃ (split : BeaconState preset .pq) (_ : Run config checks g ⟨.pq, split⟩)
       (toFin : Run config checks ⟨.pq, split⟩ ⟨.pq, fin⟩) (booked : ValidatorIndex → ℕ),
       let sources := ((pinInflowQueue call fin).map (·.sourceIndex)).toFinset
-      let post := sources.filter fun v => v.toNat < split.validators.data.size
+      let post := sources.filter fun v =>
+        (split.validators.data[v.toNat]?).map (·.exitEpoch) = some FAR_FUTURE_EPOCH
       PinPostBooked config checks toFin post booked ∧
       stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
         ((getCurrentEpoch call).toNat - (getCurrentEpoch fin).toNat) *
@@ -283,7 +308,7 @@ theorem Run.pinConsolidationInflow_le_bookings {g : ForkedBeaconState preset}
   have before : g.fork < .pq := by rw [genesis.phase0]; decide
   obtain ⟨x, p, toX, step, tail, -, early, reached⟩ :=
     Run.split_at_flip history (fun z => .pq ≤ z.fork) (Nat.not_le_of_lt before) (Nat.le_refl _)
-  obtain ⟨pEpoch, pExits⟩ :=
+  obtain ⟨pEpoch, -⟩ :=
     Step.pqCrossing_exits_le genesis toX step (Nat.lt_of_not_le early) reached
   obtain ⟨pFork, split⟩ := p
   obtain rfl : pFork = .pq := PinBranchDrift.eq_pq_of_le reached
@@ -316,40 +341,28 @@ theorem Run.pinConsolidationInflow_le_bookings {g : ForkedBeaconState preset}
     obtain ⟨e, inQueue, rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp member)
     exact List.any_eq_true.mpr ⟨e, inQueue, by simp⟩
   set sources := ((pinInflowQueue call fin).map (·.sourceIndex)).toFinset with sourcesDef
-  set post := sources.filter fun v => v.toNat < split.validators.data.size with postDef
+  set post := sources.filter fun v =>
+    (split.validators.data[v.toNat]?).map (·.exitEpoch) = some FAR_FUTURE_EPOCH with postDef
   set c := (getCurrentEpoch fin).toNat - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
   set H := (getCurrentEpoch call).toNat - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
   have forkEpoch : (getCurrentEpoch split).toNat = config.PQ_FORK_EPOCH.toNat :=
     congrArg UInt64.toNat pEpoch
   have opened : (getCurrentEpoch split).toNat + preset.MAX_SEED_LOOKAHEAD.toNat ≤ c := by
     omega
-  have keptSplit :=
-    Run.registryKept (Run.invariant genesis.invariant toSplit) tail (.inr (Nat.le_refl _))
-  -- A source in `split`'s registry had no exit there, and its exit at `fin` is in the window.
+  -- A source in `post` had no exit at `split`, and its exit at `fin` is in the window.
   have fresh : ∀ v ∈ post, ∃ old w, split.validators.data[v.toNat]? = some old ∧
       old.exitEpoch = FAR_FUTURE_EPOCH ∧ fin.validators.data[v.toNat]? = some w ∧
       w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ c < w.exitEpoch.toNat ∧ w.exitEpoch.toNat ≤ H := by
     intro v member
-    obtain ⟨inSources, inside⟩ := Finset.mem_filter.mp member
+    obtain ⟨inSources, unset⟩ := Finset.mem_filter.mp member
+    obtain ⟨old, atSplit, far⟩ := Option.map_eq_some_iff.mp unset
     have chargedV := ofSource v inSources
     obtain ⟨w, read, unslashed, due, assigned, after⟩ := charged _ chargedV
     have offFork := drained _ chargedV w read
     have exact := history.withdrawable_eq_exit_delay_of_ne_fork genesis delays _ w read
       unslashed assigned offFork
     have window : c < w.exitEpoch.toNat ∧ w.exitEpoch.toNat ≤ H := by omega
-    refine ⟨split.validators.data[v.toNat], w, Array.getElem?_eq_getElem inside, ?_, read,
-      assigned, window⟩
-    by_contra exited
-    -- An exit set at `split` is at most the fork epoch, and the run keeps it to `fin`.
-    have low := UInt64.le_iff_toNat_le.mp
-      (pExits _ _ (Array.getElem?_eq_getElem inside) exited)
-    obtain ⟨w', read', life⟩ :=
-      keptSplit.life.validators _ _ (Array.getElem?_eq_getElem inside)
-    rw [read, Option.some.injEq] at read'
-    subst read'
-    have same := life.exitEpoch exited
-    rw [same] at window
-    omega
+    exact ⟨old, w, atSplit, far, read, assigned, window⟩
   obtain ⟨booked, bookedOn, bound⟩ := Run.pinWindowBookings_le genesis caps order fits
     (Nat.le_refl _) toSplit tail post c H opened fresh
   refine ⟨split, toSplit, tail, booked, bookedOn, ?_, ?_⟩
@@ -368,8 +381,9 @@ theorem Run.pinConsolidationInflow_le_bookings {g : ForkedBeaconState preset}
     simp only [electraF, ↓reduceDIte, Nat.one_mul]
     rfl
   rw [total, ← Finset.sum_filter_add_sum_filter_not sources
-    (fun v => v.toNat < split.validators.data.size)]
-  have rest : sources.filter (fun v => ¬ v.toNat < split.validators.data.size) =
+    (fun v => (split.validators.data[v.toNat]?).map (·.exitEpoch) = some FAR_FUTURE_EPOCH)]
+  have rest : sources.filter (fun v =>
+      ¬ (split.validators.data[v.toNat]?).map (·.exitEpoch) = some FAR_FUTURE_EPOCH) =
       sources \ post := by
     ext v
     simp only [postDef, Finset.mem_filter, Finset.mem_sdiff, not_and]

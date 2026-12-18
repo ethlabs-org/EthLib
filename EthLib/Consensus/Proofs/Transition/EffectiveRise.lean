@@ -1487,17 +1487,15 @@ theorem rise_edge_full_carry {z z' : ForkedBeaconState preset}
   -- Off the crossing the upgrades raise no effective balance; at it the gain is charged.
   have upgradedLe : effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
       effectiveAt ⟨z.fork, run.result⟩ i := by
-    by_cases early : z.fork < .pq
+    by_cases early : z.fork < .izar
     swap
-    · -- From PQ no upgrade is due, so the slot ends at its own transition.
-      obtain rfl := processUpgrades_eq_of_pq (forked := ⟨z.fork, run.result⟩)
-        (Nat.le_of_not_lt early) upgraded
-      exact Nat.sub_le _ _
-    by_cases crossed : Fork.pq ≤ z'.fork
+    · -- From Izar the only upgrade is the one to PQ, which raises no effective balance.
+      exact (Nat.sub_le _ _).trans (processUpgrades_effectiveAt_le upgraded i)
+    by_cases crossed : Fork.izar ≤ z'.fork
     · simp only [Step.mergeGain, early, crossed, and_self, ↓reduceIte, advancedOk]
       omega
-    · exact (Nat.sub_le _ _).trans
-        (balanceDrift_upgrades_upper_of_lt_pq upgraded (Nat.lt_of_not_le crossed) i)
+    · exact (Nat.sub_le _ _).trans (balanceDrift_upgrades_upper_of_lt_pq upgraded
+        (Nat.lt_trans (Nat.lt_of_not_le crossed) (by decide)) i)
   rw [Step.mergeGain_eq_zero, Nat.sub_zero] at upgradedLe
   have endSame : effectiveAt ⟨z.fork, run.result⟩ i = effectiveAt ⟨z.fork, after⟩ i := by
     simp only [effectiveAt, validators]
