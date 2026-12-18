@@ -118,7 +118,7 @@ theorem processTransactionWith_modify {fork : Fork}
         (fun event => modify (record event)) env block included tx precompiles
         lifted (fun refund => modify (authorize refund)) s =
       processTransaction env block included tx precompiles lifted := by
-  rw [processTransactionWith, processTransaction_unfold]
+  rw [processTransactionWith, withForkMeter, processTransaction_unfold]
   split
   · rfl
   split
@@ -243,7 +243,7 @@ theorem processTransactionWith_map {fork : Fork} {τ : Type} (h : σ → τ)
       processTransactionWith (M := StateT τ (Except EvmError))
         (fun event => modify (g event)) env block included tx precompiles lifted
         (fun refund => modify (ga refund)) (h s) := by
-  rw [processTransactionWith, processTransactionWith]
+  rw [processTransactionWith, processTransactionWith, withForkMeter, withForkMeter]
   split
   · rfl
   split

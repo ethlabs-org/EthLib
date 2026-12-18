@@ -166,13 +166,11 @@ def systemCallWith {fork : Fork} {M : Type → Type} [Monad M] [MonadExceptOf Ev
   --
   -- Missing code is such an error.
   --
-  -- Up to BPO5, the gas meter is one counter of the gas left.
+  -- The call runs with the gas meter of the fork.
   --
   -- From Glamsterdam, the meter of EIP-8037 also meters state gas.
-  let out ← if fork ≥ .glamsterdam then
-      processMessageCallWith (Meter := StateGasMeter) observe env.chainId.toNat message state
-        substate
-    else processMessageCallWith (Meter := Nat) observe env.chainId.toNat message state substate
+  let out ← withForkMeter fork fun Meter =>
+    processMessageCallWith (Meter := Meter) observe env.chainId.toNat message state substate
   return ⟨out.state, out.output, out.error⟩
 
 /-- Make a system call to `target` with the data `data`, on the block state `block` at `fork`.

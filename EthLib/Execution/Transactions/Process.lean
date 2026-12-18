@@ -569,16 +569,11 @@ def processTransactionWith {fork : Fork} {M : Type → Type} [Monad M] [MonadExc
     M TransactionOutput :=
   -- No EIP fixes the rules of Hegotá yet.
   if .hegota ≤ fork then throw (.forkNotYetSpecified fork)
-  -- The gas meter of EIP-8037, with state gas, from Glamsterdam.
-  --
-  -- Up to BPO5, the meter is one counter of the gas left.
+  -- The gas meter of the fork: from Glamsterdam, the meter of EIP-8037, with state gas.
   --
   -- `onAuthorizationRefund` sees the refund of the authorizations before the first frame runs.
-  else if fork ≥ .glamsterdam then
-    runTransactionWith StateGasMeter observe env block included tx precompiles lifted
-      onAuthorizationRefund
-  else
-    runTransactionWith Nat observe env block included tx precompiles lifted onAuthorizationRefund
+  else withForkMeter fork fun Meter =>
+    runTransactionWith Meter observe env block included tx precompiles lifted onAuthorizationRefund
 
 /-- Run a transaction that may enter its block, on the block state `block` at `fork`.
 

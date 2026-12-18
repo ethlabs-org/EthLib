@@ -1076,7 +1076,7 @@ theorem processTransactionWith_inv_of_runTransactionWith (inv : σ → Prop)
   by_cases hegota : .hegota ≤ fork
   · rw [ite_eq_left hegota] at run
     cases run
-  rw [ite_eq_right hegota] at run
+  rw [ite_eq_right hegota, withForkMeter] at run
   -- Each fork runs the transaction with one meter.
   by_cases glamsterdam : fork ≥ .glamsterdam
   · rw [ite_eq_left glamsterdam] at run

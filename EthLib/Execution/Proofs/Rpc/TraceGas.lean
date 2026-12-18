@@ -800,7 +800,8 @@ theorem traceRun_gas
   have specified : ¬Fork.hegota ≤ fork := fun hh =>
     Nat.not_le_of_lt early (Nat.le_trans (by decide : Fork.glamsterdam ≤ .hegota) hh)
   have pre : ¬fork ≥ .glamsterdam := Nat.not_le_of_lt early
-  rw [processTransactionWith, ite_eq_right specified, ite_eq_right pre, runTransactionWith] at h
+  rw [processTransactionWith, ite_eq_right specified, withForkMeter, ite_eq_right pre,
+    runTransactionWith] at h
   obtain ⟨⟨_, t1⟩, h1, h⟩ := Base.stateT_bind_eq_ok h
   obtain rfl := liftExcept_ok h1
   obtain ⟨⟨_, t2⟩, h2, h⟩ := Base.stateT_bind_eq_ok h
