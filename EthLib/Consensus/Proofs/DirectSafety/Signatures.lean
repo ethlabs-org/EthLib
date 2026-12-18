@@ -139,6 +139,22 @@ theorem VoteChecksSigned.of_izar_eq_pq (schedule : config.IZAR_FORK_EPOCH = conf
   · exact .inl early
   · exact .inr (pre.pq_le_of_izar_le schedule genesis (Nat.le_of_not_lt early))
 
+/-- A tail appended to a prefix that accepted no vote from Izar to PQ accepts none either.
+
+That holds when the tail ends before Izar, or starts at PQ or later.
+
+A check of the tail runs at a fork between the tail's two ends. -/
+theorem VoteChecksSigned.append {g x a : ForkedBeaconState preset}
+    {shared : Run config checks g x} (tail : Run config checks x a)
+    (votes : VoteChecksSigned shared) (sides : a.fork < .izar ∨ .pq ≤ x.fork) :
+    VoteChecksSigned (shared.append tail) := fun key c => by
+  rcases (Run.contains_append shared tail _).mp c.member with member | member
+  · exact votes key { c with member }
+  · obtain ⟨pre, post, -⟩ := tail.contains_split _ member
+    rcases sides with early | late
+    · exact .inl (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early)
+    · exact .inr (Nat.le_trans late (fork_le_of_chainSteps pre.chainSteps))
+
 /-- A PQ verification and the registry identity, if any, at its signer index. -/
 structure XmssVoteCall where
   identity : Option BLSPubkey
@@ -721,9 +737,10 @@ theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
-    -- Neither run accepted a vote from Izar to PQ, where a vote carries no signature.
-    (votesA : VoteChecksSigned (shared.append left))
-    (votesB : VoteChecksSigned (shared.append right))
+    -- The shared prefix accepted no vote from Izar to PQ, where a vote carries no signature.
+    --
+    -- With `upgraded`, neither tail can accept one (`VoteChecksSigned.append`).
+    (votes : VoteChecksSigned shared)
     -- This needs the assumptions on BLS and XMSS calls of both runs.
     {signed : BLSPubkey → ByteArray → Prop}
     (aggregate : checks.AggregateSoundOn
@@ -755,11 +772,17 @@ theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
       -- Or two keys of the prefix derive one legacy key at the upgrade to PQ.
       LegacyKeyCollision shared.legacyKeys := by
   classical
+  -- A tail that ends at Izar or later starts at PQ or later.
+  have sides : ∀ {e : ForkedBeaconState preset}, (.izar ≤ e.fork → PqInSharedPrefix x) →
+      e.fork < .izar ∨ .pq ≤ x.fork := fun up =>
+    (Nat.lt_or_ge _ _).imp id up
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr (.inr (.inr keys))
   rcases accountableKeys_subset_signedConflictKeys shared left right genesis parameters.lookahead
     (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inl late))
-    (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inr late)) keys votesA votesB
+    (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inr late)) keys
+    (votes.append left (sides fun late => upgraded (.inl late)))
+    (votes.append right (sides fun late => upgraded (.inr late)))
     aggregate xmss single pqHeaders with subset | collides
   · rcases accountable_safety shared left right parameters genesis upgraded enoughA enoughB ordered
       conflict with (bound | hashes) | collision
@@ -826,8 +849,8 @@ theorem accountable_safety_signed_of_izar_eq_pq {g x a b : ForkedBeaconState pre
     (fun izar => upgraded (izar.imp
       ((shared.append left).pq_le_of_izar_le schedule genesis)
       ((shared.append right).pq_le_of_izar_le schedule genesis)))
-    enoughA enoughB ordered conflict (.of_izar_eq_pq schedule genesis _)
-    (.of_izar_eq_pq schedule genesis _) aggregate xmss single pqHeaders
+    enoughA enoughB ordered conflict (.of_izar_eq_pq schedule genesis _) aggregate xmss single
+    pqHeaders
 
 /-- When both runs end before Izar, signed accountable safety needs only the BLS assumptions. -/
 theorem accountable_safety_signed_of_beforePq {g x a b : ForkedBeaconState preset}
@@ -856,7 +879,7 @@ theorem accountable_safety_signed_of_beforePq {g x a b : ForkedBeaconState prese
     (Nat.lt_trans ha (by decide)))]
   refine (accountable_safety_signed shared left right parameters genesis
     (pqInSharedPrefix_of_lt_izar ha hb) enoughA enoughB ordered conflict
-    (.of_lt_izar _ ha) (.of_lt_izar _ hb)
+    (.of_lt_izar _ (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha))
     aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right)
       (Nat.lt_trans ha (by decide)) (Nat.lt_trans hb (by decide)) signed) single
     (by simp [XmssVoteSoundOn, xmssHeaderCalls_before (shared.append left) ha,
@@ -881,9 +904,10 @@ theorem accountable_safety_signed_third {g x a b : ForkedBeaconState preset}
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
-    -- Neither run accepted a vote from Izar to PQ, where a vote carries no signature.
-    (votesA : VoteChecksSigned (shared.append left))
-    (votesB : VoteChecksSigned (shared.append right))
+    -- The shared prefix accepted no vote from Izar to PQ, where a vote carries no signature.
+    --
+    -- With `upgraded`, neither tail can accept one (`VoteChecksSigned.append`).
+    (votes : VoteChecksSigned shared)
     {signed : BLSPubkey → ByteArray → Prop}
     (aggregate : checks.AggregateSoundOn
       (· ∈ aggregateCalls (shared.append left) ∪ aggregateCalls (shared.append right)) signed)
@@ -914,11 +938,17 @@ theorem accountable_safety_signed_third {g x a b : ForkedBeaconState preset}
       -- Or two keys of the prefix derive one legacy key at the upgrade to PQ.
       LegacyKeyCollision shared.legacyKeys := by
   classical
+  -- A tail that ends at Izar or later starts at PQ or later.
+  have sides : ∀ {e : ForkedBeaconState preset}, (.izar ≤ e.fork → PqInSharedPrefix x) →
+      e.fork < .izar ∨ .pq ≤ x.fork := fun up =>
+    (Nat.lt_or_ge _ _).imp id up
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr (.inr (.inr keys))
   rcases accountableKeys_subset_signedConflictKeys shared left right genesis parameters.lookahead
     (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inl late))
-    (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inr late)) keys votesA votesB
+    (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inr late)) keys
+    (votes.append left (sides fun late => upgraded (.inl late)))
+    (votes.append right (sides fun late => upgraded (.inr late)))
     aggregate xmss single pqHeaders with subset | collides
   · rcases accountable_safety_third shared left right parameters genesis upgraded enoughA enoughB
       ordered conflict stableA stableB with bound | hashes | collision
@@ -980,8 +1010,8 @@ theorem accountable_safety_signed_third_of_izar_eq_pq {g x a b : ForkedBeaconSta
     (fun izar => upgraded (izar.imp
       ((shared.append left).pq_le_of_izar_le schedule genesis)
       ((shared.append right).pq_le_of_izar_le schedule genesis)))
-    enoughA enoughB ordered conflict (.of_izar_eq_pq schedule genesis _)
-    (.of_izar_eq_pq schedule genesis _) aggregate xmss single pqHeaders stableA stableB
+    enoughA enoughB ordered conflict (.of_izar_eq_pq schedule genesis _) aggregate xmss single
+    pqHeaders stableA stableB
 
 /-- Before Izar, the one-third bound on stable tails needs only the BLS signature assumptions. -/
 theorem accountable_safety_signed_third_of_beforePq {g x a b : ForkedBeaconState preset}
@@ -1014,7 +1044,7 @@ theorem accountable_safety_signed_third_of_beforePq {g x a b : ForkedBeaconState
     (Nat.lt_trans ha (by decide)))]
   refine (accountable_safety_signed_third shared left right parameters genesis
     (pqInSharedPrefix_of_lt_izar ha hb) enoughA enoughB ordered conflict
-    (.of_lt_izar _ ha) (.of_lt_izar _ hb)
+    (.of_lt_izar _ (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha))
     aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right)
       (Nat.lt_trans ha (by decide)) (Nat.lt_trans hb (by decide)) signed) single
     (by simp [XmssVoteSoundOn, xmssHeaderCalls_before (shared.append left) ha,
