@@ -321,7 +321,7 @@ theorem retained_local_replay
     (active : (getCurrentEpoch y.state).toNat < w.exitEpoch.toNat) :
     tail.balanceEvents ((getCurrentEpoch y.state).toNat - 1) = .ok events ∧
       ∀ {m : ForkedBeaconState preset} (_rest : Run config checks m y),
-        (∀ (heze : .hegota ≤ m.fork) (before : m.fork < .pq), RegisteredValidatorsEligible m.state
+        (∀ (heze : .hegota ≤ m.fork) (before : m.fork < .izar), RegisteredValidatorsEligible m.state
           ⟨heze, before⟩) →
         ∀ v : Validator, m.state.validators.data[i]? = some v →
         (getCurrentEpoch y.state).toNat - 1 + 1 < v.exitEpoch.toNat := by
@@ -339,7 +339,7 @@ private theorem Stop.selected_local_replay
     (replayed : stop.pre.balanceEvents high = .ok events) :
     stop.pre.balanceEvents (getCurrentEpoch stop.state.state).toNat = .ok events ∧
       ∀ {m : ForkedBeaconState preset} (_rest : Run config checks m stop.state),
-        (∀ (heze : .hegota ≤ m.fork) (before : m.fork < .pq), RegisteredValidatorsEligible m.state
+        (∀ (heze : .hegota ≤ m.fork) (before : m.fork < .izar), RegisteredValidatorsEligible m.state
           ⟨heze, before⟩) →
         ∀ v : Validator, m.state.validators.data[i]? = some v →
         (getCurrentEpoch stop.state.state).toNat + 1 < v.exitEpoch.toNat := by
@@ -1623,7 +1623,7 @@ private theorem effectiveAt_upgradeNext_of_electra {s : ForkedBeaconState preset
         | simp only [effectiveAt, (upgradeToFulu_spec upgraded).1]
         | simp only [effectiveAt, (upgradeToGloas_spec upgraded).1]
         | (obtain rfl := upgradeToHeze_ok_iff.mp upgraded; rfl)
-        | (obtain rfl := upgradeToIzar_ok_iff.mp upgraded; rfl)
+        | exact upgradeToIzar_effectiveBalance upgraded i
         | (dsimp only at early; exact absurd early (by decide))
 
 /-- From Electra, the upgrades of a slot keep the effective balance at every registry position. -/

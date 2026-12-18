@@ -340,7 +340,7 @@ private theorem step_recent {g x m n : ForkedBeaconState preset}
     simp only [getPreviousEpoch, epoch]
   obtain ⟨-, -, -, -, -, -, -, -, toBefore, during, toEnd, -⟩ :=
     step.balanceEvents_sites early holds caps replayed e member
-  have mEarly : m.fork < .pq :=
+  have mEarly : m.fork < .izar :=
     Nat.lt_trans (Nat.lt_of_le_of_lt step.chainStep.fork_le early) (by decide)
   obtain ⟨u, atM, vu⟩ := (pre.registryLifecycle mEarly).validators i v found
   obtain ⟨w, atE, uw⟩ := toBefore.validators i u atM
@@ -445,7 +445,7 @@ private theorem step_floor {g x m n : ForkedBeaconState preset}
 
 /-- A key recent at the end of a step was recent at its start. -/
 private theorem run_recent_back {x m n : ForkedBeaconState preset}
-    (pre : Run config checks x m) (step : Step config checks m n) (early : n.fork < .pq)
+    (pre : Run config checks x m) (step : Step config checks m n) (early : n.fork < .izar)
     (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
     (active : isActiveValidator v (getCurrentEpoch x.state) = true) :
     Recent i n → Recent i m := by

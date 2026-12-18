@@ -228,7 +228,7 @@ def blockBalanceReplay {fork : Fork} (early : fork < .glamsterdam)
           | some i => actualBalanceAt ⟨fork, s⟩ i.val - preset.MIN_ACTIVATION_BALANCE.toNat))
           (processConsolidationRequest config · electra request) pre) pre
     else pure pre
-  if during : .altair ≤ fork ∧ fork < .pq then
+  if during : .altair ≤ fork ∧ fork < .izar then
     recordBalance .sync syncAggregateLimits
       (processSyncAggregate config checks · during (block.body.syncAggregate during)) pre
   else pure pre
@@ -264,12 +264,12 @@ def parentBalanceReplay {fork : Fork} (gloas : .glamsterdam ≤ fork)
       (processBuilderDepositRequest config checks · gloas ·) s
     let s ← (requests.builderExits gloas).data.toList.foldlM
       (processBuilderExitRequest config · gloas ·) s
-    let s ← if pq : .pq ≤ fork then do
-        let s ← (requests.validatorPreregistrations pq).data.foldlM
-          (processValidatorPreregistrationRequest · pq ·) s
-        let s ← (requests.builderPreregistrations pq).data.foldlM
-          (processBuilderPreregistrationRequest · pq ·) s
-        (requests.voluntaryExits pq).data.foldlM (processVoluntaryExitRequest config · pq ·) s
+    let s ← if izar : .izar ≤ fork then do
+        let s ← (requests.validatorPreregistrations izar).data.foldlM
+          (processValidatorPreregistrationRequest · izar ·) s
+        let s ← (requests.builderPreregistrations izar).data.foldlM
+          (processBuilderPreregistrationRequest · izar ·) s
+        (requests.voluntaryExits izar).data.foldlM (processVoluntaryExitRequest config · izar ·) s
       else processParentPqRegistrations s requests
     let bits ← liftAccessor
       (writeCircular (s.executionPayloadAvailability gloas).bits parentSlot true)
@@ -325,16 +325,16 @@ def gloasBlockBalanceReplay {fork : Fork} (gloas : .glamsterdam ≤ fork)
     recordBalance .rewards (fun site => do
       return (← attestationCredit config site att s.latestBlockHeader.slot, 0))
       (processAttestation config checks · s.latestBlockHeader.slot att) pre) pre
-  -- From PQ the block holds no voluntary exit, credential change or payload attestation.
+  -- From Izar the block holds no voluntary exit, credential change or payload attestation.
   --
-  -- From PQ the block holds no sync aggregate either.
-  if before : fork < .pq then
+  -- From Izar the block holds no sync aggregate either.
+  if before : fork < .izar then
     let pre ← carryBalance (fun s => (block.body.voluntaryExits before).data.foldlM
       (processVoluntaryExit config checks) s) pre
     let pre ← carryBalance (processBlsToExecutionChanges config checks · block.body) pre
     let pre ← carryBalance (fun s => (block.body.payloadAttestations ⟨gloas, before⟩).data.foldlM
       (processPayloadAttestation config checks · gloas ·) s) pre
-    have during : .altair ≤ fork ∧ fork < .pq := ⟨Nat.le_trans (by decide) gloas, before⟩
+    have during : .altair ≤ fork ∧ fork < .izar := ⟨Nat.le_trans (by decide) gloas, before⟩
     recordBalance .sync syncAggregateLimits
       (processSyncAggregate config checks · during (block.body.syncAggregate during)) pre
   else pure pre
@@ -636,9 +636,9 @@ private theorem record_fold_state {α : Type} {fork : Fork} (source : BalanceSou
 
 /-- From Gloas, a full parent settles the payment, runs its requests in order, then records it.
 
-From PQ the preregistrations and voluntary exits follow the requests of builders.
+From Izar the preregistrations and voluntary exits follow the requests of builders.
 
-Before PQ the PQ registrations follow them. -/
+Before Izar the PQ registrations follow them. -/
 private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork} {s t : BeaconState preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t)
@@ -659,14 +659,14 @@ private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glams
         .ok builderDeposited ∧
       ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
         (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited ∧
-      (∀ pq : .pq ≤ fork, ∃ preregistered builderPreregistered,
-        ((body.parentExecutionRequests gloas).validatorPreregistrations pq).data.foldlM
-          (processValidatorPreregistrationRequest · pq ·) exited = .ok preregistered ∧
-        ((body.parentExecutionRequests gloas).builderPreregistrations pq).data.foldlM
-          (processBuilderPreregistrationRequest · pq ·) preregistered = .ok builderPreregistered ∧
-        ((body.parentExecutionRequests gloas).voluntaryExits pq).data.foldlM
-          (processVoluntaryExitRequest config · pq ·) builderPreregistered = .ok dispatched) ∧
-      (¬.pq ≤ fork →
+      (∀ izar : .izar ≤ fork, ∃ preregistered builderPreregistered,
+        ((body.parentExecutionRequests gloas).validatorPreregistrations izar).data.foldlM
+          (processValidatorPreregistrationRequest · izar ·) exited = .ok preregistered ∧
+        ((body.parentExecutionRequests gloas).builderPreregistrations izar).data.foldlM
+          (processBuilderPreregistrationRequest · izar ·) preregistered = .ok builderPreregistered ∧
+        ((body.parentExecutionRequests gloas).voluntaryExits izar).data.foldlM
+          (processVoluntaryExitRequest config · izar ·) builderPreregistered = .ok dispatched) ∧
+      (¬.izar ≤ fork →
         processParentPqRegistrations exited (body.parentExecutionRequests gloas) =
           .ok dispatched) ∧
       writeCircular (dispatched.executionPayloadAvailability gloas).bits
@@ -687,9 +687,9 @@ private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glams
     builderDeposited, buildersOk, exited, exitsOk, tail⟩ := ran
   simp only [← Array.foldlM_toList] at depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
   refine ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, requested, bits,
-    paid, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, fun pq => ?_,
+    paid, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, fun izar => ?_,
     fun before => ?_, written, rfl⟩
-  · simp only [pq, ↓reduceDIte, bind_ok_iff] at tail
+  · simp only [izar, ↓reduceDIte, bind_ok_iff] at tail
     obtain ⟨preregistered, preregisteredOk, builderPreregistered, builderPre, exitedOk⟩ := tail
     exact ⟨preregistered, builderPreregistered, preregisteredOk, builderPre, exitedOk⟩
   · simpa only [before, ↓reduceDIte] using tail
@@ -719,13 +719,13 @@ theorem parentBalanceReplay_parent {fork : Fork} {gloas : .glamsterdam ≤ fork}
   have folded := record_fold_state _ _ _ _ _ _ recordedOk
   rw [consolidationsOk, Except.ok.injEq] at folded
   have bitsLift := liftAccessor_ok.mpr bitsOk
-  by_cases pq : .pq ≤ fork
-  · obtain ⟨_, _, preregisteredOk, builderPre, exitedOk⟩ := pqOk pq
-    simp only [carryBalance, ← folded, buildersOk, exitsOk, pq, ↓reduceDIte, preregisteredOk,
+  by_cases izar : .izar ≤ fork
+  · obtain ⟨_, _, preregisteredOk, builderPre, exitedOk⟩ := pqOk izar
+    simp only [carryBalance, ← folded, buildersOk, exitsOk, izar, ↓reduceDIte, preregisteredOk,
       builderPre, exitedOk, bitsLift, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
     subst last
     rfl
-  · simp only [carryBalance, ← folded, buildersOk, exitsOk, pq, ↓reduceDIte, hezeOk pq, bitsLift,
+  · simp only [carryBalance, ← folded, buildersOk, exitsOk, izar, ↓reduceDIte, hezeOk izar, bitsLift,
       bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
     subst last
     rfl
@@ -768,14 +768,14 @@ theorem parentBalanceReplay_result {fork : Fork} {gloas : .glamsterdam ≤ fork}
   refine ⟨recorded, ?_⟩
   simp only [pure, Except.pure] at recordedOk
   have bitsLift := liftAccessor_ok.mpr bitsOk
-  by_cases pq : .pq ≤ fork
-  · obtain ⟨_, _, preregisteredOk, builderPre, exitedOk⟩ := pqOk pq
+  by_cases izar : .izar ≤ fork
+  · obtain ⟨_, _, preregisteredOk, builderPre, exitedOk⟩ := pqOk izar
     simp only [parentBalanceReplay, ok, full, ↓reduceIte, carryBalance,
-      settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, pq, ↓reduceDIte,
+      settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, izar, ↓reduceDIte,
       preregisteredOk, builderPre, exitedOk, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
   · simp only [parentBalanceReplay, ok, full, ↓reduceIte, carryBalance,
-      settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, pq, ↓reduceDIte,
-      hezeOk pq, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
+      settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, izar, ↓reduceDIte,
+      hezeOk izar, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
 
 /-- From Gloas, the replay of a parent payload adds only events of the excess source. -/
 theorem parentBalanceReplay_sources {fork : Fork} {gloas : .glamsterdam ≤ fork}
@@ -1012,7 +1012,7 @@ private theorem attestationCredit_result {fork : Fork} {s t : BeaconState preset
     exact ⟨0, rfl⟩
 
 private theorem syncAggregateLimits_result {fork : Fork} {s t : BeaconState preset fork}
-    {during : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
+    {during : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
     (ok : processSyncAggregate config checks s during aggregate = .ok t) :
     ∃ limit, syncAggregateLimits s = .ok limit := by
   obtain ⟨run, -⟩ := processSyncAggregate_ok ok
@@ -1175,7 +1175,7 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
     · simp only [pure, Except.pure, Except.ok.injEq] at requestsOk
       exact ⟨depositEvents, by simp only [h, ↓reduceDIte, requestsOk]; rfl⟩
   obtain ⟨requestEvents, requestsReplay⟩ := requestReplay
-  have syncedReplay : ∃ events, (if during : Fork.altair ≤ fork ∧ fork < .pq then
+  have syncedReplay : ∃ events, (if during : Fork.altair ≤ fork ∧ fork < .izar then
       recordBalance .sync syncAggregateLimits
         (processSyncAggregate config checks · during (block.body.syncAggregate during))
         (operated, requestEvents)
@@ -1321,12 +1321,12 @@ theorem gloasBlockBalanceReplay_result {fork : Fork} (s t : BeaconState preset f
       rw [show run.result = run.revealed from run.votedSkipped (Nat.le_of_not_lt heze)]
       rfl
   simp only [processOperations, gloas, ↓reduceDIte, processOperationsGloas] at operationsOk
-  -- Before PQ the operations end with the exits, changes and payload attestations.
+  -- Before Izar the operations end with the exits, changes and payload attestations.
   --
-  -- Before PQ the sync aggregate follows them, and from PQ the attestations end the block.
-  by_cases before : fork < .pq
-  · have notPq : ¬.pq ≤ fork := Nat.not_le_of_lt before
-    have during : .altair ≤ fork ∧ fork < .pq := ⟨altair, before⟩
+  -- Before Izar the sync aggregate follows them, and from Izar the attestations end the block.
+  by_cases before : fork < .izar
+  · have notPq : ¬.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
+    have during : .altair ≤ fork ∧ fork < .izar := ⟨altair, before⟩
     simp only [during] at syncOk
     simp only [notPq, before, ↓reduceIte, ↓reduceDIte, bind_ok_iff, ← Array.foldlM_toList]
       at operationsOk
@@ -1376,16 +1376,33 @@ theorem gloasBlockBalanceReplay_result {fork : Fork} (s t : BeaconState preset f
     simp only [gloasBlockBalanceReplay, paidReplay, headerReplay, executionReplay, randaoReplay,
       eth1Replay, proposedReplay, slashedReplay, attestedReplay, before, ↓reduceDIte, exitReplay,
       changeReplay, payloadReplay, synced, bind, Except.bind]
-  · have pq : .pq ≤ fork := Nat.le_of_not_lt before
-    have notDuring : ¬(.altair ≤ fork ∧ fork < .pq) := fun h => before h.2
+  · have notDuring : ¬(.altair ≤ fork ∧ fork < .izar) := fun h => before h.2
     simp only [notDuring, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at syncOk
     subst syncOk
-    simp only [pq, before, ↓reduceIte, ↓reduceDIte, bind_ok_iff, ← Array.foldlM_toList, pure,
-      Except.pure] at operationsOk
-    -- The orbit cap of PQ reads the state after the attestations and keeps it.
-    obtain ⟨_, -, proposed, proposedOk, attestedSlashes, attestedSlashesOk, attested, attestedOk,
-      _, -, _, -, done⟩ := operationsOk
-    cases done
+    -- From PQ the orbit cap reads the state after the attestations and keeps it.
+    --
+    -- From Izar before PQ the attestations end the operations.
+    obtain ⟨proposed, proposedOk, attestedSlashes, attestedSlashesOk, attestedOk⟩ :
+        ∃ proposed, block.body.proposerSlashings.data.toList.foldlM
+          (processProposerSlashing config checks) run.result = .ok proposed ∧
+        ∃ attestedSlashes, block.body.attesterSlashings.data.toList.foldlM
+          (processAttesterSlashing config checks) proposed = .ok attestedSlashes ∧
+        block.body.attestations.data.toList.foldlM
+          (processAttestation config checks · s.latestBlockHeader.slot ·) attestedSlashes =
+            .ok operated := by
+      by_cases pq : .pq ≤ fork
+      · simp only [pq, before, ↓reduceIte, ↓reduceDIte, bind_ok_iff, ← Array.foldlM_toList,
+          pure, Except.pure] at operationsOk
+        obtain ⟨_, -, proposed, proposedOk, attestedSlashes, attestedSlashesOk, attested,
+          attestedOk, _, -, _, -, done⟩ := operationsOk
+        cases done
+        exact ⟨proposed, proposedOk, attestedSlashes, attestedSlashesOk, attestedOk⟩
+      · simp only [pq, before, ↓reduceIte, ↓reduceDIte, bind_ok_iff, ← Array.foldlM_toList,
+          pure, Except.pure] at operationsOk
+        obtain ⟨proposed, proposedOk, attestedSlashes, attestedSlashesOk, attested,
+          attestedOk, done⟩ := operationsOk
+        cases done
+        exact ⟨proposed, proposedOk, attestedSlashes, attestedSlashesOk, attestedOk⟩
     obtain ⟨proposedEvents, proposedReplay⟩ := replay_fold_result
       (processProposerSlashing config checks)
       (fun pre sl => recordBalance .slashings
@@ -1798,7 +1815,7 @@ private theorem deposit_bounds {fork : Fork} {s t : BeaconState preset fork}
 
 /-- A sync aggregate credits and debits at most the committee size times a reward and its share. -/
 theorem sync_bounds_combined {fork : Fork} {s t : BeaconState preset fork}
-    (during : .altair ≤ fork ∧ fork < .pq) (aggregate : SyncAggregate preset)
+    (during : .altair ≤ fork ∧ fork < .izar) (aggregate : SyncAggregate preset)
     (ok : processSyncAggregate config checks s during aggregate = .ok t) :
     ∃ reward proposer,
       syncParticipantReward s = .ok reward ∧
@@ -2259,7 +2276,7 @@ private theorem replayBounded_attestation {fork : Fork} {pre post : BalanceRepla
 
 /-- A recorded sync aggregate keeps a bounded replay bounded. -/
 private theorem replayBounded_sync {fork : Fork} {pre post : BalanceReplay preset fork}
-    {during : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
+    {during : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
     (initial : ReplayBounded pre)
     (ok : recordBalance .sync syncAggregateLimits
       (processSyncAggregate config checks · during aggregate) pre = .ok post) :
@@ -2440,7 +2457,7 @@ theorem gloasBlockBalanceReplay_bounded {fork : Fork} {s : BeaconState preset fo
   obtain ⟨rewarded, rewardedOk, ok⟩ := bind_ok_iff.mp ok
   have rewardedBound := foldlM_ok_invariant ReplayBounded
     (fun _ att _ h ok => replayBounded_attestation att h ok) attestedBound rewardedOk
-  -- From PQ the attestations end the block.
+  -- From Izar the attestations end the block.
   split at ok
   · rename_i before
     obtain ⟨exited, exitOk, ok⟩ := bind_ok_iff.mp ok
@@ -2473,13 +2490,10 @@ private theorem upgradeToPq_crossing_bounds {pre : BeaconState preset .izar}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     let event : BalanceEvent preset := ⟨.crossing, ⟨.izar, pre⟩, ⟨.pq, post⟩, 0, 0⟩
     event.credits ≤ event.creditLimit ∧ event.debits ≤ event.debitLimit := by
-  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
-  have same := upgradeToPq_balances ok mergeOk
-  subst mergeOk
+  have same := (upgradeToPq_carry ok).2.1
   have read : ∀ i, actualBalanceAt ⟨.pq, post⟩ i = actualBalanceAt ⟨.izar, pre⟩ i := by
     intro i
     simp [actualBalanceAt, same]
-    rfl
   simp [BalanceEvent.credits, BalanceEvent.debits, read]
 
 /-- The fork upgrades of a slot have a replay, and its events are bounded. -/
@@ -2745,9 +2759,9 @@ theorem epochBalanceReplay_eventsBounded {fork : Fork} {s : BeaconState preset f
 
 An exit that waits the delay comes after the current epoch, so the withdrawal comes after the next.
 
-An exit that PQ assigned outside the queue is of a validator never activated.
+An exit that Izar or PQ assigned outside the queue is of a validator never activated.
 
-Or the upgrade to PQ assigned it at the PQ fork epoch, which the run has reached.
+Or the upgrade to Izar assigned it at the Izar fork epoch, which the run has reached.
 
 A validator with no exit has no withdrawable epoch, which is the far future epoch.
 
@@ -2776,7 +2790,8 @@ theorem _root_.EthLib.Consensus.Run.activeNotWithdrawable {g x : ForkedBeaconSta
   · rw [never] at active
     omega
   · rcases upgraded with atFork | ⟨before, -⟩
-    · have reached := UInt64.le_iff_toNat_le.mp (run.pqForkEpoch_le genesis pq)
+    · have reached := UInt64.le_iff_toNat_le.mp
+        (run.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
       rw [atFork] at active
       omega
     · have := UInt64.lt_iff_toNat_lt.mp before
@@ -3185,8 +3200,9 @@ private theorem coverage_upgrade_kept {s : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact same _ _ rfl
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
-    exact same _ _ rfl
+    have kept := upgradeToIzar_balances upgraded
+      (merged := removeUnfinalizedPqRegistrations state) rfl
+    exact same _ _ kept
   · exact False.elim (notPq rfl)
 
 private theorem coverage_upgrades {s t : ForkedBeaconState preset}
@@ -4503,7 +4519,7 @@ private theorem funding_deposit_spending {fork : Fork} {s t : BeaconState preset
 
 private theorem funding_deposit_selection {fork : Fork} {s t : BeaconState preset fork}
     {deposit : PendingDeposit} {nextEpoch : Epoch}
-    (positive : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (positive : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : applyPendingDeposit config checks s deposit = .ok t)
     (nextEq : nextEpoch.toNat = (getCurrentEpoch s).toNat + 1)
     (i : Nat) (selected : ∀ v, s.validators.data[i]? = some v →
@@ -4531,7 +4547,7 @@ private theorem funding_deposit_selection {fork : Fork} {s t : BeaconState prese
   · rw [increaseBalance_validators raised] at found
     exact selected v found
   · exact older added found
-  -- From PQ an entrant that exits at once withdraws a positive delay after the current epoch.
+  -- From Izar an entrant that exits at once withdraws a positive delay after the current epoch.
   · obtain ⟨inside, rfl⟩ := setValidator_ok set
     by_cases at_ : i = index.toNat
     · subst i
@@ -4776,7 +4792,7 @@ private theorem funding_monotone_of_debits {fork : Fork} {s t : BeaconState pres
 /-- Before PQ, the original applicator gives the facts of the funding fold. -/
 private theorem fundingStep_applyPendingDeposit {fork : Fork} {s t : BeaconState preset fork}
     {deposit : PendingDeposit}
-    (positive : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (positive : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (nextEpoch : Epoch)
     (ok : applyPendingDeposit config checks s deposit = .ok t) :
     FundingStep nextEpoch s deposit t where
@@ -5158,7 +5174,7 @@ The churn is at most the deposit cap, whose flag must be set from Gloas on. -/
 theorem funding_pending_funded_extra {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (gloas : Bool) (flag : gloas = false → fork < .glamsterdam)
     (matched : BalancesMatch s) (ordered : ExitsOrdered s)
-    (positive : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (positive : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (extra : List PendingConsolidation)
     (later : ∀ d ∈ extra, ∀ v, s.validators.data[d.sourceIndex.toNat]? = some v →
       (getCurrentEpoch s).toNat < v.withdrawableEpoch.toNat)
@@ -5173,7 +5189,7 @@ theorem funding_pending_funded_extra {fork : Fork} {s t : BeaconState preset for
 
 private theorem funding_pending_funded {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (gloas : Bool) (flag : gloas = false → fork < .glamsterdam)
-    (positive : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (positive : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (matched : BalancesMatch s) (ordered : ExitsOrdered s)
     (ok : processPendingDepositsAtFork config checks s electra = .ok t) :
     fundedStake ⟨fork, t⟩ + (t.depositBalanceToConsume electra).toNat ≤
@@ -5389,7 +5405,7 @@ With none, a rejected entrant becomes withdrawable in the same pass.
 A later deposit to it is then credited outside the churn. -/
 private theorem funding_pending_capacity_atFork {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork)
-    (withdrawal : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawal : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processPendingDepositsAtFork config checks s electra = .ok t)
     (matched : BalancesMatch s)
     (cap : Nat) (capOk : ∀ churn, depositChurnLimit config s = .ok churn → churn.toNat ≤ cap) :
@@ -6010,7 +6026,7 @@ The bound is its starting carry plus `cap`.
 Their input follows the six stages before them. -/
 private theorem funding_epoch_capacity_le {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork)
-    (withdrawal : .pq ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawal : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : epochBeforePayments config checks s = .ok t)
     {events : List (BalanceEvent preset)}
     (replayed : epochBalanceReplay (config := config) (checks := checks) s = .ok (t, events))
@@ -6064,7 +6080,7 @@ private theorem funding_epoch_result {fork : Fork} {s t : BeaconState preset for
 The only step that changes the carry processes the epoch of its input. -/
 private theorem funding_step_capacity_rate {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (matched : BalancesMatch x.state)
-    (withdrawal : .pq ≤ x.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawal : .izar ≤ x.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {events : List (BalanceEvent preset)}
     (replayed : step.balanceEvents = .ok events) (rate : Nat → Nat)
     -- The pending deposits of the epoch that the step processes read their churn.
@@ -6310,7 +6326,7 @@ theorem funding_deposit_run_rate {g x y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
-    (withdrawal : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawal : .izar ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (rate : Nat → Nat)
     -- This bounds the churn that the pending deposits of an epoch read by the rate of that epoch.
     --
@@ -6355,7 +6371,7 @@ private theorem funding_deposit_run {g x y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
-    (withdrawal : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawal : .izar ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (rate : Nat)
     (capOk : ∀ {a b : ForkedBeaconState preset}, Run config checks x a →
       ∀ step : Step config checks a b, tail.Contains step →
@@ -6383,7 +6399,7 @@ theorem funding_deposit_capacity_rate {g x y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
-    (withdrawal : .pq ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawal : .izar ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (rate : Nat)
     -- The pending deposits read their churn after six stages of the epoch that start at `a`.
     (capOk : ∀ {a b : ForkedBeaconState preset}, Run config checks x a →
