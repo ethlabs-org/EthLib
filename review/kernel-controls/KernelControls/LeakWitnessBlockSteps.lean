@@ -48,6 +48,6 @@ theorem processBlock_of_stages {engine : ExecutionEngine Preset.minimal .pq}
       fun _ => executedOk, fun early => absurd early (by decide), r, revealedOk, r,
       fun early => absurd early (by decide), fun _ => rfl⟩
   simp only [processBlock, processBlockAltair, show Base.Fork.altair ≤ .pq by decide, ↓reduceDIte,
-    before, bind, Except.bind, operatedOk, show ¬ Base.Fork.pq < .pq by decide, pure, Except.pure]
+    before, bind, Except.bind, operatedOk, show ¬ Base.Fork.pq < .izar by decide, pure, Except.pure]
 
 end EthLib.Consensus.LeakWitness
