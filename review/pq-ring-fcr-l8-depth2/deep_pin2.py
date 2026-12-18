@@ -190,18 +190,26 @@ INFLOW_OBSERVED_MASS = 19_171_300_748_426
 INFLOW_OBSERVED_ENTRIES = 537
 # `pinDeepAllowance` also charges one upward band per charged entry, at the same coefficient.
 UPWARD_BAND = 5 * GWEI // 4
-# The churn rows count a window's entries at 17 ETH of booked churn each.
-# No invariant gives that minimum: a source can be booked down to 0 (task 495).
-# So the churn rows' counts and depths are conditional on cheap(p) = 0; task 520 replaces them.
-MIN_SOURCE = 17 * GWEI
+# The churn rows bound a window's entries by `Run.consolidationEntries_le_pq` (task 495).
+# The queue at the window's start holds the one entry that consumed churn of earlier epochs.
+# The carry is 0, and the window's churn is `(depth - 2) * C`.
+# `p` is `exitFloor`: `EJECTION_BALANCE - EFFECTIVE_BALANCE_INCREMENT`, 15 ETH on mainnet.
+# `cheap(p)` is the run's own count of bookings below `p`, observed, not a property.
+EXIT_FLOOR = 15 * GWEI
 
 
-def inflow_entries(depth, churn_per_epoch):
-    """The charged entries of a window, if each booked 17 ETH: its churn, and the spilled one."""
-    return (depth - 2) * churn_per_epoch * GWEI // MIN_SOURCE + 1
+def inflow_entries(depth, churn_per_epoch, cheap=0):
+    """
+    The charged entries of a window by `Run.consolidationEntries_le_pq`.
+
+    The queue at the window's start holds the one spilled entry, and the carry is 0.
+    The window's churn is `(depth - 2) * churn_per_epoch`, over `exitFloor`.
+    `cheap` is the run's observed count of bookings below `exitFloor`.
+    """
+    return 1 + (depth - 2) * churn_per_epoch * GWEI // EXIT_FLOOR + cheap
 
 
-def consolidation_inflow(depth, churn_per_epoch, cap=RING_CAP):
+def consolidation_inflow(depth, churn_per_epoch, cap=RING_CAP, cheap=0):
     """
     The deep inflow term `9 * (k * C + cap + excess + band * entries)` with `k = d - 2`, in Gwei.
 
@@ -209,11 +217,12 @@ def consolidation_inflow(depth, churn_per_epoch, cap=RING_CAP):
 
     The excess of the measure over the booked effective stake is the measured one.
     Each charged entry adds one upward band, its target's hysteresis slack (task 350).
+    The entry count is task 495's bound, with `cheap(exitFloor)` observed.
     The steady rows hold no queued consolidation, so it is 0 there.
     It is conditional on the chained-inflow and booking invariant (task 350).
     """
     booked = ((depth - 2) * churn_per_epoch + cap) * GWEI
-    bands = UPWARD_BAND * inflow_entries(depth, churn_per_epoch)
+    bands = UPWARD_BAND * inflow_entries(depth, churn_per_epoch, cheap)
     return INFLOW_COEFFICIENT * (booked + INFLOW_EXCESS + bands)
 
 
@@ -300,9 +309,11 @@ def ring_section(margin):
         "",
         "With a consolidation queue, on the same row: the inflow term"
         f" `{INFLOW_COEFFICIENT} * ((d - 2) * C + {RING_CAP:,} + excess + 1.25 * entries)`,"
-        " with `entries = (d - 2) * C / 17 + 1`, one upward band per charged entry."
-        " The entry counts, and so these depths, are conditional on cheap(p) = 0: a booking"
-        " of at least 17 ETH per entry, which no invariant gives yet."
+        " with `entries = 1 + (d - 2) * C / 15 + cheap`, one upward band per charged entry."
+        " The count is `Run.consolidationEntries_le_pq` (task 495) at `p = exitFloor` = 15 ETH:"
+        " the 1 is the entry that consumed churn of earlier epochs, the carry is 0, and `cheap`"
+        " is the run's observed count of bookings below 15 ETH. These rows take `cheap` = 0, an"
+        " observed term owned by the row, not a protocol property."
         f" C = {reach[0]} ETH is the row's total over 2^16; C = {reach[1]} ETH is the largest"
         " consolidation churn at the capped ring's largest total."
         " The observed column is the mainnet window, as in the section below."
@@ -422,9 +433,10 @@ def main():
         " Each source counts at min(max(effective, balance), cap) at the finalized state. No band"
         " bounds the excess over the effective balance, so it is measured:"
         f" {PA.eth(INFLOW_EXCESS)} ETH over the whole mainnet queue at slot 15,862,059."
-        " Each charged entry adds one upward band, 1.25 ETH: a window's entries are its booked"
-        " churn at 17 ETH each and the spilled one, conditional on cheap(p) = 0, since no"
-        " invariant yet bounds a booking below."
+        " Each charged entry adds one upward band, 1.25 ETH. The window's entries are bounded by"
+        " `Run.consolidationEntries_le_pq` (task 495) at `p = exitFloor` = 15 ETH: the one entry"
+        " that consumed churn of earlier epochs, the window's booked churn over 15 ETH, and the"
+        " run's observed count of bookings below 15 ETH, `cheap`, which these rows take as 0."
         " C = 192 ETH is the row's total over 2^16; C = 1,024 ETH is the largest PQ"
         f" consolidation churn. The observed column charges {INFLOW_COEFFICIENT} times"
         f" {PA.eth(INFLOW_OBSERVED_MASS)} ETH, the largest measure of a 41-epoch window of the"

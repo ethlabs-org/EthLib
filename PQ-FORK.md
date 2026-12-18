@@ -5656,19 +5656,19 @@ These figures use the core entry rule of pq-orbit 5f07d0fe8 (pq-orbit-swarm task
 | Capped ring, full core (headline, 2,048 ETH cap) | Term at d40 | d40 used | Deepest depth that fits |
 |---|---:|---:|---:|
 | Steady (no queued consolidation) | 0 | 34.26% | 115 |
-| C = 224 ETH (row total / 2^16) | 102,210.75 ETH | 36.00% | 110 |
-| C = 256 ETH (largest consolidation churn at the ring's largest total) | 113,964.75 ETH | 36.20% | 109 |
+| C = 224 ETH (row total / 2^16) | 102,964.50 ETH | 36.01% | 110 |
+| C = 256 ETH (largest consolidation churn at the ring's largest total) | 114,819.75 ETH | 36.22% | 109 |
 | Observed: 9 × (19,171.301 ETH + 537 × 1.25 ETH), the largest 41-epoch window | 178,582.957 ETH | 37.30% | 111 |
 
 On the capped ring every deep depth up to `pinDeepLimit` fits on every reading without the rise, so the queue costs no depth there.
 
-**The queue rows include the band per charged entry**, at `3 + 6` and 1.25 ETH each (the row "The deep allowance charges consolidation targets' hysteresis slack, one band per entry"). **The churn rows' entry counts, and so their depths, are conditional on cheap(p) = 0:** they count a window's booked churn at 17 ETH per entry, plus the spilled one (501 entries at C = 224 and d40), and no invariant gives that minimum, since a source can be booked down to 0 (task 495). Task 520 replaces the count with `Run.consolidationEntries_le_pq`. The observed rows need no such condition: their window is the 41-epoch window of the mainnet queue at head slot 15,889,396 that maximizes its measure plus its bands, 19,171.301 ETH in 537 of 38,722 unslashed entries (`deep_pin2.py`). It replaces the window at slot 15,866,634, whose state the public node no longer serves. The steady rows, with an empty queue, do not change. **The headline rows keep their deepest depths.** In the former-basis table priced in the capped environment (`deep_pin2_electra.md`, the last queue table), two depths fall by one: 111 → 110 at C = 192 and 97 → 96 at C = 1,024.
+**The queue rows include the band per charged entry**, at `3 + 6` and 1.25 ETH each (the row "The deep allowance charges consolidation targets' hysteresis slack, one band per entry"). **The churn rows count entries by task 495's bound**, `Run.consolidationEntries_le_pq`, at `p = exitFloor` = 15 ETH: the one entry that consumed churn of earlier epochs, the window's booked churn over 15 ETH, and `cheap(15)`, the run's observed count of bookings below 15 ETH. The rows take `cheap(15)` = 0, an observed term owned by the row, not a protocol property, so no minimum booking is assumed. At C = 224 and d40 the count is 568 entries, against 501 at the former 17 ETH minimum. **No deepest-fit depth changes** on a C-based row; only the d40 terms and margins move. The observed rows need no such term: their window is the 41-epoch window of the mainnet queue at head slot 15,889,396 that maximizes its measure plus its bands, 19,171.301 ETH in 537 of 38,722 unslashed entries (`deep_pin2.py`). It replaces the window at slot 15,866,634, whose state the public node no longer serves. The steady rows, with an empty queue, do not change. **The headline rows keep their deepest depths.** In the former-basis table priced in the capped environment (`deep_pin2_electra.md`, the last queue table), two depths fall by one: 111 → 110 at C = 192 and 97 → 96 at C = 1,024.
 
 | Former 8,192 ETH basis: the Threshold row (80% margin 5,033,164.8 ETH) | Term at d40 | d40 used | Deepest depth that fits |
 |---|---:|---:|---:|
 | Steady rows (no queued consolidation) | 0 | 107.61% | 37 |
-| C = 192 ETH (row total / 2^16) | 145,764 ETH | 110.51% | 36 |
-| C = 1,024 ETH (largest PQ consolidation churn) | 451,221.75 ETH | 116.57% | 34 |
+| C = 192 ETH (row total / 2^16) | 146,405.25 ETH | 110.52% | 36 |
+| C = 1,024 ETH (largest PQ consolidation churn) | 454,664.25 ETH | 116.64% | 34 |
 | Observed: 9 × (19,171.301 ETH + 537 × 1.25 ETH), the largest 41-epoch window | 178,582.957 ETH | 111.16% | 35 |
 
 - **Depths on the former 8,192 ETH basis.** From 5f07d0fe8 the steady row already stops at depth 37, and a queue costs at most three more depths there: 36 at C = 192, 35 on today's queue, and 34 at C = 1,024. They affect liveness only.
