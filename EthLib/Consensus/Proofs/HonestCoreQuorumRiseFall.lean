@@ -1376,11 +1376,11 @@ def CreditsWithin (config : Config) (checks : SignatureChecks) (x : BeaconState 
 
 /-- The block credits (`blockCredits`) of a tail from `x` by epoch `x + 2` are at most `B`.
 
-By `blockCredits_eq` they are the blocks' flag credits and their whistleblower rewards.
+By `blockCredits_eq` they are the blocks' reward credits and their whistleblower rewards.
 
-The flag credits are priced once per window, by the proposer share of the flags the window sets.
+On a run from genesis the reward credits are at most the flag credits.
 
-The whistleblower rewards are priced per newly slashed validator. -/
+`Run.blockRewardCredits_le_blockFlagCredits` compares them, reading `caps` and `lookahead`. -/
 def BlockCreditWithin (config : Config) (checks : SignatureChecks) (x : BeaconState preset .pq)
     (B : Nat) : Prop :=
   ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩),
