@@ -9,6 +9,40 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The block credit premise reads the proposer credits that blocks pay (pq-orbit-swarm task 504)
+
+**Status: proved, on the Izar port (`land/izar-stack` d207f6638). `BlockCreditWithin` keeps its text and is weaker: it now bounds the reward events of each block, not task 457's `flagCredit`. Every old producer still produces it, and the headline rows do not change. `table_492` and `proposer_price_492` become proved rows at task 492's price, 379,501,674,496 Gwei.**
+
+Task 457's `B` charged each block's `flagCredit`, the largest credit its flags pay at every weight `BlockCredits.Reads` allows. Task 492's `Run.proposerCredits_le_attesting_cap` prices the credits that a run's blocks actually pay, which are at most `flagCredit`. So its price could not discharge the premise. `B` now charges those actual credits, `Step.blockRewardCredits allPositions`. `allPositions` is the numbers below `2 ^ 64`, so the sum counts each block's proposer whatever the registry's size.
+
+**The bridge comes from the block's balance replay.** The `credit` that `BlockCredits.block_balances` returns is only a bound; nothing ties it to the block's reward events. `processBlock_capChanged_le_rewards` reads the replay instead:
+
+- From PQ a switch to compounding runs only in the parent's payload, which leaves the position at most at the activation balance. The new `BlockCredits.ledger_beforeAttestations` carries the ledger from the block's start to the state before its attestations.
+- The slashings in between credit only the proposer, by the whistleblower share of the validators they slash.
+- The attestations credit only the proposer, by what their reward events credit (`attestations_rise_le`).
+
+`cap_step_proposer` reads it, so `sum_conversionExcess_le` charges one reward credit per block. `processBlock_capChanged_le` keeps its statement.
+
+| statement | old | new | reason |
+|---|---|---|---|
+| `stepBlockCredit` (`Proofs/HonestCoreQuorumRiseFall.lean`) | `stepFlagCredit config step + stepWhistleblower step` | `Step.blockRewardCredits allPositions step + stepWhistleblower step` | the credits a block pays, which task 492 prices |
+| `blockCredits_eq` | `blockCredits config tail = blockFlagCredits config tail + blockWhistleblower tail` | `blockCredits config tail = Run.blockRewardCredits allPositions tail + blockWhistleblower tail` | follows `stepBlockCredit` |
+| `BlockCreditWithin config checks x B` | text unchanged; bounds flag credits plus whistleblower rewards | text unchanged; bounds reward credits plus whistleblower rewards | weaker: a block's reward credits are at most its `flagCredit` (`Run.blockRewardCredits_le_blockFlagCredits`) |
+| `cap_step_proposer`, `sum_conversionExcess_le`, `sum_conversionExcess_le_nat` | text unchanged; bound at the old `stepBlockCredit` | text unchanged; bound at the new one | stronger, proved by `processBlock_capChanged_le_rewards`; `cap_step_proposer`'s `genesis`, `history` and `lookahead` binders are now unused (`_genesis`, `_history`, `_lookahead`) |
+| `blockCreditWithin_of_window` | `flags`, `whistle` | adds `genesis`, `history`, `caps` and `lookahead` before them | the comparison reads that each state's members are active and its flag lists match the registry |
+| `BlockCredits.Kept.proposer` (`Proofs/Transition/BlockCredits.lean`) | private | public | the attestation fold reads one proposer |
+
+New: `allPositions`, `recordFold_states`, `attestations_rise_le`, `processBlock_capChanged_le_rewards`, `Run.blockRewardCredits_le_blockFlagCredits` and `blockCreditWithin_of_attesting` (`Proofs/HonestCoreQuorumRiseFall.lean`), and `BlockCredits.ledger_operationsInput` and `BlockCredits.ledger_beforeAttestations` (`Proofs/Transition/BlockCredits.lean`).
+
+**`blockCreditWithin_of_attesting` gives the premise at task 492's price.** It reads `Run.proposerCredits_le_attesting_cap` over a tail of at most two epochs, under task 492's `floor` (`T`) and `uplift` (`U`) on the tail's states, `RingWindow` and `2 ≤ SLOTS_PER_EPOCH`, plus a whistleblower bound `Wh`. At mainnet, `T` = 34,000,000 ETH and `U` = 1,036 give 379,501,674,496 Gwei (`price_492` in `review/pq-ring/PqRing/HonestCoreQuorumBandSumsControl.lean`).
+
+| Row | old | new | 32 ETH core: carry 0 / 512 ETH / carry bound | capped core |
+|---|---|---|---|---|
+| `table_492` (task 497) | sensitivity assuming `BlockCreditWithin x 379501674496` | proved at `B` = 379.50 ETH | 75.93% / 76.07% / 77.69%, unchanged | 70.34% / 70.34% / 70.37%, unchanged |
+| `proposer_price_492` (task 457) | sensitivity assuming `BlockCreditWithin` at 380 ETH | proved at `B` = 379,501,674,496 Gwei | 97.1% / 97.4% / no share (101.5%), unchanged | 70.7% / 70.8%, unchanged |
+
+Both rows stay conditional on task 492's `floor` (`T` = 34,000,000 ETH) and `uplift` (`U` = 1,036) at each state of the tail, on `RingWindow`, and on no position newly slashed in the window, so the whistleblower part is 0. **They no longer need task 459's four-orbit coverage.** No cell moves from 380 ETH to 379.50 ETH. The headline rows (`table`, `proposer_price_mainnet`) still take task 459's four-orbit price through `flagCreditsWithin_of_orbit` and `blockCreditWithin_of_window`.
+
 ## The fork-choice and gossip gates read Izar (pq-orbit-swarm task 530)
 
 **Status: specified and proved at pq-orbit 9950691c4, on task 525 stage 1 (EthLib PR 291). The changed statements are listed below; no headline changes. The backfill skip (`ReqResp/Serving.lean`) waits for task 525 stage 2, and the signature gates belong to it.**
@@ -1706,17 +1740,15 @@ These are gaps in what is proved, not runs that break the quorum.
 | Figures | `B` | 32 ETH core: carry 0 | `E = 512 ETH` | `E = 6,144 ETH` (the carry bound) | Capped core: carry 0 | 512 ETH | carry bound |
 |---|---|---|---|---|---|---|---|
 | **headline** (`table`) | 1,883.32 ETH | **5,489, 76.58%** | 5,500, 76.73% | 5,615, 78.33% | **5,042, 70.34%** | 5,043, 70.35% | 5,044, 70.37% |
-| sensitivity assuming `BlockCreditWithin x 379501674496` (`table_492`) | 379.50 ETH | 5,443, 75.93% | 5,453, 76.07% | 5,569, 77.69% | 5,042, 70.34% | 5,042, 70.34% | 5,044, 70.37% |
+| task 492's price (`table_492`) | 379.50 ETH | 5,443, 75.93% | 5,453, 76.07% | 5,569, 77.69% | 5,042, 70.34% | 5,042, 70.34% | 5,044, 70.37% |
 
 Both rows charge task 459's headline penalty price `Pen` = 975,289,095,954 Gwei once and take `Cred`, `Par`, `openingSurplus` and `positionsDeficit` at 0.
 Both rows take `B` as a proposer price alone, so they need the whistleblower part of `BlockCreditWithin` at 0: nothing is newly slashed on any qualifying tail.
-The headline row also needs task 459's four-orbit coverage: `Orb` covers the tail's orbits with `4 · ORBIT_SIZE` positions, an input of `flagCreditsWithin_of_orbit`. The task 492 row assumes `BlockCreditWithin` directly, so it does not use `Orb`.
+The headline row also needs task 459's four-orbit coverage: `Orb` covers the tail's orbits with `4 · ORBIT_SIZE` positions, an input of `flagCreditsWithin_of_orbit`. The task 492 row does not use `Orb`.
 The headline `B` is task 459's four-orbit price (`proposerWindow_mainnet`), and `flagCreditsWithin_of_orbit` produces `BlockCreditWithin` at it under those conditions.
-**The task 492 row is an arithmetic sensitivity assuming `BlockCreditWithin x 379501674496`.**
-That figure is `proposerTight_mainnet`'s two-epoch attesting price at the cap with one orbit uplift.
-Task 492 bounds the reward events a run's blocks actually pay (`Run.proposerCredits_le_attesting_cap`), under its `floor` and `uplift` premises.
-`BlockCreditWithin` bounds task 457's `flagCredit`, the largest credit paid at every valid constant weight, and the proved comparison runs `credit ≤ flagCredit`, the wrong way to carry task 492's bound over.
-So `floor` and `uplift` alone do not give the premise at 379.50 ETH; a bound of `flagCredit` by task 492's price is task 504's.
+**The task 492 row is proved** ([task 504](#the-block-credit-premise-reads-the-proposer-credits-that-blocks-pay-pq-orbit-swarm-task-504)).
+`blockCreditWithin_of_attesting` gives `BlockCreditWithin` at 379,501,674,496 Gwei (`price_492`), `proposerTight_mainnet`'s two-epoch attesting price at the cap with one orbit uplift.
+It holds under task 492's `floor` (`T` = 34,000,000 ETH) and `uplift` (`U` = 1,036) at each state of the tail, and `RingWindow`.
 
 ### The margin
 
@@ -1779,9 +1811,9 @@ Task 492 (landed at pq-ring bc8ca864d) reprices `B` per epoch over attesting-set
 | Figures | `B` | 32 ETH core: carry 0 | `E = 512 ETH` | `E = 6,144 ETH` (the carry bound) | Capped core: carry 0 | carry bound |
 |---|---|---|---|---|---|---|
 | **headline** (`proposer_price_mainnet`) | 1,883.32 ETH | **99.2%** | 99.6% | the bound gives no share (103.7%) | **70.7%** | 70.8% |
-| a sensitivity assuming `BlockCreditWithin` at 380 ETH (`proposer_price_492`) | 380 ETH | 97.1% | 97.4% | the bound gives no share (101.5%) | 70.7% | 70.8% |
+| task 492's price (`proposer_price_492`) | 379.50 ETH | 97.1% | 97.4% | the bound gives no share (101.5%) | 70.7% | 70.8% |
 
-Both rows charge task 459's headline penalty price, `Pen` = 975,289,095,954 Gwei (about 975.29 ETH, `penHeadline_eq`), in full six times in `F`, and take no slashing in the window. The headline takes `B` at task 459's four-orbit size, which is conditional on orbit coverage for the tails priced (below); the sensitivity row assumes `BlockCreditWithin` at 380 ETH directly.
+Both rows charge task 459's headline penalty price, `Pen` = 975,289,095,954 Gwei (about 975.29 ETH, `penHeadline_eq`), in full six times in `F`, and take no slashing in the window. The headline takes `B` at task 459's four-orbit size, which is conditional on orbit coverage for the tails priced (below); the task 492 row takes it at task 492's price through `blockCreditWithin_of_attesting` ([task 504](#the-block-credit-premise-reads-the-proposer-credits-that-blocks-pay-pq-orbit-swarm-task-504)), under task 492's `floor` and `uplift` and `RingWindow`, with no four-orbit coverage.
 
 Here `C` is the core stake at `x`, `H` its honest part, `E` the carry `coreEntryBalance`, `cc` the churn cap `coreEntryChurnCap` and `Top` the largest 256 stakes of the core.
 `X_R` and `X_F` are the parts of `R` and `F` that task 459 prices.
@@ -1792,13 +1824,13 @@ The margin is task 458's ([entry](#the-honest-core-quorum-for-light-cores-reads-
 ```text
 R = Cred + CORE_SIZE · windowTerm + B + openingSurplus x     (subsetRises_of_sums)
 F = Pen + Par + CORE_SIZE · windowTerm + positionsDeficit x  (falls_of_sums)
-B = blockFlagCredits + blockWhistleblower                    (blockCredits_eq)
+B = blockRewardCredits + blockWhistleblower                  (blockCredits_eq)
 X_R = Cred + B,  X_F = Pen + Par
 ```
 
 - `windowTerm` is the downward band plus the upward band, 1.5 ETH on mainnet. A member's effective balance can move by both bands while its balance does not, so every member of the core is charged it.
 - `Cred`, `Pen` and `Par` are the credits, penalties and partial withdrawals of the core members over the window (task 459's (1), (2) and (3)).
-- `B` charges the switches to compounding. From PQ a block leaves at most its proposer above `MIN_ACTIVATION_BALANCE` after a switch, by at most its flag credit and the whistleblower share of the validators it slashes (`processBlock_capChanged_le`). So `B` is charged once per block, not once per member.
+- `B` charges the switches to compounding. From PQ a block leaves at most its proposer above `MIN_ACTIVATION_BALANCE` after a switch, by at most its reward credits and the whistleblower share of the validators it slashes (`processBlock_capChanged_le_rewards`, task 504). So `B` is charged once per block, not once per member.
 - `flagCredit` is the largest credit `c` that a block's flags pay: `c · 448 + recentFlagSum s ≤ recentFlagSum t` at every weight that `s` reads, zero off its registry. It bounds the block's attestation credit to its proposer (`credit_le_flagCredit`, from `BlockCredits.block_balances`).
 - `flagCredit_paid` shows that a block's flags pay its `flagCredit` at any weight `s` reads, so `stepFlagCredit` meets task 459's `StepFlagPaid` (`stepFlagCredit_flagPaid`), and task 459's window lemmas price it.
 - The opening surplus and deficit are 0 at the first state of an epoch.
@@ -1847,7 +1879,7 @@ At the same inputs, with 1,060,864 positions, that is task 459's two-epoch price
 The row takes no slashing in the window, so `B` has no whistleblower part, and `Cred` and `Par` count as 0.
 The 32 ETH core keeps about 5,523 ETH of slack at full honesty and carry 0.
 The capped-core figures use the 32 ETH registry's `N` and `U`. Task 492 reprices them at the ring's own `N` and `U`.
-`proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, as a sensitivity assuming `BlockCreditWithin` at 380 ETH; the bound of `flagCredit` by task 492's price is task 504's.
+`proposer_price_492` decides the same margins with `B` at task 492's two-epoch price, 379.50 ETH, which `blockCreditWithin_of_attesting` produces (task 504). No cell moves from the earlier 380 ETH.
 
 The band alone, `16 × 7,168 × 1.5 ETH = 172,032 ETH`, is 75% of the 32 ETH core.
 The capped core keeps about 12.9 million ETH of slack at full honesty.
@@ -2753,6 +2785,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Cap rise by credits](#a-cap-rise-gains-a-key-no-more-than-its-credits-pq-orbit-swarm-task-500) (pq-orbit-swarm task 500) | `effectiveAt_le_of_capRise`, `key_rise_capRise`, `Run.balanceChargesCapRise_le_priced`, `capRiseChargesOf_eq_zero` | not yet witnessed; no new premise beyond task 494's headline |
 | [Rise side per key](#the-rise-side-priced-per-key-gains-no-tolerance-on-the-capped-ring-pq-orbit-swarm-task-505) (pq-orbit-swarm task 505) | `key_rise_credit`, `key_rise_min`, `Run.balanceChargesMin_le_perKey`, `Run.creditRises_le_sources` | not yet witnessed; no new premise beyond task 499's headline; `perKeyMinRow_noGain_mainnet` checks arithmetic only, and the sensitivity rows assume the pools at 0 |
 | [Honest core quorum, movement along the run](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497) (pq-orbit-swarm task 497) | `quorum_of_genesis_band_sums`, `quorum_next_epoch_charged`, `quorum_two_epochs_charged` | not yet witnessed; `CreditsWithin` and `PartialsWithin` are open premises, not produced by pq-orbit-swarm task 494; `sources`, `table` and `table_492` check arithmetic only |
+| [Block credit premise](#the-block-credit-premise-reads-the-proposer-credits-that-blocks-pay-pq-orbit-swarm-task-504) (pq-orbit-swarm task 504) | `processBlock_capChanged_le_rewards`, `blockCreditWithin_of_attesting` | not yet witnessed; `blockCreditWithin_of_attesting` takes task 492's `floor` and `uplift` and `RingWindow` |
 | [Core balance law](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381) (pq-orbit-swarm task 381) | `coreBalanceLaw`, `accountableDriftBoundPq_of_membership` | not yet witnessed; the witness is a follow-up under pq-orbit-swarm task 438. `OpeningSurplusControl` evaluates one surplus at a constructed state, not the law's premises |
 | [Weak subjectivity period at PQ](#the-weak-subjectivity-period-at-pq-is-covered-over-its-churn-epochs-pq-orbit-swarm-task-415) (pq-orbit-swarm task 415) | `accountable_safety_of_wsPeriodPq`, `accountable_share_direct` | not yet witnessed; the premises are those of `accountableDriftBoundPq`, with the period computed at `x` for the first. `wsHeavyOrbit_control`, `directShare_mainnet`, `directShare_fullPeriod_mainnet` and `periodShare_mainnet` check arithmetic only, and the `pq-ws-period` known answers evaluate the period, not the premises |
 | [Queue opening credit](#the-departure-churns-count-from-each-queues-opening-epoch-pq-orbit-swarm-task-483) (pq-orbit-swarm task 483) | `coreMembershipLawPqNet`, `accountableDriftBoundPqNet`, `accountable_share_direct_net` | not yet witnessed; the premises are those of `accountableDriftBoundPq`. `queueCredit_mainnet` and `queueOverfill_mainnet` check arithmetic only |

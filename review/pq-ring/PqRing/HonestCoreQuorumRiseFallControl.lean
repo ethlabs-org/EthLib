@@ -153,21 +153,23 @@ theorem proposer_price_mainnet :
 
 #print axioms proposer_price_mainnet
 
-/-- **A sensitivity assuming `BlockCreditWithin` at 380 ETH: a 32 ETH core needs 97.1%.**
+/-- **With task 492's proposer price in `R`, a 32 ETH core needs 97.1% honest stake at no carry.**
 
-That is at no carry.
+`B` is 379,501,674,496 Gwei, about 379.50 ETH, against task 459's 1,883.32 ETH.
 
-Task 492 reprices the proposer term per epoch over attesting-set members.
+`blockCreditWithin_of_attesting` gives `BlockCreditWithin` at it (`price_492`, task 497's control).
 
-Its arithmetic gives about 380 ETH over the two-epoch window, against task 459's 1,883.32 ETH.
+It holds under task 492's `floor` (`T` = 34,000,000 ETH) and `uplift` (`U` = 1,036) on the tail.
 
-This row is a sensitivity row, not a proved price: it takes `B` at that figure.
+It also needs `RingWindow` and no position newly slashed, so the whistleblower part is zero.
+
+It does not need task 459's four-orbit coverage.
 
 At 512 ETH of carry the core needs 97.4%, and at the carry bound the bound gives no share.
 
 A capped core needs 70.7%, and 70.8% at the carry bound. -/
 theorem proposer_price_492 :
-    let priced (a top : Nat) := driftCharge a top + 10 * (380 * 10 ^ 9) + 6 * penHeadline
+    let priced (a top : Nat) := driftCharge a top + 10 * 379501674496 + 6 * penHeadline
     let c := Config.mainnet.CORE_SIZE.toNat
     let w := 32 * 10 ^ 9
     let cap := 2048 * 10 ^ 9

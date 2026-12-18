@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The block credit premise reads the proposer credits that blocks pay
+
+pq-orbit-swarm task 504. Breaking: one definition and three statements change. `BlockCreditWithin` keeps its text and is weaker; no headline row moves.
+
+- **Definition change:** `stepBlockCredit` (`Proofs/HonestCoreQuorumRiseFall.lean`) is `Step.blockRewardCredits allPositions step + stepWhistleblower step`, the reward credits a block pays, where it was `stepFlagCredit config step + stepWhistleblower step`. `blockCredits`, `BlockCreditWithin`, `cap_step_proposer`, `sum_conversionExcess_le` and `sum_conversionExcess_le_nat` keep their text and read it.
+- **Statement change:** `blockCredits_eq` is `blockCredits config tail = Run.blockRewardCredits allPositions tail + blockWhistleblower tail`.
+- **Statement change:** `blockCreditWithin_of_window` takes `genesis`, `history`, `caps` and `lookahead` before `flags`.
+- **Binder rename:** `cap_step_proposer` names its unused binders `_genesis`, `_history` and `_lookahead`.
+- New (`Proofs/HonestCoreQuorumRiseFall.lean`): `allPositions`, `recordFold_states`, `attestations_rise_le`, `processBlock_capChanged_le_rewards`, `Run.blockRewardCredits_le_blockFlagCredits` and `blockCreditWithin_of_attesting`, which gives `BlockCreditWithin` at task 492's attesting price.
+- New (`Proofs/Transition/BlockCredits.lean`): `BlockCredits.ledger_operationsInput` and `BlockCredits.ledger_beforeAttestations`. `BlockCredits.Kept.proposer` is now public.
+- PqRing review controls: new `price_492` (`HonestCoreQuorumBandSumsControl.lean`) states the producer's mainnet price, 379,501,674,496 Gwei. `proposer_price_492` takes `B` at that price, not at 380 ETH, and no cell moves. `table_492` and `proposer_price_492` are proved rows, conditional on task 492's `floor` and `uplift`, `RingWindow` and no new slashing in the window.
+
 ### Form B's rows at 256 and 1,575 epochs
 
 pq-orbit-swarm task 479, item 5. No existing statement changes.
