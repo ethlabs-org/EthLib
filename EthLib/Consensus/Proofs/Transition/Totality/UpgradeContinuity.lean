@@ -45,12 +45,16 @@ theorem ChainHolds.processSlotsAcross_exists_ok_of_candidates
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     (fits : startEpoch + epochs ≤ lastEpoch) (delays : config.UpgradeDelayFits)
     (pq : PqUpgradePreset preset config)
+    -- The run starts on the schedule, which the liveness of the upgrade to PQ reads.
+    (ordered : config.ForkEpochsOrdered) (on : OnSchedule config forked)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (debt : ForkedBuilderDebtCovered forked)
     (later : forked.state.slot < slot)
     (within : slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     (signers : SignersAtEnds config checks forked (slot.toNat - forked.state.slot.toNat))
     -- Each due upgrade to PQ meets its draws, with `PqUpgradeReady` on the filtered state.
+    --
+    -- With equal fork epochs of Izar and PQ, the liveness of the upgrade to PQ follows.
     (upgrades : PqUpgradesDrawEnd config checks forked (slot.toNat - forked.state.slot.toNat))
     -- At each epoch end, `SLOTS_PER_EPOCH` candidates in the epoch it draws for: liveness.
     (floor : CandidatesFillAtEnds config checks forked (slot.toNat - forked.state.slot.toNat))
@@ -71,7 +75,7 @@ theorem ChainHolds.processSlotsAcross_exists_ok_of_candidates
     omega
   exact holds.processSlotsAcross_exists_ok conditions fits delays later within signers
     (DrawsEnd.of_candidates lookahead positive pq.orbit floor draws) sized limit
-    (PqUpgradesOk.of_draws pq debt upgrades) pqEpochs
+    (PqUpgradesOk.of_draws pq debt ordered on holds.registrations upgrades) pqEpochs
 
 /-! ## The candidates after the upgrade, in a run of slots -/
 
@@ -202,6 +206,8 @@ A slot slashes no validator, so they stay candidates. -/
 theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
     (ordered : config.ForkEpochsOrdered)
     (on : OnSchedule config (⟨.hegota, pre⟩ : ForkedBeaconState preset))
+    -- With equal fork epochs, the liveness of the upgrade to PQ reads the registrations.
+    (registered : RegisteredValidatorsEligible pre (by decide))
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     -- An exit that a slot of `F` books lands after `F + 4`.
     (exits : preset.MIN_SEED_LOOKAHEAD.toNat + 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -255,8 +261,8 @@ theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
     rw [Nat.le_div_iff_mul_le positive]
     omega
   obtain ⟨indices, nodup, many, each⟩ := advanceSlotAcross_liveFrom stepOk' lastEarly firstPq
-    fun advanced slotOk upgrading pass due pre same =>
-      (upgrades _ (by omega) last lastOk advanced slotOk upgrading pass due).2 pre same
+    -- With equal fork epochs of Izar and PQ, the run gives their liveness.
+    (upgrades.pqDrawsEnd ordered on (fun _ _ => registered) _ (by omega) last lastOk)
   -- Activity up to `F + MAX_SEED_LOOKAHEAD` and the slashed flags stay to the reached state.
   have active := activeKept_of_chainSteps_of_pq (advanceSlotsAcross_chainSteps restOk)
     (by rw [firstPq]; decide)
@@ -361,14 +367,15 @@ theorem ChainHolds.processSlotsAcross_upgradeToPq
     rw [Nat.mul_div_cancel _ positive] at this
     omega
   -- The run has no blocks, so the candidates of `F + 2` to `F + 4` fill the slots.
-  have floor := CandidatesFillAtEnds.of_upgradeToPq (checks := checks) ordered on positive exits
+  have floor := CandidatesFillAtEnds.of_upgradeToPq (checks := checks) ordered on
+    (holds.registrations (by decide) (by decide)) positive exits
     (by
       have := conditions.run.epochRoom
       have := conditions.run.apart
       omega)
     before upgrades
   obtain ⟨after, ok, afterHolds⟩ := holds.processSlotsAcross_exists_ok_of_candidates
-    (forked := ⟨.hegota, pre⟩) conditions fits delays pq debt later slotWithin
+    (forked := ⟨.hegota, pre⟩) conditions fits delays pq ordered on debt later slotWithin
     (fun steps lt => signers steps (lt.trans_le shorter))
     (fun steps lt => upgrades steps (lt.trans_le shorter))
     (fun steps lt => floor steps (lt.trans_le shorter))

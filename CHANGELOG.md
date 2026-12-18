@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The liveness of the upgrade to PQ follows under equal fork epochs
+
+pq-orbit-swarm task 535. Breaking: three theorems gain premises; no headline changes.
+
+- Changed: the PQ arm of `PqUpgradesDrawEnd` asks for the liveness of the upgrade to PQ only when `IZAR_FORK_EPOCH ≠ PQ_FORK_EPOCH`. Given that liveness, the proposer and PTC draws end, which stays a premise. The premise is equivalent to the old one under distinct epochs and strictly weaker under equal epochs.
+- New: `PqUpgradesDrawEnd.pqDrawsEnd` (`Proofs/Transition/Totality/ChainHolds.lean`) gives `PqUpgradeDrawsEnd` at each due upgrade to PQ of a run that starts on the schedule with its Heze registrations eligible. Under equal epochs, it reads the liveness from the Izar arm at the same slot, through `PqUpgradeLiveAt.of_upgradeToIzar`.
+- Changed: `PqUpgradesOk.of_draws` takes `ordered`, `on` and `registered`, `ChainHolds.processSlotsAcross_exists_ok_of_candidates` takes `ordered` and `on`, and `CandidatesFillAtEnds.of_upgradeToPq` takes `registered`. `ChainHolds.processSlotsAcross_upgradeToPq` does not change.
+
 ### Form B's rows at 256 and 1,575 epochs
 
 pq-orbit-swarm task 479, item 5. No existing statement changes.
