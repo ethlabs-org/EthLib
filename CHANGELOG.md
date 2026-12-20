@@ -5508,6 +5508,11 @@ Not yet released.
 
 ### Changes that break callers
 
+- The Python package installs the `statetest` command, which runs the state tests of fixture files and writes their results ([#6648](https://github.com/ethereum/EthLib/issues/6648)).
+  With `--trace` it writes the EIP-3155 lines of each run to standard error, and it exits with 1 when an entry fails.
+  `state_test` (new, `ethlib.execution.transactions`) runs a file given as its text, and the export `eth_state_test` (new, `Execution/Exports/StateTest.lean`) reads it in Lean.
+  `traceOn` and `logsHashOf` (new, `Execution/Exports/Transactions.lean`) are the steps that the EIP-3155 export and the state test runner share.
+
 - The snap/1 GetTrieNodes check reads a trie node path by its position in its list, not by its length ([#6846](https://github.com/ethereum/EthLib/pull/6846)).
   The source reads a path of fewer than 32 bytes as compact and a full path as plain bytes, but a compact path of 62 or 63 nibbles also has 32 bytes.
   Before, any 32 bytes read as a full path: such a compact path read with its flag nibbles in front, and 32 bytes that are no compact encoding were accepted.

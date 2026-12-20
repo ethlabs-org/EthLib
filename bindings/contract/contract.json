@@ -17513,6 +17513,16 @@
    "error_class": "TransactionError",
    "docstring":
    "The trace of one transaction in the lines of EIP-3155: one per step, then the summary.\n\nThe arguments are those of the run export.\n\nThey are the name of the fork, the chain ID, the transaction, the state and the block."},
+  {"summary":
+   "Run each post entry of each test of a state test file, given as its text.",
+   "signature": "(text: str, trace: bool) -> tuple[list[str], str, bool]",
+   "sequence_reader": null,
+   "operation": "EthLib.Execution.Transactions.Exports.stateTestExport",
+   "method": "state_test",
+   "errors": [],
+   "error_class": "TransactionError",
+   "docstring":
+   "Run each post entry of each test of a state test file, given as its text.\n\nWith `trace`, it gives the lines of EIP-3155 of every run, each ending with its summary.\n\nIt gives the result of each entry as a JSON array: its name, pass, state root, fork and error.\nLast, it gives whether every entry passed."},
   {"summary": "Check the network form of a blob transaction at the named fork.",
    "signature": "(fork: str, network: bytes) -> bytes",
    "sequence_reader": null,

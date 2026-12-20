@@ -1,0 +1,28 @@
+"""The `statetest` command: run the state tests of files and write their results."""
+
+import argparse
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from ethlib.execution.transactions import state_test
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run each file, write its results to standard output, and fail when an entry fails."""
+    parser = argparse.ArgumentParser(prog="statetest", description=__doc__)
+    parser.add_argument("--trace", action="store_true", help="write the EIP-3155 lines to stderr")
+    parser.add_argument("files", nargs="+", type=Path, help="state test files in JSON")
+    args = parser.parse_args(argv)
+    passed = True
+    for path in args.files:
+        lines, results, all_passed = state_test(path.read_text(), args.trace)
+        for line in lines:
+            print(line, file=sys.stderr)
+        print(results)
+        passed = passed and all_passed
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

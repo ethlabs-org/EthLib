@@ -75,6 +75,11 @@ eth_tx_trace_eip3155(
 );
 
 extern lean_object*
+eth_state_test(
+  lean_object* args
+);
+
+extern lean_object*
 eth_tx_settle(
   lean_object* args
 );
@@ -211,6 +216,14 @@ py_tx_trace_eip3155(
   PyObject* args
 ) {
   return call_pyvalue_export(eth_tx_trace_eip3155, args, 5, TRANSACTION_ERROR);
+}
+
+PyObject*
+py_state_test(
+  PyObject* self,
+  PyObject* args
+) {
+  return call_pyvalue_export(eth_state_test, args, 2, TRANSACTION_ERROR);
 }
 
 PyObject*

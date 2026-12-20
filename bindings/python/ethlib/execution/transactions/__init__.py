@@ -133,6 +133,11 @@ def trace_eip3155(fork: str, chain_id: int, tx: bytes, state: bytes, env: bytes)
     return _native.tx_trace_eip3155(fork, chain_id, tx, state, env)
 
 
+def state_test(text: str, trace: bool) -> tuple[list[str], str, bool]:
+    """Run each entry of a state test file: its EIP-3155 lines, its results, whether all pass."""
+    return _native.state_test(text, trace)
+
+
 def settle(fork: str, tx: bytes, base_fee: int, gas_left: int, refund_counter: int) -> Settlement:
     """Settle the gas of a transaction, from its gas left and its refund counter."""
     return Settlement(*_native.tx_settle(fork, tx, base_fee, gas_left, refund_counter))
@@ -154,6 +159,7 @@ __all__ = [
     "recover_sender",
     "run",
     "settle",
+    "state_test",
     "trace_eip3155",
     "tx_hash",
     "tx_type",
