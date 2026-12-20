@@ -92,15 +92,9 @@ theorem ProposalAt.extendsPayload_of_timely {anchor : Store preset fork}
     verified timelyFound timely availableFound available tree fullIn headOk (through head headOk)
   -- The parent of the accepted block sits before the slot `next`.
   obtain ⟨after, added⟩ := proposal.accepted
-  obtain ⟨blockRoot, rooted⟩ :
-      ∃ blockRoot, Serialization.Ssz.SszType.hashTreeRoot signed.message = .ok blockRoot := by
-    revert added
-    unfold Store.onBlock
-    cases Serialization.Ssz.SszType.hashTreeRoot signed.message <;>
-      simp [Except.mapError, bind, Except.bind]
+  obtain ⟨blockRoot, rooted, new⟩ := proposal.rooted
   have parentBelow : parent.slot < next := proposal.inSlot ▸
-    parentSlot_of_onBlock linked rooted (by simp [proposal.fresh blockRoot rooted]) added
-      parentFound
+    parentSlot_of_onBlock linked rooted new added parentFound
   -- So the parent sits at or before the slot of the block.
   have parentLe : parent.slot ≤ block.slot := by
     have sum := (Uint64.addChecked_ok_iff.mp nextOk).2
@@ -205,14 +199,8 @@ theorem ProposalAt.paymentRelease_of_timely {anchor : Store preset fork}
   -- A slot has a duration: the store read its current slot when it accepted the proposal.
   have slots : 0 < config.SLOT_DURATION_MS := by
     obtain ⟨after, added⟩ := proposal.accepted
-    obtain ⟨blockRoot, rooted⟩ :
-        ∃ blockRoot, Serialization.Ssz.SszType.hashTreeRoot signed.message = .ok blockRoot := by
-      revert added
-      unfold Store.onBlock
-      cases Serialization.Ssz.SszType.hashTreeRoot signed.message <;>
-        simp [Except.mapError, bind, Except.bind]
-    obtain ⟨⟨_, currentOk, -⟩, -⟩ :=
-      Store.onBlock_checks rooted (by simp [proposal.fresh blockRoot rooted]) added
+    obtain ⟨blockRoot, rooted, new⟩ := proposal.rooted
+    obtain ⟨⟨_, currentOk, -⟩, -⟩ := Store.onBlock_checks rooted new added
     exact Store.slotDuration_pos currentOk
   -- The store has verified the payload: its full node is viable.
   have verified : ((e.world n).state v).isPayloadVerified gloas root = true := by
