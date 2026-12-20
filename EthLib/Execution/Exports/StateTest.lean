@@ -209,8 +209,7 @@ def indexedTransaction (fork : Fork) (chainId : UInt64) (tx indexes : Json) :
     fun e => s!"transaction.secretKey: {repr e}"
   return withSignature unsigned (BitVec.ofNat 256 r.val) (BitVec.ofNat 256 s.val) odd
 
-/-- The words of EthLib's message for each exception name of a state test, which execution-specs
-gives in `TransactionException`. -/
+/-- The words of EthLib's refusal message that each exception name of a state test stands for. -/
 def exceptionWords : List (String × List String) :=
   [("GAS_ALLOWANCE_EXCEEDED", ["gasAllowanceExceeded"]),
     ("INSUFFICIENT_ACCOUNT_FUNDS", ["insufficientBalance"]),
