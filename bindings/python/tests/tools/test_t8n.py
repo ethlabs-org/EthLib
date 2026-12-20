@@ -308,6 +308,21 @@ def test_mixed_fees_are_declined(test_case, tmp_path, capsys) -> None:
     declined(capsys, code, "gasPrice: given with the fees of EIP-1559")
 
 
+@pytest.mark.parametrize(
+    "field",
+    [
+        {"blobVersionedHashes": ["0x01" + "00" * 31]},
+        {"authorizationList": []},
+    ],
+)
+def test_gas_price_with_typed_fields_is_declined(test_case, tmp_path, capsys, field) -> None:
+    (block,) = test_case["blocks"]
+    (tx,) = block["transactions"]
+    # A legacy gas price with the fields of type 3 or type 4 is no transaction of either kind.
+    code, _, _ = run(tmp_path, test_case["pre"], current_env(test_case), [tx | field])
+    declined(capsys, code, "gasPrice: given with the fields of a blob or set-code transaction")
+
+
 def test_amsterdam_is_declined(test_case, tmp_path, capsys) -> None:
     code, _, _ = run(tmp_path, test_case["pre"], current_env(test_case), [], fork="Amsterdam")
     declined(capsys, code, "unsupported fork Amsterdam: no blockAccessList in the result")

@@ -99,6 +99,9 @@ def readT8nTransaction (j : Json) : Except Error Transaction := do
       -- evmone rejects a transaction that gives both a gas price and the fees of EIP-1559.
       if (optional j "maxFeePerGas").isSome || (optional j "maxPriorityFeePerGas").isSome then
         throw (.invalid "gasPrice" "given with the fees of EIP-1559")
+      -- Nor may it name the type of a blob or set-code transaction, which have no gas price.
+      if (optional j "blobVersionedHashes").isSome || (optional j "authorizationList").isSome then
+        throw (.invalid "gasPrice" "given with the fields of a blob or set-code transaction")
       let gasPrice ← readWord "gasPrice" price
       if (optional j "accessList").isNone then
         pure (.legacy { nonce, gasPrice, gas, to, value, data, v, r, s })
