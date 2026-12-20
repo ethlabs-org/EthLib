@@ -90,20 +90,26 @@ def test_invalid_indexed_form_is_no_refusal(archive, tmp_path, capsys, change, e
 
 
 @pytest.mark.parametrize(
-    ("field", "error"),
+    ("place", "field", "error"),
     [
-        ("expectException", "post.Amsterdam.expectException: null is not a value"),
-        ("receipt", "post.Amsterdam.receipt: null is not a value"),
-        ("txbytes", "post.Amsterdam.txbytes: null is not a value"),
+        ("entry", "expectException", "post.Amsterdam[0].expectException: null is not a value"),
+        ("entry", "receipt", "post.Amsterdam[0].receipt: null is not a value"),
+        ("entry", "txbytes", "post.Amsterdam[0].txbytes: null is not a value"),
+        # A null required field is declined as null, not reported as missing.
+        ("env", "currentNumber", "env.currentNumber: null is not a value"),
     ],
 )
-def test_null_fields_are_declined(archive, tmp_path, capsys, field, error) -> None:
+def test_null_fields_are_declined(archive, tmp_path, capsys, place, field, error) -> None:
     name, test = load(archive, FIXTURE)
     # A null field is declined, not read as absent: no expectation, no receipt, no bytes.
-    entry(test)[field] = None
-    code, results, _ = run(tmp_path, name, test, capsys)
-    assert code == 1
-    assert results[0]["error"] == error
+    (entry(test) if place == "entry" else test["env"])[field] = None
+    path = tmp_path / "test.json"
+    path.write_text(json.dumps({name: test}))
+    # The file then runs no entry, and the command names the field.
+    assert main([str(path)]) == 1
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert err == f"{path}: {error}\n"
 
 
 def test_omitted_blob_schedule_passes(archive, tmp_path, capsys) -> None:

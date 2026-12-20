@@ -5,6 +5,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from ethlib.errors import TransactionError
 from ethlib.execution.transactions import state_test
 
 __all__ = ["main"]
@@ -18,7 +19,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     passed = True
     for path in args.files:
-        lines, results, all_passed = state_test(path.read_text(), args.trace)
+        try:
+            lines, results, all_passed = state_test(path.read_text(), args.trace)
+        except TransactionError as e:
+            # A file that cannot be read runs no entry.
+            print(f"{path}: {e}", file=sys.stderr)
+            passed = False
+            continue
         for line in lines:
             print(line, file=sys.stderr)
         print(results)

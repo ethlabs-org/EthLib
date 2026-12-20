@@ -356,7 +356,7 @@ def test_null_fields_are_declined(test_case, tmp_path, capsys) -> None:
     code, _, _ = run(tmp_path, test_case["pre"], env, [tx])
     declined(capsys, code, "env.currentBaseFee: null is not a value")
     code, _, _ = run(tmp_path, test_case["pre"], current_env(test_case), [tx | {"value": None}])
-    declined(capsys, code, "txs.value: null is not a value")
+    declined(capsys, code, "txs[0].value: null is not a value")
     # A null recipient creates a contract, as in evmone, so it is no null field.
     code, _, _ = run(tmp_path, test_case["pre"], current_env(test_case), [tx | {"to": None}])
     assert code == 0

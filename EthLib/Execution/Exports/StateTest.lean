@@ -65,20 +65,24 @@ def firstOf (j : Json) (names : List String) : Except Error Json :=
 
 A null `to` is a contract creation, so it is no such field; neither is a null item of an array.
 
-`fuel` bounds the depth, and the length of the text that `j` comes from is enough. -/
-def nullField? : Nat → String → Json → Option String
+A field at a path of `keep` is left to a check of its own. Its depth is at most `fuel`. -/
+def nullField? (keep : List String) : Nat → String → Json → Option String
   | 0, _, _ => none
   | fuel + 1, path, .obj fields => fields.toList.findSome? fun (k, v) =>
     let here := if path.isEmpty then k else s!"{path}.{k}"
     match v with
-    | .null => if k = "to" then none else some here
-    | v => nullField? fuel here v
-  | fuel + 1, path, .arr items => items.toList.findSome? (nullField? fuel path)
+    | .null => if k = "to" || here ∈ keep then none else some here
+    | v => nullField? keep fuel here v
+  | fuel + 1, path, .arr items => items.toList.zipIdx.findSome? fun (v, i) =>
+    nullField? keep fuel s!"{path}[{i}]" v
   | _, _, _ => none
 
-/-- Decline a null field below `j`, which evmone also refuses, rather than read it as absent. -/
-def checkNulls (fuel : Nat) (path : String) (j : Json) : Except String Unit :=
-  match nullField? fuel path j with
+/-- Decline a null field below `j`, which evmone also refuses, rather than read it as absent.
+
+The length of the text that `j` comes from bounds its depth, so it serves as `fuel`. -/
+def checkNulls (fuel : Nat) (path : String) (j : Json) (keep : List String := []) :
+    Except String Unit :=
+  match nullField? keep fuel path j with
   | some field => throw s!"{field}: null is not a value"
   | none => pure ()
 
@@ -452,6 +456,10 @@ def runStateTestCase (trace : Bool) (fuel : Nat) (name : String) (test : Json) :
   -- A config that is given must be an object, or its chain and schedules would read as absent.
   if let some config := optional test "config" then
     let .obj _ := config | throw "config: not a JSON object"
+  -- A null field is declined before any reader takes it as absent.
+  --
+  -- A null blob schedule is left to the check of the schedules, which names it.
+  checkNulls fuel "" test ["config.blobSchedule"]
   let pre ← readMessage (readAlloc (← readMessage (required test "pre")))
   let envItem ← readMessage (stateTestEnvironmentItem (← readMessage (required test "env")))
   -- The chain is 1 when the test names none.
@@ -466,7 +474,7 @@ def runStateTestCase (trace : Bool) (fuel : Nat) (name : String) (test : Json) :
       let result ← match forkOfNetwork network with
         | none => pure (failed s!"unsupported fork {network}")
         | some fork =>
-          match checkBlobSchedule fork network test *> checkNulls fuel "" test *>
+          match checkBlobSchedule fork network test *>
               runStateTestEntry fork chainId pre envItem trace test entry with
           | .ok result => pure result
           | .error reason => pure (failed reason)
