@@ -9,6 +9,13 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, the header byte of a compressed BLS point has one set of flag lemmas for `G1` and `G2` ([#6870](https://github.com/ethereum/EthLib/pull/6870)).
+  `CompressedHeader.signSet_compressedFlag_ne_zero`, `signSet_infinityFlag_eq_zero`, `signSet_signFlag_ne_zero` and `signSet_highBits_eq` (new, `Cryptography/Proofs/Bls/Compress.lean`) read each field back from a byte with the sign flag set.
+  `signClear_compressedFlag_ne_zero`, `signClear_infinityFlag_eq_zero`, `signClear_signFlag_eq_zero` and `signClear_highBits_eq` (new, same file) read them back from a byte with the sign flag clear.
+  `highBits_or_flags_eq_self` (new, same file) rebuilds a compressed header byte from its five low bits and its sign flag.
+  They replace private copies in `Compress.lean` and `G2Compress.lean`, and two private wrappers of `mul_ne_zero` are removed.
+  No existing public statement changes.
+
 - In Lean, a block or vote that was just recorded passes its check again exactly when no earlier record conflicts with it ([#6856](https://github.com/ethereum/EthLib/pull/6856)).
   `checkBlock_recordBlock_eq_ok_iff` and `checkAttestation_recordAttestation_eq_ok_iff` (new, `Consensus/Proofs/SlashingProtection.lean`) state when the repeat passes.
   After the record, a block at its slot with another signing root is refused.
@@ -5530,6 +5537,33 @@ Not yet released.
   The exports `eth_state_test` and `eth_t8n` (new, `Execution/Exports/StateTest.lean` and `Execution/Exports/T8n.lean`) read them in Lean.
   `traceOn` and `logsHashOf` (new, `Execution/Exports/Transactions.lean`) are the steps that the EIP-3155 export and the state test runner share.
 
+- In Lean, two SSZ proof names are removed or renamed, and a consensus lemma about SSZ moves to SSZ under a new name ([#6867](https://github.com/ethereum/EthLib/pull/6867)).
+  One definition also moves.
+  - `Serialization.Ssz.byteValues` (`Serialization/Proofs/Ssz/Codec/Aliases.lean`) is removed: it had the body of `Serialization.Ssz.byteElements` (`Serialization/Ssz/Codec/Json.lean`).
+    `byteValues_length` is renamed `byteElements_length`.
+    The statements of `serializeSequence_bytes` and of the eight `*_alias` theorems in that file now name `byteElements`; each states the same fact.
+  - `Consensus.BeaconApi.hashTreeRoot_rooted` (`Consensus/Proofs/BeaconApi/LightClientBootstrap.lean`) moves to `Serialization/Proofs/Ssz/Typed/RootedValue.lean` as `Serialization.Ssz.Rooted.hashTreeRoot_eq_value`, with the same statement.
+  - `Serialization.Ssz.slotRoot` moves from `Serialization/Proofs/Ssz/Codec/RootUnfold.lean` to `Serialization/Proofs/Ssz/Codec/RootLaws.lean` with its name, and replaces a private copy in `Serialization/Proofs/Ssz/Codec/Summary.lean`.
+    Callers are unaffected.
+  Migration: write `byteElements` for `byteValues`, `byteElements_length` for `byteValues_length`, and `Rooted.hashTreeRoot_eq_value` for `hashTreeRoot_rooted`.
+
+- In Lean, seven facts about `Nat.log2` and folds by the maximum move from the SSZ Merkle proofs to Base, in namespace `EthLib.Base` ([#6866](https://github.com/ethereum/EthLib/pull/6866)).
+  A consensus safety bound no longer imports the SSZ multiproof proofs for one fact about lists.
+  `le_foldl_max` and `member_le_foldl_max` move from `Serialization/Proofs/Ssz/Merkle/MultiproofPositions.lean` to `Base/Proofs/List.lean`.
+  `log2_two_pow_add` (from `MultiproofPositions.lean`), `log2_pos` and `two_pow_log2_add_mod` (from `Serialization/Proofs/Ssz/Merkle/Branch.lean`), and `log2_half` and `log2_small` (from `Serialization/Proofs/Ssz/Merkle/ClaimChecks.lean`) move to `Base/Proofs/Nat.lean`.
+  No statement changes.
+  `Nat.mod_ne_of_sub_lt` moves from `Consensus/Proofs/Accessors.lean` to `Base/Proofs/Nat.lean` under the same name, and two private variants in Consensus proofs are removed; their callers now use it.
+  `UInt8.compare_eq_compare_toNat` (`Base/Proofs/ByteOrder.lean`) is removed, since Batteries states it as `UInt8.compare_eq_toNat_compare_toNat`.
+  A private `UInt64` copy in `Consensus/Proofs/ForkChoice/Ghost.lean` is removed for the same reason.
+  Migration: replace `Serialization.Ssz.X` with `Base.X` for each of the seven names.
+  Replace `UInt8.compare_eq_compare_toNat` with `UInt8.compare_eq_toNat_compare_toNat`, from `Batteries.Data.UInt`.
+
+- In Lean, the 64-bit word arithmetic keeps one copy of the wrapping sum lemma and of the borrow subtraction ([#6865](https://github.com/ethereum/EthLib/pull/6865)).
+  `Word64.add_exact` (`Cryptography/Word64.lean`) goes: it repeated `Base.Uint64.toNat_add_of_lt`, which moves from `Base/Proofs/Uint64.lean` to `Base/Uint64.lean` with the same name and statement.
+  `Secp256k1.Montgomery.subtractColumnCarry` goes: it computed the same words as `Word64.subWithBorrow`, which the difference of products now calls.
+  `Word64.subWithBorrow_lo_add` and `Word64.subWithBorrow_hi_le_two` (new) state the result of the subtraction for any borrow in: the equation, and a borrow out of at most 2.
+  `Word64.toNat_and_one` (new) states that the low bit of a word is the word mod 2, in place of two private copies in the secp256k1 files.
+  Migration: `Word64.add_exact h` becomes `Base.Uint64.toNat_add_of_lt h`, and `subtractColumnCarry pos neg carry` becomes `subWithBorrow pos neg carry`.
 - In Lean, the facts about the bytes of a slice of a byte array move to `Base/Proofs/ByteList.lean`, in namespace `EthLib.Base` ([#6863](https://github.com/ethereum/EthLib/pull/6863)).
   They sat in the RLP and DER proofs, but hold for any byte array.
   So the DER, scrypt and ChaCha20-Poly1305 proofs no longer keep private copies.
