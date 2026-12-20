@@ -444,7 +444,7 @@ theorem Store.Reachable.blockState_latestBlockHeader
     rw [header]
     exact ⟨atSlot, rfl, rfl, rfl, bodyRooted⟩
 
-/-- From Gloas, slots after a kept block state leave the bid and the header slot of the block. -/
+/-- From Gloas, slots after a non-anchor block state keep the block's bid and header slot. -/
 theorem Store.Reachable.processSlots_latestBid_headerSlot
     -- The handlers build the store from the anchor block and the anchor state.
     (reachable : Store.Reachable config anchorState anchorBlock store)
