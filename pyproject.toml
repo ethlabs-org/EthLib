@@ -15,6 +15,7 @@ urls = { homepage = "https://github.com/ethereum/ethlib" }
 
 [project.scripts]
 statetest = "ethlib.execution.tools.statetest:main"
+t8n = "ethlib.execution.tools.t8n:main"
 
 [project.optional-dependencies]
 test = [

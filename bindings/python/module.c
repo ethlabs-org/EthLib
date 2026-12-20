@@ -1248,6 +1248,7 @@ static PyMethodDef methods[] = {
   {"tx_run", py_tx_run, METH_VARARGS, DOC_tx_run},
   {"tx_trace_eip3155", py_tx_trace_eip3155, METH_VARARGS, DOC_tx_trace_eip3155},
   {"state_test", py_state_test, METH_VARARGS, DOC_state_test},
+  {"t8n", py_t8n, METH_VARARGS, DOC_t8n},
   {"tx_settle", py_tx_settle, METH_VARARGS, DOC_tx_settle},
   {"tx_network_check", py_tx_network_check, METH_VARARGS, DOC_tx_network_check},
   {"tx_elided_check", py_tx_elided_check, METH_VARARGS, DOC_tx_elided_check},

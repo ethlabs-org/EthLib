@@ -138,6 +138,11 @@ def state_test(text: str, trace: bool) -> tuple[list[str], str, bool]:
     return _native.state_test(text, trace)
 
 
+def t8n(fork: str, chain_id: int, alloc: str, env: str, txs: str) -> tuple[str, str, str]:
+    """Run a block body from the t8n files: result.json and alloc.json as texts, then the body."""
+    return _native.t8n(fork, chain_id, alloc, env, txs)
+
+
 def settle(fork: str, tx: bytes, base_fee: int, gas_left: int, refund_counter: int) -> Settlement:
     """Settle the gas of a transaction, from its gas left and its refund counter."""
     return Settlement(*_native.tx_settle(fork, tx, base_fee, gas_left, refund_counter))
@@ -160,6 +165,7 @@ __all__ = [
     "run",
     "settle",
     "state_test",
+    "t8n",
     "trace_eip3155",
     "tx_hash",
     "tx_type",

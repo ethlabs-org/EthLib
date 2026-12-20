@@ -5508,9 +5508,13 @@ Not yet released.
 
 ### Changes that break callers
 
-- The Python package installs the `statetest` command, which runs the state tests of fixture files and writes their results ([#6648](https://github.com/ethereum/EthLib/issues/6648)).
+- The Python package installs the `statetest` and `t8n` commands ([#6648](https://github.com/ethereum/EthLib/issues/6648)).
+  `statetest` runs the state tests of fixture files and writes their results.
   With `--trace` it writes the EIP-3155 lines of each run to standard error, and it exits with 1 when an entry fails.
-  `state_test` (new, `ethlib.execution.transactions`) runs a file given as its text, and the export `eth_state_test` (new, `Execution/Exports/StateTest.lean`) reads it in Lean.
+  `t8n` runs a block body on a state, with the arguments and the `result.json` and `alloc.json` of evmone's t8n 0.15.0.
+  A transaction that may not enter the block is listed in `rejected` with its error, and the block goes on.
+  `state_test` and `t8n` (new, `ethlib.execution.transactions`) take the files as texts.
+  The exports `eth_state_test` and `eth_t8n` (new, `Execution/Exports/StateTest.lean` and `Execution/Exports/T8n.lean`) read them in Lean.
   `traceOn` and `logsHashOf` (new, `Execution/Exports/Transactions.lean`) are the steps that the EIP-3155 export and the state test runner share.
 
 - The snap/1 GetTrieNodes check reads a trie node path by its position in its list, not by its length ([#6846](https://github.com/ethereum/EthLib/pull/6846)).
