@@ -9,6 +9,19 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, a move of a value that is not 0 from an account with a nonce or code keeps every word of storage ([#6877](https://github.com/ethereum/EthLib/pull/6877)).
+  From Paris, a write that leaves an account empty deletes it with its storage.
+  Such a move leaves neither party empty, so no word changes, also when the sender is the recipient.
+  `getStorage_moveEther_of_nonceOrCode` (new, `Execution/Proofs/State/Frame.lean`) states it at every fork.
+  No existing statement changes.
+
+- In Lean, two proof helpers move next to the facts they belong to, and two proofs reuse shared lemmas ([#6876](https://github.com/ethereum/EthLib/pull/6876)).
+  `Networking.Gossip.ValidationResult.withoutReason` moves from `Consensus/Proofs/Gossip/AttesterSlashingOrder.lean` to `Networking/Proofs/Gossip/Validation.lean`; its name does not change.
+  `foldl_max_le_iff` (new, `Base/Proofs/List.lean`) was private in `Consensus/Proofs/DirectSafety/Apriori/BoundMono.lean`.
+  `Engine/Proofs/HeaderProofGindex.lean` reads `log2_two_pow_add` from `Base/Proofs/Nat.lean` in place of its own proof.
+  `Consensus/Proofs/ForkChoice/FastConfirmation/PinDriftBound/BalanceBounds.lean` reads `foldl_max_le_iff` in place of its own proof of one direction.
+  No existing statement changes.
+
 - In Lean, the header byte of a compressed BLS point has one set of flag lemmas for `G1` and `G2` ([#6870](https://github.com/ethereum/EthLib/pull/6870)).
   `CompressedHeader.signSet_compressedFlag_ne_zero`, `signSet_infinityFlag_eq_zero`, `signSet_signFlag_ne_zero` and `signSet_highBits_eq` (new, `Cryptography/Proofs/Bls/Compress.lean`) read each field back from a byte with the sign flag set.
   `signClear_compressedFlag_ne_zero`, `signClear_infinityFlag_eq_zero`, `signClear_signFlag_eq_zero` and `signClear_highBits_eq` (new, same file) read them back from a byte with the sign flag clear.
@@ -5536,6 +5549,23 @@ Not yet released.
   `state_test` and `t8n` (new, `ethlib.execution.transactions`) take the files as texts.
   The exports `eth_state_test` and `eth_t8n` (new, `Execution/Exports/StateTest.lean` and `Execution/Exports/T8n.lean`) read them in Lean.
   `traceOn` and `logsHashOf` (new, `Execution/Exports/Transactions.lean`) are the steps that the EIP-3155 export and the state test runner share.
+
+- The Keymanager API decodes the percent-encoding of the query of `POST /eth/v1/validator/{pubkey}/voluntary_exit`, as [RFC 3986 §2.4](https://www.rfc-editor.org/rfc/rfc3986.html#section-2.4) specifies ([#6871](https://github.com/ethereum/EthLib/pull/6871)).
+  The client splits the query into pairs at `&` and each pair at its first `=`, and only then decodes each name and value.
+  With a local validator key and a view of the chain, `?epoch=%39` and `?%65poch=9` now get an exit signed for epoch 9.
+  Before, the first got HTTP 400, and the second got an exit signed for the current epoch.
+  `?epoch` with no `=` now gets HTTP 400, since its value is empty; before, it got an exit signed for the current epoch.
+  So does `?epoch&epoch=9`, since the first pair named `epoch` counts; before, it got an exit signed for epoch 9.
+  `percentDecode?` (new, `Base/PercentEncoding.lean`) decodes one component of a URI, with the helper `percentDecodeFrom?` (new).
+  Migration: send `epoch=` and the epoch, or leave the parameter out for the current epoch.
+
+- In Lean, the trie compares two keys with the core equality of byte arrays ([#6868](https://github.com/ethereum/EthLib/pull/6868)).
+  Core Lean already compares the bytes of two byte arrays in `==`, and already proves it lawful.
+  - `Execution.Trie.sameBytes` (`Execution/Trie/Root.lean`) is removed; `trieGet` reads `k == key`.
+    The statements of `valueAt_plain`, `valueAt_secured` and `root_binding_secured` read `entry.1 == key` in place of `sameBytes entry.1 key`.
+  - `Execution.Trie.sameBytes_iff` (`Execution/Proofs/Trie/Root.lean`) is removed.
+  - The scoped `LawfulBEq ByteArray` instance of `Networking/Gossip/Router.lean` is removed; the core instance applies.
+  Migration: write `a == b` in place of `sameBytes a b`, and use `beq_iff_eq` in place of `sameBytes_iff a b`.
 
 - In Lean, two SSZ proof names are removed or renamed, and a consensus lemma about SSZ moves to SSZ under a new name ([#6867](https://github.com/ethereum/EthLib/pull/6867)).
   One definition also moves.
