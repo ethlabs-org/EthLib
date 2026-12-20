@@ -313,6 +313,7 @@ def test_mixed_fees_are_declined(test_case, tmp_path, capsys) -> None:
     [
         {"blobVersionedHashes": ["0x01" + "00" * 31]},
         {"authorizationList": []},
+        {"maxFeePerBlobGas": "0x01"},
     ],
 )
 def test_gas_price_with_typed_fields_is_declined(test_case, tmp_path, capsys, field) -> None:
@@ -321,6 +322,44 @@ def test_gas_price_with_typed_fields_is_declined(test_case, tmp_path, capsys, fi
     # A legacy gas price with the fields of type 3 or type 4 is no transaction of either kind.
     code, _, _ = run(tmp_path, test_case["pre"], current_env(test_case), [tx | field])
     declined(capsys, code, "gasPrice: given with the fields of a blob or set-code transaction")
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        (
+            {"blobVersionedHashes": ["0x01" + "00" * 31], "authorizationList": []},
+            "authorizationList: given with the blob hashes of a blob transaction",
+        ),
+        (
+            {"maxFeePerBlobGas": "0x01"},
+            "maxFeePerBlobGas: given without the blob hashes of a blob transaction",
+        ),
+    ],
+)
+def test_typed_fields_of_two_types_are_declined(
+    test_case, tmp_path, capsys, fields, message
+) -> None:
+    (block,) = test_case["blocks"]
+    (tx,) = block["transactions"]
+    # A fee-market transaction, which the fields of another type would otherwise join unread.
+    fee_market = {k: v for k, v in tx.items() if k not in ("gasPrice", "type")}
+    fee_market |= {"maxFeePerGas": "0x0a", "maxPriorityFeePerGas": "0x00"} | fields
+    code, _, _ = run(tmp_path, test_case["pre"], current_env(test_case), [fee_market])
+    declined(capsys, code, message)
+
+
+def test_null_fields_are_declined(test_case, tmp_path, capsys) -> None:
+    (block,) = test_case["blocks"]
+    (tx,) = block["transactions"]
+    env = current_env(test_case) | {"currentBaseFee": None}
+    code, _, _ = run(tmp_path, test_case["pre"], env, [tx])
+    declined(capsys, code, "env.currentBaseFee: null is not a value")
+    code, _, _ = run(tmp_path, test_case["pre"], current_env(test_case), [tx | {"value": None}])
+    declined(capsys, code, "txs.value: null is not a value")
+    # A null recipient creates a contract, as in evmone, so it is no null field.
+    code, _, _ = run(tmp_path, test_case["pre"], current_env(test_case), [tx | {"to": None}])
+    assert code == 0
 
 
 def test_amsterdam_is_declined(test_case, tmp_path, capsys) -> None:

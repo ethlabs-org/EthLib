@@ -89,6 +89,30 @@ def test_invalid_indexed_form_is_no_refusal(archive, tmp_path, capsys, change, e
     assert all(r["error"] == error for r in results)
 
 
+@pytest.mark.parametrize(
+    ("field", "error"),
+    [
+        ("expectException", "post.Amsterdam.expectException: null is not a value"),
+        ("receipt", "post.Amsterdam.receipt: null is not a value"),
+        ("txbytes", "post.Amsterdam.txbytes: null is not a value"),
+    ],
+)
+def test_null_fields_are_declined(archive, tmp_path, capsys, field, error) -> None:
+    name, test = load(archive, FIXTURE)
+    # A null field is declined, not read as absent: no expectation, no receipt, no bytes.
+    entry(test)[field] = None
+    code, results, _ = run(tmp_path, name, test, capsys)
+    assert code == 1
+    assert results[0]["error"] == error
+
+
+def test_omitted_blob_schedule_passes(archive, tmp_path, capsys) -> None:
+    name, test = load(archive, REFUSED)
+    del test["config"]["blobSchedule"]
+    code, _, _ = run(tmp_path, name, test, capsys)
+    assert code == 0
+
+
 def test_blob_transaction_without_target(archive, tmp_path, capsys) -> None:
     name, test = load(archive, REFUSED)
     # In the indexed form, a blob transaction with an empty `to` creates a contract.
@@ -278,6 +302,8 @@ def test_receipt_status_of_one_passes(archive, tmp_path, capsys) -> None:
         ([], "config.blobSchedule: not a JSON object"),
         ("text", "config.blobSchedule: not a JSON object"),
         ("entry", "config.blobSchedule.Prague: not a JSON object"),
+        # A schedule given as null is given, unlike one that the config leaves out.
+        (None, "config.blobSchedule: not a JSON object"),
     ],
 )
 def test_blob_schedule_is_checked(archive, tmp_path, capsys, schedule, error) -> None:

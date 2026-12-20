@@ -61,6 +61,27 @@ def readList {α : Type} (field : String) (f : Json → Except Error α) :
 def firstOf (j : Json) (names : List String) : Except Error Json :=
   (names.findSome? (optional j)).elim (throw (.missing (names.headD ""))) pure
 
+/-- The first field below `j` whose value is null, by its path from `path`, if any.
+
+A null `to` is a contract creation, so it is no such field; neither is a null item of an array.
+
+`fuel` bounds the depth, and the length of the text that `j` comes from is enough. -/
+def nullField? : Nat → String → Json → Option String
+  | 0, _, _ => none
+  | fuel + 1, path, .obj fields => fields.toList.findSome? fun (k, v) =>
+    let here := if path.isEmpty then k else s!"{path}.{k}"
+    match v with
+    | .null => if k = "to" then none else some here
+    | v => nullField? fuel here v
+  | fuel + 1, path, .arr items => items.toList.findSome? (nullField? fuel path)
+  | _, _, _ => none
+
+/-- Decline a null field below `j`, which evmone also refuses, rather than read it as absent. -/
+def checkNulls (fuel : Nat) (path : String) (j : Json) : Except String Unit :=
+  match nullField? fuel path j with
+  | some field => throw s!"{field}: null is not a value"
+  | none => pure ()
+
 /-- An entry of an access list: its address and its storage keys. -/
 def readAccess (j : Json) : Except Error Access := do
   return { account := ← readFixed "accessList.address" 20 (← required j "address")
@@ -100,7 +121,8 @@ def readT8nTransaction (j : Json) : Except Error Transaction := do
       if (optional j "maxFeePerGas").isSome || (optional j "maxPriorityFeePerGas").isSome then
         throw (.invalid "gasPrice" "given with the fees of EIP-1559")
       -- Nor may it name the type of a blob or set-code transaction, which have no gas price.
-      if (optional j "blobVersionedHashes").isSome || (optional j "authorizationList").isSome then
+      if ["blobVersionedHashes", "authorizationList", "maxFeePerBlobGas"].any
+          (optional j · |>.isSome) then
         throw (.invalid "gasPrice" "given with the fields of a blob or set-code transaction")
       let gasPrice ← readWord "gasPrice" price
       if (optional j "accessList").isNone then
@@ -108,6 +130,11 @@ def readT8nTransaction (j : Json) : Except Error Transaction := do
       else pure (.accessList { chainId, nonce, gasPrice, gas, to, value, data, accessList
                                yParity := v, r, s })
     | none => do
+      -- A field of one typed transaction may not come with the fields of another.
+      if (optional j "blobVersionedHashes").isSome && (optional j "authorizationList").isSome then
+        throw (.invalid "authorizationList" "given with the blob hashes of a blob transaction")
+      if (optional j "maxFeePerBlobGas").isSome && (optional j "blobVersionedHashes").isNone then
+        throw (.invalid "maxFeePerBlobGas" "given without the blob hashes of a blob transaction")
       let maxPriorityFeePerGas ← word "maxPriorityFeePerGas"
       let maxFeePerGas ← word "maxFeePerGas"
       match optional j "blobVersionedHashes", optional j "authorizationList", to with
@@ -396,8 +423,9 @@ EthLib runs each fork with its own blob schedule, so it declines a test that set
 
 A schedule that a test gives must be an object, and from Cancun it needs an entry for the fork. -/
 def checkBlobSchedule (fork : Fork) (network : String) (test : Json) : Except String Unit := do
-  -- A test without blob schedules runs with that of the fork.
-  let some schedules := (optional test "config").bind (optional · "blobSchedule") | pure ()
+  -- A test without blob schedules runs with that of the fork; a null one is not an object.
+  let config := (optional test "config").getD (Json.mkObj [])
+  let .ok schedules := config.getObjVal? "blobSchedule" | pure ()
   let .obj _ := schedules | throw "config.blobSchedule: not a JSON object"
   if h : .dencun ≤ fork then
     -- Blob schedules that leave out the fork of the run give it none, which EthLib cannot run.
@@ -419,8 +447,11 @@ def stateTestResultLine (name network : String) (entry : StateTestEntry) : Strin
     (entry.error.map fun e => [("error", Json.str e)]).getD [])
 
 /-- The results of every post entry of one test of a state test file, with its trace lines. -/
-def runStateTestCase (trace : Bool) (name : String) (test : Json) :
+def runStateTestCase (trace : Bool) (fuel : Nat) (name : String) (test : Json) :
     Except String (List ((List String × String) × Bool)) := do
+  -- A config that is given must be an object, or its chain and schedules would read as absent.
+  if let some config := optional test "config" then
+    let .obj _ := config | throw "config: not a JSON object"
   let pre ← readMessage (readAlloc (← readMessage (required test "pre")))
   let envItem ← readMessage (stateTestEnvironmentItem (← readMessage (required test "env")))
   -- The chain is 1 when the test names none.
@@ -435,7 +466,7 @@ def runStateTestCase (trace : Bool) (name : String) (test : Json) :
       let result ← match forkOfNetwork network with
         | none => pure (failed s!"unsupported fork {network}")
         | some fork =>
-          match checkBlobSchedule fork network test *>
+          match checkBlobSchedule fork network test *> checkNulls fuel "" test *>
               runStateTestEntry fork chainId pre envItem trace test entry with
           | .ok result => pure result
           | .error reason => pure (failed reason)
@@ -451,7 +482,8 @@ def stateTestOf (args : String × Bool) : Result (List String × String × Bool)
     | .ok (.obj tests) => pure tests
     | .ok _ => rejectArgument none "a state test file is not a JSON object"
     | .error e => rejectArgument none s!"a state test file is not JSON: {e}"
-  let results ← match file.toList.flatMapM fun (name, test) => runStateTestCase trace name test with
+  let run (name : String) (test : Json) := runStateTestCase trace text.length name test
+  let results ← match file.toList.flatMapM fun (name, test) => run name test with
     | .ok results => pure results
     | .error reason => rejectArgument none reason
   return (results.flatMap (·.1.1), "[" ++ ",\n".intercalate (results.map (·.1.2)) ++ "]",
