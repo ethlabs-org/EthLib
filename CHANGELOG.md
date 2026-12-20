@@ -16,6 +16,8 @@ Not yet released.
   The parent must not be the anchor block.
   `Store.Reachable.processSlots_latestBid_headerSlot` (new, `Consensus/Proofs/ForkChoice/BlockStates.lean`) concerns the state of a block that is not the anchor.
   Slots after that state leave the latest bid of the block and the slot of its header.
+  `ProposalAt.rooted` (new, `Consensus/Proofs/ForkChoice/HonestProposal.lean`) gives the root of an honest proposal, at which the store of the proposer holds no block.
+  `ProposalAt.extendsPayload_of_timely` and `ProposalAt.finalizedOnChain` read it in place of their own walk through the block handler.
   No existing statement changes.
 
 - In Lean, the two slashed terms of the Casper FFG change bound are bounded by a count of keys ([#6831](https://github.com/ethereum/EthLib/pull/6831), part of [#6512](https://github.com/ethereum/EthLib/issues/6512)).
