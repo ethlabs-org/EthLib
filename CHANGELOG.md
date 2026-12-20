@@ -9,6 +9,19 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, a block or vote that was just recorded passes its check again exactly when no earlier record conflicts with it ([#6856](https://github.com/ethereum/EthLib/pull/6856)).
+  `checkBlock_recordBlock_eq_ok_iff` and `checkAttestation_recordAttestation_eq_ok_iff` (new, `Consensus/Proofs/SlashingProtection.lean`) state when the repeat passes.
+  After the record, a block at its slot with another signing root is refused.
+  So is a vote with its target epoch and another signing root, or a vote that surrounds it or that it surrounds.
+  `checkBlock_recordBlock_eq_error_of_root_ne`, `checkAttestation_recordAttestation_eq_error_of_root_ne` and `checkAttestation_recordAttestation_eq_error_of_surround` (new, same file) state these refusals.
+  No existing statement changes.
+
+- In Lean, a new form of accountable safety over two runs derives the slashed bound, so the caller no longer gives it ([#6853](https://github.com/ethereum/EthLib/pull/6853), part of [#6512](https://github.com/ethereum/EthLib/issues/6512)).
+  `accountable_safety_slack_of_forked_runs_slashingCount` (new, `Consensus/Proofs/DirectSafety/FfgAccountableSafety.lean`) derives it from the slashings of the two branches and the slashed keys active at `x`.
+  `RunWindowQueueBounds` (new, same file) holds the caller bounds other than the slashed one, and `RunWindowBounds` now extends it.
+  `RunWindowQueueBounds.toRunWindowBounds` (new, same file) gives the slashed field from the run.
+  `Run.slashedTerms_le_of_contains` and `Run.slashedIn_activeSetAt_subset` no longer take a registry hypothesis: a run from genesis gives it.
+
 - In Lean, the slashed terms of the Casper FFG change bound have one bound for every step of a run, read at its first state and its slashings ([#6852](https://github.com/ethereum/EthLib/pull/6852), part of [#6512](https://github.com/ethereum/EthLib/issues/6512)).
   `Run.slashedTerms_le_of_contains` (new, `Consensus/Proofs/DirectSafety/FfgSlashedNames.lean`) states it for each epoch at or after the current epoch of that state, in the form of `RunWindowBounds.slashedTerms`.
   `Run.slashedIn_activeSetAt_subset` (new, same file) states that a key slashed at the first state is active there when it is active at the last state, in an epoch at or after the current one of the first state.
@@ -5516,6 +5529,16 @@ Not yet released.
   `state_test` and `t8n` (new, `ethlib.execution.transactions`) take the files as texts.
   The exports `eth_state_test` and `eth_t8n` (new, `Execution/Exports/StateTest.lean` and `Execution/Exports/T8n.lean`) read them in Lean.
   `traceOn` and `logsHashOf` (new, `Execution/Exports/Transactions.lean`) are the steps that the EIP-3155 export and the state test runner share.
+
+- In Lean, the facts about the bytes of a slice of a byte array move to `Base/Proofs/ByteList.lean`, in namespace `EthLib.Base` ([#6863](https://github.com/ethereum/EthLib/pull/6863)).
+  They sat in the RLP and DER proofs, but hold for any byte array.
+  So the DER, scrypt and ChaCha20-Poly1305 proofs no longer keep private copies.
+  - `Serialization.Rlp.length_extract_toList`, `extract_toList_of_le`, `extract_toList_cons`, `extract_toList_eq_cons`, `extract_toList_split` and `extract_toList_eq_append` (`Serialization/Proofs/Rlp/Bytes.lean`) → `Base.length_extract_toList`, `Base.extract_toList_of_le`, `Base.extract_toList_cons`, `Base.extract_toList_eq_cons`, `Base.extract_toList_split` and `Base.extract_toList_eq_append`.
+  - `Serialization.Proofs.Der.size_eq_length` and `Serialization.Proofs.Der.data_toList_eq_nil_of_isEmpty` (`Serialization/Proofs/Der.lean`) → `Base.size_eq_length` and `Base.data_toList_eq_nil_of_isEmpty`.
+  - `Base.extract_toList_eq_take_drop` (new, `Base/Proofs/ByteList.lean`) states that the bytes of a slice are the bytes after its start, up to its end.
+    It replaces the private copies in the DER, scrypt and ChaCha20-Poly1305 proofs.
+  No statement changes.
+  Migration: import `EthLib.Base.Proofs.ByteList`, and use the `Base` names or `open EthLib.Base`.
 
 - The snap/1 GetTrieNodes check reads a trie node path by its position in its list, not by its length ([#6846](https://github.com/ethereum/EthLib/pull/6846)).
   The source reads a path of fewer than 32 bytes as compact and a full path as plain bytes, but a compact path of 62 or 63 nibbles also has 32 bytes.
