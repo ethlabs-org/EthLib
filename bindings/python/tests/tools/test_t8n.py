@@ -141,13 +141,7 @@ def test_reward_minus_one_gives_the_genesis_root(test_case, tmp_path) -> None:
     assert result["stateRoot"] == genesis["stateRoot"]
 
 
-def test_reward_minus_one_declines_transactions(test_case, tmp_path) -> None:
-    (block,) = test_case["blocks"]
-    txs = block["transactions"]
-    code, _, _ = run(
-        tmp_path, test_case["pre"], current_env(test_case), txs, "--state.reward", "-1"
-    )
-    assert code == 1
+WITHDRAWAL = {"index": "0x0", "validatorIndex": "0x0", "address": "0x" + "22" * 20, "amount": "0x1"}
 
 
 def test_receipt_logs_rebuild_the_receipt(archive, tmp_path) -> None:
@@ -182,7 +176,13 @@ def test_receipt_logs_rebuild_the_receipt(archive, tmp_path) -> None:
     assert result["receiptsRoot"] == block["blockHeader"]["receiptTrie"]
 
 
-def test_reward_of_the_fork_and_no_other(archive, tmp_path) -> None:
+def declined(capsys, code: int, message: str) -> None:
+    """Check that t8n declined with exit 1 and wrote `message` to standard error."""
+    assert code == 1
+    assert message in capsys.readouterr().err
+
+
+def test_reward_of_the_fork_and_no_other(archive, tmp_path, capsys) -> None:
     test = load(archive, BERLIN)
     (block,) = test["blocks"]
     env, txs = parent_env(test), block["transactions"]
@@ -193,57 +193,124 @@ def test_reward_of_the_fork_and_no_other(archive, tmp_path) -> None:
         )
         assert code == 0
         assert result["stateRoot"] == block["blockHeader"]["stateRoot"]
-    for reward in ["0", "1", "two"]:
+    for reward, message in [
+        ("0", "--state.reward 0: only the reward of the fork, 2000000000000000000, is supported"),
+        ("1", "--state.reward 1: only the reward of the fork"),
+        ("two", "--state.reward: not a number"),
+    ]:
         code, _, _ = run(tmp_path, test["pre"], env, txs, "--state.reward", reward, fork="Berlin")
-        assert code == 1
+        declined(capsys, code, message)
+
+
+MINUS_ONE = "--state.reward -1 with transactions or withdrawals is not supported"
+EARLY = "withdrawals: withdrawals before Shanghai are not supported"
 
 
 @pytest.mark.parametrize(
-    ("change", "accepted", "fork"),
+    ("fork", "extra", "message"),
     [
-        ({"ommers": [{"delta": 1, "address": "0x" + "11" * 20}]}, False, "Prague"),
-        # Shanghai has no blob base fee, so the widest excess runs without its long computation.
-        ({"currentExcessBlobGas": hex(2**64 - 1)}, True, "Shanghai"),
-        ({"currentExcessBlobGas": hex(2**64)}, False, "Shanghai"),
-        # At Prague an excess near 2^64 makes the blob base fee take about 10^12 steps.
-        ({"currentExcessBlobGas": hex(2**32)}, True, "Prague"),
-        ({"currentExcessBlobGas": hex(2**64)}, False, "Prague"),
-        # The derived excess, the parent's excess less the target, is at least 2^64.
-        ({"parentExcessBlobGas": hex(2**64 + 2**20), "parentBlobGasUsed": "0x0"}, False, "Prague"),
-        ({"currentTimestamp": hex(2**256 - 1)}, True, "Prague"),
-        ({"currentTimestamp": hex(2**256)}, False, "Prague"),
-        ({"slotNumber": hex(2**64 - 1)}, True, "Prague"),
-        ({"slotNumber": hex(2**64)}, False, "Prague"),
+        # A withdrawal alone, on each side of Shanghai.
+        ("Berlin", (), EARLY),
+        ("Shanghai", (), None),
+        ("Berlin", ("--state.reward", "-1"), EARLY),
+        ("Shanghai", ("--state.reward", "-1"), MINUS_ONE),
     ],
 )
-def test_environment_bounds(test_case, tmp_path, change, accepted, fork) -> None:
+def test_withdrawal_alone(test_case, tmp_path, capsys, fork, extra, message) -> None:
+    env = current_env(test_case) | {"withdrawals": [WITHDRAWAL]}
+    code, result, _ = run(tmp_path, test_case["pre"], env, [], *extra, fork=fork)
+    if message is None:
+        assert code == 0
+        assert (
+            result["withdrawalsRoot"]
+            != "0x" + "56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421"
+        )
+    else:
+        declined(capsys, code, message)
+
+
+def test_reward_minus_one_declines_transactions(test_case, tmp_path, capsys) -> None:
+    (block,) = test_case["blocks"]
+    env = current_env(test_case)
+    code, _, _ = run(tmp_path, test_case["pre"], env, block["transactions"], "--state.reward", "-1")
+    declined(capsys, code, MINUS_ONE)
+
+
+TOO_WIDE = "the excess blob gas is not below 2^64"
+
+
+@pytest.mark.parametrize(
+    ("change", "message", "fork"),
+    [
+        (
+            {"ommers": [{"delta": 1, "address": "0x" + "11" * 20}]},
+            "ommers: ommers are not supported",
+            "Prague",
+        ),
+        ({"ommers": {}}, "ommers: not a JSON array", "Prague"),
+        # Shanghai has no blob base fee, so the widest excess runs without its long computation.
+        ({"currentExcessBlobGas": hex(2**64 - 1)}, None, "Shanghai"),
+        ({"currentExcessBlobGas": hex(2**64)}, f"currentExcessBlobGas: {TOO_WIDE}", "Shanghai"),
+        # At Prague an excess near 2^64 makes the blob base fee take about 10^12 steps.
+        ({"currentExcessBlobGas": hex(2**32)}, None, "Prague"),
+        ({"currentExcessBlobGas": hex(2**64)}, f"currentExcessBlobGas: {TOO_WIDE}", "Prague"),
+        # A parent field beyond 64 bits is declined, even where the excess it gives would fit.
+        (
+            {"parentExcessBlobGas": hex(2**64), "parentBlobGasUsed": "0x0"},
+            "parentExcessBlobGas: not below 2^64",
+            "Prague",
+        ),
+        (
+            {"parentExcessBlobGas": "0x0", "parentBlobGasUsed": hex(2**64)},
+            "parentBlobGasUsed: not below 2^64",
+            "Prague",
+        ),
+        # Parent fields that fit can still give an excess that does not.
+        (
+            {"parentExcessBlobGas": hex(2**64 - 1), "parentBlobGasUsed": hex(2**64 - 1)},
+            "parentExcessBlobGas: the excess blob gas derived from the parent is not below 2^64",
+            "Prague",
+        ),
+        ({"currentTimestamp": hex(2**256 - 1)}, None, "Prague"),
+        ({"currentTimestamp": hex(2**256)}, "currentTimestamp: not below 2^256", "Prague"),
+        ({"slotNumber": hex(2**64 - 1)}, None, "Prague"),
+        ({"slotNumber": hex(2**64)}, "slotNumber: not below 2^64", "Prague"),
+    ],
+)
+def test_environment_bounds(test_case, tmp_path, capsys, change, message, fork) -> None:
     (block,) = test_case["blocks"]
     env = current_env(test_case) | change
     code, _, _ = run(tmp_path, test_case["pre"], env, block["transactions"], fork=fork)
-    assert code == (0 if accepted else 1)
+    if message is None:
+        assert code == 0
+    else:
+        declined(capsys, code, message)
 
 
 @pytest.mark.parametrize(("chain_id", "accepted"), [("1", True), ("0x1", True), ("one", False)])
-def test_chain_id_is_a_quantity(test_case, tmp_path, chain_id, accepted) -> None:
+def test_chain_id_is_a_quantity(test_case, tmp_path, capsys, chain_id, accepted) -> None:
     (block,) = test_case["blocks"]
     env = current_env(test_case)
     code, _, _ = run(
         tmp_path, test_case["pre"], env, block["transactions"], "--state.chainid", chain_id
     )
-    assert code == (0 if accepted else 1)
+    if accepted:
+        assert code == 0
+    else:
+        declined(capsys, code, "--state.chainid: not a number")
 
 
-def test_mixed_fees_are_declined(test_case, tmp_path) -> None:
+def test_mixed_fees_are_declined(test_case, tmp_path, capsys) -> None:
     (block,) = test_case["blocks"]
     (tx,) = block["transactions"]
     mixed = tx | {"maxFeePerGas": "0x0a"}
     code, _, _ = run(tmp_path, test_case["pre"], current_env(test_case), [mixed])
-    assert code == 1
+    declined(capsys, code, "gasPrice: given with the fees of EIP-1559")
 
 
-def test_amsterdam_is_declined(test_case, tmp_path) -> None:
+def test_amsterdam_is_declined(test_case, tmp_path, capsys) -> None:
     code, _, _ = run(tmp_path, test_case["pre"], current_env(test_case), [], fork="Amsterdam")
-    assert code == 1
+    declined(capsys, code, "unsupported fork Amsterdam: no blockAccessList in the result")
 
 
 def test_randao_falls_back_to_the_parent_difficulty(test_case, tmp_path) -> None:

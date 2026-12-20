@@ -61,8 +61,11 @@ def readT8nBlock (fork : Fork) (env : Json) :
   -- The header holds the time in 256 bits, and the blob excess and the slot in 64.
   let timestamp ← readBounded "currentTimestamp" 256 (← required env "currentTimestamp")
   -- EthLib pays no ommer reward here, so it declines an environment that gives ommers.
-  if let some (.arr ommers) := optional env "ommers" then
+  match optional env "ommers" with
+  | some (.arr ommers) =>
     unless ommers.isEmpty do throw (.invalid "ommers" "ommers are not supported")
+  | some _ => throw (.invalid "ommers" "not a JSON array")
+  | none => pure ()
   -- evmone derives a difficulty of 0 from the parent; from Paris that gives 0 again.
   let difficulty ← match ← numberOr0 "currentDifficulty" with
     | 0 => do
@@ -89,18 +92,25 @@ def readT8nBlock (fork : Fork) (env : Json) :
   let excessBlobGas ← match optional env "parentExcessBlobGas" with
     | some j =>
       if h : .dencun ≤ fork then do
+        -- The parent's blob fields are 64-bit, as its header holds them.
         pure (Fees.BlobBaseFee.calcExcessBlobGas fork (Fees.BlobBaseFee.blobSchedule fork h)
-          (← readNat "parentExcessBlobGas" j) (← number "parentBlobGasUsed")
+          (← readBounded "parentExcessBlobGas" 64 j)
+          (← readBounded "parentBlobGasUsed" 64 (← required env "parentBlobGasUsed"))
           (← numberOr0 "parentBaseFee"))
       else pure 0
     | none => numberOr0 "currentExcessBlobGas"
   if 2 ^ 64 ≤ excessBlobGas then
-    throw (.invalid "currentExcessBlobGas" "the excess blob gas is not below 2^64")
+    throw <| if (optional env "parentExcessBlobGas").isSome then
+      .invalid "parentExcessBlobGas" "the excess blob gas derived from the parent is not below 2^64"
+    else .invalid "currentExcessBlobGas" "the excess blob gas is not below 2^64"
   let beaconRoot ← (optional env "parentBeaconBlockRoot").elim (pure 0)
     (readFixed "parentBeaconBlockRoot" 32)
   let slotNumber ← (optional env "slotNumber").elim (pure 0) (readBounded "slotNumber" 64)
   let withdrawals ← (optional env "withdrawals").elim (pure [])
     (readList "withdrawals" readWithdrawal)
+  -- A block has withdrawals only from Shapella, so earlier ones are declined, not dropped.
+  if fork < .shapella && !withdrawals.isEmpty then
+    throw (.invalid "withdrawals" "withdrawals before Shanghai are not supported")
   let header : Header fork :=
     { parentHash := hashOf (blockNumber - 1), ommersHash := 0
       coinbase := ← readFixed "currentCoinbase" 20 (← required env "currentCoinbase")
