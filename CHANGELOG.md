@@ -9,6 +9,13 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, the end of a call that succeeds either skips the message of the call or sends it ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+  `finishCall_eq_ok` (new, `Execution/Proofs/Evm/Call/Instructions.lean`) gives a caller of `finishCall` that succeeds with `result` one of two cases.
+  In the first, `result` is `.next after`, and the calling frame lacks the value or its depth plus 1 exceeds `STACK_DEPTH_LIMIT`.
+  There `skipCall` gives back `after`, with the gas, the reservoir and the state gas of a new account.
+  In the second, `result` is `.child` of the calling frame, the message of the call and `resumeCall` of that frame.
+  `finishCallUsing_ok` and the proofs that walked `finishCall` by hand in `ChildGas.lean`, `LogsPaid.lean`, `SlotSurplusCalls.lean`, `OpTables/Messages.lean` and `Logic/MeterRun.lean`, and `memoryAligned_callStep`, now read it, and their statements do not change.
+
 - In Lean, a decoder of the fields of an RLP structure states how many items it takes, and its count adds up along the fields ([#6919](https://github.com/ethereum/EthLib/pull/6919)).
   `FieldsDecoder` (new, `Serialization/Rlp/Fields.lean`) is a lawful applicative with an exact runner, `Item.decodeFields`, and an at-least runner for EIP-8, `Item.decodeLeadingFields`.
   `presentIf`, `since` and `bindExcept` (new, same file) read a field from a fork or a version on, and a fallible step after the fields.
