@@ -171,8 +171,7 @@ def runStateTestCase (trace : Bool) (name : String) (test : Json) :
 
 /-- Run each post entry of each test of a state test file, given as its text.
 
-It returns the lines of EIP-3155 of every run, when `trace` holds, then the results as JSON.
-Last, it returns whether every entry passed. -/
+It returns the EIP-3155 lines when `trace` holds, the results as JSON, and whether all passed. -/
 def stateTestOf (args : String × Bool) : Result (List String × String × Bool) := do
   let (text, trace) := args
   -- A file that is not JSON, or not an object of tests, is an error of the argument.
@@ -190,8 +189,9 @@ def stateTestOf (args : String × Bool) : Result (List String × String × Bool)
 
 With `trace`, it gives the lines of EIP-3155 of every run, each ending with its summary.
 
-It gives the result of each entry as a JSON array: its name, pass, state root, fork and error.
-Last, it gives whether every entry passed. -/
+It gives the result of each entry as a JSON array, then whether every entry passed.
+
+Each result has the name, pass, state root and fork of its entry, and its error if any. -/
 @[export eth_state_test]
 def stateTestExport (args : PyValue) : Result PyValue :=
   pyExport stateTestOf args
