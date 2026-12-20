@@ -621,6 +621,9 @@ private theorem laws {fork : Fork} :
   increaseBalance ok := of_validators (congrArg (·.data) (increaseBalance_validators ok))
   decreaseBalance ok := of_validators (congrArg (·.data) (decreaseBalance_validators ok))
   initiateValidatorExit ok := of_flags (slashedFlagAt_initiateValidatorExit ok)
+  bookConsolidation _ _ _ _ _ _ _ _ _ _ := of_validators
+  preregistrationExpiry _ _ := of_validators
+  registerDepositIdentity _ _ _ _ _ _ _ := of_validators
   addValidatorToRegistry added _ := of_push (addValidatorToRegistry_validators_eq_push added) rfl
   eth1DataVotes _ _ := of_validators
   inactivityScores _ _ := of_validators

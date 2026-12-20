@@ -560,8 +560,7 @@ theorem effectiveKept_parentPayload {f : Fork} {s t : BeaconState preset f}
 theorem effectiveKept_depositRequest {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {request : DepositRequest}
     (ok : processDepositRequest s electra request = .ok t) : EffectiveKept s t := by
-  obtain ⟨-, -, -, _, _, rfl⟩ := processDepositRequest_ok ok
-  exact EffectiveKept.refl _
+  exact effectiveKept_data (congrArg (·.data) (processDepositRequest_registry_balances ok).1)
 
 theorem effectiveKept_requests {f : Fork} {s t : BeaconState preset f}
     {body : BeaconBlockBody preset f} {electra : .pectra ≤ f ∧ f < .glamsterdam}
@@ -1814,11 +1813,11 @@ private theorem balanceDrift_old_key {f h : Fork} {s : BeaconState preset f}
     exact ⟨j, by simpa [validatorKeys] using inside, v, found, by simpa [found] using later⟩
 
 private theorem admissionFunded_sync {f : Fork} {s t : BeaconState preset f}
-    {n : Nat} {altair : .altair ≤ f} {aggregate : SyncAggregate preset}
+    {n : Nat} {during : .altair ≤ f ∧ f < .pq} {aggregate : SyncAggregate preset}
     (holds : AdmissionFunded n s)
-    (old : ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toArray,
+    (old : ∀ key ∈ (s.currentSyncCommittee during).value.pubkeys.toArray,
       ∀ index, validatorIndexOfPubkey s key = .ok index → index.toNat < n)
-    (ok : processSyncAggregate config checks s altair aggregate = .ok t) :
+    (ok : processSyncAggregate config checks s during aggregate = .ok t) :
     AdmissionFunded n t := by
   obtain ⟨run, rfl⟩ := processSyncAggregate_ok ok
   have folded := run.nextOk
@@ -1999,7 +1998,7 @@ private theorem admissionFunded_requests {f : Fork} {s t : BeaconState preset f}
     processExecutionRequests_step_of (fun a b => Funded a → Funded b) (fun _ prior => prior)
       (fun one two prior => two (one prior))
       (fun ok prior => by
-        obtain ⟨_, validators, balances, -⟩ := processDepositRequest_ok ok
+        obtain ⟨validators, balances⟩ := processDepositRequest_registry_balances ok
         exact ⟨by simpa only [AdmissionFunded, effectiveAt, actualBalanceAt, validators, balances]
             using prior.1,
           by simpa only [validators] using prior.2⟩)
@@ -2083,19 +2082,19 @@ The sync aggregate then pays only validators whose keys were in the registry bef
 private theorem admissionFunded_block {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
     (matched : BalancesMatch s)
-    (keys : ∀ altair : .altair ≤ f,
-      ∀ key ∈ (s.currentSyncCommittee altair).value.pubkeys.toList, key ∈ validatorKeys s)
+    (keys : ∀ during : .altair ≤ f ∧ f < .pq,
+      ∀ key ∈ (s.currentSyncCommittee during).value.pubkeys.toList, key ∈ validatorKeys s)
     (ok : processBlock config checks engine s block = .ok t) :
     AdmissionFunded s.validators.data.size t := by
   obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
-  have head (altair : .altair ≤ f) :
-      input.currentSyncCommittee altair = s.currentSyncCommittee altair :=
+  have head (during : .altair ≤ f ∧ f < .pq) :
+      input.currentSyncCommittee during = s.currentSyncCommittee during :=
     OperationsInput.step_of (fun a b : BeaconState preset f =>
-        b.currentSyncCommittee altair = a.currentSyncCommittee altair) (fun _ => rfl)
+        b.currentSyncCommittee during = a.currentSyncCommittee during) (fun _ => rfl)
       (fun one two => two.trans one)
-      (fun _ paid => processParentExecutionPayload_currentSyncCommittee altair paid)
+      (fun _ paid => processParentExecutionPayload_currentSyncCommittee during paid)
       (fun headed => by obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed; rfl)
-      (fun _ executed => processBlockExecution_currentSyncCommittee altair executed)
+      (fun _ executed => processBlockExecution_currentSyncCommittee during executed)
       (fun revealed => by
         obtain ⟨_, rfl⟩ := processRandao_eq revealed
         rfl)
@@ -2105,15 +2104,15 @@ private theorem admissionFunded_block {f : Fork} {s t : BeaconState preset f}
   have funded := admissionFunded_operations (frame.balancesMatch matched) operated
   rw [started.validators_size_eq] at funded
   split at synced
-  · rename_i altair
+  · rename_i during
     apply admissionFunded_sync funded ?_ synced
     intro key member index indexed
     apply balanceDrift_indexOfPubkey_lt ?_ indexed
     apply balanceDrift_old_key
       (frame.pubkeysPrefix.trans (frame_processOperations operated).pubkeysPrefix)
-    apply keys altair key
-    have same : last.currentSyncCommittee altair = s.currentSyncCommittee altair := by
-      rw [processOperations_currentSyncCommittee altair operated, head altair]
+    apply keys during key
+    have same : last.currentSyncCommittee during = s.currentSyncCommittee during := by
+      rw [processOperations_currentSyncCommittee during operated, head during]
     simpa only [same, Vector.toList_toArray] using (Array.mem_toList_iff.mpr member)
   · cases synced
     exact funded
@@ -2324,7 +2323,7 @@ private theorem balanceDrift_admission_step {g x y : ForkedBeaconState preset}
   | block engine signed due ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     have funded := admissionFunded_block matched
-      (fun altair => (run.syncCommittee_keys genesis altair).1)
+      (fun during => (run.syncCommittee_keys genesis during).1)
       blockRun.processedOk i absent
     simp only [Step.balancePath, pathCredits, zero, Nat.sub_zero, Nat.add_zero]
     exact max_le funded (Nat.le_refl _)

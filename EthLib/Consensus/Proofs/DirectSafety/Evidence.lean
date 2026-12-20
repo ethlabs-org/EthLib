@@ -202,6 +202,9 @@ private theorem slashedKeptLaws :
   increaseBalance := increaseBalance
   decreaseBalance := decreaseBalance
   initiateValidatorExit := initiateValidatorExit
+  bookConsolidation _ _ _ _ _ _ _ _ _ _ := of_validators
+  preregistrationExpiry _ _ := of_validators
+  registerDepositIdentity _ _ _ _ _ _ _ := of_validators
   addValidatorToRegistry := fun added _ =>
     append (addValidatorToRegistry_validators_eq_push added) rfl
   eth1DataVotes _ _ := of_validators
