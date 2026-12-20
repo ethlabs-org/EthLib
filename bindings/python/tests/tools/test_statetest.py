@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from ethlib.execution.tools.statetest import main
+from ethlib.serialization import rlp
 
 ARCHIVE = "execution-specs/tests@v21.0.3/fixtures"
 STATE = "fixtures/state_tests"
@@ -14,10 +15,11 @@ FIXTURE = f"{STATE}/for_amsterdam/cancun/eip1153_tstore/basic_tload/basic_tload_
 REFUSED = (
     f"{STATE}/for_prague/cancun/eip4844_blobs/blob_txs/invalid_tx_max_fee_per_blob_gas_state.json"
 )
+TYPED = f"{STATE}/for_prague/berlin/eip2930_access_list/acl/account_storage_warm_cold_state.json"
 # The post state root that the fixture gives for its one entry.
 ROOT = "0xb5785c9c56ef8005a6d4826d4e2ade7370b3ddd51276adc6eb814ba864e4dccf"
 
-pytestmark = pytest.mark.archive(ARCHIVE, FIXTURE, REFUSED)
+pytestmark = pytest.mark.archive(ARCHIVE, FIXTURE, REFUSED, TYPED)
 
 
 def load(archive: Path, path: str) -> tuple[str, dict[str, Any]]:
@@ -59,6 +61,72 @@ def test_indexed_transaction_reaches_the_root(archive, tmp_path, capsys) -> None
     assert results[0]["stateRoot"] == ROOT
 
 
+def test_indexed_typed_transaction_reaches_the_root(archive, tmp_path, capsys) -> None:
+    name, test = load(archive, TYPED)
+    root = entry(test)["hash"]
+    # A transaction of type 1, signed from its parity 0, gives the root of its bytes.
+    assert entry(test)["txbytes"].startswith("0x01")
+    del entry(test)["txbytes"]
+    code, results, _ = run(tmp_path, name, test, capsys)
+    assert code == 0
+    assert results[0]["stateRoot"] == root
+
+
+def test_indexed_transaction_of_another_chain(archive, tmp_path, capsys) -> None:
+    name, test = load(archive, REFUSED)
+    # The transaction keeps its own chain, not that of the test, so the block refuses it.
+    test["transaction"]["chainId"] = "0x02"
+    del entry(test)["txbytes"]
+    code, results, _ = run(tmp_path, name, test, capsys)
+    assert code == 1
+    assert "wrongChainId" in results[0]["error"]
+    entry(test)["expectException"] = "TransactionException.INVALID_CHAINID"
+    code, _, _ = run(tmp_path, name, test, capsys)
+    assert code == 0
+
+
+def with_txbytes(test: dict[str, Any], change) -> str:
+    """The bytes of a typed transaction of the test, with `change` applied to its fields."""
+    raw = bytes.fromhex(entry(test)["txbytes"][2:])
+    fields = rlp.decode(raw[1:])
+    assert isinstance(fields, list)
+    change(fields)
+    return "0x" + raw[:1].hex() + rlp.encode(fields).hex()
+
+
+@pytest.mark.parametrize(
+    ("txbytes", "exception", "passes"),
+    [
+        ("create", "TYPE_3_TX_CONTRACT_CREATION", True),
+        ("create", "TYPE_4_TX_CONTRACT_CREATION", False),
+        # An empty legacy list has the wrong field count; it creates no contract.
+        ("0xc0", "TYPE_3_TX_CONTRACT_CREATION", False),
+        ("0xc0", "TYPE_4_TX_CONTRACT_CREATION", False),
+        ("unsigned", "INVALID_SIGNATURE_VRS", True),
+    ],
+)
+def test_decoding_names_its_exception(
+    archive, tmp_path, capsys, txbytes, exception, passes
+) -> None:
+    name, test = load(archive, REFUSED)
+
+    def empty_target(fields: list[Any]) -> None:
+        fields[5] = b""
+
+    def zero_r(fields: list[Any]) -> None:
+        fields[-2] = b""
+
+    changes = {"create": empty_target, "unsigned": zero_r}
+    if txbytes in changes:
+        txbytes = with_txbytes(test, changes[txbytes])
+    entry(test)["txbytes"] = txbytes
+    entry(test)["expectException"] = f"TransactionException.{exception}"
+    code, results, _ = run(tmp_path, name, test, capsys)
+    assert code == (0 if passes else 1)
+    if not passes:
+        assert results[0]["error"].startswith(f"expected TransactionException.{exception}, got ")
+
+
 def test_refused_as_expected(archive, tmp_path, capsys) -> None:
     code, results, _ = run(tmp_path, *load(archive, REFUSED), capsys)
     assert code == 0
@@ -92,17 +160,48 @@ def test_runs_where_an_exception_is_expected(archive, tmp_path, capsys) -> None:
     assert json.loads(lines[-1])["stateRoot"] == ROOT
 
 
-def test_receipt_gas_is_checked(archive, tmp_path, capsys) -> None:
+@pytest.mark.parametrize(
+    ("receipt", "error"),
+    [
+        ({"cumulativeGasUsed": "0x1"}, "receipt gas used mismatch"),
+        ({"status": False}, "receipt status mismatch"),
+        ({"status": 2}, "post.receipt.status: 2 is not 0 or 1"),
+        ([], "post.receipt: not a JSON object"),
+    ],
+)
+def test_receipt_is_checked(archive, tmp_path, capsys, receipt, error) -> None:
     name, test = load(archive, FIXTURE)
-    entry(test)["receipt"] = {"cumulativeGasUsed": "0x1"}
+    entry(test)["receipt"] = receipt
     code, results, _ = run(tmp_path, name, test, capsys)
     assert code == 1
-    assert "gas used" in results[0]["error"]
+    assert results[0]["error"].startswith(error)
 
 
-def test_another_blob_schedule_is_declined(archive, tmp_path, capsys) -> None:
+def test_receipt_status_of_one_passes(archive, tmp_path, capsys) -> None:
+    name, test = load(archive, FIXTURE)
+    entry(test)["receipt"] = {"status": "0x1"}
+    code, _, _ = run(tmp_path, name, test, capsys)
+    assert code == 0
+
+
+@pytest.mark.parametrize(
+    ("schedule", "error"),
+    [
+        ("custom", "unsupported blob schedule: config.blobSchedule.Prague is not that of the fork"),
+        ("missing", "unsupported blob schedule: config.blobSchedule has no entry for Prague"),
+        ([], "config.blobSchedule: not a JSON object"),
+        ("text", "config.blobSchedule: not a JSON object"),
+    ],
+)
+def test_blob_schedule_is_checked(archive, tmp_path, capsys, schedule, error) -> None:
     name, test = load(archive, REFUSED)
-    test["config"]["blobSchedule"]["Prague"]["target"] = "0x07"
+    schedules = test["config"]["blobSchedule"]
+    if schedule == "custom":
+        schedules["Prague"]["target"] = "0x07"
+    elif schedule == "missing":
+        del schedules["Prague"]
+    else:
+        test["config"]["blobSchedule"] = schedule
     code, results, _ = run(tmp_path, name, test, capsys)
     assert code == 1
-    assert "blob schedule" in results[0]["error"]
+    assert results[0]["error"] == error

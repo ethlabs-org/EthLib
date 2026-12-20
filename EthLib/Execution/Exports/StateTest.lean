@@ -168,11 +168,11 @@ def exportMessage {α : Type} (result : Result α) : Except String α :=
 
 /-- A transaction with the signature `(r, s)` and the recovery parity `odd`.
 
-A legacy transaction signs no chain, so its `v` is 27 or 28. -/
+An unsigned legacy transaction holds the `v` of parity 0, as EIP-155 or the Yellow Paper sets it. -/
 def withSignature (tx : Transaction) (r s : U256) (odd : Bool) : Transaction :=
   let parity : U256 := if odd then 1 else 0
   match tx with
-  | .legacy t => .legacy { t with v := 27 + parity, r, s }
+  | .legacy t => .legacy { t with v := t.v + parity, r, s }
   | .accessList t => .accessList { t with yParity := parity, r, s }
   | .feeMarket t => .feeMarket { t with yParity := parity, r, s }
   | .blob t => .blob { t with yParity := parity, r, s }
@@ -180,7 +180,9 @@ def withSignature (tx : Transaction) (r s : U256) (odd : Bool) : Transaction :=
 
 /-- The transaction of a post entry in the indexed form, signed with the test's `secretKey`.
 
-`indexes` picks the data, the gas limit and the value from the lists of `transaction`. -/
+`indexes` picks the data, the gas limit and the value from the lists of `transaction`.
+
+Its own `chainId`, else that of the test, is its chain; a legacy one with `chainId` signs it. -/
 def indexedTransaction (fork : Fork) (chainId : UInt64) (tx indexes : Json) :
     Except String Transaction := do
   let .obj fields := tx | throw "transaction: not a JSON object"
@@ -193,13 +195,22 @@ def indexedTransaction (fork : Fork) (chainId : UInt64) (tx indexes : Json) :
       let some item := items[i]? | throw s!"indexes.{index}: transaction.{field} has no item {i}"
       pure [(if field = "accessLists" then "accessList" else field, item)]
     | some _ => throw s!"transaction.{field}: not a JSON array"
-  let listed := ["data", "gasLimit", "value", "accessLists", "secretKey", "sender"]
+  let listed := ["data", "gasLimit", "value", "accessLists", "secretKey", "sender", "chainId"]
+  let given := optional tx "chainId"
+  let chain ← given.elim (pure chainId.toNat) (readMessage ∘ readBounded "transaction.chainId" 64)
+  -- The unsigned form has the `v` or the parity of a signature with parity 0.
+  --
+  -- A legacy transaction signs its chain by EIP-155 from Spurious Dragon, when the test gives one.
+  let access ← pick "accessLists" "data"
+  let legacy := (optional tx "gasPrice").isSome && access.all (·.2 == Json.null)
+  let v := if !legacy then 0 else if given.isSome && .spuriousDragon ≤ fork then 35 + 2 * chain
+    else 27
   -- The signature is zero until the key signs the transaction below.
   let zero := Json.str "0x0"
   let unsigned ← readMessage (readT8nTransaction (Json.mkObj
     ((fields.toList.filter fun (k, _) => k ∉ listed) ++ (← pick "data" "data") ++
-      (← pick "gasLimit" "gas") ++ (← pick "value" "value") ++ (← pick "accessLists" "data") ++
-      [("chainId", .num chainId.toNat), ("v", .str "0x1b"), ("r", zero), ("s", zero)])))
+      (← pick "gasLimit" "gas") ++ (← pick "value" "value") ++ access ++
+      [("chainId", .num chain), ("v", .num v), ("r", zero), ("s", zero)])))
   let key ← readMessage (readFixed "transaction.secretKey" 32
     (← readMessage (required tx "secretKey")))
   let some secret := Cryptography.Secp256k1.Fn.ofBytes? key.toList
@@ -232,18 +243,24 @@ def exceptionWords : List (String × List String) :=
     ("TYPE_2_TX_PRE_FORK", ["unsupportedType (type := 2)"]),
     ("TYPE_3_TX_PRE_FORK", ["unsupportedType (type := 3)"]),
     ("TYPE_4_TX_PRE_FORK", ["unsupportedType (type := 4)"]),
-    ("TYPE_3_TX_CONTRACT_CREATION", ["decoding: "]),
-    ("TYPE_4_TX_CONTRACT_CREATION", ["decoding: "])]
+    ("INVALID_SIGNATURE_VRS", ["invalidSignature"]), ("INVALID_CHAINID", ["wrongChainId"])]
 
-/-- Whether the reason that a transaction may not run names one of the exceptions `names`.
+/-- Whether the reason that a transaction of type byte `type` may not run names an exception.
 
-The names are separated by `|`, and a name outside `exceptionWords` matches nothing. -/
-def exceptionMatches (names reason : String) : Bool :=
+The names are separated by `|`, and a name outside `exceptionWords` matches nothing.
+
+A type 3 or type 4 transaction that creates a contract fails to decode, at the field of its target.
+-/
+def exceptionMatches (names reason : String) (type : Option UInt8) : Bool :=
+  let has (word : String) := 1 < (reason.splitOn word).length
   (names.splitOn "|").any fun name =>
     let chars := name.toList.filter (!·.isWhitespace)
+    let key := String.ofList (chars.drop 21)
     chars.take 21 == "TransactionException.".toList &&
-      ((exceptionWords.lookup (String.ofList (chars.drop 21))).getD []).any fun word =>
-        1 < (reason.splitOn word).length
+      (((exceptionWords.lookup key).getD []).any has ||
+        -- The target is field 5 of both types, counted from 0, so it is the one that fails.
+        (key = "TYPE_3_TX_CONTRACT_CREATION" && type = some 3 && has "decoding: field 5: ") ||
+        (key = "TYPE_4_TX_CONTRACT_CREATION" && type = some 4 && has "decoding: field 5: "))
 
 /-- How the transaction of a post entry went: refused before it ran, or run. -/
 inductive StateTestRun where
@@ -280,13 +297,15 @@ def runStateTestEntry (fork : Fork) (chainId : UInt64) (pre : State.State) (envI
     { preState := pre, accountWrites := ∅, storageWrites := ∅, codeWrites := ∅
       storageClears := ∅ }
   -- The bytes of the transaction, or else its indexed form; bytes that do not decode are refused.
-  let decoded ← match optional entry "txbytes" with
+  -- The type byte of the bytes, where they give one, tells which exceptions a decoding names.
+  let (decoded, type) ← match optional entry "txbytes" with
     | some bytes => do
-      pure ((decodeTransaction fork (← readMessage (readBytes "post.txbytes" bytes))).mapError
-        message)
+      let bytes ← readMessage (readBytes "post.txbytes" bytes)
+      let type := bytes.data[0]?.filter (· < 0x80)
+      pure ((decodeTransaction fork bytes).mapError message, type)
     | none => do
       pure (.ok (← indexedTransaction fork chainId (← readMessage (required test "transaction"))
-        (← readMessage (required entry "indexes"))))
+        (← readMessage (required entry "indexes"))), none)
   -- A refusal names a rule of the transaction; an error of the run itself is an error.
   let run ← match decoded with
     | .error reason => pure (StateTestRun.refused reason)
@@ -306,7 +325,7 @@ def runStateTestEntry (fork : Fork) (chainId : UInt64) (pre : State.State) (envI
     let .str names := names | throw "post.expectException: not a string"
     let emptyLogs := Cryptography.Hash.Keccak.keccak256 (ByteArray.mk #[0xc0])
     return entryResult preRoot [] <|
-      if !exceptionMatches names reason then some s!"expected {names}, got {reason}"
+      if !exceptionMatches names reason type then some s!"expected {names}, got {reason}"
       else if preRoot != expected then some (mismatch "state root" preRoot expected)
       else if emptyLogs != logs then some (mismatch "logs hash" emptyLogs logs)
       else none
@@ -316,11 +335,19 @@ def runStateTestEntry (fork : Fork) (chainId : UInt64) (pre : State.State) (envI
     let lines := if trace then (Rpc.eip3155Lines fork (.ofRun out tracer) root).map objectLine
       else []
     -- The receipt of the entry may pin the gas used and the success.
-    let receipt := (optional entry "receipt").getD (Json.mkObj [])
+    let receipt ← match optional entry "receipt" with
+      | none => pure (Json.mkObj [])
+      | some (.obj fields) => pure (.obj fields)
+      | some _ => throw "post.receipt: not a JSON object"
     let gas ← (optional receipt "cumulativeGasUsed").mapM (readMessage ∘ readNat "receipt.gas")
+    -- A status is `true` or `false`, or the 1 or 0 of a receipt.
     let status ← (optional receipt "status").mapM fun
       | .bool b => pure b
-      | j => (· ≠ 0) <$> readMessage (readNat "receipt.status" j)
+      | j => do
+        match ← readMessage (readNat "receipt.status" j) with
+        | 0 => pure false
+        | 1 => pure true
+        | n => throw s!"post.receipt.status: {n} is not 0 or 1"
     return entryResult root lines <|
       if let some names := expectation then
         some s!"expected {names.compress}, but the transaction ran"
@@ -338,18 +365,21 @@ def failed (reason : String) : StateTestEntry :=
 
 EthLib runs each fork with its own blob schedule, so it declines a test that sets another. -/
 def checkBlobSchedule (fork : Fork) (network : String) (test : Json) : Except String Unit := do
-  let given := ((optional test "config").bind (optional · "blobSchedule")).bind (optional · network)
-  match given with
-  | some j =>
-    if h : .dencun ≤ fork then
-      let ours := Fees.BlobBaseFee.blobSchedule fork h
-      let field (name : String) : Except String Nat := do
-        readMessage (readNat s!"config.blobSchedule.{network}.{name}"
-          (← readMessage (required j name)))
-      unless (← field "target", ← field "max", ← field "baseFeeUpdateFraction") ==
-          (ours.target.toNat, ours.max.toNat, ours.baseFeeUpdateFraction) do
-        throw s!"unsupported blob schedule: config.blobSchedule.{network} is not that of the fork"
-  | none => pure ()
+  -- A test without blob schedules runs with that of the fork.
+  let some schedules := (optional test "config").bind (optional · "blobSchedule") | pure ()
+  let .obj _ := schedules | throw "config.blobSchedule: not a JSON object"
+  if h : .dencun ≤ fork then
+    -- Blob schedules that leave out the fork of the run give it none, which EthLib cannot run.
+    let some j := optional schedules network
+      | throw s!"unsupported blob schedule: config.blobSchedule has no entry for {network}"
+    let .obj _ := j | throw s!"config.blobSchedule.{network}: not a JSON object"
+    let ours := Fees.BlobBaseFee.blobSchedule fork h
+    let field (name : String) : Except String Nat := do
+      readMessage (readNat s!"config.blobSchedule.{network}.{name}"
+        (← readMessage (required j name)))
+    unless (← field "target", ← field "max", ← field "baseFeeUpdateFraction") ==
+        (ours.target.toNat, ours.max.toNat, ours.baseFeeUpdateFraction) do
+      throw s!"unsupported blob schedule: config.blobSchedule.{network} is not that of the fork"
 
 /-- The line of the result of one post entry, in the fields that state test runners write. -/
 def stateTestResultLine (name network : String) (entry : StateTestEntry) : String :=
