@@ -15,7 +15,10 @@ Not yet released.
   The second shows that a vote with a source at least, and a target after, every recorded vote passes conditions 3, 4 and 5.
   `checkBlockSigning_of_foldl_importFile`, `checkBlockSigning_of_importAndSignBlocks_of_importFile`, `checkAttestationSigning_of_foldl_importFile`, `checkAttestationSigning_of_importAndSignAttestations` and `checkAttestationSigning_of_importAndSignAttestations_of_importFile` (same file) read them, as do `checkBlockSigning_of_loadProtection`, `checkAttestationSigning_of_loadProtection`, `checkBlockSigning_of_importKeystores` and `checkAttestationSigning_of_importKeystores` (`Consensus/Proofs/KeymanagerApi/LocalKeys.lean`).
   Those four keep their statements.
-  The two of `loadProtection` move below its three bounds, and the two of `importKeystores` below its two.
+  The two of `loadProtection` move below its three bounds.
+  Each of the two of `importKeystores` follows its own bound.
+  The block check comes after the slot bound and before the vote bound.
+  The vote check comes after the bound on the source and the target.
   No existing statement changes.
 
 - In Lean, the two slashed terms of the Casper FFG change bound are bounded by a count of keys ([#6831](https://github.com/ethereum/EthLib/pull/6831), part of [#6512](https://github.com/ethereum/EthLib/issues/6512)).
