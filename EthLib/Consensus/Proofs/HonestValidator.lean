@@ -937,7 +937,7 @@ theorem not_mem_of_getPtcAssignment_none {config : Config} {state : BeaconState 
     (positive : preset.SLOTS_PER_EPOCH ≠ 0)
     (h : getPtcAssignment config state gloas epoch validatorIndex = .ok none) {slot : Slot}
     (slotEpoch : computeEpochAtSlot preset slot = epoch)
-    {committee : PayloadTimelinessCommittee preset}
+    {committee : PayloadTimelinessCommittee preset fork}
     (computed : getPtc config state gloas slot = .ok committee) :
     validatorIndex ∉ committee.toList := by
   unfold getPtcAssignment at h

@@ -67,8 +67,8 @@ theorem setPtcVotes_get_of_mem {n : Nat} {votes : Vector (Option Bool) n}
       simp [Fin.getElem_fin]
 
 /-- The positions of a validator in a committee are the positions that hold it. -/
-theorem mem_ptcPositions {committee : PayloadTimelinessCommittee preset}
-    {validator : ValidatorIndex} {position : Fin preset.PTC_SIZE.toNat} :
+theorem mem_ptcPositions {committee : PayloadTimelinessCommittee preset fork}
+    {validator : ValidatorIndex} {position : Fin (ptcSize preset fork).toNat} :
     position ∈ ptcPositions committee validator ↔ committee[position] = validator := by
   simp [ptcPositions]
 
