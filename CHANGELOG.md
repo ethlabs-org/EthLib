@@ -10,9 +10,9 @@ Not yet released.
 ### Proof additions
 
 - In Lean, the payment quorum that the epoch transition reads before the step of the payments is the quorum read before the slot step (part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
-  `getBuilderPaymentQuorumThreshold_epochBeforePayments` (new, `Consensus/Proofs/Transition/EffectiveKept.lean`) states it at every fork, for the state after `processSlot` and the state that `epochBeforePayments` reaches from it.
+  `getBuilderPaymentQuorumThreshold_epochBeforePayments` (new, `Consensus/Proofs/Transition/EffectiveKept.lean`) states it at every fork, for the state before `processSlot` and the state that `epochBeforePayments` reaches from the cached state.
   `activeStep_epochBeforePayments` (new, `Consensus/Proofs/Transition/ActiveKept.lean`) states that the steps before the payments keep the slot at every fork.
-  They also keep the active validators in each epoch up to the fixed epoch.
+  They also keep the active validators in each epoch up to `activityFixedEpoch` of the state before them.
   The quorum lemma reads it.
   `Run.slotPaymentReleased_of_quorum` reads `getBuilderPaymentQuorumThreshold_epochBeforePayments` now; its statement changes, as "Changes that break callers" says.
 
@@ -5501,7 +5501,8 @@ Not yet released.
   Now it reads `∀ quorum, getBuilderPaymentQuorumThreshold middle = .ok quorum → quorum.toNat ≤ x.slotPaymentWeight slot + Models.stake balance voters`.
   With the other premises of the theorem, the two forms are equivalent, since `computed` and `ends` supply `cached` and `pending`.
   Migration: bound the quorum read on `middle`, as the new premise says.
-  A bound on `pending` becomes one on `middle` by rewriting with `getBuilderPaymentQuorumThreshold_epochBeforePayments` (new, `Consensus/Proofs/Transition/EffectiveKept.lean`).
+  A proof of the old premise gives the new one.
+  `advanceSlot_builderSplit` (`Consensus/Proofs/Transition/BuilderDebtSlots.lean`) on `computed` and `ends` gives `cached` and `pending`, and `getBuilderPaymentQuorumThreshold_epochBeforePayments` (new, `Consensus/Proofs/Transition/EffectiveKept.lean`) turns the quorum read on `middle` into the one read on `pending`.
 
 - In Lean, `PartialDataColumnSidecar.blobIndices_of_all` is removed ([#6837](https://github.com/ethereum/EthLib/pull/6837)).
   Migration: use `PartialDataColumnSidecar.blobIndices_eq_range_iff.mpr` (new, `Consensus/Proofs/DataAvailability/Column.lean`).
