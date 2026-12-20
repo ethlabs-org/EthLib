@@ -9,9 +9,9 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, three laws state once what a successful handler of the fork-choice store does, and twenty proofs now read them.
+- In Lean, three laws state once what a successful handler of the fork-choice store does, and twenty-one proofs now read them.
   `Store.storeTargetCheckpointState_cases` (new, `Consensus/Proofs/ForkChoice/Handlers.lean`) states that storing a checkpoint state keeps the store when it holds the state, and otherwise inserts the computed state.
-  `Store.updateProposerBoostRoot_eq` (new, same file) states that the boost update keeps the store, or sets the boost on a store that holds none.
+  `Store.updateProposerBoostRoot_eq` (new, same file) states that the boost update keeps the store, or, for a block recorded as timely, sets the boost on a store that holds none.
   `Store.recordBlockTimeliness_eq` (new, same file) states that recording timeliness inserts the entry of the block, from Gloas the entry for the payload committee too, and changes nothing else.
   No existing statement changes.
 
