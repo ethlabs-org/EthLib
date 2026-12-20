@@ -7,6 +7,8 @@ from pathlib import Path
 
 from ethlib.execution.transactions import state_test
 
+__all__ = ["main"]
+
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run each file, write its results to standard output, and fail when an entry fails."""

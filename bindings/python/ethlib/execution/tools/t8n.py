@@ -9,6 +9,8 @@ from pathlib import Path
 from ethlib.errors import TransactionError
 from ethlib.execution.transactions import t8n
 
+__all__ = ["main"]
+
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Read the alloc, env and txs files, run the body, and write result.json and alloc.json."""
