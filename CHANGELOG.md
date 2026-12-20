@@ -5549,7 +5549,8 @@ Not yet released.
   With `--trace` it writes the EIP-3155 lines of each run to standard error, and it exits with 1 when an entry fails.
   `ethlib-t8n` runs a block body on a state, with the arguments and the `result.json` and `alloc.json` of evmone's t8n 0.15.0, except for the differences that the pull request lists.
   A transaction that may not enter the block is listed in `rejected` with its error, and the block goes on.
-  It declines Amsterdam, whose result needs a block access list, an environment with ommers, a block reward other than the fork's, and a reward of -1 with transactions or withdrawals.
+  It declines Amsterdam, whose result needs a block access list.
+  It also declines an environment with ommers, a block reward other than the fork's, and a reward of -1 with transactions or withdrawals.
   `state_test` and `t8n` (new, `ethlib.execution.transactions`) take the files as texts.
   The exports `eth_state_test` and `eth_t8n` (new, `Execution/Exports/StateTest.lean` and `Execution/Exports/T8n.lean`) read them in Lean.
   `traceOn` (new, `Execution/Exports/Transactions.lean`) is the run step of the EIP-3155 export, and `logsHashOf` (new, same file) is the logs step of `runOf`; the state test runner shares both.

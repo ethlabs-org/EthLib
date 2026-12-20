@@ -199,24 +199,27 @@ def test_reward_of_the_fork_and_no_other(archive, tmp_path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("change", "accepted"),
+    ("change", "accepted", "fork"),
     [
-        ({"ommers": [{"delta": 1, "address": "0x" + "11" * 20}]}, False),
-        # An excess near 2^64 makes the blob base fee take about 10^12 steps, so 2^32 stands in.
-        ({"currentExcessBlobGas": hex(2**32)}, True),
-        ({"currentExcessBlobGas": hex(2**64)}, False),
+        ({"ommers": [{"delta": 1, "address": "0x" + "11" * 20}]}, False, "Prague"),
+        # Shanghai has no blob base fee, so the widest excess runs without its long computation.
+        ({"currentExcessBlobGas": hex(2**64 - 1)}, True, "Shanghai"),
+        ({"currentExcessBlobGas": hex(2**64)}, False, "Shanghai"),
+        # At Prague an excess near 2^64 makes the blob base fee take about 10^12 steps.
+        ({"currentExcessBlobGas": hex(2**32)}, True, "Prague"),
+        ({"currentExcessBlobGas": hex(2**64)}, False, "Prague"),
         # The derived excess, the parent's excess less the target, is at least 2^64.
-        ({"parentExcessBlobGas": hex(2**64 + 2**20), "parentBlobGasUsed": "0x0"}, False),
-        ({"currentTimestamp": hex(2**256 - 1)}, True),
-        ({"currentTimestamp": hex(2**256)}, False),
-        ({"slotNumber": hex(2**64 - 1)}, True),
-        ({"slotNumber": hex(2**64)}, False),
+        ({"parentExcessBlobGas": hex(2**64 + 2**20), "parentBlobGasUsed": "0x0"}, False, "Prague"),
+        ({"currentTimestamp": hex(2**256 - 1)}, True, "Prague"),
+        ({"currentTimestamp": hex(2**256)}, False, "Prague"),
+        ({"slotNumber": hex(2**64 - 1)}, True, "Prague"),
+        ({"slotNumber": hex(2**64)}, False, "Prague"),
     ],
 )
-def test_environment_bounds(test_case, tmp_path, change, accepted) -> None:
+def test_environment_bounds(test_case, tmp_path, change, accepted, fork) -> None:
     (block,) = test_case["blocks"]
     env = current_env(test_case) | change
-    code, _, _ = run(tmp_path, test_case["pre"], env, block["transactions"])
+    code, _, _ = run(tmp_path, test_case["pre"], env, block["transactions"], fork=fork)
     assert code == (0 if accepted else 1)
 
 
