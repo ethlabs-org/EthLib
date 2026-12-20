@@ -132,6 +132,8 @@ private theorem exists_epochStage
     have altairW : .altair ≤ fork :=
       Nat.le_trans altair (fork_le_of_chainSteps (pre.append run).chainSteps)
     exact exists_honestBlock_gathersVotes altairW parameters.lookahead periodFits roots
+      (inTree := fun pq => absurd (Nat.le_trans (by decide : Fork.glamsterdam ≤ .pq) pq)
+        (Nat.not_le_of_lt conditions.beforeGloas))
       (fun gloas => absurd gloas (Nat.not_le_of_lt conditions.beforeGloas)) increment scaled
       incrementLe inclusion committeesPositive
       proposerOk honestProposer fresh' (run.notDue_of_fresh notDue fresh') proposal
