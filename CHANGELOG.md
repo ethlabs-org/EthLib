@@ -10,7 +10,8 @@ Not yet released.
 ### Proof additions
 
 - In Lean, from Gloas, the honest proposer of the slot after a block releases the payment of that block through its own block (part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
-  The store of the proposer must hold timely and available votes of the payload committee for the block, a viable full node of it, and a head that goes through it.
+  The store of the proposer must hold timely and available votes of the payload committee for the block.
+  It must also hold a viable full node of the block, and its head must go through the block.
   `ProposalAt.paymentRelease_of_timely` (new, `Consensus/Proofs/ForkChoice/BuilderReveal.lean`) joins `ProposalAt.extendsPayload_of_timely` and `processBlock_paymentRelease_of_full`.
   The parent payload step of its block queues exactly the withdrawal of the payment of the parent, and the rest of the block releases nothing.
   The payment of the parent must be open in its window, with a positive amount, on the state that the block is processed on.
