@@ -17526,14 +17526,14 @@
   {"summary":
    "Run a t8n: the alloc, environment and transactions files, given as texts, at a network.",
    "signature":
-   "(fork: str, chain_id: int, alloc: str, env: str, txs: str, pre_state_only: bool) -> tuple[str, str, str]",
+   "(fork: str, chain_id: str, alloc: str, env: str, txs: str, reward: str) -> tuple[str, str, str]",
    "sequence_reader": null,
    "operation": "EthLib.Execution.Transactions.Exports.t8nExport",
    "method": "t8n",
    "errors": [],
    "error_class": "TransactionError",
    "docstring":
-   "Run a t8n: the alloc, environment and transactions files, given as texts, at a network.\n\nIt gives the texts of `result.json` and `alloc.json`, then the RLP of the transactions that ran.\n\nA transaction that may not enter the block is listed in `rejected`, and the block goes on.\n\nThe last argument asks for the result of the state given alone, with no step run."},
+   "Run a t8n: the alloc, environment and transactions files, given as texts, at a network.\n\nIt gives the texts of `result.json` and `alloc.json`, then the RLP of the transactions that ran.\n\nA transaction that may not enter the block is listed in `rejected`, and the block goes on.\n\nThe chain ID and the block reward are texts, as on the command line; an empty reward is the fork's.\n\nIt declines what it cannot run as asked: Amsterdam, ommers, and another block reward."},
   {"summary": "Check the network form of a blob transaction at the named fork.",
    "signature": "(fork: str, network: bytes) -> bytes",
    "sequence_reader": null,

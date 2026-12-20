@@ -19,9 +19,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "-v", "--version", action="version", version=f"ethlib-t8n {version('ethlib')}"
     )
     parser.add_argument("--state.fork", dest="fork", required=True, help="the fork, such as Prague")
-    parser.add_argument("--state.chainid", dest="chain_id", type=int, default=1)
-    # The fork sets the block reward, so only evmone's -1, the root of the state given, counts.
-    parser.add_argument("--state.reward", dest="reward", help="-1: the state given, with no run")
+    parser.add_argument("--state.chainid", dest="chain_id", default="1", help="decimal or 0x hex")
+    # The export reads both numbers, and declines a reward other than -1 and the fork's own.
+    parser.add_argument("--state.reward", dest="reward", default="", help="-1, or the fork's")
     parser.add_argument("--input.alloc", dest="alloc", type=Path, required=True)
     parser.add_argument("--input.env", dest="env", type=Path, required=True)
     parser.add_argument("--input.txs", dest="txs", type=Path, required=True)
@@ -32,7 +32,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         texts = (args.alloc.read_text(), args.env.read_text(), args.txs.read_text())
-        result, alloc, body = t8n(args.fork, args.chain_id, *texts, args.reward == "-1")
+        result, alloc, body = t8n(args.fork, args.chain_id, *texts, args.reward)
     except TransactionError as e:
         print(e, file=sys.stderr)
         return 1

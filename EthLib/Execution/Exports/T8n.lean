@@ -58,7 +58,11 @@ def readT8nBlock (fork : Fork) (env : Json) :
     | some _ => throw (.notObject "blockHashes")
   let hashOf (n : Nat) : Hash32 := (known.lookup n).getD 0
   let first := blockNumber - min blockNumber 256
-  let timestamp ← number "currentTimestamp"
+  -- The header holds the time in 256 bits, and the blob excess and the slot in 64.
+  let timestamp ← readBounded "currentTimestamp" 256 (← required env "currentTimestamp")
+  -- EthLib pays no ommer reward here, so it declines an environment that gives ommers.
+  if let some (.arr ommers) := optional env "ommers" then
+    unless ommers.isEmpty do throw (.invalid "ommers" "ommers are not supported")
   -- evmone derives a difficulty of 0 from the parent; from Paris that gives 0 again.
   let difficulty ← match ← numberOr0 "currentDifficulty" with
     | 0 => do
@@ -67,9 +71,13 @@ def readT8nBlock (fork : Fork) (env : Json) :
       pure (blockDifficulty fork blockNumber timestamp (← numberOr0 "parentTimestamp")
         (← numberOr0 "parentDifficulty") ommers)
     | given => pure given
-  -- Without `currentRandom`, evmone takes the difficulty as the RANDAO value.
-  let random ← (optional env "currentRandom").elim (pure (ByteOrder.toBE 32 difficulty))
-    (readPadded "currentRandom" 32)
+  -- Without `currentRandom`, evmone takes the RANDAO value from the given difficulty.
+  let random ← match optional env "currentRandom", optional env "currentDifficulty",
+      optional env "parentDifficulty" with
+    | some j, _, _ => readPadded "currentRandom" 32 j
+    | none, some j, _ => readPadded "currentDifficulty" 32 j
+    | none, none, some j => readPadded "parentDifficulty" 32 j
+    | none, none, none => pure 0
   -- Without `currentBaseFee`, the base fee follows from the parent's, as EIP-1559 sets it.
   let baseFee ← match optional env "currentBaseFee", optional env "parentBaseFee" with
     | some j, _ => readNat "currentBaseFee" j
@@ -86,9 +94,11 @@ def readT8nBlock (fork : Fork) (env : Json) :
           (← numberOr0 "parentBaseFee"))
       else pure 0
     | none => numberOr0 "currentExcessBlobGas"
+  if 2 ^ 64 ≤ excessBlobGas then
+    throw (.invalid "currentExcessBlobGas" "the excess blob gas is not below 2^64")
   let beaconRoot ← (optional env "parentBeaconBlockRoot").elim (pure 0)
     (readFixed "parentBeaconBlockRoot" 32)
-  let slotNumber ← numberOr0 "slotNumber"
+  let slotNumber ← (optional env "slotNumber").elim (pure 0) (readBounded "slotNumber" 64)
   let withdrawals ← (optional env "withdrawals").elim (pure [])
     (readList "withdrawals" readWithdrawal)
   let header : Header fork :=
@@ -145,17 +155,24 @@ def t8nResultJson {fork : Fork} (block : Block fork Transaction) (output : Block
   let logs ← (encode (Codec.toItem output.logs)).mapError rlpMessage
   let hash (h : Hash32) := dataJson h.toList
   -- Each receipt gives the gas of its transaction as the step of the cumulative gas.
-  let (_, receipts) ← (ran.zip output.receipts).foldlM (init := (0, []))
-    fun (used, receipts) ((index, tx), (_, receipt)) => do
+  --
+  -- Its logs carry their place in the block, which counts the logs of every receipt before.
+  let (_, _, receipts) ← (ran.zip output.receipts).foldlM (init := (0, 0, []))
+    fun (used, logIndex, receipts) ((index, tx), (_, receipt)) => do
       let outcome := match receipt.outcome with
         | .status _ succeeded => ("status", quantityJson (if succeeded then 1 else 0))
         | .postState _ root => ("root", hash root)
-      let receiptJson := Json.mkObj [("transactionHash", .str (← transactionHashText tx)),
+      let txHash := Json.str (← transactionHashText tx)
+      let logs := receipt.logs.zipIdx.map fun (log, i) => Json.mkObj [
+        ("address", dataJson log.address.toList), ("topics", .arr (log.topics.toArray.map hash)),
+        ("data", dataJson log.data.toList), ("transactionHash", txHash),
+        ("transactionIndex", quantityJson index), ("logIndex", quantityJson (logIndex + i))]
+      let receiptJson := Json.mkObj [("transactionHash", txHash),
         ("gasUsed", quantityJson (receipt.cumulativeGasUsed - used)),
         ("cumulativeGasUsed", quantityJson receipt.cumulativeGasUsed),
-        ("logsBloom", dataJson receipt.bloom.toList), outcome,
+        ("logsBloom", dataJson receipt.bloom.toList), ("logs", .arr logs.toArray), outcome,
         ("transactionIndex", quantityJson index)]
-      pure (receipt.cumulativeGasUsed, receipts ++ [receiptJson])
+      pure (receipt.cumulativeGasUsed, logIndex + receipt.logs.length, receipts ++ [receiptJson])
   let since (first : Fork) (fields : first ≤ fork → List (String × Json)) :=
     if h : first ≤ fork then fields h else []
   return Json.mkObj ([("stateRoot", hash roots.stateRoot), ("txRoot", hash roots.transactionsRoot),
@@ -195,17 +212,33 @@ def allocJson (state : State.State) : Except String Json := do
 
 It gives the texts of `result.json` and `alloc.json`, then the RLP of the transactions that ran.
 
-With `preStateOnly`, as for a reward of -1, nothing runs, and the result is the state given. -/
-def t8nOf (args : String × UInt64 × String × String × String × Bool) :
+A reward of -1 runs nothing and gives the state given; any other must be the fork's own. -/
+def t8nOf (args : String × String × String × String × String × String) :
     Result (String × String × String) := do
-  let (network, chainId, allocText, envText, txsText, preStateOnly) := args
+  let (network, chainIdText, allocText, envText, txsText, reward) := args
   let some fork := forkOfNetwork network | rejectArgument none s!"unsupported fork {network}"
+  -- The result of an Amsterdam block needs its block access list, which this tool does not give.
+  if .glamsterdam ≤ fork then
+    rejectArgument none s!"unsupported fork {network}: no blockAccessList in the result"
   let json (what text : String) : Except String Json :=
     (Base.Json.ofText text).mapError fun e => s!"{what} is not JSON: {e}"
   let run : Except String (String × String × String) := do
+    let chainId := (← readMessage (readBounded "--state.chainid" 64 (.str chainIdText))).toUInt64
+    -- A reward of -1 asks for the result of the state given alone, as in evmone.
+    let preStateOnly := reward = "-1"
+    -- Any other reward must be the fork's own, which the body pays; none stands for it.
+    let forkReward := if .paris ≤ fork then 0 else blockReward fork
+    unless preStateOnly || reward.isEmpty do
+      let given ← readMessage (readBounded "--state.reward" 256 (.str reward))
+      unless given = forkReward do
+        throw s!"--state.reward {reward}: only the reward of the fork, {forkReward}, is supported"
     let pre ← readMessage (readAlloc (← json "alloc" allocText))
     let (block, hashes) ← readMessage (readT8nBlock fork (← json "env" envText))
     let txs ← readMessage (readList "txs" readT8nTransaction (← json "txs" txsText))
+    -- At a reward of -1 evmone still runs transactions and withdrawals; this tool declines them.
+    let withdrawals := if h : .shapella ≤ fork then block.withdrawals h else []
+    if preStateOnly && !(txs.isEmpty && withdrawals.isEmpty) then
+      throw "--state.reward -1 with transactions or withdrawals is not supported"
     -- The chain holds the one fork from its start, with the deposit contract of Mainnet.
     let config : ChainConfig :=
       { chainId, activations := [(fork, .block 0)]
@@ -236,7 +269,9 @@ It gives the texts of `result.json` and `alloc.json`, then the RLP of the transa
 
 A transaction that may not enter the block is listed in `rejected`, and the block goes on.
 
-The last argument asks for the result of the state given alone, with no step run. -/
+The chain ID and the block reward are texts, as on the command line; an empty reward is the fork's.
+
+It declines what it cannot run as asked: Amsterdam, ommers, and another block reward. -/
 @[export eth_t8n]
 def t8nExport (args : PyValue) : Result PyValue :=
   pyExport t8nOf args
