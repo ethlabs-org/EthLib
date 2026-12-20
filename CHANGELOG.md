@@ -9,15 +9,18 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, from Gloas, an honest proposer that builds on a payload revealed on time releases the payment of its parent through its block (part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+- In Lean, from Gloas, the honest proposer of the slot after a block releases the payment of that block through its own block (part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  The store of the proposer must hold timely and available votes of the payload committee for the block, a viable full node of it, and a head that goes through it.
   `ProposalAt.paymentRelease_of_timely` (new, `Consensus/Proofs/ForkChoice/BuilderReveal.lean`) joins `ProposalAt.extendsPayload_of_timely` and `processBlock_paymentRelease_of_full`.
-  Its block step queues exactly the withdrawal of the payment of the parent, and the rest of the block releases nothing.
+  The parent payload step of its block queues exactly the withdrawal of the payment of the parent, and the rest of the block releases nothing.
   The payment of the parent must be open in its window, with a positive amount, on the state that the block is processed on.
   The parent must not be the anchor block.
-  `Store.Reachable.processSlots_latestBid_headerSlot` (new, `Consensus/Proofs/ForkChoice/BlockStates.lean`) concerns the state of a block that is not the anchor.
+  `Store.Reachable.processSlots_latestBid_headerSlot` (new, `Consensus/Proofs/ForkChoice/BlockStates.lean`) concerns the state of a block that is not the anchor block.
   Slots after that state leave the latest bid of the block and the slot of its header.
   `ProposalAt.rooted` (new, `Consensus/Proofs/ForkChoice/HonestProposal.lean`) gives the root of an honest proposal, at which the store of the proposer holds no block.
   `ProposalAt.extendsPayload_of_timely` and `ProposalAt.finalizedOnChain` read it in place of their own walk through the block handler.
+  `Store.isPayloadVerified_of_mem_getNodeChildren` (new, `Consensus/Proofs/ForkChoice/Head.lean`) states that a full child of a node has a verified payload.
+  `ProposalAt.paymentRelease_of_timely` reads it, and so does the proof that a full head has a verified payload, in place of their own walks through the children.
   No existing statement changes.
 
 - In Lean, the two slashed terms of the Casper FFG change bound are bounded by a count of keys ([#6831](https://github.com/ethereum/EthLib/pull/6831), part of [#6512](https://github.com/ethereum/EthLib/issues/6512)).

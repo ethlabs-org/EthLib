@@ -208,14 +208,8 @@ theorem ProposalAt.paymentRelease_of_timely {anchor : Store preset fork}
       Store.filterNodeTree_mem tree _ fullIn
     · -- The tree starts at a pending node, not at a full one.
       exact absurd (congrArg ForkChoiceNode.payloadStatus isNode) (by simp)
-    · by_cases pending : parent.payloadStatus = .pending
-      · -- A pending node has its full node as a child only once the payload is verified.
-        rw [Store.getNodeChildren_of_pending gloas pending, Except.ok.injEq] at childrenOk
-        subst childrenOk
-        split at mem <;> simp_all
-      · -- A node that is not pending has only pending children.
-        exact absurd ((Store.mem_getNodeChildren_of_gloas gloas pending childrenOk).mp mem).1
-          (by simp)
+    · -- The full node is a child of a viable node, so the store has verified its payload.
+      exact Store.isPayloadVerified_of_mem_getNodeChildren gloas childrenOk mem rfl
   -- The proposal's bid builds on the block hash of the parent's bid.
   obtain ⟨-, hash⟩ := proposal.extendsPayload_of_timely anchored start anchorSlot slots honest
     unknown found nextOk verified timelyFound timely availableFound available tree fullIn through
