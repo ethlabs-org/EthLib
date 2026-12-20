@@ -297,6 +297,7 @@ def runStateTestEntry (fork : Fork) (chainId : UInt64) (pre : State.State) (envI
     { preState := pre, accountWrites := ∅, storageWrites := ∅, codeWrites := ∅
       storageClears := ∅ }
   -- The bytes of the transaction, or else its indexed form; bytes that do not decode are refused.
+  --
   -- The type byte of the bytes, where they give one, tells which exceptions a decoding names.
   let (decoded, type) ← match optional entry "txbytes" with
     | some bytes => do
