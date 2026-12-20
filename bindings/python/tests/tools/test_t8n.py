@@ -18,7 +18,9 @@ BERLIN = (
     f"{BLOCKCHAIN}/for_berlin/berlin/eip2930_access_list/acl/account_storage_warm_cold_state.json"
 )
 
-pytestmark = pytest.mark.archive(ARCHIVE, FIXTURE, LOGS, BERLIN)
+FEE_MARKET = f"{BLOCKCHAIN}/for_prague/ported_static/stExample/basefee_example/basefee_example.json"
+
+pytestmark = pytest.mark.archive(ARCHIVE, FIXTURE, LOGS, BERLIN, FEE_MARKET)
 
 
 def run(
@@ -349,17 +351,44 @@ def test_typed_fields_of_two_types_are_declined(
     declined(capsys, code, message)
 
 
-def test_null_fields_are_declined(test_case, tmp_path, capsys) -> None:
+def run_both(tmp_path: Path, alloc: Any, env: Any, txs: Any, other: tuple[Any, Any]):
+    """Run t8n on the inputs and on `other`, its env and txs; give both results and allocs."""
+    first = run(tmp_path / "a", alloc, env, txs)
+    second = run(tmp_path / "b", alloc, *other)
+    return first, second
+
+
+def test_null_field_is_omitted_field(test_case, tmp_path) -> None:
     (block,) = test_case["blocks"]
+    env = current_env(test_case)
+    # From Paris, a filler may give the difficulty as null beside `currentRandom`.
+    omitted = {k: v for k, v in env.items() if k != "currentDifficulty"}
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    txs = block["transactions"]
+    first, second = run_both(
+        tmp_path, test_case["pre"], env | {"currentDifficulty": None}, txs, (omitted, txs)
+    )
+    assert first[0] == second[0] == 0
+    assert first[1:] == second[1:]
+    assert first[1]["stateRoot"] == block["blockHeader"]["stateRoot"]
+
+
+def test_null_gas_price_is_omitted_gas_price(archive, tmp_path) -> None:
+    test = load(archive, FEE_MARKET)
+    (block,) = test["blocks"]
     (tx,) = block["transactions"]
-    env = current_env(test_case) | {"currentBaseFee": None}
-    code, _, _ = run(tmp_path, test_case["pre"], env, [tx])
-    declined(capsys, code, "env.currentBaseFee: null is not a value")
-    code, _, _ = run(tmp_path, test_case["pre"], current_env(test_case), [tx | {"value": None}])
-    declined(capsys, code, "txs[0].value: null is not a value")
-    # A null recipient creates a contract, as in evmone, so it is no null field.
-    code, _, _ = run(tmp_path, test_case["pre"], current_env(test_case), [tx | {"to": None}])
-    assert code == 0
+    assert tx["type"] == "0x02"
+    env = parent_env(test)
+    # A fee-market transaction may carry a null gas price; it is the one without.
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    first, second = run_both(tmp_path, test["pre"], env, [tx | {"gasPrice": None}], (env, [tx]))
+    assert first[0] == second[0] == 0
+    assert first[1:] == second[1:]
+    assert first[1]["rejected"] == []
+    assert len(first[1]["receipts"]) == 1
+    assert first[1]["stateRoot"] == block["blockHeader"]["stateRoot"]
 
 
 def test_amsterdam_is_declined(test_case, tmp_path, capsys) -> None:

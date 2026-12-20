@@ -89,23 +89,32 @@ def test_invalid_indexed_form_is_no_refusal(archive, tmp_path, capsys, change, e
     assert all(r["error"] == error for r in results)
 
 
+def test_null_metadata_changes_nothing(archive, tmp_path, capsys) -> None:
+    name, test = load(archive, FIXTURE)
+    code, results, _ = run(tmp_path, name, test, capsys)
+    # Metadata is no input, so a null in it leaves the result as it was.
+    test.setdefault("_info", {})["metadata"] = {"optionalLabel": None}
+    assert run(tmp_path, name, test, capsys)[:2] == (code, results)
+    assert code == 0
+
+
 @pytest.mark.parametrize(
-    ("place", "field", "error"),
+    ("change", "error"),
     [
-        ("entry", "expectException", "post.Amsterdam[0].expectException: null is not a value"),
-        ("entry", "receipt", "post.Amsterdam[0].receipt: null is not a value"),
-        ("entry", "txbytes", "post.Amsterdam[0].txbytes: null is not a value"),
-        # A null required field is declined as null, not reported as missing.
-        ("env", "currentNumber", "env.currentNumber: null is not a value"),
+        # A required field given as null reads as absent, so it is missing.
+        ("null", "currentNumber: missing"),
+        ("config", "config: not a JSON object"),
     ],
 )
-def test_null_fields_are_declined(archive, tmp_path, capsys, place, field, error) -> None:
+def test_unreadable_test_is_reported(archive, tmp_path, capsys, change, error) -> None:
     name, test = load(archive, FIXTURE)
-    # A null field is declined, not read as absent: no expectation, no receipt, no bytes.
-    (entry(test) if place == "entry" else test["env"])[field] = None
+    if change == "null":
+        test["env"]["currentNumber"] = None
+    else:
+        test["config"] = "text"
     path = tmp_path / "test.json"
     path.write_text(json.dumps({name: test}))
-    # The file then runs no entry, and the command names the field.
+    # The file runs no entry, and the command names the reason, with no traceback.
     assert main([str(path)]) == 1
     out, err = capsys.readouterr()
     assert out == ""

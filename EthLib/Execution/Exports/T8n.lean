@@ -242,14 +242,9 @@ def t8nOf (args : String × String × String × String × String × String) :
       let given ← readMessage (readBounded "--state.reward" 256 (.str reward))
       unless given = forkReward do
         throw s!"--state.reward {reward}: only the reward of the fork, {forkReward}, is supported"
-    let (alloc, envJson, txsJson) := (← json "alloc" allocText, ← json "env" envText,
-      ← json "txs" txsText)
-    checkNulls allocText.length "alloc" alloc
-    checkNulls envText.length "env" envJson
-    checkNulls txsText.length "txs" txsJson
-    let pre ← readMessage (readAlloc alloc)
-    let (block, hashes) ← readMessage (readT8nBlock fork envJson)
-    let txs ← readMessage (readList "txs" readT8nTransaction txsJson)
+    let pre ← readMessage (readAlloc (← json "alloc" allocText))
+    let (block, hashes) ← readMessage (readT8nBlock fork (← json "env" envText))
+    let txs ← readMessage (readList "txs" readT8nTransaction (← json "txs" txsText))
     -- At a reward of -1 evmone still runs transactions and withdrawals; this tool declines them.
     let withdrawals := if h : .shapella ≤ fork then block.withdrawals h else []
     if preStateOnly && !(txs.isEmpty && withdrawals.isEmpty) then

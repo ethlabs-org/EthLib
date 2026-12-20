@@ -61,31 +61,6 @@ def readList {α : Type} (field : String) (f : Json → Except Error α) :
 def firstOf (j : Json) (names : List String) : Except Error Json :=
   (names.findSome? (optional j)).elim (throw (.missing (names.headD ""))) pure
 
-/-- The first field below `j` whose value is null, by its path from `path`, if any.
-
-A null `to` is a contract creation, so it is no such field; neither is a null item of an array.
-
-A field at a path of `keep` is left to a check of its own. Its depth is at most `fuel`. -/
-def nullField? (keep : List String) : Nat → String → Json → Option String
-  | 0, _, _ => none
-  | fuel + 1, path, .obj fields => fields.toList.findSome? fun (k, v) =>
-    let here := if path.isEmpty then k else s!"{path}.{k}"
-    match v with
-    | .null => if k = "to" || here ∈ keep then none else some here
-    | v => nullField? keep fuel here v
-  | fuel + 1, path, .arr items => items.toList.zipIdx.findSome? fun (v, i) =>
-    nullField? keep fuel s!"{path}[{i}]" v
-  | _, _, _ => none
-
-/-- Decline a null field below `j`, which evmone also refuses, rather than read it as absent.
-
-The length of the text that `j` comes from bounds its depth, so it serves as `fuel`. -/
-def checkNulls (fuel : Nat) (path : String) (j : Json) (keep : List String := []) :
-    Except String Unit :=
-  match nullField? keep fuel path j with
-  | some field => throw s!"{field}: null is not a value"
-  | none => pure ()
-
 /-- An entry of an access list: its address and its storage keys. -/
 def readAccess (j : Json) : Except Error Access := do
   return { account := ← readFixed "accessList.address" 20 (← required j "address")
@@ -451,15 +426,11 @@ def stateTestResultLine (name network : String) (entry : StateTestEntry) : Strin
     (entry.error.map fun e => [("error", Json.str e)]).getD [])
 
 /-- The results of every post entry of one test of a state test file, with its trace lines. -/
-def runStateTestCase (trace : Bool) (fuel : Nat) (name : String) (test : Json) :
+def runStateTestCase (trace : Bool) (name : String) (test : Json) :
     Except String (List ((List String × String) × Bool)) := do
   -- A config that is given must be an object, or its chain and schedules would read as absent.
   if let some config := optional test "config" then
     let .obj _ := config | throw "config: not a JSON object"
-  -- A null field is declined before any reader takes it as absent.
-  --
-  -- A null blob schedule is left to the check of the schedules, which names it.
-  checkNulls fuel "" test ["config.blobSchedule"]
   let pre ← readMessage (readAlloc (← readMessage (required test "pre")))
   let envItem ← readMessage (stateTestEnvironmentItem (← readMessage (required test "env")))
   -- The chain is 1 when the test names none.
@@ -490,8 +461,7 @@ def stateTestOf (args : String × Bool) : Result (List String × String × Bool)
     | .ok (.obj tests) => pure tests
     | .ok _ => rejectArgument none "a state test file is not a JSON object"
     | .error e => rejectArgument none s!"a state test file is not JSON: {e}"
-  let run (name : String) (test : Json) := runStateTestCase trace text.length name test
-  let results ← match file.toList.flatMapM fun (name, test) => run name test with
+  let results ← match file.toList.flatMapM fun (name, test) => runStateTestCase trace name test with
     | .ok results => pure results
     | .error reason => rejectArgument none reason
   return (results.flatMap (·.1.1), "[" ++ ",\n".intercalate (results.map (·.1.2)) ++ "]",
