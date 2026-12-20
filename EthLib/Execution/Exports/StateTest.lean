@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Base.Json.Document
+public import EthLib.Cryptography.Secp256k1.Sign
 public import EthLib.Execution.Blocks.GenesisFile
 public import EthLib.Execution.Exports.Transactions
 
@@ -22,8 +23,8 @@ open Lean (Json)
 open EthLib.Exports (Result PyValue pyExport toResult rejectArgument)
 open EthLib.Base
 open EthLib.Serialization.Rlp
-open EthLib.Execution.Blocks.GenesisFile (readNat readBounded readBytes readFixed readPadded
-  readAlloc optional required)
+open EthLib.Execution.Blocks.GenesisFile (Error readNat readBounded readWord readBytes readFixed
+  readPadded readAlloc optional required)
 
 /-- The fork of a network as the test fixtures name it, or none for a network that EthLib lacks. -/
 def forkOfNetwork : String → Option Fork
@@ -49,6 +50,85 @@ def forkOfNetwork : String → Option Fork
   | "BPO5" => some .bpo5
   | "Amsterdam" => some .glamsterdam
   | _ => none
+
+/-- The items of a JSON array, each read by `f`. -/
+def readList {α : Type} (field : String) (f : Json → Except Error α) :
+    Json → Except Error (List α)
+  | .arr items => items.toList.mapM f
+  | _ => throw (.invalid field "not a JSON array")
+
+/-- The value of the first of `names` that `j` has, as evmone reads either spelling of a field. -/
+def firstOf (j : Json) (names : List String) : Except Error Json :=
+  (names.findSome? (optional j)).elim (throw (.missing (names.headD ""))) pure
+
+/-- An entry of an access list: its address and its storage keys. -/
+def readAccess (j : Json) : Except Error Access := do
+  return { account := ← readFixed "accessList.address" 20 (← required j "address")
+           slots := ← readList "accessList.storageKeys" (readFixed "accessList.storageKeys" 32)
+             (← required j "storageKeys") }
+
+/-- An authorization of EIP-7702, with its parity in `v` or `yParity`. -/
+def readAuthorization (j : Json) : Except Error Authorization := do
+  return { chainId := ← readWord "authorization.chainId" (← required j "chainId")
+           address := ← readFixed "authorization.address" 20 (← required j "address")
+           nonce := (← readBounded "authorization.nonce" 64 (← required j "nonce")).toUInt64
+           yParity := (← readBounded "authorization.v" 8 (← firstOf j ["v", "yParity"])).toUInt8
+           r := ← readWord "authorization.r" (← required j "r")
+           s := ← readWord "authorization.s" (← required j "s") }
+
+/-- A signed transaction of a t8n input, of the type that its fields imply.
+
+A gas price makes it legacy, or of type 1 with an access list.
+
+Blob hashes make it type 3, an authorization list type 4, and otherwise it is type 2. -/
+def readT8nTransaction (j : Json) : Except Error Transaction := do
+  let word (field : String) : Except Error U256 := do readWord field (← required j field)
+  let (nonce, value) := (← word "nonce", ← word "value")
+  let (r, s, v) := (← word "r", ← word "s", ← word "v")
+  -- Each of these fields has two names, and evmone reads either.
+  let gas ← readWord "gasLimit" (← firstOf j ["gasLimit", "gas"])
+  let data ← readBytes "data" (← firstOf j ["data", "input"])
+  -- An empty or null recipient creates a contract.
+  let to ← match optional j "to" with
+    | none | some (.str "") => pure none
+    | some a => some <$> readFixed "to" 20 a
+  let chainId := (← (optional j "chainId").elim (pure 1) (readBounded "chainId" 64)).toUInt64
+  let accessList ← (optional j "accessList").elim (pure []) (readList "accessList" readAccess)
+  let tx ← match optional j "gasPrice" with
+    | some price =>
+      -- evmone rejects a transaction that gives both a gas price and the fees of EIP-1559.
+      if (optional j "maxFeePerGas").isSome || (optional j "maxPriorityFeePerGas").isSome then
+        throw (.invalid "gasPrice" "given with the fees of EIP-1559")
+      let gasPrice ← readWord "gasPrice" price
+      if (optional j "accessList").isNone then
+        pure (.legacy { nonce, gasPrice, gas, to, value, data, v, r, s })
+      else pure (.accessList { chainId, nonce, gasPrice, gas, to, value, data, accessList
+                               yParity := v, r, s })
+    | none => do
+      let maxPriorityFeePerGas ← word "maxPriorityFeePerGas"
+      let maxFeePerGas ← word "maxFeePerGas"
+      match optional j "blobVersionedHashes", optional j "authorizationList", to with
+      | some hashes, _, some to =>
+        pure (.blob { chainId, nonce, maxPriorityFeePerGas, maxFeePerGas, gas, to, value, data
+                      accessList, yParity := v, r, s
+                      maxFeePerBlobGas := ← word "maxFeePerBlobGas"
+                      blobVersionedHashes := ← readList "blobVersionedHashes"
+                        (fun h => Cryptography.Kzg.VersionedHash.mk <$>
+                          readFixed "blobVersionedHashes" 32 h) hashes })
+      | none, some auths, some to =>
+        pure (.setCode { chainId, maxPriorityFeePerGas, maxFeePerGas, gas, to, value, data
+                         accessList, yParity := v, r, s
+                         nonce := (← readBounded "nonce" 64 (← required j "nonce")).toUInt64
+                         authorizations := ← readList "authorizationList" readAuthorization auths })
+      | none, none, _ =>
+        pure (.feeMarket { chainId, nonce, maxPriorityFeePerGas, maxFeePerGas, gas, to, value,
+                           data, accessList, yParity := v, r, s })
+      | _, _, none => throw (.missing "to")
+  -- A given type must be the one that the fields imply.
+  if let some type := optional j "type" then
+    unless (← readNat "type" type) = tx.type.toByte.toNat do
+      throw (.invalid "type" s!"not the type {tx.type.toByte} of the fields")
+  return tx
 
 /-- The hashes of the 256 blocks before block `number`, oldest first, as a state test reads them.
 
@@ -86,6 +166,93 @@ def readMessage {α : Type} (result : Except Blocks.GenesisFile.Error α) : Exce
 def exportMessage {α : Type} (result : Result α) : Except String α :=
   result.mapError (·.2)
 
+/-- A transaction with the signature `(r, s)` and the recovery parity `odd`.
+
+A legacy transaction signs no chain, so its `v` is 27 or 28. -/
+def withSignature (tx : Transaction) (r s : U256) (odd : Bool) : Transaction :=
+  let parity : U256 := if odd then 1 else 0
+  match tx with
+  | .legacy t => .legacy { t with v := 27 + parity, r, s }
+  | .accessList t => .accessList { t with yParity := parity, r, s }
+  | .feeMarket t => .feeMarket { t with yParity := parity, r, s }
+  | .blob t => .blob { t with yParity := parity, r, s }
+  | .setCode t => .setCode { t with yParity := parity, r, s }
+
+/-- The transaction of a post entry in the indexed form, signed with the test's `secretKey`.
+
+`indexes` picks the data, the gas limit and the value from the lists of `transaction`. -/
+def indexedTransaction (fork : Fork) (chainId : UInt64) (tx indexes : Json) :
+    Except String Transaction := do
+  let .obj fields := tx | throw "transaction: not a JSON object"
+  -- The item of a list of `transaction` at the index of `indexes` that it goes by.
+  let pick (field index : String) : Except String (List (String × Json)) := do
+    match optional tx field with
+    | none => pure []
+    | some (.arr items) =>
+      let i ← readMessage (readNat s!"indexes.{index}" (← readMessage (required indexes index)))
+      let some item := items[i]? | throw s!"indexes.{index}: transaction.{field} has no item {i}"
+      pure [(if field = "accessLists" then "accessList" else field, item)]
+    | some _ => throw s!"transaction.{field}: not a JSON array"
+  let listed := ["data", "gasLimit", "value", "accessLists", "secretKey", "sender"]
+  -- The signature is zero until the key signs the transaction below.
+  let zero := Json.str "0x0"
+  let unsigned ← readMessage (readT8nTransaction (Json.mkObj
+    ((fields.toList.filter fun (k, _) => k ∉ listed) ++ (← pick "data" "data") ++
+      (← pick "gasLimit" "gas") ++ (← pick "value" "value") ++ (← pick "accessLists" "data") ++
+      [("chainId", .num chainId.toNat), ("v", .str "0x1b"), ("r", zero), ("s", zero)])))
+  let key ← readMessage (readFixed "transaction.secretKey" 32
+    (← readMessage (required tx "secretKey")))
+  let some secret := Cryptography.Secp256k1.Fn.ofBytes? key.toList
+    | throw "transaction.secretKey: not below the order of the group"
+  let (hash, _) ← (signingInput fork unsigned).mapError message
+  let (r, s, odd) ← (Cryptography.Secp256k1.Ecdsa.sign secret hash).mapError
+    fun e => s!"transaction.secretKey: {repr e}"
+  return withSignature unsigned (BitVec.ofNat 256 r.val) (BitVec.ofNat 256 s.val) odd
+
+/-- The words of EthLib's message for each exception name of a state test, which execution-specs
+gives in `TransactionException`. -/
+def exceptionWords : List (String × List String) :=
+  [("GAS_ALLOWANCE_EXCEEDED", ["gasAllowanceExceeded"]),
+    ("INSUFFICIENT_ACCOUNT_FUNDS", ["insufficientBalance"]),
+    ("NONCE_MISMATCH_TOO_HIGH", ["nonceTooHigh"]), ("NONCE_MISMATCH_TOO_LOW", ["nonceTooLow"]),
+    ("NONCE_IS_MAX", ["nonceOverflow"]), ("SENDER_NOT_EOA", ["senderNotEoa"]),
+    ("INSUFFICIENT_MAX_FEE_PER_GAS", ["insufficientMaxFeePerGas"]),
+    ("INSUFFICIENT_MAX_FEE_PER_BLOB_GAS", ["insufficientMaxFeePerBlobGas"]),
+    ("TYPE_3_TX_MAX_BLOB_GAS_ALLOWANCE_EXCEEDED", ["blobGasLimitExceeded"]),
+    ("TYPE_3_TX_BLOB_COUNT_EXCEEDED", ["blobCountExceeded"]),
+    ("TYPE_3_TX_INVALID_BLOB_VERSIONED_HASH", ["invalidBlobVersionedHash"]),
+    ("TYPE_3_TX_ZERO_BLOBS", ["noBlobData"]),
+    -- From Amsterdam, the fixtures give this name to an intrinsic gas above the cap of EIP-7825.
+    ("INTRINSIC_GAS_TOO_LOW", ["insufficientGas", "intrinsicGasAboveLimit"]),
+    ("INTRINSIC_GAS_BELOW_FLOOR_GAS_COST", ["insufficientGas"]),
+    ("GAS_LIMIT_EXCEEDS_MAXIMUM", ["gasLimitExceeded"]),
+    ("PRIORITY_GREATER_THAN_MAX_FEE_PER_GAS", ["priorityFeeGreaterThanMaxFee"]),
+    ("INITCODE_SIZE_EXCEEDED", ["initCodeTooLarge"]),
+    -- A typed transaction before the fork of its type does not decode.
+    ("TYPE_1_TX_PRE_FORK", ["unsupportedType (type := 1)"]),
+    ("TYPE_2_TX_PRE_FORK", ["unsupportedType (type := 2)"]),
+    ("TYPE_3_TX_PRE_FORK", ["unsupportedType (type := 3)"]),
+    ("TYPE_4_TX_PRE_FORK", ["unsupportedType (type := 4)"]),
+    ("TYPE_3_TX_CONTRACT_CREATION", ["decoding: "]),
+    ("TYPE_4_TX_CONTRACT_CREATION", ["decoding: "])]
+
+/-- Whether the reason that a transaction may not run names one of the exceptions `names`.
+
+The names are separated by `|`, and a name outside `exceptionWords` matches nothing. -/
+def exceptionMatches (names reason : String) : Bool :=
+  (names.splitOn "|").any fun name =>
+    let chars := name.toList.filter (!·.isWhitespace)
+    chars.take 21 == "TransactionException.".toList &&
+      ((exceptionWords.lookup (String.ofList (chars.drop 21))).getD []).any fun word =>
+        1 < (reason.splitOn word).length
+
+/-- How the transaction of a post entry went: refused before it ran, or run. -/
+inductive StateTestRun where
+  /-- It does not decode, or it may not enter the block, for the reason given. -/
+  | refused (reason : String)
+  /-- It ran, with its output, its logger and the state root after it. -/
+  | ran (out : TransactionOutput) (tracer : Rpc.Tracer) (root : Hash32)
+
 /-- The result of one post entry: its root, whether it passed, its trace lines and its error.
 
 The root is that of the state after the transaction, or of the state before when it fails. -/
@@ -99,47 +266,91 @@ structure StateTestEntry where
   /-- Why the entry did not pass, if it did not. -/
   error : Option String
 
-/-- Run one post entry of a state test at `fork`, on the state `pre` and the block `envItem`.
+/-- Run one post entry of the state test `test` at `fork`, on the state `pre` and block `envItem`.
 
-An entry that expects an exception passes exactly when the transaction cannot run. -/
+An entry that expects an exception passes when the transaction is refused for one of them. -/
 def runStateTestEntry (fork : Fork) (chainId : UInt64) (pre : State.State) (envItem : Item)
-    (trace : Bool) (entry : Json) : Except String StateTestEntry := do
+    (trace : Bool) (test entry : Json) : Except String StateTestEntry := do
   let expected ← readMessage (readFixed "post.hash" 32 (← readMessage (required entry "hash")))
-  let tx ← readMessage (readBytes "post.txbytes" (← readMessage (required entry "txbytes")))
+  let logs ← readMessage (readFixed "post.logs" 32 (← readMessage (required entry "logs")))
   let env ← (ofEnvironmentItem fork chainId envItem).mapError
     fun e => s!"block environment rejected: {rlpMessage e}"
   let preRoot ← exportMessage (State.Exports.rootOf pre)
   let some preRoot := Base.exactBytes? 32 preRoot | throw "a state root is not 32 bytes"
-  -- The transaction decodes at the fork, may enter the block, and runs with the logger.
-  let run : Except String (TransactionOutput × Rpc.Tracer × Hash32) := do
-    let tx ← (decodeTransaction fork tx).mapError message
-    exportMessage (traceOn env pre tx)
+  let block : State.BlockState :=
+    { preState := pre, accountWrites := ∅, storageWrites := ∅, codeWrites := ∅
+      storageClears := ∅ }
+  -- The bytes of the transaction, or else its indexed form; bytes that do not decode are refused.
+  let decoded ← match optional entry "txbytes" with
+    | some bytes => do
+      pure ((decodeTransaction fork (← readMessage (readBytes "post.txbytes" bytes))).mapError
+        message)
+    | none => do
+      pure (.ok (← indexedTransaction fork chainId (← readMessage (required test "transaction"))
+        (← readMessage (required entry "indexes"))))
+  -- A refusal names a rule of the transaction; an error of the run itself is an error.
+  let run ← match decoded with
+    | .error reason => pure (StateTestRun.refused reason)
+    | .ok tx =>
+      match checkInclusion env.chainId env .zero (.ofBlock block) tx with
+      | .error e => pure (.refused (inclusionMessage e))
+      | .ok _ => do
+        let (out, tracer, root) ← exportMessage (traceOn env pre tx)
+        pure (.ran out tracer root)
+  let mismatch (what : String) (got want : Hash32) :=
+    s!"post {what} mismatch: got {hexString got.toList}, want {hexString want.toList}"
+  let entryResult (root : Hash32) (lines : List String) (error : Option String) : StateTestEntry :=
+    { root, pass := error.isNone, lines, error }
   match optional entry "expectException", run with
-  -- The transaction must not run; the state stays as it was.
-  | some _, .error _ => return { root := preRoot, pass := true, lines := [], error := none }
-  | some exception, .ok (_, _, root) =>
-    return { root, pass := false, lines := []
-             error := some s!"expected an exception: {exception.compress}" }
-  | none, .error reason =>
-    return { root := preRoot, pass := false, lines := [], error := some reason }
-  | none, .ok (out, tracer, root) =>
-    let logs ← readMessage (readFixed "post.logs" 32 (← readMessage (required entry "logs")))
+  -- The transaction must be refused for an exception it names, and the state stays as it was.
+  | some names, .refused reason =>
+    let .str names := names | throw "post.expectException: not a string"
+    let emptyLogs := Cryptography.Hash.Keccak.keccak256 (ByteArray.mk #[0xc0])
+    return entryResult preRoot [] <|
+      if !exceptionMatches names reason then some s!"expected {names}, got {reason}"
+      else if preRoot != expected then some (mismatch "state root" preRoot expected)
+      else if emptyLogs != logs then some (mismatch "logs hash" emptyLogs logs)
+      else none
+  | none, .refused reason => return entryResult preRoot [] (some reason)
+  | expectation, .ran out tracer root =>
     let got ← exportMessage (logsHashOf out)
     let lines := if trace then (Rpc.eip3155Lines fork (.ofRun out tracer) root).map objectLine
       else []
-    -- The entry passes when the root and the hash of the logs are those that it gives.
-    let mismatch (what : String) (got want : Hash32) :=
-      s!"post {what} mismatch: got {hexString got.toList}, want {hexString want.toList}"
-    if root ≠ expected then
-      return { root, pass := false, lines
-               error := some (mismatch "state root" root expected) }
-    if got ≠ logs then
-      return { root, pass := false, lines, error := some (mismatch "logs hash" got logs) }
-    return { root, pass := true, lines, error := none }
+    -- The receipt of the entry may pin the gas used and the success.
+    let receipt := (optional entry "receipt").getD (Json.mkObj [])
+    let gas ← (optional receipt "cumulativeGasUsed").mapM (readMessage ∘ readNat "receipt.gas")
+    let status ← (optional receipt "status").mapM fun
+      | .bool b => pure b
+      | j => (· ≠ 0) <$> readMessage (readNat "receipt.status" j)
+    return entryResult root lines <|
+      if let some names := expectation then
+        some s!"expected {names.compress}, but the transaction ran"
+      else if root != expected then some (mismatch "state root" root expected)
+      else if got != logs then some (mismatch "logs hash" got logs)
+      else if gas.any (· ≠ out.gasUsed) then some s!"receipt gas used mismatch: got {out.gasUsed}"
+      else if status.any (· ≠ out.error.isNone) then some "receipt status mismatch"
+      else none
 
 /-- An entry that could not run, with the reason, and the zero root. -/
 def failed (reason : String) : StateTestEntry :=
   { root := Vector.replicate 32 0, pass := false, lines := [], error := some reason }
+
+/-- Check that the blob schedule that a state test gives for `network` is the one of `fork`.
+
+EthLib runs each fork with its own blob schedule, so it declines a test that sets another. -/
+def checkBlobSchedule (fork : Fork) (network : String) (test : Json) : Except String Unit := do
+  let given := ((optional test "config").bind (optional · "blobSchedule")).bind (optional · network)
+  match given with
+  | some j =>
+    if h : .dencun ≤ fork then
+      let ours := Fees.BlobBaseFee.blobSchedule fork h
+      let field (name : String) : Except String Nat := do
+        readMessage (readNat s!"config.blobSchedule.{network}.{name}"
+          (← readMessage (required j name)))
+      unless (← field "target", ← field "max", ← field "baseFeeUpdateFraction") ==
+          (ours.target.toNat, ours.max.toNat, ours.baseFeeUpdateFraction) do
+        throw s!"unsupported blob schedule: config.blobSchedule.{network} is not that of the fork"
+  | none => pure ()
 
 /-- The line of the result of one post entry, in the fields that state test runners write. -/
 def stateTestResultLine (name network : String) (entry : StateTestEntry) : String :=
@@ -164,7 +375,8 @@ def runStateTestCase (trace : Bool) (name : String) (test : Json) :
       let result ← match forkOfNetwork network with
         | none => pure (failed s!"unsupported fork {network}")
         | some fork =>
-          match runStateTestEntry fork chainId pre envItem trace entry with
+          match checkBlobSchedule fork network test *>
+              runStateTestEntry fork chainId pre envItem trace test entry with
           | .ok result => pure result
           | .error reason => pure (failed reason)
       return ((result.lines, stateTestResultLine name network result), result.pass)
