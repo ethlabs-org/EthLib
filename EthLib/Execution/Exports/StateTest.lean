@@ -211,8 +211,8 @@ def indexedTransaction (fork : Fork) (chainId : UInt64) (tx indexes : Json) :
     ((fields.toList.filter fun (k, _) => k ∉ listed) ++ (← pick "data" "data") ++
       (← pick "gasLimit" "gas") ++ (← pick "value" "value") ++ access ++
       [("chainId", .num chain), ("v", .num v), ("r", zero), ("s", zero)])))
-  let key ← readMessage (readFixed "transaction.secretKey" 32
-    (← readMessage (required tx "secretKey")))
+  let some keyJson := optional tx "secretKey" | throw "transaction.secretKey: missing"
+  let key ← readMessage (readFixed "transaction.secretKey" 32 keyJson)
   let some secret := Cryptography.Secp256k1.Fn.ofBytes? key.toList
     | throw "transaction.secretKey: not below the order of the group"
   let (hash, _) ← (signingInput fork unsigned).mapError message
@@ -243,24 +243,27 @@ def exceptionWords : List (String × List String) :=
     ("TYPE_2_TX_PRE_FORK", ["unsupportedType (type := 2)"]),
     ("TYPE_3_TX_PRE_FORK", ["unsupportedType (type := 3)"]),
     ("TYPE_4_TX_PRE_FORK", ["unsupportedType (type := 4)"]),
-    ("INVALID_SIGNATURE_VRS", ["invalidSignature"]), ("INVALID_CHAINID", ["wrongChainId"])]
+    ("INVALID_SIGNATURE_VRS", ["invalidSignature"]), ("INVALID_CHAINID", ["wrongChainId"]),
+    ("TYPE_4_EMPTY_AUTHORIZATION_LIST", ["emptyAuthorizationList"])]
 
 /-- Whether the reason that a transaction of type byte `type` may not run names an exception.
 
 The names are separated by `|`, and a name outside `exceptionWords` matches nothing.
 
-A type 3 or type 4 transaction that creates a contract fails to decode, at the field of its target.
+A type 3 or type 4 transaction that creates a contract fails to decode, with an empty target.
 -/
 def exceptionMatches (names reason : String) (type : Option UInt8) : Bool :=
   let has (word : String) := 1 < (reason.splitOn word).length
+  -- An empty target, which creates a contract, is a field 5 of no bytes.
+  let empty := "decoding: field 5: wrongLength 20 0"
   (names.splitOn "|").any fun name =>
     let chars := name.toList.filter (!·.isWhitespace)
     let key := String.ofList (chars.drop 21)
     chars.take 21 == "TransactionException.".toList &&
       (((exceptionWords.lookup key).getD []).any has ||
         -- The target is field 5 of both types, counted from 0, so it is the one that fails.
-        (key = "TYPE_3_TX_CONTRACT_CREATION" && type = some 3 && has "decoding: field 5: ") ||
-        (key = "TYPE_4_TX_CONTRACT_CREATION" && type = some 4 && has "decoding: field 5: "))
+        (key = "TYPE_3_TX_CONTRACT_CREATION" && type = some 3 && has empty) ||
+        (key = "TYPE_4_TX_CONTRACT_CREATION" && type = some 4 && has empty))
 
 /-- How the transaction of a post entry went: refused before it ran, or run. -/
 inductive StateTestRun where
@@ -305,8 +308,18 @@ def runStateTestEntry (fork : Fork) (chainId : UInt64) (pre : State.State) (envI
       let type := bytes.data[0]?.filter (· < 0x80)
       pure ((decodeTransaction fork bytes).mapError message, type)
     | none => do
-      pure (.ok (← indexedTransaction fork chainId (← readMessage (required test "transaction"))
-        (← readMessage (required entry "indexes"))), none)
+      let tx ← readMessage (required test "transaction")
+      -- A blob or set-code transaction cannot create a contract: as bytes, its empty target fails.
+      let created := match optional tx "to" with
+        | none | some (.str "") => true
+        | _ => false
+      let type := if (optional tx "blobVersionedHashes").isSome then some 3
+        else if (optional tx "authorizationList").isSome then some 4 else none
+      if created && type.isSome then
+        pure (.error "decoding: field 5: wrongLength 20 0", type)
+      else
+        pure (.ok (← indexedTransaction fork chainId tx
+          (← readMessage (required entry "indexes"))), none)
   -- A refusal names a rule of the transaction; an error of the run itself is an error.
   let run ← match decoded with
     | .error reason => pure (StateTestRun.refused reason)
