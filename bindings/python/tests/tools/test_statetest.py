@@ -1,4 +1,4 @@
-"""The `statetest` command on a state test of the release archive of execution-specs."""
+"""The `ethlib-statetest` command on a state test of the release archive of execution-specs."""
 
 import pytest
 

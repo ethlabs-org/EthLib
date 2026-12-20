@@ -1,4 +1,4 @@
-"""The `t8n` command: run a block body on a state, as evmone's t8n 0.15.0 takes it."""
+"""The `ethlib-t8n` command: run a block body on a state, as evmone's t8n 0.15.0 takes it."""
 
 import argparse
 import sys
@@ -14,7 +14,7 @@ __all__ = ["main"]
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Read the alloc, env and txs files, run the body, and write result.json and alloc.json."""
-    parser = argparse.ArgumentParser(prog="t8n", description=__doc__)
+    parser = argparse.ArgumentParser(prog="ethlib-t8n", description=__doc__)
     parser.add_argument(
         "-v", "--version", action="version", version=f"ethlib-t8n {version('ethlib')}"
     )

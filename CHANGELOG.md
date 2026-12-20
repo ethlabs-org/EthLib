@@ -5508,10 +5508,10 @@ Not yet released.
 
 ### Changes that break callers
 
-- The Python package installs the `statetest` and `t8n` commands ([#6648](https://github.com/ethereum/EthLib/issues/6648)).
-  `statetest` runs the state tests of fixture files and writes their results.
+- The Python package installs the `ethlib-statetest` and `ethlib-t8n` commands ([#6648](https://github.com/ethereum/EthLib/issues/6648)).
+  `ethlib-statetest` runs the state tests of fixture files and writes their results.
   With `--trace` it writes the EIP-3155 lines of each run to standard error, and it exits with 1 when an entry fails.
-  `t8n` runs a block body on a state, with the arguments and the `result.json` and `alloc.json` of evmone's t8n 0.15.0.
+  `ethlib-t8n` runs a block body on a state, with the arguments and the `result.json` and `alloc.json` of evmone's t8n 0.15.0, except for the differences that the pull request lists.
   A transaction that may not enter the block is listed in `rejected` with its error, and the block goes on.
   `state_test` and `t8n` (new, `ethlib.execution.transactions`) take the files as texts.
   The exports `eth_state_test` and `eth_t8n` (new, `Execution/Exports/StateTest.lean` and `Execution/Exports/T8n.lean`) read them in Lean.
