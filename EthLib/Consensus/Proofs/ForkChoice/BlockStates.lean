@@ -444,6 +444,45 @@ theorem Store.Reachable.blockState_latestBlockHeader
     rw [header]
     exact ⟨atSlot, rfl, rfl, rfl, bodyRooted⟩
 
+/-- From Gloas, slots after a kept block state leave the bid and the header slot of the block. -/
+theorem Store.Reachable.processSlots_latestBid_headerSlot
+    -- The handlers build the store from the anchor block and the anchor state.
+    (reachable : Store.Reachable config anchorState anchorBlock store)
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    {root : Root} {block : BeaconBlock preset fork} {state advanced : BeaconState preset fork}
+    -- The store knows `block` at `root`.
+    (found : store.blocks[root]? = some block)
+    -- The store holds `state` at `root`.
+    (stored : store.blockStates[root]? = some state)
+    -- The block is not the anchor block.
+    (other : block ≠ anchorBlock)
+    {checks : SignatureChecks} {slot : Slot}
+    -- Slot processing advances `state` to `slot`, giving `advanced`.
+    (computed : processSlots config checks state slot = .ok advanced) :
+    -- The latest bid of `advanced` is the bid of the block.
+    advanced.latestExecutionPayloadBid gloas =
+        (block.body.signedExecutionPayloadBid gloas).message ∧
+      -- The latest header of `advanced` has the slot of the block.
+      advanced.latestBlockHeader.slot = block.slot := by
+  -- The stored state is the result of the block on the state of its parent.
+  obtain ⟨post, postOk, -, produced⟩ := reachable.blockStatesFromParents found
+  rw [stored, Option.some.injEq] at postOk
+  subst post
+  obtain ⟨parent, checks', engine, signed, -, message, -, transitioned⟩ := produced other
+  obtain ⟨run, rfl⟩ := stateTransition_steps transitioned
+  refine ⟨?_, ?_⟩
+  · -- Slots keep the latest bid, which the block set.
+    rw [congrFun (processSlots_latestBid computed).2 gloas]
+    simpa [message] using latestExecutionPayloadBid_processBlock gloas run.block.processedOk
+  · -- Each slot keeps the slot of the latest header, which the block set.
+    refine invariant_of_processSlots (fun s => s.latestBlockHeader.slot = block.slot)
+      (fun held stepped => ?_) ?_ computed
+    · obtain ⟨_, -, header⟩ := advanceSlot_latestBlockHeader stepped
+      split at header <;> simp [header, held]
+    · obtain ⟨-, -, _, -, header⟩ := reachable.blockState_header found stored other
+      rw [header]
+
 /-- A root read after slot steps at a slot before the start is read in the start state. -/
 private theorem getBlockRootAtSlot_of_processSlots {checks : SignatureChecks}
     {state advanced : BeaconState preset fork} {slot query : Slot} {readRoot : Root}

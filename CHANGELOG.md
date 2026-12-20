@@ -9,6 +9,15 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, from Gloas, an honest proposer that builds on a payload revealed on time releases the payment of its parent through its block (part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  `ProposalAt.paymentRelease_of_timely` (new, `Consensus/Proofs/ForkChoice/BuilderReveal.lean`) joins `ProposalAt.extendsPayload_of_timely` and `processBlock_paymentRelease_of_full`.
+  Its block step queues exactly the withdrawal of the payment of the parent, and the rest of the block releases nothing.
+  The payment of the parent must be open in its window, with a positive amount, on the state that the block is processed on.
+  The parent must not be the anchor block.
+  `Store.Reachable.processSlots_latestBid_headerSlot` (new, `Consensus/Proofs/ForkChoice/BlockStates.lean`) concerns the state of a block that is not the anchor.
+  Slots after that state leave the latest bid of the block and the slot of its header.
+  No existing statement changes.
+
 - In Lean, the two slashed terms of the Casper FFG change bound are bounded by a count of keys ([#6831](https://github.com/ethereum/EthLib/pull/6831), part of [#6512](https://github.com/ethereum/EthLib/issues/6512)).
   `Run.slashedIn_subset` (new, `Consensus/Proofs/DirectSafety/FfgSlashedNames.lean`) states where a key of a set slashed at the end of a run comes from.
   It was slashed at the start, or it is in the set and in `Run.proposerNamed` or `Run.attesterNamed` (new, same file).
