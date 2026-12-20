@@ -345,9 +345,12 @@ def objectLine (fields : List (String × Lean.Json)) : String :=
 It gives the output of the run, the logger and the state root after it. -/
 def traceOn {fork : Fork} (env : Evm.BlockEnvironment fork) (pre : State.State)
     (tx : Transaction) : Result (TransactionOutput × Rpc.Tracer × Hash32) := do
-  let block : State.BlockState := ⟨pre, ∅, ∅, ∅, ∅⟩
+  let block : State.BlockState :=
+    { preState := pre, accountWrites := ∅, storageWrites := ∅, codeWrites := ∅
+      storageClears := ∅ }
   -- A transaction that may not enter the block fails with the code of its inclusion error.
-  let inc ← toResult none (checkInclusion env.chainId env ⟨0, 0, 0⟩ (.ofBlock block) tx)
+  let inc ← toResult none
+    (checkInclusion env.chainId env .zero (.ofBlock block) tx)
   let (out, tracer) ← toResult none (Rpc.traceRun Rpc.eip3155Config env block inc tx)
   let root ← State.Exports.rootOf out.block.applyChanges
   let some root := Base.exactBytes? 32 root | rejectArgument none "a state root is not 32 bytes"

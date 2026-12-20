@@ -116,10 +116,12 @@ def runStateTestEntry (fork : Fork) (chainId : UInt64) (pre : State.State) (envI
     exportMessage (traceOn env pre tx)
   match optional entry "expectException", run with
   -- The transaction must not run; the state stays as it was.
-  | some _, .error _ => return ⟨preRoot, true, [], none⟩
+  | some _, .error _ => return { root := preRoot, pass := true, lines := [], error := none }
   | some exception, .ok (_, _, root) =>
-    return ⟨root, false, [], some s!"expected an exception: {exception.compress}"⟩
-  | none, .error reason => return ⟨preRoot, false, [], some reason⟩
+    return { root, pass := false, lines := []
+             error := some s!"expected an exception: {exception.compress}" }
+  | none, .error reason =>
+    return { root := preRoot, pass := false, lines := [], error := some reason }
   | none, .ok (out, tracer, root) =>
     let logs ← readMessage (readFixed "post.logs" 32 (← readMessage (required entry "logs")))
     let got ← exportMessage (logsHashOf out)
@@ -129,10 +131,15 @@ def runStateTestEntry (fork : Fork) (chainId : UInt64) (pre : State.State) (envI
     let mismatch (what : String) (got want : Hash32) :=
       s!"post {what} mismatch: got {hexString got.toList}, want {hexString want.toList}"
     if root ≠ expected then
-      return ⟨root, false, lines, some (mismatch "state root" root expected)⟩
+      return { root, pass := false, lines
+               error := some (mismatch "state root" root expected) }
     if got ≠ logs then
-      return ⟨root, false, lines, some (mismatch "logs hash" got logs)⟩
-    return ⟨root, true, lines, none⟩
+      return { root, pass := false, lines, error := some (mismatch "logs hash" got logs) }
+    return { root, pass := true, lines, error := none }
+
+/-- An entry that could not run, with the reason, and the zero root. -/
+def failed (reason : String) : StateTestEntry :=
+  { root := Vector.replicate 32 0, pass := false, lines := [], error := some reason }
 
 /-- The line of the result of one post entry, in the fields that state test runners write. -/
 def stateTestResultLine (name network : String) (entry : StateTestEntry) : String :=
@@ -155,11 +162,11 @@ def runStateTestCase (trace : Bool) (name : String) (test : Json) :
     entries.toList.mapM fun entry => do
       -- A network that EthLib lacks is a failed entry, not an error of the file.
       let result ← match forkOfNetwork network with
-        | none => pure ⟨Vector.replicate 32 0, false, [], some s!"unsupported fork {network}"⟩
+        | none => pure (failed s!"unsupported fork {network}")
         | some fork =>
           match runStateTestEntry fork chainId pre envItem trace entry with
           | .ok result => pure result
-          | .error reason => pure ⟨Vector.replicate 32 0, false, [], some reason⟩
+          | .error reason => pure (failed reason)
       return ((result.lines, stateTestResultLine name network result), result.pass)
 
 /-- Run each post entry of each test of a state test file, given as its text.

@@ -261,7 +261,9 @@ def t8nOf (args : String × UInt64 × String × String × String) :
       { chainId, activations := [(fork, .block 0)]
         depositContractAddress := ChainConfig.mainnet.depositContractAddress }
     let env := blockEnvironment config hashes block.header
-    let start : State.BlockState := ⟨pre, ∅, ∅, ∅, ∅⟩
+    let start : State.BlockState :=
+      { preState := pre, accountWrites := ∅, storageWrites := ∅, codeWrites := ∅
+        storageClears := ∅ }
     let (ran, rejected) ← admitTransactions env block start txs
     let block := { block with transactions := ran.map (·.2) }
     let output ← (applyBody config env block start).mapError blockErrorMessage
