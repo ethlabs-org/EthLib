@@ -5539,16 +5539,22 @@ Not yet released.
   The other 6 are the proofs of the first experiment that unfold the step, all but `noMiss_createStep` and `cls_createStep`.
   No other existing statement changes.
 
-### Changes that break callers
+### Additions
 
 - The Python package installs the `ethlib-statetest` and `ethlib-t8n` commands ([#6878](https://github.com/ethereum/EthLib/pull/6878)).
   `ethlib-statetest` runs the state tests of fixture files and writes their results.
+  It reads each transaction from `txbytes`, or else from `transaction` and `indexes`, signed with its `secretKey`.
+  An entry that expects an exception passes only when the transaction is refused for an exception that it names, with the state root and the logs of the state before.
+  It declines a test whose `config.blobSchedule` is not the blob schedule of the fork.
   With `--trace` it writes the EIP-3155 lines of each run to standard error, and it exits with 1 when an entry fails.
   `ethlib-t8n` runs a block body on a state, with the arguments and the `result.json` and `alloc.json` of evmone's t8n 0.15.0, except for the differences that the pull request lists.
   A transaction that may not enter the block is listed in `rejected` with its error, and the block goes on.
+  It declines Amsterdam, whose result needs a block access list, an environment with ommers, a block reward other than the fork's, and a reward of -1 with transactions or withdrawals.
   `state_test` and `t8n` (new, `ethlib.execution.transactions`) take the files as texts.
   The exports `eth_state_test` and `eth_t8n` (new, `Execution/Exports/StateTest.lean` and `Execution/Exports/T8n.lean`) read them in Lean.
-  `traceOn` and `logsHashOf` (new, `Execution/Exports/Transactions.lean`) are the steps that the EIP-3155 export and the state test runner share.
+  `traceOn` (new, `Execution/Exports/Transactions.lean`) is the run step of the EIP-3155 export, and `logsHashOf` (new, same file) is the logs step of `runOf`; the state test runner shares both.
+
+### Changes that break callers
 
 - The Keymanager API decodes the percent-encoding of the query of `POST /eth/v1/validator/{pubkey}/voluntary_exit`, as [RFC 3986 §2.4](https://www.rfc-editor.org/rfc/rfc3986.html#section-2.4) specifies ([#6871](https://github.com/ethereum/EthLib/pull/6871)).
   The client splits the query into pairs at `&` and each pair at its first `=`, and only then decodes each name and value.
