@@ -23,6 +23,27 @@ Not yet released.
   `ProposalAt.paymentRelease_of_timely` reads it, and so does the proof that a full head has a verified payload, in place of their own walks through the children.
   No existing statement changes.
 
+- In Lean, from Electra, a full-exit withdrawal request on the state that it returned returns that state ([#6838](https://github.com/ethereum/EthLib/pull/6838)).
+  So a copy of a full exit that directly follows it changes nothing, when the withdrawability delay is positive.
+  `processWithdrawalRequest_replay_noop_of_fullExit` (new, `Consensus/Proofs/Transition/WithdrawalReplay.lean`) states it.
+  `processWithdrawalRequest_noop_of_exiting` (new, same file) gives the reason, for any amount and source address.
+  A request returns the state when the first validator with its key has started to exit.
+  `withdrawalRequest_cases_owed` (`Consensus/Proofs/Transition/Requests.lean`) now also states that a request that runs a partial withdrawal is not a full exit.
+  Migration: a caller that takes its third case apart takes one more component, before the acceptance.
+
+- In Lean, the blob indices of a partial data column sidecar are characterized by its bitmap of present cells ([#6837](https://github.com/ethereum/EthLib/pull/6837)).
+  `PartialDataColumnSidecar.mem_blobIndices_iff` (new, `Consensus/Proofs/DataAvailability/Column.lean`) states that an index is listed exactly when its bit is set.
+  `PartialDataColumnSidecar.blobIndices_pairwise_lt` (new, same file) states that the indices are strictly increasing.
+  `PartialDataColumnSidecar.blobIndices_size` (new, same file) states that there are as many indices as set bits, the count that the gossip checks compare with the cells and proofs.
+  `PartialDataColumnSidecar.blobIndices_eq_range_iff` (new, same file) states that the indices are every position of the bitmap, in order, exactly when every bit is set.
+  Its reverse direction replaces `PartialDataColumnSidecar.blobIndices_of_all`.
+
+- In Lean, the Engine API test for a method name with its version is characterized exactly ([#6836](https://github.com/ethereum/EthLib/pull/6836)).
+  `isVersionedMethod_iff` (new, `Engine/Proofs/Capabilities.lean`) states that a name passes it exactly when it is `versionedMethod method version` for a nonempty method of ASCII letters and a positive version.
+  `List.of_mem_span_fst` (new, `Base/Proofs/List.lean`) states that every element of the first part of a split passes the predicate.
+  `Base.ofDigitChars_pos` (`Base/Proofs/Digits.lean`) is now public.
+  No existing statement changes.
+
 - In Lean, the two slashed terms of the Casper FFG change bound are bounded by a count of keys ([#6831](https://github.com/ethereum/EthLib/pull/6831), part of [#6512](https://github.com/ethereum/EthLib/issues/6512)).
   `Run.slashedIn_subset` (new, `Consensus/Proofs/DirectSafety/FfgSlashedNames.lean`) states where a key of a set slashed at the end of a run comes from.
   It was slashed at the start, or it is in the set and in `Run.proposerNamed` or `Run.attesterNamed` (new, same file).
@@ -5463,6 +5484,9 @@ Not yet released.
   No other existing statement changes.
 
 ### Changes that break callers
+
+- In Lean, `PartialDataColumnSidecar.blobIndices_of_all` is removed ([#6837](https://github.com/ethereum/EthLib/pull/6837)).
+  Migration: use `PartialDataColumnSidecar.blobIndices_eq_range_iff.mpr` (new, `Consensus/Proofs/DataAvailability/Column.lean`).
 
 - In Lean, the BLS12-381 fields `Bls.Fp` and `Bls.Fr` have one implementation of their product, sum and difference: the one on six and four 64-bit words ([#6833](https://github.com/ethereum/EthLib/pull/6833), part of [#2478](https://github.com/ethereum/EthLib/issues/2478) and [#2479](https://github.com/ethereum/EthLib/issues/2479)).
   Before, `Montgomery.Modulus` (`Cryptography/Montgomery.lean`) held a default product, sum and difference on 32-bit limbs, and `Fp` and `Fr` replaced them and proved the replacement equal to them.
