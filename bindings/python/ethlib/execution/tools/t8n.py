@@ -1,4 +1,4 @@
-"""The `t8n` command: run a block body on a state, with the arguments of evmone's t8n 0.15.0."""
+"""The `t8n` command: run a block body on a state, as evmone's t8n 0.15.0 takes it."""
 
 import argparse
 import sys
@@ -20,8 +20,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--state.fork", dest="fork", required=True, help="the fork, such as Prague")
     parser.add_argument("--state.chainid", dest="chain_id", type=int, default=1)
-    # The block reward is the fork's own, so the value is read and not used.
-    parser.add_argument("--state.reward", dest="reward", help="ignored: the fork sets the reward")
+    # The fork sets the block reward, so only evmone's -1, the root of the state given, counts.
+    parser.add_argument("--state.reward", dest="reward", help="-1: the state given, with no run")
     parser.add_argument("--input.alloc", dest="alloc", type=Path, required=True)
     parser.add_argument("--input.env", dest="env", type=Path, required=True)
     parser.add_argument("--input.txs", dest="txs", type=Path, required=True)
@@ -32,7 +32,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         texts = (args.alloc.read_text(), args.env.read_text(), args.txs.read_text())
-        result, alloc, body = t8n(args.fork, args.chain_id, *texts)
+        result, alloc, body = t8n(args.fork, args.chain_id, *texts, args.reward == "-1")
     except TransactionError as e:
         print(e, file=sys.stderr)
         return 1

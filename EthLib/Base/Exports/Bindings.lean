@@ -2680,7 +2680,8 @@ def bindings : List Binding := [
   ⟨"state_test", `EthLib.Execution.Transactions.Exports.stateTestExport,
     "(text: str, trace: bool) -> tuple[list[str], str, bool]", [], some "TransactionError"⟩,
   ⟨"t8n", `EthLib.Execution.Transactions.Exports.t8nExport,
-    "(fork: str, chain_id: int, alloc: str, env: str, txs: str) -> tuple[str, str, str]", [],
+    "(fork: str, chain_id: int, alloc: str, env: str, txs: str, pre_state_only: bool) " ++
+      "-> tuple[str, str, str]", [],
     some "TransactionError"⟩,
   ⟨"tx_network_check", `EthLib.Execution.Transactions.Exports.networkCheckExport,
     "(fork: str, network: bytes) -> bytes",

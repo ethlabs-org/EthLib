@@ -236,7 +236,7 @@ py_t8n(
   PyObject* self,
   PyObject* args
 ) {
-  return call_pyvalue_export(eth_t8n, args, 5, TRANSACTION_ERROR);
+  return call_pyvalue_export(eth_t8n, args, 6, TRANSACTION_ERROR);
 }
 
 PyObject*

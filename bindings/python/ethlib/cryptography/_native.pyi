@@ -2267,7 +2267,7 @@ def state_test(text: str, trace: bool, /) -> tuple[list[str], str, bool]:
     """Run each post entry of each test of a state test file, given as its text."""
     ...
 
-def t8n(fork: str, chain_id: int, alloc: str, env: str, txs: str, /) -> tuple[str, str, str]:
+def t8n(fork: str, chain_id: int, alloc: str, env: str, txs: str, pre_state_only: bool, /) -> tuple[str, str, str]:
     """Run a t8n: the alloc, environment and transactions files, given as texts, at a network."""
     ...
 

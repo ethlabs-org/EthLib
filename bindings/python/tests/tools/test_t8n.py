@@ -1,4 +1,4 @@
-"""The `t8n` command on block 1 of a blockchain test of the release archive of execution-specs."""
+"""The `ethlib-t8n` command on a blockchain test of the release archive of execution-specs."""
 
 import json
 from pathlib import Path
@@ -16,45 +16,81 @@ FIXTURE = (
 pytestmark = pytest.mark.archive(ARCHIVE, FIXTURE)
 
 
-def run(archive: Path, tmp_path: Path, repeat: int) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Run t8n on block 1 with its transactions `repeat` times; give the result and the header."""
-    (test,) = json.loads((archive / FIXTURE).read_text()).values()
-    (block,) = test["blocks"]
-    header = block["blockHeader"]
-    # The environment of block 1, with the hash of block 0 as the hash before it.
-    env = {
+def run(tmp_path: Path, alloc: Any, env: Any, txs: Any, *extra: str) -> dict[str, Any]:
+    """Run t8n at Prague on the three inputs, and give its result."""
+    inputs = {"alloc": alloc, "env": env, "txs": txs}
+    for name, value in inputs.items():
+        (tmp_path / f"{name}.json").write_text(json.dumps(value))
+    args = ["--state.fork", "Prague", "--output.basedir", str(tmp_path / "out"), *extra]
+    args += [arg for name in inputs for arg in (f"--input.{name}", str(tmp_path / f"{name}.json"))]
+    assert main(args) == 0
+    return json.loads((tmp_path / "out" / "result.json").read_text())
+
+
+def block_env(header: dict[str, Any], withdrawals: list[Any]) -> dict[str, Any]:
+    """The fields of the environment of a block that `fill` sends besides those of its parent."""
+    return {
         "currentCoinbase": header["coinbase"],
         "currentGasLimit": header["gasLimit"],
         "currentNumber": header["number"],
         "currentTimestamp": header["timestamp"],
-        "currentDifficulty": header["difficulty"],
         "currentRandom": header["mixHash"],
-        "currentBaseFee": header["baseFeePerGas"],
-        "currentExcessBlobGas": header["excessBlobGas"],
         "parentBeaconBlockRoot": header["parentBeaconBlockRoot"],
-        "withdrawals": block["withdrawals"],
+        "withdrawals": withdrawals,
         "blockHashes": {"0": header["parentHash"]},
     }
-    inputs = {"alloc": test["pre"], "env": env, "txs": block["transactions"] * repeat}
-    for name, value in inputs.items():
-        (tmp_path / f"{name}.json").write_text(json.dumps(value))
-    args = ["--state.fork", "Prague", "--output.basedir", str(tmp_path / "out")]
-    args += [arg for name in inputs for arg in (f"--input.{name}", str(tmp_path / f"{name}.json"))]
-    assert main(args) == 0
-    return json.loads((tmp_path / "out" / "result.json").read_text()), header
 
 
-def test_reaches_the_header(archive, tmp_path) -> None:
-    result, header = run(archive, tmp_path, 1)
+@pytest.fixture
+def test_case(archive) -> dict[str, Any]:
+    (test,) = json.loads((archive / FIXTURE).read_text()).values()
+    return test
+
+
+def test_reaches_the_header_from_its_parent(test_case, tmp_path) -> None:
+    (block,) = test_case["blocks"]
+    header, parent = block["blockHeader"], test_case["genesisBlockHeader"]
+    # The parent fields alone, as `fill` sends them: t8n derives the base fee and the blob excess.
+    env = block_env(header, block["withdrawals"]) | {
+        "parentDifficulty": parent["difficulty"],
+        "parentTimestamp": parent["timestamp"],
+        "parentUncleHash": parent["uncleHash"],
+        "parentGasUsed": parent["gasUsed"],
+        "parentGasLimit": parent["gasLimit"],
+        "parentBaseFee": parent["baseFeePerGas"],
+        "parentBlobGasUsed": parent["blobGasUsed"],
+        "parentExcessBlobGas": parent["excessBlobGas"],
+    }
+    result = run(tmp_path, test_case["pre"], env, block["transactions"])
     assert result["stateRoot"] == header["stateRoot"]
     assert result["txRoot"] == header["transactionsTrie"]
     assert result["receiptsRoot"] == header["receiptTrie"]
+    assert int(result["currentBaseFee"], 16) == int(header["baseFeePerGas"], 16)
     assert result["rejected"] == []
 
 
-def test_rejects_and_goes_on(archive, tmp_path) -> None:
+def test_rejects_and_goes_on(test_case, tmp_path) -> None:
+    (block,) = test_case["blocks"]
+    header = block["blockHeader"]
+    env = block_env(header, block["withdrawals"]) | {
+        "currentDifficulty": header["difficulty"],
+        "currentBaseFee": header["baseFeePerGas"],
+        "currentExcessBlobGas": header["excessBlobGas"],
+    }
     # The copy of the transaction needs more gas than the block has left, so the block rejects it.
-    result, header = run(archive, tmp_path, 2)
+    result = run(tmp_path, test_case["pre"], env, block["transactions"] * 2)
     assert [r["index"] for r in result["rejected"]] == [1]
     assert result["stateRoot"] == header["stateRoot"]
     assert len(result["receipts"]) == 1
+
+
+def test_reward_minus_one_gives_the_genesis_root(test_case, tmp_path) -> None:
+    genesis = test_case["genesisBlockHeader"]
+    env = {
+        "currentCoinbase": genesis["coinbase"],
+        "currentGasLimit": genesis["gasLimit"],
+        "currentNumber": genesis["number"],
+        "currentTimestamp": genesis["timestamp"],
+    }
+    result = run(tmp_path, test_case["pre"], env, [], "--state.reward", "-1")
+    assert result["stateRoot"] == genesis["stateRoot"]

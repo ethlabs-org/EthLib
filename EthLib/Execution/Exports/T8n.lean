@@ -4,6 +4,7 @@ public import EthLib.Base.ChainConfig.Networks
 public import EthLib.Execution.Exports.Errors
 public import EthLib.Execution.Exports.StateTest
 public import EthLib.Execution.Blocks.Transition
+public import EthLib.Execution.Blocks.Validity
 
 /-!
 # `Exports.T8n`
@@ -118,7 +119,7 @@ def readWithdrawal (j : Json) : Except Error Withdrawal := do
 
 The header holds the fields that the body reads, and 0 in those that the body gives.
 
-A field that the environment leaves out is 0, and the parent hash is that of the block before. -/
+As in evmone, the base fee, the excess blob gas and the difficulty may come from the parent. -/
 def readT8nBlock (fork : Fork) (env : Json) :
     Except Error (Block fork Transaction × List Hash32) := do
   let number (field : String) : Except Error Nat := do readNat field (← required env field)
@@ -133,11 +134,34 @@ def readT8nBlock (fork : Fork) (env : Json) :
     | some _ => throw (.notObject "blockHashes")
   let hashOf (n : Nat) : Hash32 := (known.lookup n).getD 0
   let first := blockNumber - min blockNumber 256
-  let difficulty ← numberOr0 "currentDifficulty"
+  let timestamp ← number "currentTimestamp"
+  -- evmone derives a difficulty of 0 from the parent; from Paris that gives 0 again.
+  let difficulty ← match ← numberOr0 "currentDifficulty" with
+    | 0 => do
+      let ommers ← (optional env "parentUncleHash").elim (pure false) fun j => do
+        pure ((← readFixed "parentUncleHash" 32 j) != EMPTY_OMMER_HASH)
+      pure (blockDifficulty fork blockNumber timestamp (← numberOr0 "parentTimestamp")
+        (← numberOr0 "parentDifficulty") ommers)
+    | given => pure given
   -- Without `currentRandom`, evmone takes the difficulty as the RANDAO value.
   let random ← (optional env "currentRandom").elim (pure (ByteOrder.toBE 32 difficulty))
     (readPadded "currentRandom" 32)
-  let (baseFee, excessBlobGas) := (← numberOr0 "currentBaseFee", ← numberOr0 "currentExcessBlobGas")
+  -- Without `currentBaseFee`, the base fee follows from the parent's, as EIP-1559 sets it.
+  let baseFee ← match optional env "currentBaseFee", optional env "parentBaseFee" with
+    | some j, _ => readNat "currentBaseFee" j
+    | none, some j => do
+      pure (Fees.BaseFee.calculateBaseFeePerGas (← number "parentGasLimit")
+        (← number "parentGasUsed") (← readNat "parentBaseFee" j))
+    | none, none => pure 0
+  -- The parent's blob fields take precedence over `currentExcessBlobGas`, as in evmone.
+  let excessBlobGas ← match optional env "parentExcessBlobGas" with
+    | some j =>
+      if h : .dencun ≤ fork then do
+        pure (Fees.BlobBaseFee.calcExcessBlobGas fork (Fees.BlobBaseFee.blobSchedule fork h)
+          (← readNat "parentExcessBlobGas" j) (← number "parentBlobGasUsed")
+          (← numberOr0 "parentBaseFee"))
+      else pure 0
+    | none => numberOr0 "currentExcessBlobGas"
   let beaconRoot ← (optional env "parentBeaconBlockRoot").elim (pure 0)
     (readFixed "parentBeaconBlockRoot" 32)
   let slotNumber ← numberOr0 "slotNumber"
@@ -148,7 +172,7 @@ def readT8nBlock (fork : Fork) (env : Json) :
       coinbase := ← readFixed "currentCoinbase" 20 (← required env "currentCoinbase")
       stateRoot := 0, transactionsRoot := 0, receiptRoot := 0, bloom := 0, difficulty
       number := blockNumber, gasLimit := ← number "currentGasLimit", gasUsed := 0
-      timestamp := BitVec.ofNat 256 (← number "currentTimestamp"), extraData := .empty
+      timestamp := BitVec.ofNat 256 timestamp, extraData := .empty
       prevRandao := random, nonce := 0, baseFeePerGas := fun _ => baseFee
       withdrawalsRoot := fun _ => 0, blobGasUsed := fun _ => 0
       excessBlobGas := fun _ => excessBlobGas.toUInt64, parentBeaconBlockRoot := fun _ => beaconRoot
@@ -245,10 +269,12 @@ def allocJson (state : State.State) : Except String Json := do
 
 /-- Run a t8n: the alloc, environment and transactions files, given as texts, at a network.
 
-It gives the texts of `result.json` and `alloc.json`, then the RLP of the transactions that ran. -/
-def t8nOf (args : String × UInt64 × String × String × String) :
+It gives the texts of `result.json` and `alloc.json`, then the RLP of the transactions that ran.
+
+With `preStateOnly`, as for a reward of -1, nothing runs, and the result is the state given. -/
+def t8nOf (args : String × UInt64 × String × String × String × Bool) :
     Result (String × String × String) := do
-  let (network, chainId, allocText, envText, txsText) := args
+  let (network, chainId, allocText, envText, txsText, preStateOnly) := args
   let some fork := forkOfNetwork network | rejectArgument none s!"unsupported fork {network}"
   let json (what text : String) : Except String Json :=
     (Base.Json.ofText text).mapError fun e => s!"{what} is not JSON: {e}"
@@ -264,9 +290,14 @@ def t8nOf (args : String × UInt64 × String × String × String) :
     let start : State.BlockState :=
       { preState := pre, accountWrites := ∅, storageWrites := ∅, codeWrites := ∅
         storageClears := ∅ }
-    let (ran, rejected) ← admitTransactions env block start txs
+    -- evmone's reward of -1 asks for the root of the state given, so no step runs.
+    let (ran, rejected) ← if preStateOnly then pure ([], [])
+      else admitTransactions env block start txs
     let block := { block with transactions := ran.map (·.2) }
-    let output ← (applyBody config env block start).mapError blockErrorMessage
+    let output ← if preStateOnly then
+        pure { body := .init start, gas := .zero, cumulativeGasUsed := 0, receipts := [], logs := []
+               transactionResults := [], requests := [], accessListHash := none }
+      else (applyBody config env block start).mapError blockErrorMessage
     let body ← (encode (.list (← (block.transactions.mapM bodyItem).mapError rlpMessage))).mapError
       rlpMessage
     return (Base.Json.toText (← t8nResultJson block output ran rejected),
@@ -279,7 +310,9 @@ def t8nOf (args : String × UInt64 × String × String × String) :
 
 It gives the texts of `result.json` and `alloc.json`, then the RLP of the transactions that ran.
 
-A transaction that may not enter the block is listed in `rejected`, and the block goes on. -/
+A transaction that may not enter the block is listed in `rejected`, and the block goes on.
+
+The last argument asks for the result of the state given alone, with no step run. -/
 @[export eth_t8n]
 def t8nExport (args : PyValue) : Result PyValue :=
   pyExport t8nOf args
