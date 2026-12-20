@@ -74,6 +74,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.CountPath
 public import EthLib.Consensus.Proofs.DirectSafety.DepartureQueue
 public import EthLib.Consensus.Proofs.DirectSafety.ExitCarry
 public import EthLib.Consensus.Proofs.DirectSafety.FfgAccountableSafety
+public import EthLib.Consensus.Proofs.DirectSafety.FfgSlashedNames
 public import EthLib.Consensus.Proofs.DirectSafety.FfgWeightChange
 public import EthLib.Consensus.Proofs.DirectSafety.FundingBlock
 public import EthLib.Consensus.Proofs.DirectSafety.FundingEpoch
@@ -115,6 +116,7 @@ public import EthLib.Consensus.Proofs.KeymanagerApi.Settings
 public import EthLib.Consensus.Proofs.KeymanagerApi.Types
 public import EthLib.Consensus.Proofs.KeymanagerApi.VoluntaryExit
 public import EthLib.Consensus.Proofs.Frames
+public import EthLib.Consensus.Proofs.LeakFinality
 public import EthLib.Consensus.Proofs.Mutators
 public import EthLib.Consensus.Proofs.Networks
 public import EthLib.Consensus.Proofs.Participation
@@ -124,6 +126,7 @@ public import EthLib.Consensus.Proofs.PlausibleLiveness
 public import EthLib.Consensus.Proofs.PlausibleLivenessLeak
 public import EthLib.Consensus.Proofs.PlausibleLivenessSteps
 public import EthLib.Consensus.Proofs.Preset
+public import EthLib.Consensus.Proofs.ProposerPayment
 public import EthLib.Consensus.Proofs.Proposers
 public import EthLib.Consensus.Proofs.ProposerSlots
 public import EthLib.Consensus.Proofs.RelayApi
@@ -416,6 +419,7 @@ public import EthLib.Consensus.Proofs.Transition.RunKept
 public import EthLib.Consensus.Proofs.Transition.SigningContextKept
 public import EthLib.Consensus.Proofs.Transition.SlashedExit
 public import EthLib.Consensus.Proofs.Transition.SlashedFlags
+public import EthLib.Consensus.Proofs.Transition.SlashedNames
 public import EthLib.Consensus.Proofs.Transition.SlashedPersistence
 public import EthLib.Consensus.Proofs.Transition.SlashingsHistory
 public import EthLib.Consensus.Proofs.Transition.Slot

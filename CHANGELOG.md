@@ -9,6 +9,58 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, the two slashed terms of the Casper FFG change bound are bounded by a count of keys ([#6831](https://github.com/ethereum/EthLib/pull/6831), part of [#6512](https://github.com/ethereum/EthLib/issues/6512)).
+  `Run.slashedIn_subset` (new, `Consensus/Proofs/DirectSafety/FfgSlashedNames.lean`) states where a key of a set slashed at the end of a run comes from.
+  It was slashed at the start, or it is in the set and in `Run.proposerNamed` or `Run.attesterNamed` (new, same file).
+  `Run.card_proposerNamed_le` (new, same file) bounds the size of the first set by the block steps of the run times `MAX_PROPOSER_SLASHINGS`.
+  `Run.stake_slashedIn_le` (new, same file) bounds the stake of the keys of a set slashed at the end by the three parts.
+  `Run.balanceAt_le_largestEffectiveBalance` (new, same file) bounds each effective balance reached from genesis by `largestEffectiveBalance`, when the caps of the preset are in order.
+  `Run.slashedTerms_le` (new, same file) bounds the two terms that `RunWindowBounds.slashedTerms` asks for.
+  Its bound is three times the proposer-slashing limit of each block, times that cap.
+  The keys of the set slashed at the start, and those of the two sets that attester slashings name, keep their terms.
+  `Run.slashingCount` (new, same file) adds the slashing counts of the blocks of a run, and `Run.card_named_le_slashingCount` (new) bounds the keys that its slashings name by it.
+  `Run.slashedTerms_le_slashingCount` (new, same file) uses it to bound the two terms by a count of keys times that cap, attester slashings included.
+  No existing statement changes.
+
+- In Lean, along a run a validator becomes slashed only through a slashing that a block of the run carries ([#6831](https://github.com/ethereum/EthLib/pull/6831), part of [#6512](https://github.com/ethereum/EthLib/issues/6512)).
+  `processBlock_slashed_of_slashed` (new, `Consensus/Proofs/Transition/SlashedNames.lean`) states it for one block.
+  A flag that the block sets is at the proposer of one of its proposer slashings.
+  Otherwise it is at an index that both attestations of one of its attester slashings hold.
+  `BeaconBlock.SlashingNames` (new, same file) names these positions, and `Step.SlashingNames` (new) those of the block of a step.
+  `slashedFlagAt_slashings` (new, same file) keeps the flag at each other position, and the evidence walk of `Run.slashed_evidence` now reads it.
+  `Step.slashed_of_slashed` and `Run.slashed_of_slashed` (new, same file) carry the statement to a step and to a run.
+  `Run.Honest.slashed_of_slashed` now follows from it.
+  No existing statement changes.
+
+- In Lean, VCVio's `shake256` equals EthLib's `shake256` for every message and every output length in bytes ([#6830](https://github.com/ethereum/EthLib/pull/6830)).
+  `VcvioShake.vcvio_shake256_eq` (new, `Cryptography/Proofs/Hash/Keccak/VcvioShake.lean`) states it.
+  `VcvioShake.lanes` (new, same file) lists the 25 lanes of an EthLib `State` as an array, lane `(x, y)` at index `x + 5 * y`, as VCVio orders them.
+  `VcvioShake.size_lanes` and `VcvioShake.getElem!_lanes` (new, same file) give its length and its entries, which read 0 past the 25 lanes.
+  `VcvioShake.f1600_lanes` (new, same file) states that VCVio's Keccak-f[1600] on `lanes s` gives `lanes (keccakF s)` for every state `s`.
+  `Cryptography/Proofs/Hash/Keccak.lean` imports the new module.
+  `toList_data_squeezeBytes_of_le` (new, `Cryptography/Proofs/Hash/Keccak/Shake.lean`) states that squeezing `n` bytes at offset `p` appends state bytes `p` to `p + n - 1` when `p + n ≤ rate`.
+  `squeezeBytes_add_of_add_eq` (new, same file) states that a squeeze through the end of the block first squeezes the rest of it.
+  It then goes on from the permuted state at offset 0.
+  Both hold for any permutation and any rate.
+  `size_padShake` (`Cryptography/Proofs/Hash/Keccak/ShakeSponge.lean`) becomes public.
+  `toUInt8_shiftRight_shiftLeft_toUInt64` (same file) is the former private `shift_byte_extract`, now public.
+  No existing statement changes.
+
+- In Lean, from Gloas, the weight of a builder payment grows along a run by at least the stake of its new same-slot voters, and a payment whose weight at the start of the run plus that stake reaches the quorum is released at the end of the next epoch (part of [#6515](https://github.com/ethereum/EthLib/issues/6515), [#6828](https://github.com/ethereum/EthLib/pull/6828)).
+  `Run.slotPaymentWeight_ge` (new, `Consensus/Proofs/PaymentWeight.lean`) takes a run that starts after the slot and ends with a positive amount for the payment.
+  Each voter has no flag in the epoch of the slot at the start, a flag at the end, and only same-slot votes at the slot in that epoch.
+  `Run.slotPaymentReleased_of_quorum` (new, `Consensus/Proofs/ProposerPayment.lean`) states that the slot step that ends the next epoch then releases the payment, when the quorum is at most that weight.
+  `ForkedBeaconState.slotPaymentAmount` and `ForkedBeaconState.slotEpochFlags` (new, `Consensus/Proofs/PaymentWeight.lean`) read the amount of the payment of a slot and the flags of a validator in the epoch of a slot.
+  No existing statement changes.
+
+- In Lean, from Altair, finality resumes after an inactivity leak once the blocks of two epochs in a row, from the end of the leak run on, include the votes of all the leak's voters but a missed set in each epoch ([#6826](https://github.com/ethereum/EthLib/pull/6826), leak part of [#6516](https://github.com/ethereum/EthLib/issues/6516)).
+  `finalized_of_leakRun_included` (new, `Consensus/Proofs/LeakFinality.lean`) states that either the leak run stops leaking or raises finality, or the slot step at the end of the second epoch finalizes the first at its block root.
+  It holds at every fork from Altair, Gloas included, for a leak run within one fork and under the guard of the a priori drift at the end of that run.
+  The voters in each missed set, such as the attesters of the last slot of an epoch, hold at most `removed`.
+  The voters' stake at the end of the leak run must cover three times `removed` besides the margin.
+  `Run.active_of_included` (new, `Consensus/Proofs/Transition/IncludedJustification.lean`) states that, from Altair, a voter whose vote for an epoch a block of that epoch includes is active in that epoch.
+  No existing statement changes.
+
 - In Lean, a slashing in a block leaves each validator it names unslashable at every later state of a run ([#6815](https://github.com/ethereum/EthLib/pull/6815)).
   The run may pass through slots, epochs, upgrades and blocks.
   A validator not yet activated at the block is the one exception.
@@ -5398,6 +5450,35 @@ Not yet released.
 
 ### Changes that break callers
 
+- The Builder API follows `ethereum/builder-specs` at `fdd16ac` and the Beacon API its release `v5.0.0` ([#6825](https://github.com/ethereum/EthLib/pull/6825)).
+  - From Bellatrix to Fulu, a proposer no longer checks the fee recipient of a bid, since the builder may name its own address and pay the proposer with a transaction ([ethereum/builder-specs#203](https://github.com/ethereum/builder-specs/pull/203)).
+    `BuilderApi.processBid` (`Consensus/BuilderApi/Bid.lean`) loses its fee recipient argument, and `BidError.wrongFeeRecipient` is removed.
+    `processBid_ok_iff` (`Consensus/Proofs/BuilderApi/Bid.lean`) loses the conjunct on the fee recipient, and `processBid_getBid` its hypothesis `pays`.
+    `feeRecipient_unblind_of_processBid` (`Consensus/Proofs/BuilderApi/Flow.lean`) is removed, since an accepted bid no longer fixes the fee recipient; `parentHash_unblind_of_processBid` (new, same file) states that the unblinded payload extends the latest payload header of the state.
+    In Python, `process_bid` takes no `fee_recipient` and never answers `wrong_fee_recipient`.
+  - From Gloas, a builder that checks the proposer of preferences also refuses a slot that its lookahead does not cover ([ethereum/builder-specs#207](https://github.com/ethereum/builder-specs/pull/207)).
+    A covered slot whose proposer has no key in the registry is refused the same way; a valid state never holds one.
+    `BuilderApi.preferencesFailures` and `BuilderApi.PreferencesStore.submit` (`Consensus/BuilderApi/RequestAuth.lean`) take `Option (Slot → Option BLSPubkey)`: `none` skips the check, which the source makes a SHOULD.
+    `BuilderApi.AuthFailure.outsideLookahead` is a new failure, with status 400, and `proposerFailures` (new, same file) gives both failures of the check.
+    `notProposer_mem_iff`, `notProposer_mem_of_lookahead` and `PreferencesStore.submit_of_notProposer` (`Consensus/Proofs/BuilderApi/RequestAuth.lean`) take the builder's proposers under `some`.
+    `preferencesFailures_preferences`, `preferencesFailures_of_passed`, `PreferencesStore.submit_of_accepted`, `PreferencesStore.submit_of_passed` and `PreferencesStore.submit_of_kept` take them as an `Option`, with the same statements.
+    `outsideLookahead_mem_iff`, `outsideLookahead_mem_of_lookahead`, `outsideLookahead_not_mem_of_lookahead`, `PreferencesStore.submit_of_outsideLookahead` and `proposerChecks_not_mem_of_skip` (new, same file) state the new rule.
+    In Python, `builder_preferences_failures` with a state lists `outside_lookahead` for such a slot.
+  Migration: drop the fee recipient argument of `processBid` and `process_bid`, and pass `none` in place of `fun _ => none`.
+  Pass `some f` in place of another function `f`; a slot where `f` gives `none` then fails with `outsideLookahead` instead of passing.
+- In Lean, five names of the BLS pairing and the KZG setup now say what they hold ([#6827](https://github.com/ethereum/EthLib/pull/6827)).
+  The definitions compute the same values, the lemmas state the same facts, and no Python name changes.
+  - `millerLines`, one bit of the Miller loop for every pair, is `millerBit`, and `map_millerLines` is `map_millerBit` (`Cryptography/Bls/Pairing.lean`, `Cryptography/Proofs/Bls/PairingMap.lean`).
+  - `G1.doubleOf`, the doubling from the squares that its caller computed, is `G1.doubleFromSquares` (`Cryptography/Bls/G1.lean`).
+  - The fields `cellSLines` and `cellSLines_eq` of `TrustedSetup`, the lines of `[s^64]_2`, are `sPow64Lines` and `sPow64Lines_eq` (`Cryptography/Kzg/TrustedSetup.lean`).
+  - `MillerLines` (new, `Cryptography/Bls/Pairing.lean`) names the type `List (List (MillerLine F))` of the lines of a loop, and the signatures that held this type use it.
+  Migration: replace each old name with the new one.
+
+- Mainnet activates Glamsterdam at time 1800974423, the `amsterdamTime` of its genesis file at eth-clients/mainnet `3a84741` ([#6823](https://github.com/ethereum/EthLib/pull/6823), part of [#3633](https://github.com/ethereum/EthLib/issues/3633)).
+  The mainnet row of EIP-7773 gives no time yet, so `ChainConfig.mainnet` (`Base/ChainConfig/Networks.lean`) follows the genesis file, as `ChainConfig.hoodi` does.
+  That time is the first second of epoch 505600, where `Config.mainnet` already starts Gloas; `forkTimesAgree_mainnet` (`Consensus/Proofs/Networks.lean`) keeps its statement and now checks that time against that epoch.
+  `chain.mainnet_active_fork` answers `glamsterdam` from that time, where it answered `bpo2`.
+  From BPO2, `forkid.mainnet_fork_id` announces that time as the next fork, where it announced none, and from that time it gives a new fork hash.
 - In Lean, `addressOfHash` (`Execution/Evm/Call/ContractAddress.lean`) is now `Address.ofHash` (`Base/Address.lean`) ([#6824](https://github.com/ethereum/EthLib/pull/6824)).
   It is the same function: the last 20 bytes of a 32-byte hash, which the secp256k1 address now also uses.
   Migration: write `Address.ofHash` for `addressOfHash`.
