@@ -45,6 +45,50 @@ def test_set_code_refusals(archive, tmp_path, capsys, path, form) -> None:
     assert all(r["pass"] for r in results)
 
 
+@pytest.mark.parametrize(
+    ("network", "exception", "passes"),
+    [
+        # Cancun has no type 4, so its activation fails before any field is read.
+        ("Cancun", "TYPE_4_TX_PRE_FORK", True),
+        ("Cancun", "TYPE_4_TX_CONTRACT_CREATION", False),
+        ("Prague", "TYPE_4_TX_PRE_FORK", False),
+        ("Prague", "TYPE_4_TX_CONTRACT_CREATION", True),
+    ],
+)
+@pytest.mark.parametrize("form", ["bytes", "indexed"])
+def test_set_code_creation_by_fork(
+    archive, tmp_path, capsys, network, exception, passes, form
+) -> None:
+    name, test = load(archive, SET_CODE_CREATE)
+    entries = test["post"].pop("Prague")
+    for e in entries:
+        e["expectException"] = f"TransactionException.{exception}"
+        if form == "indexed":
+            del e["txbytes"]
+    test["post"][network] = entries
+    code, results, _ = run(tmp_path, name, test, capsys)
+    assert code == (0 if passes else 1)
+    assert all(r["pass"] == passes for r in results)
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [("indexes", "indexes: missing"), ("type", "type: not the type 4 of the fields")],
+)
+def test_invalid_indexed_form_is_no_refusal(archive, tmp_path, capsys, change, error) -> None:
+    name, test = load(archive, SET_CODE_CREATE)
+    if change == "type":
+        test["transaction"]["type"] = "0x03"
+    for e in all_entries(test):
+        del e["txbytes"]
+        if change == "indexes":
+            del e["indexes"]
+    # The entries expect the creation refusal, which an unreadable input must not pass.
+    code, results, _ = run(tmp_path, name, test, capsys)
+    assert code == 1
+    assert all(r["error"] == error for r in results)
+
+
 def test_blob_transaction_without_target(archive, tmp_path, capsys) -> None:
     name, test = load(archive, REFUSED)
     # In the indexed form, a blob transaction with an empty `to` creates a contract.
@@ -233,6 +277,7 @@ def test_receipt_status_of_one_passes(archive, tmp_path, capsys) -> None:
         ("missing", "unsupported blob schedule: config.blobSchedule has no entry for Prague"),
         ([], "config.blobSchedule: not a JSON object"),
         ("text", "config.blobSchedule: not a JSON object"),
+        ("entry", "config.blobSchedule.Prague: not a JSON object"),
     ],
 )
 def test_blob_schedule_is_checked(archive, tmp_path, capsys, schedule, error) -> None:
@@ -242,6 +287,8 @@ def test_blob_schedule_is_checked(archive, tmp_path, capsys, schedule, error) ->
         schedules["Prague"]["target"] = "0x07"
     elif schedule == "missing":
         del schedules["Prague"]
+    elif schedule == "entry":
+        schedules["Prague"] = []
     else:
         test["config"]["blobSchedule"] = schedule
     code, results, _ = run(tmp_path, name, test, capsys)

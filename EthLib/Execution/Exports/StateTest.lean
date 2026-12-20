@@ -248,7 +248,7 @@ def exceptionWords : List (String × List String) :=
 
 /-- Whether the reason that a transaction of type byte `type` may not run names an exception.
 
-The names are separated by `|`, and a name outside `exceptionWords` matches nothing.
+The names are separated by `|`; outside `exceptionWords`, only the two creation names match.
 
 A type 3 or type 4 transaction that creates a contract fails to decode, with an empty target.
 -/
@@ -309,17 +309,29 @@ def runStateTestEntry (fork : Fork) (chainId : UInt64) (pre : State.State) (envI
       pure ((decodeTransaction fork bytes).mapError message, type)
     | none => do
       let tx ← readMessage (required test "transaction")
-      -- A blob or set-code transaction cannot create a contract: as bytes, its empty target fails.
+      let indexes ← readMessage (required entry "indexes")
       let created := match optional tx "to" with
         | none | some (.str "") => true
         | _ => false
-      let type := if (optional tx "blobVersionedHashes").isSome then some 3
-        else if (optional tx "authorizationList").isSome then some 4 else none
-      if created && type.isSome then
-        pure (.error "decoding: field 5: wrongLength 20 0", type)
+      let typed := (optional tx "blobVersionedHashes").isSome ||
+        (optional tx "authorizationList").isSome
+      if created && typed then do
+        -- A blob or set-code transaction has no form without a target, so it is read with one.
+        let .obj fields := tx | throw "transaction: not a JSON object"
+        let placed := Json.mkObj ((fields.toList.filter (·.1 != "to")) ++
+          [("to", .str ("0x" ++ String.ofList (List.replicate 40 '0')))])
+        let signed ← indexedTransaction fork chainId placed indexes
+        -- Its bytes with the target emptied then decode as the bytes of a test do.
+        let bytes ← (encodeTransaction signed).mapError rlpMessage
+        let .list items ← (Serialization.Rlp.decode (bytes.extract 1 bytes.size)).mapError
+            rlpMessage
+          | throw "transaction: its payload is not a list"
+        let emptied := items.set 5 (.bytes .empty)
+        let payload ← (Serialization.Rlp.encode (.list emptied)).mapError rlpMessage
+        let bytes := ByteArray.mk #[bytes[0]!] ++ payload
+        pure ((decodeTransaction fork bytes).mapError message, some bytes[0]!)
       else
-        pure (.ok (← indexedTransaction fork chainId tx
-          (← readMessage (required entry "indexes"))), none)
+        pure (.ok (← indexedTransaction fork chainId tx indexes), none)
   -- A refusal names a rule of the transaction; an error of the run itself is an error.
   let run ← match decoded with
     | .error reason => pure (StateTestRun.refused reason)
@@ -377,7 +389,9 @@ def failed (reason : String) : StateTestEntry :=
 
 /-- Check that the blob schedule that a state test gives for `network` is the one of `fork`.
 
-EthLib runs each fork with its own blob schedule, so it declines a test that sets another. -/
+EthLib runs each fork with its own blob schedule, so it declines a test that sets another.
+
+A schedule that a test gives must be an object, and from Cancun it needs an entry for the fork. -/
 def checkBlobSchedule (fork : Fork) (network : String) (test : Json) : Except String Unit := do
   -- A test without blob schedules runs with that of the fork.
   let some schedules := (optional test "config").bind (optional · "blobSchedule") | pure ()
