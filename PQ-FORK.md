@@ -151,8 +151,10 @@ Under equal epochs, no successful run from genesis reaches a state in any span b
 | `PqUpgradeContext`, `PqUpgradeObligations`, `upgradeToPq_exists_ok_of_run(_draws)` | Heze input | `IzarUpgradeContext`, `IzarUpgradeObligations`, `upgradeToIzar_exists_ok_of_run(_draws)` on the Heze state; a new `PqUpgradeContext` on the Izar state |
 | `PqUpgradeOkAt`, `PqUpgradesTotal`, `PqUpgradesDrawEnd` | the upgrade to PQ | each a conjunction of an Izar arm on the Heze state and a PQ arm on the Izar state |
 | `DrawsEnd` and its siblings, side condition | `upgrading.fork ≠ .izar` | `upgrading.fork ≠ .hegota → upgrading.fork ≠ .izar`: both upgrades read their success from the run premises |
-| `PqUpgradesDrawEnd`, PQ liveness part | | **stays a premise.** Under equal epochs `PqUpgradeLiveAt.of_upgradeToIzar` derives it from the Izar liveness for one state. Dropping it from the run premise needs the Izar step of the same slot; that is pq-orbit-swarm task 535. The proposer and PTC parts stay premises, as at every upgrade |
-| `CandidatesFillAtEnds.of_upgradeToPq` | registration premise | dropped: the liveness premise now states that the validators have no exit |
+| `PqUpgradesDrawEnd`, PQ liveness part | a premise at every due upgrade to PQ | asked only when `IZAR_FORK_EPOCH ≠ PQ_FORK_EPOCH`, which leaves it equivalent to the old premise under distinct epochs and strictly weaker under equal epochs. Under equal epochs, `PqUpgradesDrawEnd.pqDrawsEnd` derives it from the Izar arm at the same slot (pq-orbit-swarm task 535). The run must start on the schedule, with its registrations eligible. The proposer and PTC parts stay premises, as at every upgrade |
+| `PqUpgradesOk.of_draws` | `pq`, `debt`, `draws` | also `ordered`, `on` (`OnSchedule` at the start) and `registered` (`RegisteredValidatorsEligible` at the start, before Izar), which `PqUpgradesDrawEnd.pqDrawsEnd` reads |
+| `ChainHolds.processSlotsAcross_exists_ok_of_candidates` | | also `ordered` and `on`; it reads `registered` from `ChainHolds.registrations` |
+| `CandidatesFillAtEnds.of_upgradeToPq` | registration premise | dropped at stage 2, since the liveness premise states that the validators have no exit. Task 535 adds `registered : RegisteredValidatorsEligible pre`, which the liveness under equal epochs reads. `ChainHolds.processSlotsAcross_upgradeToPq` gives it from `ChainHolds.registrations`, so its statement does not change |
 | `RunBounded` | builder withdrawal and preregistration bounds from PQ | from Izar, where `upgrade_to_izar` writes them |
 | `EpochElectra`, premises `keys` and `syncEnds` | `fork < .pq →` | `fork < .izar →`: a weaker premise, since sync committees end at Izar |
 | `FlagsActive.of_upgradeNext`, `FlagsActive.of_processUpgrades` | `fresh` at the crossing into PQ | at the crossing into Izar |
@@ -4045,6 +4047,8 @@ So the upgrade and the epoch ends of `F`, `F + 1` and `F + 2` succeed, with the 
 The corollary takes no candidate floor: it proves it (see below).
 Old → new: no existing statement changes. The next two lines compare the retained `ChainHolds.processSlotsAcross_exists_ok` with the new theorems, which derive two of its inputs.
 The success of each due upgrade, `PqUpgradesOk`, comes from `PqUpgradesOk.of_draws`: `PqUpgradePreset`, the builder debt invariant at the start, and `PqUpgradesDrawEnd`, which holds `PqUpgradeReady` on the merged state.
+It also reads the schedule and the eligible registrations at the start.
+Under equal epochs, the liveness of the upgrade to PQ follows from that Izar arm (`PqUpgradesDrawEnd.pqDrawsEnd`).
 The end of the draws, `DrawsEnd`, comes from `DrawsEnd.of_candidates`: the candidate floor `CandidatesFillAtEnds`, the draws of non-empty lists `DrawsEndOfCandidates`, and the bounds on the lookahead and the orbit.
 
 ### Without blocks the floor follows up to `F + 4`; after that, and with blocks, it is a named liveness assumption
