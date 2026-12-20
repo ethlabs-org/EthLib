@@ -5545,7 +5545,7 @@ Not yet released.
   `ethlib-statetest` runs the state tests of fixture files and writes their results.
   It reads each transaction from `txbytes`, or else from `transaction` and `indexes`, signed with its `secretKey`.
   An entry that expects an exception passes only when the transaction is refused for an exception that it names, with the state root and the logs of the state before.
-  It declines a test whose `config.blobSchedule` is not an object, or does not give the blob schedule of the fork.
+  It declines a test whose `config.blobSchedule` is not an object, or, from Cancun, lacks an entry for the fork or gives another blob schedule than the fork's.
   With `--trace` it writes the EIP-3155 lines of each run to standard error, and it exits with 1 when an entry fails.
   `ethlib-t8n` runs a block body on a state, with the arguments and the `result.json` and `alloc.json` of evmone's t8n 0.15.0, except for the differences that the pull request lists.
   A transaction that may not enter the block is listed in `rejected` with its error, and the block goes on.

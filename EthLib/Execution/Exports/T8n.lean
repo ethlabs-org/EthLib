@@ -92,7 +92,7 @@ def readT8nBlock (fork : Fork) (env : Json) :
   let excessBlobGas ← match optional env "parentExcessBlobGas" with
     | some j =>
       if h : .dencun ≤ fork then do
-        -- The parent's blob fields are 64-bit, as its header holds them.
+        -- Used to derive the excess, the parent's blob fields must be 64-bit, as a header holds.
         pure (Fees.BlobBaseFee.calcExcessBlobGas fork (Fees.BlobBaseFee.blobSchedule fork h)
           (← readBounded "parentExcessBlobGas" 64 j)
           (← readBounded "parentBlobGasUsed" 64 (← required env "parentBlobGasUsed"))
