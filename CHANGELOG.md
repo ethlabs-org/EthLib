@@ -9,12 +9,13 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, the import guarantees of the Keymanager API read the slashing protection laws, which gives two lemmas a public name.
+- In Lean, the import guarantees of the Keymanager API read the slashing protection laws, which makes two lemmas public.
   `checkBlockSigning_of_all_lt` and `checkAttestationSigning_of_all` (`Consensus/Proofs/SlashingProtection.lean`) are now public.
   The first shows that a block after every recorded block passes conditions 1 and 2 of EIP-3076.
   The second shows that a vote with a source at least, and a target after, every recorded vote passes conditions 3, 4 and 5.
-  `checkBlockSigning_of_foldl_importFile`, `checkBlockSigning_of_importAndSignBlocks_of_importFile`, `checkAttestationSigning_of_foldl_importFile`, `checkAttestationSigning_of_importAndSignAttestations` and `checkAttestationSigning_of_importAndSignAttestations_of_importFile` (same file) read them, as do `checkBlockSigning_of_loadProtection` and `checkAttestationSigning_of_loadProtection` (`Consensus/Proofs/KeymanagerApi/LocalKeys.lean`).
-  Those two keep their statements and move below the three bounds of `loadProtection` that they now read.
+  `checkBlockSigning_of_foldl_importFile`, `checkBlockSigning_of_importAndSignBlocks_of_importFile`, `checkAttestationSigning_of_foldl_importFile`, `checkAttestationSigning_of_importAndSignAttestations` and `checkAttestationSigning_of_importAndSignAttestations_of_importFile` (same file) read them, as do `checkBlockSigning_of_loadProtection`, `checkAttestationSigning_of_loadProtection`, `checkBlockSigning_of_importKeystores` and `checkAttestationSigning_of_importKeystores` (`Consensus/Proofs/KeymanagerApi/LocalKeys.lean`).
+  Those four keep their statements.
+  The two of `loadProtection` move below its three bounds, and the two of `importKeystores` below its two.
   No existing statement changes.
 
 - In Lean, the two slashed terms of the Casper FFG change bound are bounded by a count of keys ([#6831](https://github.com/ethereum/EthLib/pull/6831), part of [#6512](https://github.com/ethereum/EthLib/issues/6512)).
