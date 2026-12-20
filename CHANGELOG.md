@@ -16,6 +16,24 @@ Not yet released.
   The quorum lemma reads it.
   `Run.slotPaymentReleased_of_quorum` reads `getBuilderPaymentQuorumThreshold_epochBeforePayments` now; its statement changes, as "Changes that break callers" says.
 
+- In Lean, a creation or any step that sends a message leaves the caller and the message less gas than the frame held ([#6845](https://github.com/ethereum/EthLib/pull/6845)).
+  `createStep_child_lt` (new, `Execution/Proofs/Evm/Logic/MeterRun.lean`) states it for CREATE and CREATE2, with the resume of a creation.
+  `step_child_lt` (new, same file) states it for any step, and bounds each frame that the resume gives by the gas of the caller and of the child.
+  That frame runs exactly when the frame before the step ran.
+
+- In Lean, along a chain whose total difficulty never falls, at most one block of proof of work is terminal ([#6844](https://github.com/ethereum/EthLib/pull/6844)).
+  `eq_of_isTerminalPowBlock` (new, `Engine/Proofs/TransitionConfiguration.lean`) states it.
+  `exists_isTerminalPowBlock_iff` (new, same file) states that such a chain has a terminal block exactly when it starts below the terminal total difficulty and reaches it.
+  `isTerminalPowBlock_eq_false_of_zero` (new, same file) states that no block is terminal when the terminal total difficulty is zero.
+
+- In Lean, the snap path reader is characterized on every compact trie path ([#6842](https://github.com/ethereum/EthLib/pull/6842)).
+  `readPath_compact_eq_ok_iff` (new, `Execution/Proofs/Network/Snap.lean`) states that a compact path reads back as itself exactly when it has at most 61 nibbles.
+  `readPath_compact_eq_full_even` and `readPath_compact_eq_full_odd` (new, same file) state that a compact path of 62 or 63 nibbles has 32 bytes and reads as a full path.
+  That full path starts with the flag nibble, and with a padding nibble when the path is even.
+  `readPath_compact_eq_error` (new, same file) states that a compact path of 64 or more nibbles is rejected for its length.
+  `Trie.size_nibbleListToCompact` (new, `Execution/Proofs/Trie/HexPrefix.lean`) states that the encoding of a path has half its nibbles, rounded down, plus one byte.
+  It replaces a private bound in `Execution/Proofs/Trie/Total.lean`; no existing statement changes.
+
 - In Lean, from Electra, a full-exit withdrawal request on the state that it returned returns that state ([#6838](https://github.com/ethereum/EthLib/pull/6838)).
   So a copy of a full exit that directly follows it changes nothing, when the withdrawability delay is positive.
   `processWithdrawalRequest_replay_noop_of_fullExit` (new, `Consensus/Proofs/Transition/WithdrawalReplay.lean`) states it.
