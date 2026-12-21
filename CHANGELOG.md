@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, seven proofs about the events of a move of the fork choice store share one walk of `chainEvents` ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+  A private lemma in `Consensus/Proofs/BeaconApi/ChainEvents.lean` reads both heads and states when each head, reorganization and finalized checkpoint event comes and what it carries.
+  `chainEvents_head_iff`, `chainEvents_reorg_iff`, `chainEvents_reorg_optimistic`, `chainEvents_finalized_iff`, `chainEvents_finalized` and `chainEvents_finalized_optimistic` read it in place of their own walk.
+  No existing statement changes.
+
 - In Lean, the authorizations of a set code transaction add at most 12500 gas each to the refund up to BPO5, and none from Glamsterdam ([#7026](https://github.com/ethereum/EthLib/pull/7026)).
   `refund_applyAuthorization_le` and `refund_applyAuthorizations_le` (new, `Execution/Proofs/Transactions/Authorization.lean`) bound one authorization and the whole list.
 
