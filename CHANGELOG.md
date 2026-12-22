@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The pin's booking window from the PQ fork epoch, with no withdrawal premise
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinWindowEpochsGenesis.lean`:
+  - `Run.pinInflowCharge_epoch_window_of_genesis`: the window of `Run.pinInflowCharge_epoch_window` without its premise that each charged source withdraws exactly `D` after its exit. It takes a history from genesis to `split`, `UpgradeDelayFits` and `epoch(split) = PQ_FORK_EPOCH` instead.
+
 ### The booking epochs of the pin's charged consolidation sources
 
 pq-orbit-swarm task 416. No existing statement changes.
