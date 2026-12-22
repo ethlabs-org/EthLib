@@ -9,6 +9,9 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, five more proofs about the end of a paid call read `finishCall_eq_ok` in place of their own walk through `finishCall` ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+  They are `sends_finishCall` and `callStep_target_ne` in `Execution/Proofs/Evm/Call/StepRules.lean`, and in the same folder `keeps_finishCall` (`MemoryPaid.lean`), `shortCaller_finishCall` (`NoninterferenceRun.lean`) and `sameMoves_callStep` (`LoggedMoves.lean`).
+  No existing statement changes.
 - In Lean, the runs of the CREATE2 factory of EIP-7997 on call data of at least 32 bytes are proved, from Constantinople and under every lawful gas meter ([#7121](https://github.com/ethereum/EthLib/pull/7121)).
   `DeterministicFactory.runtimeCode` (new, `Execution/Proofs/Evm/Eip7997Factory.lean`) is its 69-byte runtime code.
   `DeterministicFactory.reaches_create2` (new, same file) proves that the run reaches CREATE2 or halts.
