@@ -103,6 +103,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.DepartureQueue
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.PqQueues
 public import EthLib.Consensus.Proofs.Transition.ConsolidationChain
 public import EthLib.Consensus.Proofs.Transition.ConsolidationChainBlocks
+public import EthLib.Consensus.Proofs.Transition.DepartureQueue.PqBookingEndpoint
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.PqConsolidations
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.PqDepartures
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.EntryCarry
