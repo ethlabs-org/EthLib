@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Plausible liveness from PQ, with the actual committees of the last slot
+
+pq-orbit-swarm task 402. No existing statement changes.
+
+- New module `Proofs/PlausibleLivenessPqShuffle.lean`:
+  - `plausible_liveness_pq_of_actual_shuffle`: `plausible_liveness_pq` with its premise `quorum` derived through `quorum_of_margin_excluded`. At each continuation's last slot of `e + 1` and `e + 2`, the margin charges `stake_t(C ∩ T)`, the core's stake in that slot's actual committees, in place of `topStake`. It keeps every other premise and the conclusion. The margin depends on the shuffle, so the result is not guaranteed.
+
 ### Form B's rows at 256 and 1,575 epochs
 
 pq-orbit-swarm task 479, item 5. No existing statement changes.
