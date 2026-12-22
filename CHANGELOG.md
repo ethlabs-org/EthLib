@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The empty window from the bookings alone
+
+pq-orbit-swarm task 404, follow-up. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinChargedEmptyWindowDirect.lean`: `Run.pinChargedEmptyWindow_direct`.
+  It gives `Run.pinChargedEmptyWindow`'s two results from the `pq`, empty-queue, delay, window and short premises only.
+  It needs no queue invariant, churn order, total or effective-balance bound.
+
 ### A window that ends by its start has no charged sources
 
 pq-orbit-swarm task 404, follow-up. No existing statement changes.
