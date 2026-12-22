@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The first call that charges a source: one booking epoch
+
+pq-orbit-swarm task 404, follow-up. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinChargedTightWindow.lean`:
+  - `Run.pinChargedTightWindow`: under the premises of `Run.pinChargedBookingInterval`, if `epoch(call) = epoch(split) + MAX_SEED_LOOKAHEAD + D + 1`, every charge of a charged source lands at `epoch(split) + MAX_SEED_LOOKAHEAD + 1`;
+  - `Run.pinChargedTightWindow_le`: with every consolidation churn of the run at most `C` and each such charge at most `M`, their bookings are `PinPostBooked` and their stake is at most `M + C + consolidationCarryExcess C split`.
+
 ### The booking interval of each charged source
 
 pq-orbit-swarm task 404, follow-up. No existing statement changes.
