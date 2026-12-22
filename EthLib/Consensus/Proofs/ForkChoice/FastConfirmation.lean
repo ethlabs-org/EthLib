@@ -67,6 +67,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinConsolidati
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinChargedSpend
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinChargedCarry
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinChargedEnvelope
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinChargedClippedEnvelope
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinIdleEnd
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepEnds
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepTransport

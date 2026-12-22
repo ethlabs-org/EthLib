@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The charged sources' window from the later start
+
+pq-orbit-swarm task 404, follow-up. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinChargedClippedEnvelope.lean`: `Run.pinChargedClippedEnvelope_le`.
+  It is `Run.pinChargedEnvelope_le` with the width `H - max(c, epoch(split) + MAX_SEED_LOOKAHEAD)` in place of `H - c`.
+  Every booking of a charged source lands after `epoch(split) + MAX_SEED_LOOKAHEAD`, so the window can start at the later of the two.
+
 ### The charged sources' window from bounds at each step
 
 pq-orbit-swarm task 404, follow-up. No existing statement changes.
