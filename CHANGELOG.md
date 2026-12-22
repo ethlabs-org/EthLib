@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The first exit of a queued consolidation source is its booking
+
+pq-orbit-swarm task 404. No existing statement changes.
+
+- New: `Run.firstExit_consolidationBooking` (`Proofs/Transition/DepartureQueue/PqConsolidations.lean`).
+  On a run from PQ, take a validator that is a pending consolidation source at the end but not at the start.
+  The run charges its departure exactly once.
+  That charge is a call of the consolidation queue's trace for that validator, with the call's epoch and booked effective balance.
+  It needs a positive withdrawability delay.
+
 ### Form B's rows at 256 and 1,575 epochs
 
 pq-orbit-swarm task 479, item 5. No existing statement changes.
