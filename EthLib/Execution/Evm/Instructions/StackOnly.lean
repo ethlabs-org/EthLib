@@ -90,7 +90,7 @@ def swapN (n : Fin 16) (evm : Evm fork Meter) : Except EvmError (Evm fork Meter)
 /-- The number of bytes that the exponent of EXP takes, without leading zero bytes. -/
 def exponentBytes (exponent : U256) : Nat :=
   -- `1 + floor(log_256(mu_s[1]))` for `mu_s[1] > 0`, and 0 for `mu_s[1] = 0`.
-  (bitLength exponent.toNat + 7) / 8
+  (bitLength exponent.toNat).ceilDiv 8
 
 /-- EXP: the base price, plus a price per byte of the exponent that depends on the fork. -/
 def expStep (fork : Fork) (evm : Evm fork Meter) : Except EvmError (Evm fork Meter) := do
@@ -99,7 +99,7 @@ def expStep (fork : Fork) (evm : Evm fork Meter) : Except EvmError (Evm fork Met
   -- Appendix H.1: `G_exp + G_expbyte × (1 + floor(log_256(mu_s[1])))`, or `G_exp` for 0.
   --
   -- EIP-160 raises `G_expbyte` from 10 to 50 at Spurious Dragon.
-  let cost := OPCODE_EXP_BASE + (gasSchedule fork).OPCODE_EXP_PER_BYTE * exponentBytes exponent
+  let cost := OPCODE_EXP_BASE + expPerByteCost fork * exponentBytes exponent
   let evm ← chargeGas evm cost
   let evm ← pushWord evm (exp base exponent)
   return advance evm

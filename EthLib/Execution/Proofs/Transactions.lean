@@ -7,6 +7,8 @@ public import EthLib.Execution.Proofs.Transactions.Burn
 public import EthLib.Execution.Proofs.Transactions.CodeOrigin
 public import EthLib.Execution.Proofs.Transactions.CodeRules
 public import EthLib.Execution.Proofs.Transactions.Codes
+public import EthLib.Execution.Proofs.Transactions.CounterMeter
+public import EthLib.Execution.Proofs.Transactions.Credited
 public import EthLib.Execution.Proofs.Transactions.Deletion
 public import EthLib.Execution.Proofs.Transactions.EmptyStorage
 public import EthLib.Execution.Proofs.Transactions.Envelope
@@ -17,7 +19,6 @@ public import EthLib.Execution.Proofs.Transactions.Inclusion
 public import EthLib.Execution.Proofs.Transactions.LogsPaid
 public import EthLib.Execution.Proofs.Transactions.Network
 public import EthLib.Execution.Proofs.Transactions.NoAccount
-public import EthLib.Execution.Proofs.Transactions.NoncesFit
 public import EthLib.Execution.Proofs.Transactions.Noninterference
 public import EthLib.Execution.Proofs.Transactions.NoninterferenceRun
 public import EthLib.Execution.Proofs.Transactions.Depth

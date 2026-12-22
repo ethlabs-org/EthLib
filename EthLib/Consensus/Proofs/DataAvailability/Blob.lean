@@ -109,7 +109,9 @@ open Cryptography.Kzg
 
 variable {preset : Preset} {fork : Fork}
 
-/-- From Deneb to Fulu, the commitments are field 11 of a body of 12 or 13 fields. -/
+/-- From Deneb to Fulu, the commitments are field 11 of a body of 12 or 13 fields.
+
+The Deneb and Electra beacon chain specifications give these fields, §Modified containers. -/
 private theorem body_desc (deneb : .dencun ≤ fork ∧ fork < .glamsterdam) :
     (BeaconBlockBody.names fork).idxOf? "blob_kzg_commitments" = some 11 ∧
       ∃ fields, SszType.desc (BeaconBlockBody preset fork) =
@@ -123,7 +125,9 @@ private theorem body_desc (deneb : .dencun ≤ fork ∧ fork < .glamsterdam) :
     | exact absurd high (by decide)
     | exact ⟨rfl, _, rfl, by first | exact .inl rfl | exact .inr rfl, rfl⟩
 
-/-- From Deneb to Fulu, the commitments are field 11 of the value of a body. -/
+/-- From Deneb to Fulu, the commitments are field 11 of the value of a body.
+
+The Deneb and Electra beacon chain specifications give these fields, §Modified containers. -/
 private theorem body_values (deneb : .dencun ≤ fork ∧ fork < .glamsterdam)
     (body : BeaconBlockBody preset fork) :
     ∃ values, SszType.toValue body = .seq values ∧
@@ -153,14 +157,18 @@ private theorem resolveStep_field_eleven {fields : List Desc} {names : List Stri
     (Desc.container names fields).resolveStep (.field "blob_kzg_commitments")
       = .ok (27, some field) := by
   have leaves : nextPow2 fields.length = 16 := by
-    rcases count with count | count <;> rw [count] <;> simp [nextPow2, depthFor]
+    rcases count with count | count <;> rw [count] <;> simp [nextPow2, depthFor, Nat.ceilDiv]
   simp [Desc.resolveStep, Desc.resolveChild, Desc.chunkPosition, Desc.elementType, fieldType,
     fieldOrdinal, Desc.chunkCount, named, chosen, leaves, Bind.bind, Except.bind, Pure.pure,
     Except.pure]
 
 /-- From Deneb to the forks before Gloas, the commitments of a body are node 27 of its tree.
 
-This holds for every preset. -/
+This holds for every preset.
+
+They are field 11, so node `16 + 11`.
+
+The Deneb and Electra beacon chain specifications give the fields, §Modified containers. -/
 theorem blobKzgCommitmentsField_gindex (deneb : .dencun ≤ fork ∧ fork < .glamsterdam) :
     SszType.getGeneralizedIndex (BeaconBlockBody preset fork)
       [.field "blob_kzg_commitments"] = .ok 27 := by
@@ -178,8 +186,8 @@ private theorem getGeneralizedIndex_listElement {element : Desc} {limit index : 
   have resolved : (Desc.list element limit).resolveStep (.position index) =
       .ok (2 * nextPow2 limit + index, some element) := by
     rw [resolveStep_list element limit index inside, Desc.itemLength_composite composite]
-    have nodes : (limit * bytesPerChunk + bytesPerChunk - 1) / bytesPerChunk = limit := by
-      unfold bytesPerChunk; omega
+    have nodes : (limit * bytesPerChunk).ceilDiv bytesPerChunk = limit := by
+      unfold Nat.ceilDiv bytesPerChunk; omega
     have position : index * bytesPerChunk / bytesPerChunk = index := by
       unfold bytesPerChunk; omega
     rw [nodes, position, gindexConcat_mixed_leaf inside]
@@ -190,6 +198,8 @@ private theorem getGeneralizedIndex_listElement {element : Desc} {limit index : 
 /-- From Deneb to Fulu, the generalized index of a commitment of a body.
 
 The list is field 11 of 16 leaves, so node 27 of the body.
+
+The Deneb and Electra beacon chain specifications give the fields, §Modified containers.
 
 Below it, one level passes the length of the list.
 
@@ -217,7 +227,13 @@ theorem blobKzgCommitmentGindex_eq (deneb : .dencun ≤ fork ∧ fork < .glamste
   simp only [nextPow2, Nat.pow_succ]
   omega
 
-/-- Both presets allow 4096 commitments in a block, with proofs of depth 17. -/
+/-- Both presets allow 4096 commitments in a block, with proofs of depth 17.
+
+The Deneb beacon chain specification sets 4096, §Presets, Execution.
+
+The Deneb networking specification sets 17, §Presets.
+
+The minimal Deneb preset sets the same values. -/
 private theorem named_limits (named : preset = .mainnet ∨ preset = .minimal) :
     preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat = 2 ^ 12 ∧
       preset.KZG_COMMITMENT_INCLUSION_PROOF_DEPTH.toNat = 17 := by

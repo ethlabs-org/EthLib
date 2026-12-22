@@ -23,6 +23,7 @@ public import EthLib.Consensus.Proofs.BeaconApi.Identifiers
 public import EthLib.Consensus.Proofs.BeaconApi.LightClient
 public import EthLib.Consensus.Proofs.BeaconApi.LightClientBootstrap
 public import EthLib.Consensus.Proofs.BeaconApi.LightClientBootstrapReachable
+public import EthLib.Consensus.Proofs.BeaconApi.LightClientRun
 public import EthLib.Consensus.Proofs.BeaconApi.ObjectEvents
 public import EthLib.Consensus.Proofs.BeaconApi.Outcome
 public import EthLib.Consensus.Proofs.BeaconApi.Pool
@@ -34,6 +35,7 @@ public import EthLib.Consensus.Proofs.BeaconApi.RandaoKept
 public import EthLib.Consensus.Proofs.BeaconApi.Registries
 public import EthLib.Consensus.Proofs.BeaconApi.Responses
 public import EthLib.Consensus.Proofs.BeaconApi.Rewards
+public import EthLib.Consensus.Proofs.BeaconApi.RewardsReachable
 public import EthLib.Consensus.Proofs.BeaconApi.StateForkReachable
 public import EthLib.Consensus.Proofs.BeaconApi.StateQueries
 public import EthLib.Consensus.Proofs.BeaconApi.Submit
@@ -89,6 +91,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.LeakFloor
 public import EthLib.Consensus.Proofs.DirectSafety.PayloadAttestationCalls
 public import EthLib.Consensus.Proofs.DirectSafety.IntervalFunding
 public import EthLib.Consensus.Proofs.DirectSafety.DepositProofOfPossession
+public import EthLib.Consensus.Proofs.DirectSafety.RecordedOrder
 public import EthLib.Consensus.Proofs.DirectSafety.RiseBudget
 public import EthLib.Consensus.Proofs.DirectSafety.SlashedRise
 public import EthLib.Consensus.Proofs.DirectSafety.Safety
@@ -219,6 +222,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.VoteDelivery
 public import EthLib.Consensus.Proofs.ForkChoice.VoteOrder
 public import EthLib.Consensus.Proofs.ForkChoice.VoteOrigins
 public import EthLib.Consensus.Proofs.ForkChoice.VoteRecords
+public import EthLib.Consensus.Proofs.ForkChoice.VoteResidence
 public import EthLib.Consensus.Proofs.Enr
 public import EthLib.Consensus.Proofs.EpochAccounting
 public import EthLib.Consensus.Proofs.Exports.Parameters
@@ -376,6 +380,7 @@ public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.ForkVersions
 public import EthLib.Consensus.Proofs.Transition.Genesis
 public import EthLib.Consensus.Proofs.Transition.HelperReads
+public import EthLib.Consensus.Proofs.Transition.HistoryRun
 public import EthLib.Consensus.Proofs.Transition.InactivityLeak
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakBetween
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakBound
@@ -411,6 +416,7 @@ public import EthLib.Consensus.Proofs.Transition.PendingTail
 public import EthLib.Consensus.Proofs.Transition.ProposerBalance
 public import EthLib.Consensus.Proofs.Transition.ProposerLookahead
 public import EthLib.Consensus.Proofs.Transition.PtcKept
+public import EthLib.Consensus.Proofs.Transition.RandaoRun
 public import EthLib.Consensus.Proofs.Transition.RegisteredDeposits
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.RegistryOutcomes
@@ -511,6 +517,7 @@ public import EthLib.Consensus.Proofs.Transition.WeakSubjectivitySafety
 public import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 public import EthLib.Consensus.Proofs.Transition.WithdrawalCredentials
 public import EthLib.Consensus.Proofs.Transition.WithdrawalReplay
+public import EthLib.Consensus.Proofs.Transition.WithdrawalRun
 public import EthLib.Consensus.Proofs.Transition.Withdrawals
 public import EthLib.Consensus.Proofs.Transition.WithdrawalsPass
 public import EthLib.Consensus.Proofs.ValidatorClientContracts

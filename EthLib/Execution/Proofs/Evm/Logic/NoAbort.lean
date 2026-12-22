@@ -121,9 +121,7 @@ theorem noAbort_keccak256 (evm : Evm fork Nat) : NoAbort (keccak256Step evm) :=
 
 /-- SLOAD fails only out of gas or of stack. -/
 theorem noAbort_sload (evm : Evm fork Nat) : NoAbort (sloadStep evm) :=
-  NoAbort.bind (errorsMeet_popWord _) fun _ =>
-    NoAbort.bind (errorsMeet_chargeGas _ _) fun _ =>
-      NoAbort.bind (errorsMeet_pushWord _ _) fun _ => NoAbort.ok _
+  errorsMeet_sloadStep evm
 
 /-- RETURN fails only out of gas or of stack. -/
 theorem noAbort_return (evm : Evm fork Nat) : NoAbort (returnStep evm) :=
@@ -164,8 +162,7 @@ theorem noAbort_exp (evm : Evm fork Nat) : NoAbort (expStep fork evm) :=
 /-- An instruction that pushes a word of the frame fails only out of gas or of stack. -/
 theorem noAbort_readFrame (cost : Nat) (f : Evm fork Nat → U256) (evm : Evm fork Nat) :
     NoAbort (readFrame cost f evm) :=
-  NoAbort.bind (errorsMeet_chargeGas _ _) fun _ =>
-    NoAbort.bind (errorsMeet_pushWord _ _) fun _ => NoAbort.ok _
+  errorsMeet_readFrame cost f evm
 
 /-- DUPn fails only out of gas or of stack. -/
 theorem noAbort_dupN (n : Fin 16) (evm : Evm fork Nat) : NoAbort (dupN n evm) := by

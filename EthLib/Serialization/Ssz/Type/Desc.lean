@@ -1,5 +1,7 @@
 module
 
+public import EthLib.Base.Nat
+
 /-!
 The SSZ type universe, written as data.
 
@@ -18,7 +20,11 @@ The core typing rules are stated in EthLib's own terms, one rule per comment.
 
 namespace EthLib.Serialization.Ssz
 
-/-- Width of the offset an encoding puts in front of each variable-size part. -/
+/-- Width of the offset an encoding puts in front of each variable-size part.
+
+It is `BYTES_PER_LENGTH_OFFSET = 4` of [`offsets.py`][offsets] in the SSZ specification.
+
+[offsets]: https://github.com/ethereum/ssz-specs/blob/ce349963b90f029d510a28279b5042ed199c3bc6/src/ssz/offsets.py#L9 -/
 abbrev bytesPerOffset : Nat := 4
 
 /--
@@ -140,7 +146,7 @@ def Desc.fixedSize : Desc → Option Nat
   -- Bitvector[N]: `ceil(N / 8)` bytes.
   --
   -- A fixed bit count still takes whole bytes, so the last one may be part padding.
-  | .bitVector length => some ((length + 7) / 8)
+  | .bitVector length => some (length.ceilDiv 8)
   -- Vector[type, N]: fixed-size when its element type is, then `N` times the element width.
   | .vector element length => element.fixedSize.map (· * length)
   -- Container: fixed-size when every field is, then the sum of the field widths.
@@ -219,7 +225,11 @@ end
 /--
 The six unsigned integers SSZ defines, uintN for N in 8, 16, 32, 64, 128 and 256.
 
+They are the `UINT_WIDTHS` of [`uint.py`][uint] in the SSZ specification.
+
 A width in a declaration is a byte count, so eight bytes is a sixty-four-bit integer.
+
+[uint]: https://github.com/ethereum/ssz-specs/blob/ce349963b90f029d510a28279b5042ed199c3bc6/src/ssz/uint.py#L16
 -/
 def Desc.uint8 : Desc := .uint 1
 

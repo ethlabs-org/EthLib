@@ -21,11 +21,11 @@ The flags `execution_optimistic` and `finalized` come from the store, not from t
 
 SOUNDNESS.md records the points that the source leaves open.
 
-[validators]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/states/validators.yaml
-[validator]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/states/validator.yaml
-[balances]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/states/validator_balances.yaml
-[identities]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/states/validator_identities.yaml
-[builders]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/states/builders.yaml
+[validators]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/states/validators.yaml
+[validator]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/states/validator.yaml
+[balances]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/states/validator_balances.yaml
+[identities]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/states/validator_identities.yaml
+[builders]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/states/builders.yaml
 -/
 
 @[expose] public section
@@ -211,7 +211,12 @@ def stateValidator (state : BeaconState preset fork) (id : ValidatorId) :
 
 /-- The most identifiers that a request in a query string may carry.
 
-The schema of the source allows at most 64 identifiers in the query string. -/
+The schema of the [validators endpoint][validators] sets `maxItems: 64` on the identifiers.
+
+So does that of the [balances endpoint][balances].
+
+[validators]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/states/validators.yaml#L23
+[balances]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/states/validator_balances.yaml#L25 -/
 def MAX_QUERY_IDS : Nat := 64
 
 /-- The identifiers of a request, or an error with code 400 for a text that is no identifier. -/

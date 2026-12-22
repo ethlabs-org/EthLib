@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.Nat
 public import EthLib.Cryptography.Hash.Hmac
 
 /-!
@@ -18,7 +19,9 @@ namespace EthLib.Cryptography.Hash.Hkdf
 
 open EthLib.Cryptography.Hash.Hmac
 
-/-- The output length `HashLen` of HMAC-SHA-256, in bytes. -/
+/-- The output length `HashLen` of RFC 5869 §2.2 for HMAC-SHA-256, in bytes.
+
+It is the 256-bit digest of SHA-256, FIPS 180-4 §1, Figure 1. -/
 def HASH_LEN : Nat := Sha256.DIGEST_SIZE_BYTES
 
 /-- Every way HKDF-Expand can reject its input, RFC 5869 §2.3. -/
@@ -75,7 +78,7 @@ def expand (prk info : ByteArray) (length : Nat) : Except HkdfError ByteArray :=
   else if 255 * HASH_LEN < length then .error (.outputTooLong length)
   else
     -- `N = ceil(L/HashLen)`.
-    let count := (length + HASH_LEN - 1) / HASH_LEN
+    let count := length.ceilDiv HASH_LEN
     -- `T(0)` is the empty string, and `OKM` is the first `L` octets of `T`.
     .ok ((expandBlocks prk info ByteArray.empty 1 count).extract 0 length)
 
@@ -102,7 +105,8 @@ theorem expand_size {prk info okm : ByteArray} {length : Nat}
   simp only [short, long, ite_false] at h
   -- The blocks cover the output, so the extraction keeps the requested length.
   obtain rfl := Except.ok.inj h
-  simp only [ByteArray.size_extract, expandBlocks_size, HASH_LEN, Sha256.DIGEST_SIZE_BYTES]
+  simp only [ByteArray.size_extract, expandBlocks_size, HASH_LEN, Sha256.DIGEST_SIZE_BYTES,
+    Nat.ceilDiv]
   omega
 
 /--

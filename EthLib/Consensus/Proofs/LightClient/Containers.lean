@@ -43,7 +43,9 @@ This holds at every preset.
 
 The finalized root is the second field of the checkpoint at ordinal 20.
 
-The current and next committees occupy ordinals 22 and 23 of the state. -/
+The current and next committees occupy ordinals 22 and 23 of the state.
+
+The Altair beacon chain specification places these fields, §BeaconState. -/
 theorem lightClientGindices_eq_of_lt (altair : .altair ≤ fork) (beforeGloas : fork < .glamsterdam) :
     getGeneralizedIndex (SszType.desc (BeaconState preset fork))
         [.field "finalized_checkpoint", .field "root"] = .ok (finalizedRootGindex fork) ∧
@@ -64,7 +66,8 @@ theorem lightClientGindices_eq_of_lt (altair : .altair ≤ fork) (beforeGloas : 
       BeaconState.names, untilNames, sinceNames, duringNames, List.idxOf?_cons, Bind.bind,
       Except.bind, Pure.pure, Except.pure, nextPow2, finalizedRootGindex,
       currentSyncCommitteeGindex, nextSyncCommitteeGindex]
-    simp [gindexConcat, gindexDepth, depthFor, Bind.bind, Except.bind, Pure.pure, Except.pure]
+    simp [gindexConcat, gindexDepth, depthFor, Nat.ceilDiv, Bind.bind, Except.bind, Pure.pure,
+      Except.pure]
 
 /-- From Gloas, the state type gives the three light client indices, at every preset.
 
@@ -86,7 +89,8 @@ theorem lightClientGindices_eq_of_glamsterdam_le (gloas : .glamsterdam ≤ fork)
     BeaconState.activeFields, layoutPosition, activePosition, progressiveChunkGindex,
     Bind.bind, Except.bind, Pure.pure, Except.pure, nextPow2, finalizedRootGindex,
     currentSyncCommitteeGindex, nextSyncCommitteeGindex]
-  simp [gindexConcat, gindexDepth, depthFor, Bind.bind, Except.bind, Pure.pure, Except.pure]
+  simp [gindexConcat, gindexDepth, depthFor, Nat.ceilDiv, Bind.bind, Except.bind, Pure.pure,
+    Except.pure]
 
 /-- The finalized root and the sync committees sit at the indices that the state type gives.
 
@@ -212,26 +216,35 @@ theorem BeaconState.nodeRoot_finalizedCheckpoint_root
           (LawfulSszType.fits state) whole rfl rfl rfl checkpoint
   exact selected.nodeRoot_eq (lightClientGindices_eq altair).1
 
-/-- From the Merge to the forks before Gloas, the execution payload is field 9 of a body. -/
+/-- From the Merge to the forks before Gloas, the execution payload is field 9 of a body.
+
+The Bellatrix beacon chain specification places it, §BeaconBlockBody. -/
 theorem BeaconBlockBody.idxOf?_executionPayload (merged : .paris ≤ fork)
     (beforeGloas : fork < .glamsterdam) :
     (BeaconBlockBody.names fork).idxOf? "execution_payload" = some 9 := by
   cases fork <;>
     first | exact absurd merged (by decide) | exact absurd beforeGloas (by decide) | decide
 
-/-- The block hash is field 12 of an execution payload header. -/
+/-- The block hash is field 12 of an execution payload header.
+
+The Bellatrix beacon chain specification places it, §ExecutionPayloadHeader; later forks keep it.
+-/
 theorem ExecutionPayloadHeader.idxOf?_blockHash :
     (ExecutionPayloadHeader.names fork).idxOf? "block_hash" = some 12 := by
   cases fork <;> decide
 
-/-- The block hash is field 12 of an execution payload. -/
+/-- The block hash is field 12 of an execution payload.
+
+The Bellatrix beacon chain specification places it, §ExecutionPayload; later forks keep it. -/
 theorem ExecutionPayload.idxOf?_blockHash :
     (ExecutionPayload.names fork).idxOf? "block_hash" = some 12 := by
   cases fork <;> decide
 
 /-- From the Merge to the forks before Gloas, a body has 10 to 13 fields, so 16 leaves.
 
-The execution payload is field 9. -/
+The execution payload is field 9.
+
+The Bellatrix to Electra beacon chain specifications give these fields, §BeaconBlockBody. -/
 theorem BeaconBlockBody.desc_executionPayload (merged : .paris ≤ fork)
     (beforeGloas : fork < .glamsterdam) :
     ∃ fields, SszType.desc (BeaconBlockBody preset fork) =
@@ -253,11 +266,14 @@ theorem BeaconBlockBody.desc_executionPayload (merged : .paris ≤ fork)
           rfl⟩
   obtain ⟨fields, desc, count, chosen⟩ := counted
   refine ⟨fields, desc, ?_, chosen⟩
-  rcases count with count | count | count | count <;> rw [count] <;> simp [nextPow2, depthFor]
+  rcases count with count | count | count | count <;> rw [count] <;>
+    simp [nextPow2, depthFor, Nat.ceilDiv]
 
 /-- From the Merge to the forks before Gloas, the block hash is field 12 of an execution payload.
 
-The payload has 14 or 15 fields until Deneb, so 16 leaves, and 17 from Deneb, so 32 leaves. -/
+The payload has 14 or 15 fields until Deneb, so 16 leaves, and 17 from Deneb, so 32 leaves.
+
+The Bellatrix, Capella and Deneb beacon chain specifications give them, §ExecutionPayload. -/
 theorem ExecutionPayload.desc_blockHash (merged : .paris ≤ fork)
     (beforeGloas : fork < .glamsterdam) :
     ∃ names fields, SszType.desc (ExecutionPayload preset fork) = .container names fields ∧
@@ -276,9 +292,11 @@ theorem ExecutionPayload.desc_blockHash (merged : .paris ≤ fork)
   refine ⟨_, fields, desc, ExecutionPayload.idxOf?_blockHash, ?_, chosen⟩
   rw [count]
   split <;> try split
-  all_goals simp [nextPow2, depthFor]
+  all_goals simp [nextPow2, depthFor, Nat.ceilDiv]
 
 /-- From the Merge to the forks before Gloas, field 9 of a body is node 25 of its tree.
+
+The Capella light client sync protocol sets node 25, §Constants.
 
 This holds at every preset. -/
 theorem executionPayloadGindex_eq_of_lt (merged : .paris ≤ fork)
@@ -295,6 +313,8 @@ theorem executionPayloadGindex_eq_of_lt (merged : .paris ≤ fork)
 /-- From the Merge to the forks before Gloas, the block hash of the payload of a body is node 412.
 
 From Deneb the payload has 32 leaves, so the node is 812.
+
+The Gloas light client sync protocol sets 412 and 812, §New constants.
 
 This holds at every preset. -/
 theorem executionBlockHashGindex_eq_of_lt (merged : .paris ≤ fork)
@@ -323,7 +343,9 @@ theorem executionBlockHashGindex_eq_of_lt (merged : .paris ≤ fork)
         (getGeneralizedIndex_nil _) (gindexConcat_root_right (by decide)))
       (by rw [gindexConcat_eq (by decide) (by decide)]; exact congrArg Except.ok (by decide))
 
-/-- From Capella to the forks before Gloas, the value of a body holds its payload at field 9. -/
+/-- From Capella to the forks before Gloas, the value of a body holds its payload at field 9.
+
+The Bellatrix beacon chain specification places it, §BeaconBlockBody. -/
 theorem BeaconBlockBody.values_executionPayload (capella : .shapella ≤ fork)
     (beforeGloas : fork < .glamsterdam) (body : BeaconBlockBody preset fork) :
     ∃ values, SszType.toValue body = .seq values ∧ values[9]? =
@@ -334,7 +356,9 @@ theorem BeaconBlockBody.values_executionPayload (capella : .shapella ≤ fork)
     | exact absurd beforeGloas (by decide)
     | exact ⟨_, rfl, rfl⟩
 
-/-- From Gloas, the signed bid of a body is field 10, after the fields of the body before it. -/
+/-- From Gloas, the signed bid of a body is field 10, after the fields of the body before it.
+
+The Gloas beacon chain specification places it, §BeaconBlockBody. -/
 theorem BeaconBlockBody.idxOf?_signedBid (gloas : .glamsterdam ≤ fork) :
     (BeaconBlockBody.names fork).idxOf? "signed_execution_payload_bid" =
       some 10 := by
@@ -342,7 +366,16 @@ theorem BeaconBlockBody.idxOf?_signedBid (gloas : .glamsterdam ≤ fork) :
 
 /-- From Gloas, the signed bid of a body is node 357 of its tree.
 
-This holds at every preset. -/
+The tree of fields is node 2, and its third subtree, of 16 leaves, is node 22.
+
+Field 10 is leaf 5 of that subtree, so it is node `22 * 16 + 5`.
+
+[EIP-7916] gives the subtrees of 1, 4 and 16 leaves, and [EIP-7495] the mix-in beside node 2.
+
+This holds at every preset.
+
+[EIP-7916]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7916.md#progressive-merkle-tree
+[EIP-7495]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7495.md#merkleization -/
 theorem BeaconBlockBody.resolveStep_signedBid (gloas : .glamsterdam ≤ fork) :
     (SszType.desc (BeaconBlockBody preset fork)).resolveStep
       (.field "signed_execution_payload_bid") =
@@ -362,7 +395,13 @@ theorem BeaconBlockBody.resolveStep_signedBid (gloas : .glamsterdam ≤ fork) :
   rw [desc, ← gindex]
   exact resolveStep_progressiveContainer active names fields _ _ position _ named chosen placed
 
-/-- The parent block hash is the first field of a bid, node 4 of its tree. -/
+/-- The parent block hash is the first field of a bid, node 4 of its tree.
+
+The Gloas beacon chain specification places it, §ExecutionPayloadBid.
+
+Below node 2, where the fields sit, [EIP-7916] puts the first leaf at node 4.
+
+[EIP-7916]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7916.md#progressive-merkle-tree -/
 theorem ExecutionPayloadBid.resolveStep_parentBlockHash :
     (SszType.desc (ExecutionPayloadBid preset fork)).resolveStep (.field "parent_block_hash") =
       .ok (4, some (SszType.desc Hash32)) := by
@@ -379,6 +418,8 @@ theorem ExecutionPayloadBid.resolveStep_parentBlockHash :
 
 /-- From Gloas, the parent block hash of the bid of a body is node 2856 of the body.
 
+The Gloas light client sync protocol sets 2856, §New constants.
+
 The path goes through the bid, its message, then its first field.
 
 This holds at every preset. -/
@@ -394,7 +435,8 @@ theorem executionBlockHashGindexGloas_eq_of_le (gloas : .glamsterdam ≤ fork) :
           [SszType.desc (ExecutionPayloadBid preset fork),
             SszType.desc Cryptography.Bls.BLSSignature] := rfl
     rw [desc]
-    simpa [nextPow2, depthFor] using resolveStep_container ["message", "signature"]
+    simpa [nextPow2, depthFor, Nat.ceilDiv] using
+      resolveStep_container ["message", "signature"]
       [SszType.desc (ExecutionPayloadBid preset fork), SszType.desc Cryptography.Bls.BLSSignature]
       "message" 0 _ rfl rfl
   exact getGeneralizedIndex_step (BeaconBlockBody.resolveStep_signedBid gloas)
@@ -473,7 +515,9 @@ theorem payloadHeaderBlockHashGindex_eq {preset : Preset} {fork : Fork}
   all_goals try first
     | exact absurd capella (by decide)
     | exact absurd beforeGloas (by decide)
-  -- The header is a plain container, so its field 12 is a leaf of its tree of fields.
+  -- The header is a plain container, so its field 12, the block hash, is a leaf of its tree.
+  --
+  -- Bellatrix beacon chain specification, §ExecutionPayloadHeader.
   all_goals
     unfold SszType.getGeneralizedIndex SszType.desc
     simp +decide [ExecutionPayloadHeader.instSszType, SszType.container,
@@ -481,8 +525,8 @@ theorem payloadHeaderBlockHashGindex_eq {preset : Preset} {fork : Fork}
       Desc.elementType, fieldType, fieldOrdinal, Desc.chunkCount, SszType.desc, SszFields.descs,
       ExecutionPayloadHeader.names, sinceNames, List.idxOf?_cons,
       Bind.bind, Except.bind, Pure.pure, Except.pure, nextPow2, payloadHeaderBlockHashGindex]
-    simp [gindexConcat, gindexDepth, depthFor, Bind.bind, Except.bind, Pure.pure, Except.pure,
-      Except.toOption]
+    simp [gindexConcat, gindexDepth, depthFor, Nat.ceilDiv, Bind.bind, Except.bind, Pure.pure,
+      Except.pure, Except.toOption]
 
 /-- The block hash of the payload sits at the index that the type of the body gives.
 
@@ -499,7 +543,9 @@ theorem executionBlockHashGindex_eq {preset : Preset} {fork : Fork}
   simp [SszType.getGeneralizedIndex, executionBlockHashGindex_eq_of_lt (preset := preset) merged
     beforeGloas, Except.toOption]
 
-/-- From Deneb, the payload node joined with the block hash of a payload header is node 812. -/
+/-- From Deneb, the payload node joined with the block hash of a payload header is node 812.
+
+The Gloas light client sync protocol sets 812, §New constants. -/
 theorem gindexConcat_payloadHeaderBlockHash_deneb :
     gindexConcat EXECUTION_PAYLOAD_GINDEX (payloadHeaderBlockHashGindex .pectra) =
       .ok EXECUTION_BLOCK_HASH_GINDEX_DENEB := by
@@ -507,7 +553,9 @@ theorem gindexConcat_payloadHeaderBlockHash_deneb :
   simp +decide [gindexConcat, gindexDepth, payloadHeaderBlockHashGindex, EXECUTION_PAYLOAD_GINDEX,
     EXECUTION_BLOCK_HASH_GINDEX_DENEB, deneb, bind, Except.bind, pure, Except.pure]
 
-/-- In Capella, the payload node joined with the block hash of a payload header is node 412. -/
+/-- In Capella, the payload node joined with the block hash of a payload header is node 412.
+
+The Gloas light client sync protocol sets 412, §New constants. -/
 theorem gindexConcat_payloadHeaderBlockHash_capella :
     gindexConcat EXECUTION_PAYLOAD_GINDEX (payloadHeaderBlockHashGindex .shapella) =
       .ok EXECUTION_BLOCK_HASH_GINDEX := by
@@ -569,6 +617,8 @@ theorem ExecutionPayloadHeader.nodeRoot_blockHash (capella : .shapella ≤ fork)
     nodeRoot (SszType.desc (ExecutionPayloadHeader preset fork)) (SszType.toValue header)
       (payloadHeaderBlockHashGindex fork) = .ok ⟨header.blockHash.toArray⟩ := by
   -- The block hash is field 12 at each of these forks, a leaf of the tree of fields.
+  --
+  -- Bellatrix beacon chain specification, §ExecutionPayloadHeader.
   cases fork
   all_goals try first
     | exact absurd capella (by decide)

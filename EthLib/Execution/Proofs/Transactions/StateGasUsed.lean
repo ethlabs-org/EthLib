@@ -126,7 +126,7 @@ private theorem prepareFirstFrame_slots {Meter : Type} [GasMeter Meter] {chainId
     refine ⟨subset_of_eq (freshSlots_recordAccountRead _ _), rfl, fun _ hnc => ?_, fun _ => nofun⟩
     rcases hnc with hnc | hnc
     · simp only [FirstFrame.ofMeter, TransactionState.getAccount_recordAccountRead] at hn hnc
-      omega
+      exact absurd (hn ▸ hnc) (by decide)
     · exact hnc (by simpa [FirstFrame.ofMeter] using hc)
   | some target =>
     -- The recipient holds the code of the frame, or a delegation indicator.
@@ -252,6 +252,37 @@ private theorem freshSlots_buyGas {env : BlockEnvironment fork} {state state' : 
   obtain ⟨mid, h1, h2⟩ := bind_ok_iff.mp h
   exact (freshSlots_modifyState h2).trans (freshSlots_modifyState h1)
 
+/-- From Glamsterdam, the net state gas of a transaction that buys its gas is at least zero. -/
+theorem stateGasUsed_nonneg_of_buyGas
+    -- The fork is Glamsterdam or later.
+    (hGlam : .glamsterdam ≤ fork)
+    -- Take the environments, the block state, the sender, the target and the transaction.
+    {env : BlockEnvironment fork} {txEnv : TransactionEnvironment fork} {block : State.BlockState}
+    {sender target : Address} {tx : Transaction}
+    -- Take the nonce of the sender, the chain id, and the gas and the reservoir of the message.
+    {nonce chainId gas reservoir : Nat}
+    -- Take the state after buying gas, the message, what else it starts with, and its output.
+    {bought : TransactionState} {message : Message fork} {substate : Substate}
+    {auths : List Authorization} {paid : Std.ExtTreeSet Address} {output : CallOutput}
+    -- The message goes to `target`.
+    (hTarget : messageTarget sender nonce tx = .ok target)
+    -- The sender buys the gas on the state of the block, which gives the state `bought`.
+    (hBought : buyGas env (.ofBlock block) sender tx = .ok bought)
+    -- The transaction gives `message`.
+    (hMessage : transactionMessage env txEnv sender target gas tx = .ok message)
+    -- The message call, with the reservoir and on the state `bought`, gives `output`.
+    (hOutput : processMessageCall (Meter := StateGasMeter) chainId { message with reservoir }
+      bought substate auths paid = .ok output) :
+    -- The net state gas used is at least zero.
+    0 ≤ output.stateGasUsed := by
+  -- The paid state has no fresh slot, since buying gas writes no word of the storage.
+  have hfresh : bought.freshSlots = ∅ := by
+    have hsub := freshSlots_buyGas hBought
+    rwa [TransactionState.freshSlots_ofBlock, Finset.subset_empty] at hsub
+  refine processMessageCall_stateGasUsed_nonneg hGlam hfresh ?_ hOutput
+  -- A call of a transaction runs at its recipient.
+  exact recipient_of_transactionMessage (message := message) hTarget hMessage
+
 /-- From Glamsterdam, a transaction leaves at most its gas limit less its intrinsic gas. -/
 theorem processTransaction_gasLeft_le_of_glamsterdam {env : BlockEnvironment fork}
     {block : State.BlockState} {included : Included} {tx : Transaction} {out : TransactionOutput}
@@ -265,7 +296,7 @@ theorem processTransaction_gasLeft_le_of_glamsterdam {env : BlockEnvironment for
     ∃ target bought message output,
       -- The message goes to `target`.
       messageTarget included.sender
-          ((State.TransactionState.ofBlock block).getAccount included.sender).nonce tx =
+          ((State.TransactionState.ofBlock block).getAccount included.sender).nonce.toNat tx =
         .ok target ∧
       -- The sender buys the gas, which gives the state `bought`.
       buyGas env (State.TransactionState.ofBlock block) included.sender tx = .ok bought ∧
@@ -286,16 +317,7 @@ theorem processTransaction_gasLeft_le_of_glamsterdam {env : BlockEnvironment for
   obtain ⟨target, bought, message, output, hTarget, hBought, hMessage, hOutput, -, -⟩ :=
     processTransaction_gasUsed_of_glamsterdam hGlam h
   refine ⟨target, bought, message, output, hTarget, hBought, hMessage, hOutput, ?_⟩
-  -- The paid state has no fresh slot, since buying gas writes no word of the storage.
-  have hfresh : bought.freshSlots = ∅ := by
-    have hsub := freshSlots_buyGas hBought
-    rwa [TransactionState.freshSlots_ofBlock, Finset.subset_empty] at hsub
-  -- A call of a transaction runs at its recipient.
-  let msg := { message with reservoir := (allocateGas fork tx included.intrinsicGas).reservoir }
-  have hrecipient : ∀ t, msg.target = some t → t = msg.currentTarget :=
-    recipient_of_transactionMessage (message := message) hTarget hMessage
-  have hnonneg := processMessageCall_stateGasUsed_nonneg hGlam hfresh hrecipient
-    hOutput
+  have hnonneg := stateGasUsed_nonneg_of_buyGas hGlam hTarget hBought hMessage hOutput
   -- The run leaves at most what it is given, the gas limit less the intrinsic gas.
   have hsum := allocateGas_add fork tx included.intrinsicGas
   have hmg := gas_transactionMessage hMessage

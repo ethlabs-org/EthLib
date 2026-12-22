@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.Nat
 public import EthLib.Cryptography.Bls.Fp
 public import EthLib.Cryptography.Bls.Fr
 public import EthLib.Cryptography.ScalarProduct
@@ -48,11 +49,16 @@ section BaseField
 
 variable {F : Type} [BaseField F]
 
-/-- The x-coordinate of the generator of G1, as an integer. -/
+/-- The x-coordinate of the generator of G1, as an integer.
+
+It is `x` of the base point `BP` in the [pairing-friendly curves draft, §4.2.1][pfc].
+
+[pfc]: https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-pairing-friendly-curves-11#section-4.2.1
+-/
 def generatorX : Nat :=
   0x17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb
 
-/-- The y-coordinate of the generator of G1, as an integer. -/
+/-- The y-coordinate of the generator of G1, as an integer: `y` of `BP`, draft §4.2.1. -/
 def generatorY : Nat :=
   0x08b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af600db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1
 
@@ -228,7 +234,11 @@ variable {F : Type} [BaseField F]
 
 /-- A cube root of unity in the base field, other than `1`.
 
-Of the two such roots, it is the one for which the map below acts as `[-t^2]` on `G1`. -/
+Of the two such roots, it is the one for which the map below acts as `[-t^2]` on `G1`.
+
+No standard states it: it is derived from `p`.
+
+The proofs check that it is a cube root of unity other than `1`. -/
 def beta : F :=
   BaseField.ofNat
     0x5f19672fdf76ce51ba69c6076a0f77eaddb3a93be6f89688de17d813620a00022e01fffffffefffe
@@ -332,7 +342,7 @@ def msm (points : Array (G1 F)) (scalars : Array Fr) : G1 F :=
   if n = 0 then zero
   else if msmMaxBits vals = 0 then zero
   else
-    let nW := (msmMaxBits vals + 8 - 1) / 8
+    let nW := (msmMaxBits vals).ceilDiv 8
     -- Each scalar is split into its windows once, for all the windows.
     let digits := vals.map (msmDigits nW)
     let windows := List.finRange nW

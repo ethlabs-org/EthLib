@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Execution.Network.Pool
+public import EthLib.Execution.Proofs.State.Credited
 public import EthLib.Execution.Proofs.Transactions.Inclusion
 
 /-!
@@ -39,7 +40,7 @@ The sender holds the most it can cost, with the value it sends. -/
 theorem admitToPool_eq_ok_iff {sender : Address} :
     admitToPool fork chainId state tx = .ok sender ↔
       ∃ gas, checkTransaction fork chainId tx = .ok (sender, gas) ∧
-        (state.getAccount sender).nonce ≤ tx.nonce.toNat ∧
+        (state.getAccount sender).nonce.toNat ≤ tx.nonce.toNat ∧
         tx.maxGasFee + tx.value.toNat ≤ (state.getAccount sender).balance.toNat := by
   unfold admitToPool
   cases hc : checkTransaction fork chainId tx with
@@ -57,10 +58,21 @@ theorem admitToPool_eq_ok_iff {sender : Address} :
       exact ⟨g, rfl, by simp_all, by simp_all⟩
     · rintro ⟨g', hp, hn, hb⟩
       cases hp
-      have fresh : ¬ tx.nonce.toNat < (state.getAccount sender).nonce := by omega
+      have fresh : ¬ tx.nonce.toNat < (state.getAccount sender).nonce.toNat := by omega
       have funded : ¬ (state.getAccount sender).balance.toNat < tx.maxGasFee + tx.value.toNat := by
         omega
       simp [fresh, funded]
+
+/-- A transaction that a pool keeps at a state is kept at any state that only credits its sender.
+
+The two states are read at the same fork and for the same chain. -/
+theorem admitToPool_of_onlyCredited {later : TransactionState} {sender : Address}
+    (h : admitToPool fork chainId state tx = .ok sender)
+    (credited : (state.getAccount sender).OnlyCredited (later.getAccount sender)) :
+    admitToPool fork chainId later tx = .ok sender := by
+  obtain ⟨gas, alone, fresh, funds⟩ := admitToPool_eq_ok_iff.mp h
+  exact admitToPool_eq_ok_iff.mpr ⟨gas, alone, credited.nonce ▸ fresh,
+    Nat.le_trans funds (BitVec.le_def.mp credited.balance)⟩
 
 /-- A transaction that may enter the next block at a state is kept by a pool at that state.
 
@@ -82,7 +94,7 @@ theorem admitToPool_of_checkInclusion {env : Evm.BlockEnvironment fork} {used : 
 A block needs the nonce of the sender at that state, while the pool takes any nonce from it on. -/
 theorem admitToPool_future_nonce {sender : Address}
     (h : admitToPool fork chainId state tx = .ok sender)
-    (ahead : (state.getAccount sender).nonce < tx.nonce.toNat)
+    (ahead : (state.getAccount sender).nonce.toNat < tx.nonce.toNat)
     (env : Evm.BlockEnvironment fork) (used : BlockGas) (included : Included) :
     checkInclusion chainId env used state tx ≠ .ok included := by
   intro hIncluded

@@ -109,9 +109,13 @@ theorem hashEvidence_iff {objects : List (HashObject preset)} :
     · refine .inr (Option.isSome_iff_exists.mp (Option.isSome_iff_ne_none.mpr fun none => ?_))
       exact findZeroRoot_eq_none_iff.mp none object member zero
 
-private theorem header_binding (objects : List (HashObject preset)) (a b : BeaconBlockHeader)
+/-- Two headers among the objects with one root are equal, or the objects hold hash evidence. -/
+theorem header_binding (objects : List (HashObject preset)) (a b : BeaconBlockHeader)
+    -- Both headers are among the objects.
     (one : .header a ∈ objects) (two : .header b ∈ objects) (root : Root)
+    -- Both headers hash to one root.
     (sameA : hashTreeRoot a = .ok root) (sameB : hashTreeRoot b = .ok root) :
+    -- The headers are equal, or the objects hold a SHA-256 collision or a zero root.
     a = b ∨ HashEvidence objects := by
   rcases SszType.hashTreeRoot_binding a.commitmentSized b.commitmentSized sameA sameB with
     same | collision
@@ -150,10 +154,8 @@ private theorem step_slots {before after : ForkedBeaconState preset}
 /-- The slot never decreases along a run. -/
 theorem _root_.EthLib.Consensus.Run.slot_le {a b : ForkedBeaconState preset}
     (run : Run config checks a b) :
-    a.state.slot.toNat ≤ b.state.slot.toNat := by
-  induction run with
-  | nil => exact Nat.le_refl _
-  | snoc _ edge ih => exact ih.trans (step_slots edge).1
+    a.state.slot.toNat ≤ b.state.slot.toNat :=
+  slot_le_of_chainSteps run.chainSteps
 
 private theorem path_append_stable {g a b : ForkedBeaconState preset}
     (pre : Run config checks g a) (tail : Run config checks a b) (epoch : Epoch)

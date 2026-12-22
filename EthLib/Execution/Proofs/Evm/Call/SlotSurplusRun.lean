@@ -23,7 +23,7 @@ Source: [EIP-8037][eip8037], its reservoir model and its accounting for halts an
 namespace EthLib.Execution.Evm
 
 open EthLib.Base (Address Fork)
-open EthLib.Execution.State (TransactionState)
+open EthLib.Execution.State (MAX_NONCE TransactionState)
 
 variable {fork : Fork}
 
@@ -31,34 +31,10 @@ variable {fork : Fork}
 private abbrev MeterKept (a b : StateGasMeter) : Prop :=
   b.grant = a.grant ∧ b.committed = a.committed ∧ b.baseline = a.baseline
 
-/-- Each operation that a frame applies keeps the starting reservoir, the spill and the baseline.
-
-Only a commit changes the baseline, and no frame applies one. -/
-private theorem meterRules_kept : MeterRules MeterKept where
-  refl _ := ⟨rfl, rfl, rfl⟩
-  trans hab hbc := ⟨hbc.1.trans hab.1, hbc.2.1.trans hab.2.1, hbc.2.2.trans hab.2.2⟩
-  charge {meter after amount} h := by
-    simp only [GasMeter.charge, StateGasMeter.charge] at h
-    split at h
-    · cases h
-    · cases h
-      exact ⟨rfl, rfl, rfl⟩
-  chargeState {meter after amount} h := by
-    simp only [GasMeter.chargeState, StateGasMeter.chargeState] at h
-    split at h
-    · cases h
-      exact ⟨rfl, rfl, rfl⟩
-    · split at h
-      · cases h
-        exact ⟨rfl, rfl, rfl⟩
-      · cases h
-  refill _ _ := ⟨rfl, rfl, rfl⟩
-  exhaust _ := ⟨rfl, rfl, rfl⟩
-  rollback _ := ⟨rfl, rfl, rfl⟩
-  drain _ := ⟨rfl, rfl, rfl⟩
-  credit _ _ _ := ⟨rfl, rfl, rfl⟩
-  absorb _ _ succeeded := by
-    cases succeeded <;> exact ⟨rfl, rfl, rfl⟩
+/-- Each operation of a frame keeps the starting reservoir, the committed spill and the baseline. -/
+private theorem meterRules_kept : MeterRules MeterKept := by
+  simpa only [MeterKept, and_assoc] using
+    StateGasMeter.meterRules.and StateGasMeter.baselineRules
 
 /-- A frame related to an earlier one keeps its state and its meter, and pays for its slots. -/
 private abbrev FrameRel (a b : Evm fork StateGasMeter) : Prop :=
@@ -130,7 +106,8 @@ private theorem child_pays {evm caller child : Evm fork StateGasMeter} {message 
     simp only [ht] at hchild ⊢
     obtain ⟨hn0, hc0⟩ := TransactionState.accountDeployable_eq_true_iff.mp
       (accountDeployable_of_create_step hcur h ht).1
-    obtain ⟨⟨hk, hc⟩, hp⟩ := hchild fun hnc => hnc.elim (fun hn => by omega) (fun hc => hc hc0)
+    obtain ⟨⟨hk, hc⟩, hp⟩ := hchild fun hnc =>
+      hnc.elim (fun hn => absurd (hn0 ▸ hn) (by decide)) (fun hc => hc hc0)
     exact ⟨hk, hc, hp⟩
   · -- A call runs at the current account, or runs code only at an account with code.
     simp only [ht] at hchild ⊢
@@ -338,22 +315,26 @@ private theorem createPays_depositCode (hfork : .glamsterdam ≤ fork) {message 
     (hd : depositCode fork state evm = .ok after) :
     CreatePays message state substate meter after := by
   intro hnc
+  -- An address with no nonce or code has nonce 0, so it is below the greatest nonce.
+  have guard : (state.getAccount message.currentTarget).nonce ≠ MAX_NONCE := by
+    rw [(not_hasNonceOrCode_iff.mp hnc).1]
+    decide
   -- The start of the creation gives the address a nonce.
   have hsd : Fork.spuriousDragon ≤ fork := Nat.le_trans (by decide) hfork
   have hnonce : 1 ≤ (prepared.getAccount message.currentTarget).nonce :=
-    nonce_prepareCreation hsd hp
+    nonce_prepareCreation hsd guard hp
   obtain ⟨kcall, hc, hbase, herr, hgrant, hcomm, hfloor⟩ := hm (fun _ => .inl hnonce)
   -- The creation keeps each nonce or code and the block, as every creation does.
-  have kcreate := keepsNonceOrCodeCreate_depositCode hsd hp kcall hd
+  have kcreate := keepsNonceOrCodeCreate_depositCode hsd guard hp kcall hd
   obtain ⟨⟨hk, hpar⟩, hmsg⟩ := kcall
-  have kprep := keepsNonceOrCode_prepareCreation hp
+  have kprep := keepsNonceOrCode_prepareCreation guard hp
   have cevm : CreatesPlain state evm.state :=
     CreatesPlain.trans kprep (createsPlain_prepareCreation hnc hp) hc
   have pevm : evm.state.blockState = state.blockState := hpar.trans (blockState_prepareCreation hp)
   have hmeter := meterRules_kept.depositCode hd
   have hnonce_evm : 1 ≤ (evm.state.getAccount evm.message.currentTarget).nonce := by
     rw [hmsg]
-    exact Nat.le_trans hnonce (hk.1 message.currentTarget)
+    exact UInt64.le_trans hnonce (hk.1 message.currentTarget)
   rw [nonceOrCodeFreshSlots_prepareCreation hnc hp] at hfloor
   rcases depositCode_slots hd with ⟨hs, hg⟩ | ⟨hs, hg⟩ | ⟨hs, hg⟩
   · -- A failed creation puts back the state, and its meter is rolled back.

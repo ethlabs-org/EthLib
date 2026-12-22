@@ -2,7 +2,7 @@ module
 
 public import EthLib.Base.Hash32
 public import EthLib.Cryptography.Hash.Keccak
-public import EthLib.Serialization.Rlp.Fields
+public import EthLib.Serialization.Rlp.FieldTuple
 
 /-!
 # `State.Account`
@@ -30,47 +30,52 @@ open EthLib.Serialization.Rlp
 /-- The state of an account, without its storage. -/
 structure Account where
   /-- The number of transactions that the account sent, or of contracts that it created. -/
-  nonce : Nat
+  nonce : UInt64
   /-- The ether that the account holds, in wei. -/
   balance : U256
   /-- The Keccak-256 hash of the code of the account. -/
   codeHash : Hash32
   deriving DecidableEq, Repr
 
-/-- The Keccak-256 hash of the empty byte string, the code hash of an account with no code. -/
+/-- The greatest nonce of an account, `2^64 - 1`, by [EIP-2681][eip-2681].
+
+[eip-2681]: https://eips.ethereum.org/EIPS/eip-2681#specification -/
+def MAX_NONCE : UInt64 := .ofNat (2 ^ 64 - 1)
+
+/-- The Keccak-256 hash of the empty byte string, the code hash of an account with no code.
+
+It is `KEC(())` of a simple account in §4.1 of the [Yellow Paper][yp].
+
+[yp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex -/
 def EMPTY_CODE_HASH : Hash32 := Cryptography.Hash.Keccak.keccak256 .empty
 
-/-- The account with nonce 0, balance 0 and no code. -/
+/-- The account with nonce 0, balance 0 and no code.
+
+It meets `EMPTY(σ, a)` of §4.1 of the [Yellow Paper][yp]: code hash `KEC(())`, nonce 0, balance 0.
+
+[yp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex -/
 def EMPTY_ACCOUNT : Account := { nonce := 0, balance := 0, codeHash := EMPTY_CODE_HASH }
+
+/-- Yellow Paper §4.1: an account and its storage root, as the RLP list of the fields of `p(a)`. -/
+@[instance_reducible]
+def Account.codec : Codec (Account × Hash32) := .ofFieldTuple
+  -- `sigma[a]_n`, read below `2^64`, then `sigma[a]_b` below `2^256`.
+  --
+  -- The nonce is stricter than the `2^256` of Yellow Paper §4.1, as EIP-2681 bounds it.
+  --
+  -- Then the 32-byte `sigma[a]_s` and `sigma[a]_c`.
+  (fun (account, storageRoot) => (account.nonce, account.balance, storageRoot, account.codeHash))
+  (fun (nonce, balance, storageRoot, codeHash) => ({ nonce, balance, codeHash }, storageRoot))
 
 /-- The RLP item of an account with the root of its storage. -/
 def Account.toItem (account : Account) (storageRoot : Hash32) : Item :=
-  -- Yellow Paper §4.1: `(sigma[a]_n, sigma[a]_b, sigma[a]_s, sigma[a]_c)`.
-  .list [Codec.toItem account.nonce, Codec.toItem account.balance, Codec.toItem storageRoot,
-    Codec.toItem account.codeHash]
+  Account.codec.toItem (account, storageRoot)
 
 /-- The account and the storage root that an item holds.
 
-The item must be a list of exactly four fields, each of which holds a value of its type.
-
-A byte string, a list of another length or a field that its codec rejects fails.
-
-An error of a field is the error of its codec, without the position of the field. -/
+A list of another count fails with both counts, and a field that fails names its position. -/
 def Account.ofItem : Item → Except RlpError (Account × Hash32) :=
-  -- Yellow Paper §4.1: a list of exactly `(sigma[a]_n, sigma[a]_b, sigma[a]_s, sigma[a]_c)`.
-  Item.decodeFields <| FieldsDecoder.bindExcept
-    ((fun (nonce : Nat) (balance : U256) (storageRootItem : Item) (codeHash : Hash32) =>
-        (({ nonce, balance, codeHash } : Account), storageRootItem))
-      -- `sigma[a]_n`, the nonce, a scalar.
-      <$> .fieldWith Codec.ofItem
-      -- `sigma[a]_b`, the balance, a scalar below `2^256`.
-      <*> .fieldWith Codec.ofItem
-      -- `sigma[a]_s`, the storage root, 32 bytes, kept as its item until the code hash is read.
-      <*> .rawItem
-      -- `sigma[a]_c`, the code hash, 32 bytes.
-      <*> .fieldWith Codec.ofItem)
-    -- The storage root is decoded last: an item that fails at both fails on the code hash.
-    fun (account, storageRootItem) => do return (account, ← Codec.ofItem storageRootItem)
+  Account.codec.ofItem
 
 /-- The RLP encoding of an account with its storage root: its value in the state trie. -/
 def encodeAccount (account : Account) (storageRoot : Hash32) : Except RlpError ByteArray :=

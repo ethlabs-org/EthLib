@@ -11,10 +11,12 @@ public import EthLib.Execution.Proofs.Evm.Call.CodeOrigin
 public import EthLib.Execution.Proofs.Evm.Call.CodeRules
 public import EthLib.Execution.Proofs.Evm.Call.Codes
 public import EthLib.Execution.Proofs.Evm.Call.ContractAddress
+public import EthLib.Execution.Proofs.Evm.Call.CounterMeter
 public import EthLib.Execution.Proofs.Evm.Call.Create
 public import EthLib.Execution.Proofs.Evm.Call.CreateOrder
 public import EthLib.Execution.Proofs.Evm.Call.CreatesPlain
 public import EthLib.Execution.Proofs.Evm.Call.CreatedRead
+public import EthLib.Execution.Proofs.Evm.Call.Credited
 public import EthLib.Execution.Proofs.Evm.Call.Delegation
 public import EthLib.Execution.Proofs.Evm.Call.EmptyStorage
 public import EthLib.Execution.Proofs.Evm.Call.Fresh
@@ -38,7 +40,6 @@ public import EthLib.Execution.Proofs.Evm.Call.Nonce
 public import EthLib.Execution.Proofs.Evm.Call.NonceOrCode
 public import EthLib.Execution.Proofs.Evm.Call.NonceOrCodeFreshSlots
 public import EthLib.Execution.Proofs.Evm.Call.NonceOrCodeWrites
-public import EthLib.Execution.Proofs.Evm.Call.NoncesFit
 public import EthLib.Execution.Proofs.Evm.Call.Depth
 public import EthLib.Execution.Proofs.Evm.Call.Observe
 public import EthLib.Execution.Proofs.Evm.Call.ObserveFrames
@@ -61,6 +62,8 @@ public import EthLib.Execution.Proofs.Evm.Call.SimulatedLogs
 public import EthLib.Execution.Proofs.Evm.Call.SimulatedLogsErase
 public import EthLib.Execution.Proofs.Evm.Call.StateAborts
 public import EthLib.Execution.Proofs.Evm.Call.StateErrors
+public import EthLib.Execution.Proofs.Evm.Call.StateGasRepaid
+public import EthLib.Execution.Proofs.Evm.Call.StateGasRestore
 public import EthLib.Execution.Proofs.Evm.Call.StaticMessage
 public import EthLib.Execution.Proofs.Evm.Call.StaticStep
 public import EthLib.Execution.Proofs.Evm.Call.StepRules
