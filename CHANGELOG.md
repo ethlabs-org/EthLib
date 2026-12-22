@@ -14,7 +14,7 @@ Not yet released.
   In the first, `result` is `.next after`, and the calling frame lacks the value or its depth plus 1 exceeds `STACK_DEPTH_LIMIT`.
   There `skipCall` gives back `after`, with the gas, the reservoir and the state gas of a new account.
   In the second, `result` is `.child` of the calling frame, the message of the call and `resumeCall` of that frame.
-  `finishCallUsing_ok` and the proofs that walked `finishCall` by hand in `ChildGas.lean`, `LogsPaid.lean`, `SlotSurplusCalls.lean`, `Reads.lean`, `OpTables/Messages.lean` and `Logic/MeterRun.lean`, and `memoryAligned_callStep`, now read it, and their statements do not change.
+  `finishCallUsing_ok` and the proofs that walked `finishCall` by hand in `ChildGas.lean`, `LogsPaid.lean`, `SlotSurplusCalls.lean`, `Reads.lean`, `StateGasRepaid.lean`, `OpTables/Messages.lean` and `Logic/MeterRun.lean`, and `memoryAligned_callStep`, now read it, and their statements do not change.
 
 - In Lean, the libp2p Noise payload decoder skips a record written before an accepted payload when the record sets none of its fields ([#7048](https://github.com/ethereum/EthLib/pull/7048)).
   `decodePayload_encodeRecord_append` (new, `Networking/Proofs/Noise/Identity.lean`) proves it while the input has at most 65535 bytes.
