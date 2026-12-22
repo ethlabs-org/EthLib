@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The pin's capped excess, bounded by the sources' cap headroom
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinExcessHeadroom.lean`:
+  - `pinInflowCap`: the withdrawal cap that `pinInflowMass` reads at a position, with `getD 0`;
+  - `pinExcess_le_headroom`: the summed capped excess `∑ min(actual − balanceAt, cap − balanceAt)` is at most the summed headroom `∑ (cap − balanceAt)`;
+  - `pinExcess_eq_zero_of_capped`: when every source is at or above its cap, both sums are `0`;
+  - `Run.pinConsolidationInflow_le_headroom_budgets`: the per-epoch inflow bound with `E` the summed headroom.
+
 ### The booked sources' step rises, per epoch crossed
 
 pq-orbit-swarm task 416. No existing statement changes.
