@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The exact booking epoch at the end of a run from PQ
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/Transition/DepartureQueue/PqBookingEndpoint.lean`:
+  - `Run.departure_charge_exit_of_pq`: on a run from PQ, every departure charge names a validator with an assigned exit at the run's end, at the charge's epoch, with no exception outside the queue;
+  - `Run.consolidationBooking_exit_of_pq`: a consolidation source queued at the end but not at the start, with a positive withdrawal delay, exits at the end at its booking epoch, and its exit at the start, if it was in the registry there, was unset.
+
 ### One consolidation trace books every fresh queued source
 
 pq-orbit-swarm task 404, follow-up. No existing statement changes.
