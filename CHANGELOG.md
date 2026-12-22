@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The booked sources' step rises, per epoch crossed
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinBookedRisePerEpoch.lean`:
+  - `Run.bookedRiseByStep_le_epochs_mul`: given a bound `r` on the masked sum of each step that crosses an epoch, at each exact place `run = (pre.snoc step).append post`, `bookedRiseByStep ≤ (epoch(y) − epoch(x)) · r`. Other steps add no end rise and need no bound. The theorem does not establish `r`;
+  - `Run.bookedRiseByStep_eq_zero_of_same_epoch`: a run within one epoch adds no masked step rise;
+  - `Run.pinConsolidationInflow_le_epoch_budgets`: the step-budget inflow bound with `R = (epoch(fin) − epoch(split)) · r`.
+
 ### The booked sources' suffix rises, step by step
 
 pq-orbit-swarm task 416. No existing statement changes.
