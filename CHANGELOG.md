@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The charged sources' window from bounds at each step
+
+pq-orbit-swarm task 404, follow-up. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinChargedEnvelope.lean`: `Run.pinChargedEnvelope_le`.
+  It is `Run.pinChargedSpend_carryExcess_le` at `C = consolidationCapAt config preset T`, with an epoch-only window.
+  `ExitChurnOrder config` and, at each step's input, totals at most `T` and effective balances at most `M` replace the rate premise and the amount bound.
+
 ### The charged sources' window takes the split's carry excess
 
 pq-orbit-swarm task 404, follow-up. No existing statement changes.
