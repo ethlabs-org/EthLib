@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The consolidation bookings of fresh queued sources fit one window
+
+pq-orbit-swarm task 404, follow-up. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinConsolidationSpend.lean`: `Run.pinConsolidationSpend_le`.
+  On a run from PQ, take sources queued at the end and not at the start, each charged in `(c, H]` at most `M`.
+  Their bookings are `PinPostBooked`, and their stake is at most `M + (H - c) * C + X`.
+  `C` bounds the consolidation churn, and `X` bounds the split's consolidation carry above `C`.
+
 ### One consolidation trace books every fresh queued source
 
 pq-orbit-swarm task 404, follow-up. No existing statement changes.
