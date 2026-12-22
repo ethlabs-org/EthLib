@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### What a booked source can move beyond its booked price
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinBookedResidual.lean`:
+  - `Run.effectiveAt_sub_charge_le_keyEndRise`: on a run from PQ, a charged key's effective balance at the end exceeds the charge's amount by at most the run's end rises of that key;
+  - `Run.pinInflowMass_sub_booked_le`: for `PinPostBooked run S booked` on a PQ run within one fork, each `v` in `S` has `pinInflowMass fin v − booked v ≤ run.keyEndRise v + (actual balance at fin − balanceAt fin v)`, and the same summed over `S`.
+
 ### The charged sources' window takes the split's carry excess
 
 pq-orbit-swarm task 404, follow-up. No existing statement changes.
