@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The per-crossing bound of the booked sources' step rises
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinCrossingRise.lean`:
+  - `masked_sum_le_count_mul`: at one step, a bound `ρ` on the rise of each booked source and a bound `n` on their number bound the masked sum by `n · ρ`;
+  - `Run.bookedRiseByStep_le_epochs_count_mul`: with those bounds at each epoch-crossing step, `bookedRiseByStep ≤ (epoch(y) − epoch(x)) · (n · ρ)`, the premise `r = n · ρ` of `Run.bookedRiseByStep_le_epochs_mul` discharged;
+  - `Run.pinConsolidationInflow_le_count_budgets`: the inflow bound with `R = (epoch(fin) − epoch(split)) · (n · ρ)`.
+
 ### The booked sources' step rises, per epoch crossed
 
 pq-orbit-swarm task 416. No existing statement changes.
