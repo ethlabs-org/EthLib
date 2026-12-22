@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### A charge's rise counted from its booking step
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinPostChargeRise.lean`:
+  - `Run.departureCharge_suffix_rise`: each charge of `run.departureCharges` splits the run as `prefix.append suffix`, where the suffix starts at the charging step's input and keeps that step. There `effectiveAt` at the charge's index equals its amount, and from PQ the final effective balance less the amount is at most `suffix.keyEndRise`. The index may be appended on the run.
+
 ### The pin's charged inflow in three budgets
 
 pq-orbit-swarm task 416. No existing statement changes.
