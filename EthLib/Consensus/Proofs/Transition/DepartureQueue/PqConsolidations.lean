@@ -698,6 +698,75 @@ private theorem Run.departureCharges_index_unique {x y : ForkedBeaconState prese
     · exact absurd same.symm (later twoEarly oneLate)
     · exact Step.departureCharges_index_unique step oneLate twoLate same
 
+/-- **From PQ, one consolidation trace books every source queued since the start.**
+
+Each such source has its call there, and its only departure charge has the call's epoch and amount.
+
+The calls start from the epoch of `split` plus `1 + MAX_SEED_LOOKAHEAD`, at rates up to `cap`. -/
+theorem _root_.EthLib.Consensus.Run.firstExits_consolidationBookings
+    {split fin : ForkedBeaconState preset} (tail : Run config checks split fin)
+    (pq : .pq ≤ split.fork) (cap : Nat)
+    (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → ∀ rate : Gwei,
+        getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    ∃ cons : List (IndexedDepartureCall preset config),
+      DepartureQueueTrace (split.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
+        (split.state.consolidationBalanceToConsume (Nat.le_trans (by decide) pq))
+        (cons.map (·.call))
+        (fin.state.earliestConsolidationEpoch (Nat.le_trans (Nat.le_trans (by decide) pq)
+          (fork_le_of_chainSteps tail.chainSteps)))
+        (fin.state.consolidationBalanceToConsume (Nat.le_trans (Nat.le_trans (by decide) pq)
+          (fork_le_of_chainSteps tail.chainSteps))) ∧
+      DepartureCallsFrom
+        ((getCurrentEpoch split.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) cons ∧
+      (∀ called ∈ cons, called.call.rate.toNat ≤ cap) ∧
+      ∀ i : Nat,
+        (∀ c ∈ (split.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList,
+          c.sourceIndex.toNat ≠ i) →
+        (∃ c ∈ (fin.state.pendingConsolidations (Nat.le_trans (Nat.le_trans (by decide) pq)
+          (fork_le_of_chainSteps tail.chainSteps))).data.toList, c.sourceIndex.toNat = i) →
+        ∃ called ∈ cons, called.index = some i ∧ called.call.epoch ≠ FAR_FUTURE_EPOCH ∧
+          ⟨i, called.call.epoch.toNat, called.call.amount.toNat⟩ ∈ tail.departureCharges ∧
+          tail.departureCharges.find? (fun charge => charge.index == i) =
+            some ⟨i, called.call.epoch.toNat, called.call.amount.toNat⟩ ∧
+          ∀ charge ∈ tail.departureCharges, charge.index = i →
+            charge = ⟨i, called.call.epoch.toNat, called.call.amount.toNat⟩ := by
+  obtain ⟨removed, added, cons, queue, index, trace, from_, capped, charged⟩ :=
+    run_cons_pq tail pq _ cap rates
+  refine ⟨cons, trace, from_, capped, fun i fresh queued => ?_⟩
+  -- The booking is read by queue membership: the entry at `fin` names its call.
+  obtain ⟨entry, atFin, source⟩ := queued
+  -- The entry is not in the queue at `split`, so a request of the run appended it.
+  have appended : entry ∈ added := by
+    have kept := List.mem_append_right removed atFin
+    rw [queue] at kept
+    rcases List.mem_append.mp kept with old | new
+    · exact absurd source (fresh entry old)
+    · exact new
+  have named : some i ∈ cons.map (·.index) := by
+    rw [index]
+    exact List.mem_map.mpr ⟨entry, appended, by rw [source]⟩
+  obtain ⟨called, member, calledIndex⟩ := List.mem_map.mp named
+  obtain ⟨j, bookedIndex, fits, booked⟩ := charged called member
+  obtain rfl : j = i := Option.some.inj (bookedIndex.symm.trans calledIndex)
+  -- A positive delay after the booked epoch fits in 64 bits, so that epoch is assigned.
+  have live : called.call.epoch ≠ FAR_FUTURE_EPOCH := by
+    intro far
+    rw [far] at fits
+    have farValue : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    omega
+  have chargeMember := booked live
+  have unique : ∀ charge ∈ tail.departureCharges, charge.index = j →
+      charge = ⟨j, called.call.epoch.toNat, called.call.amount.toNat⟩ :=
+    fun charge other same => Run.departureCharges_index_unique tail other chargeMember same
+  refine ⟨called, member, calledIndex, live, chargeMember, ?_, unique⟩
+  cases found : tail.departureCharges.find? (fun charge => charge.index == j) with
+  | none => exact absurd (List.find?_eq_none.mp found _ chargeMember) (by simp)
+  | some charge =>
+    have same : charge.index = j := by simpa using List.find?_some found
+    rw [unique charge (List.mem_of_find?_eq_some found) same]
+
 /-- **From PQ, the first exit of a queued consolidation source is its consolidation booking.**
 
 A source queued at `fin` but not at `split` was booked by a call of the consolidation queue's trace.
@@ -725,40 +794,10 @@ theorem _root_.EthLib.Consensus.Run.firstExit_consolidationBooking
         some ⟨i, called.call.epoch.toNat, called.call.amount.toNat⟩ ∧
       ∀ charge ∈ tail.departureCharges, charge.index = i →
         charge = ⟨i, called.call.epoch.toNat, called.call.amount.toNat⟩ := by
-  -- The booking is read by queue membership: the entry at `fin` names its call.
-  --
-  -- Every rate fits in 64 bits, so the run lemma needs no cap.
-  obtain ⟨removed, added, cons, queue, index, trace, -, -, charged⟩ :=
-    run_cons_pq tail pq _ (2 ^ 64) (fun _ _ rate _ => Nat.le_of_lt rate.toNat_lt)
-  obtain ⟨entry, atFin, source⟩ := queued
-  -- The entry is not in the queue at `split`, so a request of the run appended it.
-  have appended : entry ∈ added := by
-    have kept := List.mem_append_right removed atFin
-    rw [queue] at kept
-    rcases List.mem_append.mp kept with old | new
-    · exact absurd source (fresh entry old)
-    · exact new
-  have named : some i ∈ cons.map (·.index) := by
-    rw [index]
-    exact List.mem_map.mpr ⟨entry, appended, by rw [source]⟩
-  obtain ⟨called, member, calledIndex⟩ := List.mem_map.mp named
-  obtain ⟨j, bookedIndex, fits, booked⟩ := charged called member
-  obtain rfl : j = i := Option.some.inj (bookedIndex.symm.trans calledIndex)
-  -- A positive delay after the booked epoch fits in 64 bits, so that epoch is assigned.
-  have live : called.call.epoch ≠ FAR_FUTURE_EPOCH := by
-    intro far
-    rw [far] at fits
-    have farValue : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-    omega
-  have chargeMember := booked live
-  have unique : ∀ charge ∈ tail.departureCharges, charge.index = j →
-      charge = ⟨j, called.call.epoch.toNat, called.call.amount.toNat⟩ :=
-    fun charge other same => Run.departureCharges_index_unique tail other chargeMember same
-  refine ⟨cons, called, trace, member, calledIndex, live, ?_, unique⟩
-  cases found : tail.departureCharges.find? (fun charge => charge.index == j) with
-  | none => exact absurd (List.find?_eq_none.mp found _ chargeMember) (by simp)
-  | some charge =>
-    have same : charge.index = j := by simpa using List.find?_some found
-    rw [unique charge (List.mem_of_find?_eq_some found) same]
+  -- Every rate fits in 64 bits, so the joint form needs no cap.
+  obtain ⟨cons, trace, -, -, booked⟩ := tail.firstExits_consolidationBookings pq (2 ^ 64)
+    (fun _ _ rate _ => Nat.le_of_lt rate.toNat_lt) delay
+  obtain ⟨called, member, index, live, -, first, unique⟩ := booked i fresh queued
+  exact ⟨cons, called, trace, member, index, live, first, unique⟩
 
 end EthLib.Consensus.DirectSafety

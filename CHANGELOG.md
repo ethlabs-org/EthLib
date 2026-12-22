@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### One consolidation trace books every fresh queued source
+
+pq-orbit-swarm task 404, follow-up. No existing statement changes.
+
+- New: `Run.firstExits_consolidationBookings` (`Proofs/Transition/DepartureQueue/PqConsolidations.lean`).
+  On a run from PQ, one trace of the consolidation queue serves every validator that is a pending consolidation source at the end but not at the start.
+  Its calls start at or after `epoch(split) + 1 + MAX_SEED_LOOKAHEAD` and spend at most a given cap.
+  Each such validator has its call in that trace, and its only departure charge of the run has the call's epoch and amount.
+  The validator may be absent at the start.
+  `Run.firstExit_consolidationBooking` now follows from it.
+
 ### The first exit of a queued consolidation source is its booking
 
 pq-orbit-swarm task 404. No existing statement changes.
