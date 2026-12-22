@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### A call within the delay of the split's lookahead charges no source
+
+pq-orbit-swarm task 404, follow-up. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinChargedEarlyCall.lean`: `Run.pinChargedEarlyCall`.
+  Take a split reached from genesis, with `UpgradeDelayFits`, an empty queue of pending consolidations and a positive delay `D`.
+  If `epoch(call) ≤ epoch(split) + MAX_SEED_LOOKAHEAD + D`, the charged sources of `pinInflowQueue call fin` are none, and `pinConsolidationInflow 1 call fin = 0`.
+
 ### The exact booking epoch at the end of a run from PQ
 
 pq-orbit-swarm task 416. No existing statement changes.
