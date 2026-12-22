@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The booked sources' suffix rises, step by step
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinBookedRiseByStep.lean`:
+  - `Run.bookedBy` and `Run.bookedRiseByStep`: at each step of a run, the step's end rises of the sources of `S` that a charge of the run so far, that step included, books at their index and booked amount; summed over the steps, with no choice in their inputs;
+  - `Run.sum_postBookedRise_le_bookedRiseByStep`: `∑ v ∈ S, postBookedRise v` is at most that step sum, for appended indices too and with no uniqueness premise;
+  - `Run.bookedRiseByStep_le_keyEndRise`: the step sum is at most the sum of the whole run's rises over `S`;
+  - `Run.pinConsolidationInflow_le_step_budgets`: the three-budget inflow bound with `R` bounding the step sum.
+
 ### Each booked source's rise, counted from its own booking
 
 pq-orbit-swarm task 416. No existing statement changes.
