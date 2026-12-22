@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The pin's charged sources, booked within one window
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinChargedWindow.lean`:
+  - `Run.pinChargedWindow`: under the premises of `Run.pinInflowCharge_epoch_window_of_genesis`, each charge of a source in `S = ((pinInflowQueue call fin).map (·.sourceIndex)).toFinset` lies in `(c, H]` with `c = epoch(fin) − D` and `H = epoch(call) − D`, and `H − c ≤ epoch(call) − epoch(fin)`;
+  - `pinChargedWindow_width`: `(b − d) − (a − d) ≤ b − a` in `Nat`, with no order premise.
+
 ### The pin's booking window from the PQ fork epoch, with no withdrawal premise
 
 pq-orbit-swarm task 416. No existing statement changes.
