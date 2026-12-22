@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Each booked source's rise, counted from its own booking
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinSuffixRises.lean`:
+  - `Run.exists_postBookedRise` and `Run.postBookedRise`: for `PinPostBooked run S booked`, each source's end rises over the suffix of the run from its booking step, chosen through `Run.departureCharge_suffix_rise`; `0` outside `S`;
+  - `Run.postBookedRise_bounds`: from PQ, `balanceAt fin v − booked v ≤ postBookedRise v ≤ run.keyEndRise v`;
+  - `Run.pinInflowResidual_le_postBookedRise_add_excess` and `Run.pinConsolidationInflow_le_suffix_budgets`: the forms of `Run.pinInflowResidual_le_rise_add_excess` and `Run.pinConsolidationInflow_le_budgets` with the summed suffix rises in place of the whole run's, keeping the capped excess;
+  - `Run.sum_postBookedRise_le_keyEndRise`: the summed suffix rises are at most the summed whole-run rises.
+
 ### A charge's rise counted from its booking step
 
 pq-orbit-swarm task 416. No existing statement changes.
