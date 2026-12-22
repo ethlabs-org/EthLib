@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The pin's charged inflow in three budgets
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinBookedResidualBudget.lean`:
+  - `Run.pinInflowResidual_le_rise_add_excess`: for `PinPostBooked run S booked` on a PQ run within one fork, the summed residual `∑ (pinInflowMass fin v − booked v)` is at most the sum of the run's end rises plus the sum of `min(actual − balanceAt, cap − balanceAt)` over `S`, with no booked price on the right;
+  - `Run.pinConsolidationInflow_le_budgets`: with the inflow inequality of `Run.pinChargedSpend_carryExcess_le` for the same `S` and budgets `B`, `R` and `E` for the booked stake, the rises and the excess, `pinConsolidationInflow 1 call fin ≤ B + R + E`.
+
 ### A booked source's residual, within its cap
 
 pq-orbit-swarm task 416. No existing statement changes.
