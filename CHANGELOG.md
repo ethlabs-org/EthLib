@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### A window that ends by its start has no charged sources
+
+pq-orbit-swarm task 404, follow-up. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinChargedEmptyWindow.lean`: `Run.pinChargedEmptyWindow`.
+  Under the hypotheses of `Run.pinChargedClippedEnvelope_le`, if `H` is at most `max(c, epoch(split) + MAX_SEED_LOOKAHEAD)`, the set of charged sources is empty and `pinConsolidationInflow 1 call fin = 0`.
+
 ### The charged sources' window from the later start
 
 pq-orbit-swarm task 404, follow-up. No existing statement changes.
