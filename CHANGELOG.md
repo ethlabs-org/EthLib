@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The booking interval of each charged source
+
+pq-orbit-swarm task 404, follow-up. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinChargedBookingInterval.lean`: `Run.pinChargedBookingInterval`.
+  Under the premises of `Run.pinChargedEarlyCall` without its bound on the call's epoch, each charged source of `pinInflowQueue call fin` has a charge on the run.
+  Every such charge satisfies `epoch(split) + MAX_SEED_LOOKAHEAD < charge.epoch` and `charge.epoch + D ≤ epoch(call)`.
+
 ### A call within the delay of the split's lookahead charges no source
 
 pq-orbit-swarm task 404, follow-up. No existing statement changes.
