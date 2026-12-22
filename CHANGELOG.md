@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The charged sources' window takes the split's carry excess
+
+pq-orbit-swarm task 404, follow-up. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinChargedCarry.lean`: `Run.pinChargedSpend_carryExcess_le`.
+  It is `Run.pinChargedSpend_le` with `X = consolidationCarryExcess C split` and no carry premise.
+  Every booking of the run lands after `epoch(split) + MAX_SEED_LOOKAHEAD`, so the proof raises the window's start there and relaxes the bound back.
+
 ### The charged sources of the finalized queue fit one consolidation window
 
 pq-orbit-swarm task 404, follow-up. No existing statement changes.
