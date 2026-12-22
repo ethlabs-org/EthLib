@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### An appended validator that has exited is never queued as a consolidation source
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/Transition/PqAppendedSource.lean`:
+  - `advanceSlotAcross_new_validators_fresh_of_pq`: from PQ, a slot appends only validators with no activation, whose exit is unset or the epoch of the slot's input, which its epoch step processes;
+  - `Run.pendingConsolidation_source_mem_of_exited`: from PQ, a validator that had exited by a run's start gains no pending consolidation as a source along the run;
+  - `Run.pendingConsolidation_source_ne_of_appended_exited`: on a run from genesis, a validator that a PQ slot appends with an exit, such as the validator of a legacy deposit, is never a pending consolidation source afterwards.
+
 ### Form B's rows at 256 and 1,575 epochs
 
 pq-orbit-swarm task 479, item 5. No existing statement changes.
