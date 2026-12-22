@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The booking epochs of the pin's charged consolidation sources
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinWindowEpochs.lean`:
+  - `Run.pinInflowCharge_epoch_window`: on a run from PQ whose queue starts empty, with a positive delay `D` and the queue at `fin` ordered at `fin`'s epoch, each departure charge of a source that `pinInflowEntries` selects, if that source withdraws exactly `D` after its exit, has `epoch(fin) − D < charge.epoch ≤ epoch(call) − D` in `Nat`.
+
 ### The exact booking epoch at the end of a run from PQ
 
 pq-orbit-swarm task 416. No existing statement changes.
