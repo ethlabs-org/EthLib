@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The charged sources' bookings at any call epoch
+
+pq-orbit-swarm task 404, follow-up. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinChargedWindowWidth.lean`: `Run.pinChargedWindowWidth_le`.
+  It generalizes `Run.pinChargedTightWindow_le` to any call epoch, with width `w = (epoch(call) − D) − (epoch(split) + MAX_SEED_LOOKAHEAD)` in `Nat`.
+  The booked stake is `0` when `w = 0`, and at most `M + w · C + consolidationCarryExcess C split` always.
+
 ### The first call that charges a source: one booking epoch
 
 pq-orbit-swarm task 404, follow-up. No existing statement changes.
