@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The charged sources of the finalized queue fit one consolidation window
+
+pq-orbit-swarm task 404, follow-up. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinChargedSpend.lean`: `Run.pinChargedSpend_le`.
+  Take a run from PQ to `fin` that starts with an empty queue of pending consolidations, and let `S` be the sources of `pinInflowQueue call fin`.
+  With the premises of `Run.pinConsolidationSpend_le` on `S`, their bookings are `PinPostBooked` and their stake is at most `M + (H - c) * C + X`.
+  `pinConsolidationInflow 1 call fin` is at most that stake plus each source's `pinInflowMass` above its booking.
+  `PendingConsolidationInvariant` at `fin` keeps the sources distinct.
+
 ### The consolidation bookings of fresh queued sources fit one window
 
 pq-orbit-swarm task 404, follow-up. No existing statement changes.
