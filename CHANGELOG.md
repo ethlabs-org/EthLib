@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The pin's capped excess, bounded by both its sums
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinExcessSharpen.lean`:
+  - `pinExcess_le_min`: the summed capped excess is at most the minimum of the summed actual excess `∑ (actual − balanceAt)` and the summed headroom `∑ (cap − balanceAt)`;
+  - `pinExcess_eq_zero_of_mixed`: it is `0` when each source is at or above its cap or has actual balance at most its effective balance;
+  - `Run.pinConsolidationInflow_le_min_excess_budgets`: the per-epoch inflow bound with `E` that minimum.
+
 ### The pin's capped excess, bounded by the sources' cap headroom
 
 pq-orbit-swarm task 416. No existing statement changes.
