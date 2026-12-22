@@ -70,6 +70,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinSuffixRises
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBookedRiseByStep
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBookedRisePerEpoch
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCrossingRise
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCrossingCount
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowBooking
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinConsolidationSpend
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinChargedSpend

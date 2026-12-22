@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The count of booked sources at each crossing
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinCrossingCount.lean`:
+  - `card_filter_le_div`: a part of `S` holds at most `B / p` sources when each costs at least `p > 0` and `S` costs at most `B`;
+  - `Run.pinConsolidationInflow_le_card_budgets`: `Run.pinConsolidationInflow_le_count_budgets` with the count premise replaced by `S.card ≤ n`;
+  - `Run.pinConsolidationInflow_le_price_budgets`: the same with `n = B / p`, from `0 < p` and `p ≤ booked v` for each source.
+
 ### The per-crossing bound of the booked sources' step rises
 
 pq-orbit-swarm task 416. No existing statement changes.
