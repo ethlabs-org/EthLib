@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### A booked source's residual, within its cap
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinBookedCappedResidual.lean`:
+  - `Run.pinInflowMass_sub_booked_le_capped`: for `PinPostBooked run S booked` on a PQ run within one fork, each `v` in `S` has `pinInflowMass fin v − booked v ≤ min(cap − booked v, run.keyEndRise v + min(actual − balanceAt fin v, cap − balanceAt fin v))`, where `cap` is the withdrawal cap that `pinInflowMass` reads at `fin`; the same summed over `S`. It uses `Nat` subtraction throughout and does not assume `balanceAt ≤ cap`.
+
 ### What a booked source can move beyond its booked price
 
 pq-orbit-swarm task 416. No existing statement changes.
