@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The per-source rise at each crossing, from balance bounds
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinCrossingRho.lean`:
+  - `Step.keyEndRise_le_sub`: a step's end rise of a key is at most its effective balance after the step less the one before;
+  - `Step.keyEndRise_le_of_bounds` and `Step.keyEndRise_eq_zero_of_bounds`: with the balance at least `L` before and at most `U` after, the rise is at most `U − L` in `Nat`, and `0` when `U ≤ L`;
+  - `Run.pinConsolidationInflow_le_card_bound_budgets` and `Run.pinConsolidationInflow_le_price_bound_budgets`: the count bounds of PR 335 with `ρ = U − L`, from those bounds on each booked source at each crossing.
+
 ### The count of booked sources at each crossing
 
 pq-orbit-swarm task 416. No existing statement changes.
