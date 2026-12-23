@@ -182,7 +182,7 @@ private theorem marksKept_processDepositRequest {electra : .pectra ≤ fork}
     {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     MarksKept state after := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields computed
   exact MarksKept.of_data
 
 theorem marksKept_processConsolidationRequest {electra : .pectra ≤ fork}

@@ -503,11 +503,11 @@ theorem pendingDepositSum_of_push {s t : BeaconState preset fork}
 
 /-- A deposit request adds its amount to the pending deposits, or nothing.
 
-From PQ a request that does not match its preregistration adds nothing. -/
+From Izar a request that names a legacy key adds nothing. -/
 private theorem rise_depositRequest {s t : BeaconState preset fork} {electra : .pectra ≤ fork}
     {request : DepositRequest} (ok : processDepositRequest s electra request = .ok t) :
     Rise request.amount.toNat s t := by
-  obtain ⟨_, _, _, shape⟩ := processDepositRequest_fields ok
+  obtain ⟨_, _, shape⟩ := processDepositRequest_fields ok
   have slashings : t.slashings = s.slashings := by rw [shape]
   have summed : balanceSum t = balanceSum s := by
     unfold balanceSum
@@ -826,7 +826,7 @@ theorem flags_decrease {s t : BeaconState preset fork} {i : ValidatorIndex} {d :
 private theorem flags_depositRequest {s t : BeaconState preset fork} {electra : .pectra ≤ fork}
     {request : DepositRequest} (ok : processDepositRequest s electra request = .ok t) :
     ParticipationKept s t := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields ok
   exact ⟨rfl, rfl⟩
 
 private theorem flags_queueExcess {s t : BeaconState preset fork} {electra : .pectra ≤ fork}

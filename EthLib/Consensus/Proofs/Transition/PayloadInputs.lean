@@ -211,8 +211,7 @@ theorem payloadInputs_processDepositRequest {electra : .pectra ≤ fork}
     {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     PayloadInputs state after := by
-  -- At PQ the request can also consume a preregistration, which no input of a payload reads.
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields computed
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem payloadInputs_requestPartialWithdrawal {electra : .pectra ≤ fork}
