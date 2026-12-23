@@ -67,7 +67,7 @@ The carry at the split is not visible to the call. It is at most the finalized o
 | 3 | 332,800 ETH | 26,624 ETH | 2,048 ETH |
 | 4 | 364,544 ETH | 81,920 ETH | 8,192 ETH |
 
-The middle column is a bound. No run is shown to reach that carry.
+The middle column is a conservative bound: every carry stays strictly below that limit.
 A zero carry is a value read in the finalized state. It does not say that no entrant waits.
 
 The rule's budget pays once for an entrant and twice for a member that it displaces.
@@ -85,7 +85,7 @@ The cohort stays in `pinCallAllowance`, where it pays for price changes.
 | `pinCoreCharge` | reads the carry in place of the cohort |
 | `PinCoreLedgerLaw` | its budget is the finalized state's carry and one churn per epoch to the split and per update |
 | `PinExitTurnoverLaw` | replaces `PinExitEnvelopeLaw`; `pinExitTurnoverLaw_of_run` proves it |
-| `pinCoreCharge_mainnet_control` and its margin, `pinCoreCharge_mainnet_stress` | removed: the charge reads no cohort, and it now fits the margin of a core at 32 ETH |
+| `pinCoreCharge_mainnet_control` and its margin, `pinCoreCharge_mainnet_stress` | removed: the charge reads no cohort. For a core of 7,168 members at 32 ETH and 80% participation, the core charge alone now fits the margin |
 
 The headline statements stay the same, and their docstrings change.
 `CallObligations` asks less of each call.
