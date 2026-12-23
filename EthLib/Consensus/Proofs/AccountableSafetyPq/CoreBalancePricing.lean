@@ -1608,10 +1608,10 @@ theorem key_rise_tight {checks : SignatureChecks} {g x u : ForkedBeaconState pre
   unfold riseTightAt
   split
   swap
-  · exact wide
+  · exact Nat.le_trans wide (Nat.le_add_right _ _)
   rename_i atCap
   obtain ⟨inside, capped⟩ := atCap
-  refine le_min wide ?_
+  refine le_min (Nat.le_trans wide (Nat.le_add_right _ _)) ?_
   -- The key sits at its position at `x`.
   set j := keyPosition u.state k
   obtain ⟨vx, foundX⟩ : ∃ vx, x.state.validators.data[j]? = some vx :=
@@ -1635,7 +1635,17 @@ theorem key_rise_tight {checks : SignatureChecks} {g x u : ForkedBeaconState pre
   rw [keyX] at fall atX atU
   rw [least, Option.getD_some, atU]
   rw [atX] at fall
-  have capU := StakeFall.effectiveAt_le_capAt genesis (history.append tail) caps j
+  -- From Izar the cap is the stored maximum, which bounds the effective balance.
+  have izarU : .izar ≤ u.fork :=
+    Nat.le_trans (Nat.le_trans (by decide) pq) (fork_le_of_chainSteps tail.chainSteps)
+  have capU : effectiveAt u j ≤ StakeFall.capAt u j := by
+    cases foundJ : u.state.validators.data[j]? with
+    | none => simp [effectiveAt, foundJ]
+    | some vj =>
+      have bound := (history.append tail).effectiveBalance_le_maxEffectiveBalance genesis caps
+        izarU vj (Array.mem_of_getElem? foundJ)
+      simpa [effectiveAt, StakeFall.capAt, capAt, foundJ, withdrawalMaxEffectiveBalance, izarU]
+        using UInt64.le_iff_toNat_le.mp bound
   have eta : effectiveAt (⟨x.fork, x.state⟩ : ForkedBeaconState preset) j = effectiveAt x j := rfl
   rw [eta] at fall
   omega
@@ -2608,7 +2618,8 @@ theorem Run.stepSum_le_window {checks : SignatureChecks} {g x y : ForkedBeaconSt
         (uplift pre rest split pqM) inOrb (orbit pre rest split pqM),
         BlockCredits.MembersActive.of_wellFormed
           (reach.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)),
-        (reach.shaped genesis caps).participationMatches, ?_⟩
+        (reach.shaped genesis caps (fun _ => raised (Nat.le_trans (by decide) pq))
+          ).participationMatches, ?_⟩
       have le := previousFlagsAt_split_le m N w0 k inOrb wide
       rw [fork_eq_pq_of_le pqM] at le
       exact le
