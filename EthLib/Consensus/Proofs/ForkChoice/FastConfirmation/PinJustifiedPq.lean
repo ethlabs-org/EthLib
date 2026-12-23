@@ -48,7 +48,9 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-! ## The sets and prices of the PQ pin -/
 
-/-- The core members that are slashed at `state` and were not slashed at the split. -/
+/-- The core members that are slashed at `state` and were not slashed at the split.
+
+A validator that the split state does not hold yet counts as not slashed there. -/
 def pinNewlySlashed (pq : .pq ≤ fork) (split state : BeaconState preset fork) :
     Finset ValidatorIndex :=
   (heldCoreSets split pq ∪ heldCoreSets state pq).filter fun v =>
@@ -1363,21 +1365,35 @@ def PinCoreSlashed (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
     v ∈ heldCoreSets split pq ∪ heldCoreSets state pq ∧
     (slashedFlagAt state v.toNat).getD false = true
 
+/-- A state where the branches of a call and of a counted state can part.
+
+It is after the finalized state, from the finalized epoch on, and both branches extend it. -/
+def PinCommonSplit (config : Config) (checks : SignatureChecks) (finalizedEpoch : Epoch)
+    (fin pulled counted split : BeaconState preset fork) : Prop :=
+  finalizedEpoch ≤ getCurrentEpoch split ∧
+    Nonempty (Run config checks ⟨fork, fin⟩ ⟨fork, split⟩) ∧
+    Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩) ∧
+    Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, counted⟩)
+
 /-- From PQ within depth 4, the new slashings near call `n` of `u` cost more than its margin.
 
 The call is read as in `PinDeepCoreSlashedAt`: its pulled-up head with its finalized state.
 
-The other branch ends in a state that an honest store counts in, in the call's epoch or the next.
+The other branch ends in a state that an honest store counts, in the call's epoch or the next.
 
 The cost is that of the core members that either branch slashed after the split.
 
+It has to exceed the margin at every state where the branches can part.
+
+So a slashing that both branches share costs nothing: they can part after it.
+
 Older slashings don't count: the call's reserve charges them where they matter.
 
-The slashing is accountable: the slashed validator signed two conflicting messages. -/
+The evidence is the flag that a slashing sets, not the two messages behind it. -/
 def PinSlashOverAt (g : ForkedBeaconState preset) (last margin : ℕ) (u : ValidatorIndex)
     (n : ℕ) : Prop :=
   ∃ (pq : .pq ≤ fork) (node : ForkChoiceNode)
-    (pulled anc fin split counted base : BeaconState preset fork) (target : Checkpoint),
+    (pulled anc fin counted base : BeaconState preset fork) (target : Checkpoint),
     -- The call, by the limit: its pulled-up head state and the finalized state it reads.
     (e.world n).time ≤ last ∧
     ((e.world n).state u).getHead config = .ok node ∧
@@ -1388,19 +1404,20 @@ def PinSlashOverAt (g : ForkedBeaconState preset) (last margin : ℕ) (u : Valid
       ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) ∧
     (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) ∧
     pinDepth pulled fin ≤ 4 ∧
-    -- A state that an honest store counts in, in the call's epoch or the next.
+    -- A state that an honest store counts, as in `CountedState`, in the call's epoch or the next.
     (∃ w ∈ J, ∃ k, ∃ root : Root, (e.world k).time ≤ last ∧
       ((e.world k).state w).blockStates[root]? = some base ∧
-      (counted = base ∨ ∃ slot, processSlots config checks base slot = .ok counted)) ∧
+      (counted = base ∨ ∃ (slot : Slot) (childRoot : Root) (child : BeaconBlock preset fork),
+        ((e.world k).state w).blocks[childRoot]? = some child ∧ child.parentRoot = root ∧
+          slot ≤ child.slot ∧ processSlots config checks base slot = .ok counted)) ∧
     getCurrentEpoch pulled ≤ getCurrentEpoch counted ∧
     (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1 ∧
-    -- The two branches part at the split.
     Nonempty (Run config checks g ⟨fork, fin⟩) ∧
-    Nonempty (Run config checks ⟨fork, fin⟩ ⟨fork, split⟩) ∧
-    Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩) ∧
-    Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) ∧
-    -- The new slashings cost more than the margin.
-    margin < 38 * pinSlashSlack pq split pulled counted
+    -- The two branches part somewhere.
+    (∃ split, PinCommonSplit config checks anc.finalizedCheckpoint.epoch fin pulled counted split) ∧
+    -- Wherever they can part, the new slashings cost more than the margin.
+    ∀ split, PinCommonSplit config checks anc.finalizedCheckpoint.epoch fin pulled counted split →
+      margin < 38 * pinSlashSlack pq split pulled counted
 
 /-- `PinSlashOverAt` at a call of `u`'s list of calls, up to the one at `index`. -/
 def PinSlashOver (g : ForkedBeaconState preset) (last margin : ℕ) (u : ValidatorIndex)
@@ -1730,13 +1747,15 @@ theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Sto
       exact quorum_outside_lt_of_deep_pin window twoSlots pq genesis toFin fromFin toPulled
         toCounted laterS nearPulled deep guarded deepLedger deepExits cleanA cleanB votersCore
         drift totalOkC totalOk quorum
-    -- The margin pays for the new slashings of the two branches.
-    have covered : 38 * pinSlashSlack pq split pulled state ≤ margin := by
-      by_contra more
-      exact over ⟨pq, node, pulled, anc, fin, split, state, base, target, callTime, nodeOk,
-        pulledOk, targetOk, ancOk, finHeld, finAnchor, shallow,
-        ⟨w, receiver, k, root, high, held, reach⟩, laterS, nearPulled, ⟨toFin⟩, ⟨fromFin⟩,
-        ⟨toPulled⟩, ⟨toCounted⟩, Nat.lt_of_not_le more⟩
+    -- At some state where the two branches can part, the margin pays for their new slashings.
+    obtain ⟨split, ⟨finalizedS, ⟨fromFin⟩, ⟨toPulled⟩, ⟨toCounted⟩⟩, covered⟩ :
+        ∃ split, PinCommonSplit config .bls anc.finalizedCheckpoint.epoch fin pulled state split ∧
+          38 * pinSlashSlack pq split pulled state ≤ margin := by
+      by_contra none
+      exact over ⟨pq, node, pulled, anc, fin, state, base, target, callTime, nodeOk, pulledOk,
+        targetOk, ancOk, finHeld, finAnchor, shallow, ⟨w, receiver, k, root, high, held, shape⟩,
+        laterS, nearPulled, ⟨toFin⟩, ⟨split, finalizedS, ⟨fromFin⟩, ⟨toPulled⟩, ⟨toCounted⟩⟩,
+        fun other parts => Nat.lt_of_not_le fun small => none ⟨other, parts, small⟩⟩
     have drift := balance pq u caller n node pulled anc fin target callTime nodeOk pulledOk
       targetOk ancOk finHeld finAnchor w receiver k root base state split high held reach
       ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩ finalizedS laterS nearPulled shallow voters

@@ -61,13 +61,14 @@ The slashing penalty comes half a slashings vector before the withdrawable epoch
 A member is still in the core then only if the exit queue is longer than 4,096 epochs on mainnet.
 
 `pinCorrelation` reads the member's stored maximum.
-That covers its balance and every consolidation that can still land in it, chained ones included.
+The penalty can lower the effective balance by at most that balance, and the stored maximum bounds it, whatever consolidations land before.
 It also overcharges a member far below its maximum.
 A member with 2,048 ETH costs 18,432 ETH if its maximum is 2,048 ETH, and 73,728 ETH if its maximum is 8,192 ETH.
 A narrower charge would read the balance and the queued consolidations.
 
 If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
-Without a slashed core member every new term is zero, and `slashCharge_of_unslashed` gives the earlier result at margin 0.
+The cost has to exceed the margin at every state where the two branches can part (`PinCommonSplit`), so a slashing that both share costs nothing.
+Without a slashed core member margin 0 is enough: `slashCharge_of_unslashed` gives the transport premise from the earlier one, excludes `PinSlashOver`, and makes `pinCorrelation` zero on the run.
 
 **The transport premise covers more runs.**
 `PinEndsTransport` used to exempt branches with a slashed core member.

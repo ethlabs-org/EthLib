@@ -229,7 +229,7 @@ It charges that penalty nine times at the member's stored maximum (`pinCorrelati
 
 With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
-Without one, margin `0` gives the uncharged result (`slashCharge_of_unslashed`).
+Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
@@ -242,6 +242,8 @@ The anchor is past the Izar fork epoch, and the run gives the quorum drift bound
 The pin of each call's justification follows within depth 4 from one more assumption.
 
 It is that each branch end's rise and falls are at most the call's, `PinEndsTransport`.
+
+A slack for the members that either branch newly slashed is added to the call's.
 
 One branch can break that assumption, and the theorem then says nothing about the run.
 
@@ -259,7 +261,7 @@ So the deep balance drift and the deep slashing alternative are empty: they ask 
 
 The core ledger and the exit envelope of each branch follow from the run.
 
-Within depth 4 the drift of each branch also follows from the run.
+Within depth 4 the drift of each branch follows from the run and `PinEndsTransport`.
 
 It assumes that each near honest receiver reads its committee window (`windowsRead`).
 -/
@@ -319,7 +321,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     -- From Izar the cap of Izar is at least that of Electra.
     (izarCap : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    -- A new slashing's penalty comes after the pin's window, as on mainnet and minimal.
+    -- A new slashing's correlation penalty comes after the pin's window, as on both presets.
     (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
     -- The head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17))
@@ -510,7 +512,7 @@ It charges that penalty nine times at the member's stored maximum (`pinCorrelati
 
 With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
-Without one, margin `0` gives the uncharged result (`slashCharge_of_unslashed`).
+Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
@@ -523,6 +525,8 @@ The anchor is past the Izar fork epoch, and the run gives the quorum drift bound
 The pin of each call's justification follows within depth 4 from one more assumption.
 
 It is that each branch end's rise and falls are at most the call's, `PinEndsTransport`.
+
+A slack for the members that either branch newly slashed is added to the call's.
 
 One branch can break that assumption, and the theorem then says nothing about the run.
 
@@ -540,7 +544,7 @@ So the deep balance drift and the deep slashing alternative are empty: they ask 
 
 The core ledger and the exit envelope of each branch follow from the run.
 
-Within depth 4 the drift of each branch also follows from the run.
+Within depth 4 the drift of each branch follows from the run and `PinEndsTransport`.
 
 The held-head advance gives each near receiver's window read and the caller's advance through it.
 -/
@@ -601,7 +605,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     -- From Izar the cap of Izar is at least that of Electra.
     (izarCap : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    -- A new slashing's penalty comes after the pin's window, as on mainnet and minimal.
+    -- A new slashing's correlation penalty comes after the pin's window, as on both presets.
     (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
     -- The head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17))
@@ -731,7 +735,7 @@ It charges that penalty nine times at the member's stored maximum (`pinCorrelati
 
 With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
-Without one, margin `0` gives the uncharged result (`slashCharge_of_unslashed`).
+Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
 
 The other premises and the alternatives are those of the `windowsRead` form at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
@@ -897,7 +901,7 @@ It charges that penalty nine times at the member's stored maximum (`pinCorrelati
 
 With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
-Without one, margin `0` gives the uncharged result (`slashCharge_of_unslashed`).
+Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
 
 The other premises and the alternatives are those of the theorem at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (· ∈ J)]
@@ -1064,7 +1068,7 @@ It charges that penalty nine times at the member's stored maximum (`pinCorrelati
 
 With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
-Without one, margin `0` gives the uncharged result (`slashCharge_of_unslashed`).
+Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
 
 The other premises and the alternatives are those of the `windowsRead` form at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
@@ -1230,7 +1234,7 @@ It charges that penalty nine times at the member's stored maximum (`pinCorrelati
 
 With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
-Without one, margin `0` gives the uncharged result (`slashCharge_of_unslashed`).
+Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
 
 The other premises and the alternatives are those of the theorem at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (· ∈ J)]

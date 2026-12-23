@@ -2067,7 +2067,9 @@ A core member pays it before its exit only if the exit queue is longer than half
 
 On mainnet that is 4,096 epochs, so on an ordinary chain this is zero.
 
-The stored maximum covers the balance and every consolidation that can still land in the member.
+The penalty can lower the member's effective balance by at most that balance.
+
+The stored maximum bounds it, whatever consolidations land in the member before.
 
 It overcharges a member far below its maximum, and the reserve takes it nine times.
 

@@ -430,15 +430,17 @@ variable {sources : BlockSources preset fork} {anchorState : BeaconState preset 
   {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
     genesisTimeMs) J}
 
-/-- An assumption on the run from PQ: each branch end's kept rise and falls are at most the call's.
+/-- An assumption on the run from PQ: each branch end's kept rise and falls fit the call's.
+
+Each is at most the call's part plus one slack that both branches share, `pinSlashSlack`.
 
 Take the calls and the branches of `BridgeFits`, with any runs of both branches.
 
 At a slot step of either run that ends an epoch, read the pin-only reserve at the step's input.
 
-Its falls are at most the call's (`pinCallParts`), and so is its kept rise from the call's epoch on.
+Its falls fit the call's (`pinCallParts`), and so does its kept rise from the call's epoch on.
 
-Before the call's epoch its kept rise without the due stake, `dueFreeRise`, is at most the call's.
+Before the call's epoch its kept rise without the due stake, `dueFreeRise`, fits the call's.
 
 One branch can break this premise, and it then says nothing about the run.
 
@@ -448,9 +450,11 @@ A single proposer reward on that branch can do it, and no adversary or fork is n
 
 The counted state can be an epoch after the call, so an ordinary chain can break it too.
 
-Each bound has a slack for the core members that a branch newly slashed, `pinSlashSlack`.
+The slack counts the core members that either branch slashed after the split.
 
 It is zero without one, and the bounds are then those of the call.
+
+A member that was already slashed at the split adds no slack.
 
 The premise also covers branches with slashed core members, so it assumes more on those runs.
 
@@ -493,7 +497,7 @@ def PinEndsTransport (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
       (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls ≤
         (pinCallParts config pulled fin).falls + pinSlashSlack pq split pulled counted
 
-/-! ## A run without a slashed core member gets the uncharged result -/
+/-! ## A run without a slashed core member needs no charge -/
 
 /-- `PinEndsTransport` asked only of branches without a slashed core member, and without slack.
 
@@ -575,11 +579,13 @@ theorem pinSlashSlack_eq_zero {pq : .pq ≤ fork} {split pulled counted : Beacon
     exact Bool.false_ne_true flag
   simp [pinSlashSlack, empty cleanA, empty cleanB]
 
-/-- **Without a slashed core member, the charged pin at margin `0` is the uncharged one.**
+/-- **Without a slashed core member, the pin at margin `0` charges nothing for slashings.**
 
-Then the old assumption gives the new one, `PinSlashOver` never holds, and `pinCorrelation` is zero.
+The old assumption gives the new one, and `PinSlashOver` never holds for an honest caller.
 
-So each call's reserve and obligations at margin `0` are the uncharged ones. -/
+The reserve term `pinCorrelation` is zero for a finalized state on the run to the call's head.
+
+The theorem does not compare `CallObligations`, which can name states without such a run. -/
 theorem slashCharge_of_unslashed {g : ForkedBeaconState preset} {last : ℕ}
     (none : ¬ PinCoreSlashed (e := e) g last)
     (old : PinEndsTransportUnslashed (e := e) g last) :
@@ -607,9 +613,13 @@ theorem slashCharge_of_unslashed {g : ForkedBeaconState preset} {last : ℕ}
     exact old pq u caller n node pulled anc fin target time headOk pulledOk targetOk ancOk finHeld
       finAnchor w receiver k root base counted split timeK held reach ⟨toFin⟩ ⟨fromFin⟩ toPulled
       toCounted finalized later near shallow cleanA cleanB
-  · rintro u caller events index ⟨j, -, n, -, pq, node, pulled, anc, fin, split, counted, base,
-      target, time, -, pulledOk, -, -, -, -, shallow, ⟨w, receiver, k, root, timeK, held, reach⟩, -,
-      near, ⟨toFin⟩, ⟨fromFin⟩, toPulled, toCounted, over⟩
+  · rintro u caller events index ⟨j, -, n, -, pq, node, pulled, anc, fin, counted, base, target,
+      time, -, pulledOk, -, -, -, -, shallow, ⟨w, receiver, k, root, timeK, held, shape⟩, -, near,
+      ⟨toFin⟩, ⟨split, parts⟩, everywhere⟩
+    have over := everywhere split parts
+    obtain ⟨-, ⟨fromFin⟩, toPulled, toCounted⟩ := parts
+    have reach : counted = base ∨ ∃ slot, processSlots config checks base slot = .ok counted :=
+      shape.imp id fun ⟨slot, _, _, _, _, _, ok⟩ => ⟨slot, ok⟩
     have finSplit := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps fromFin.chainSteps)
     dsimp only at finSplit
     unfold pinDepth at shallow
