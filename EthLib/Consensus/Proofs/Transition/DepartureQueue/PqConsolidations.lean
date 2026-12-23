@@ -224,6 +224,28 @@ private theorem PqConsSites.request {fork : Fork} (electra : .pectra ≤ fork)
       subst member
       exact ⟨rate, firstOk⟩
 
+/-- From Izar a sweep threshold request makes no call.
+
+It writes at most the stored maximum effective balance of one validator. -/
+private theorem PqConsSites.thresholdRequest {fork : Fork} {pq : .izar ≤ fork}
+    (electra : .pectra ≤ fork) {s t : BeaconState preset fork} {request : SetSweepThresholdRequest}
+    (ok : processSetSweepThresholdRequest s pq request = .ok t) :
+    PqConsSites config electra s t := by
+  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
+  · exact .refl _
+  have found : getValidatorAt s position.val = .ok s.validators.data[position] := by
+    simp [getValidatorAt]
+  have set : s.setValidatorAt position.val { s.validators.data[position] with
+      maxEffectiveBalance := request.threshold } = .ok (s.putValidator position.val position.isLt
+        { s.validators.data[position] with maxEffectiveBalance := request.threshold }) := by
+    simp [BeaconState.setValidatorAt]
+  exact .of_kept
+      ⟨Nat.le_of_eq (by simp [BeaconState.putValidator]),
+        activeStep_setValidatorAt found (by exact fun _ _ => rfl) set,
+        effectiveKept_setValidatorAt found set rfl⟩
+      ⟨⟨rfl, rfl⟩, by simp [BeaconState.putValidator]⟩
+      rfl rfl rfl
+
 /-- From PQ, the parent payload's consolidation calls append their entries to the queue.
 
 Each call reads the consolidation churn and the epoch of the state before the payload. -/
@@ -235,9 +257,9 @@ private theorem parentPayload_cons_pq {fork : Fork} (pq : .pq ≤ fork)
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ | ⟨-, early, -⟩ | ⟨-, -, applied⟩
   · exact .refl _
   · exact absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt early)
-  obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
-    builderPreregistered, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-    buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
+  obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, voluntarilyExited,
+    requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
+    voluntaryOk, thresholdsOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq (Nat.le_trans (by decide) pq) applied
   have settledSites : PqConsSites config electra s settled := by
     obtain ⟨kept, validators, queues⟩ := settle_sitePrefix electra settledOk
@@ -266,33 +288,26 @@ private theorem parentPayload_cons_pq {fork : Fork} (pq : .pq ≤ fork)
     .fold (fun _ _ _ step => .request electra step) consolidationsOk
   have builderSites : PqConsSites config electra consolidated builderDeposited :=
     .fold (fun _ _ _ step => by
-      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders step
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders step
       exact .of_same rfl rfl rfl rfl ⟨rfl, rfl⟩) buildersOk
   have builderExitSites : PqConsSites config electra builderDeposited exited :=
     .fold (fun _ _ _ step => by
-      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders step
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders step
       exact .of_same rfl rfl rfl rfl ⟨rfl, rfl⟩) exitsOk
-  have preregisteredSites : PqConsSites config electra exited preregistered :=
-    .fold (fun _ _ _ step => by
-      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq step
-      exact .of_same rfl rfl rfl rfl ⟨rfl, rfl⟩) preregisteredOk
-  have builderPreregisteredSites : PqConsSites config electra preregistered
-      builderPreregistered :=
-    .fold (fun _ _ _ step => by
-      obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq step
-      exact .of_same rfl rfl rfl rfl ⟨rfl, rfl⟩) builderPreregisteredOk
-  have requestedSites : PqConsSites config electra builderPreregistered requested :=
+  have voluntarySites : PqConsSites config electra exited voluntarilyExited :=
     .fold (fun _ _ _ step => by
       rcases processVoluntaryExitRequest_cases step with rfl | ⟨_, exited⟩
       · exact .refl _
-      · exact .exit electra exited) requestedOk
+      · exact .exit electra exited) voluntaryOk
+  have thresholdSites : PqConsSites config electra voluntarilyExited requested :=
+    .fold (fun _ _ _ step => .thresholdRequest electra step) thresholdsOk
   have recordedSites : PqConsSites config electra requested { requested with
       executionPayloadAvailability := fun _ => ⟨bits⟩
       latestBlockHash := fun _ => (s.latestExecutionPayloadBid gloas).blockHash } :=
     .of_same rfl rfl rfl rfl ⟨rfl, rfl⟩
   exact settledSites.trans (depositedSites.trans (withdrawnSites.trans (consolidatedSites.trans
-    (builderSites.trans (builderExitSites.trans (preregisteredSites.trans
-      (builderPreregisteredSites.trans (requestedSites.trans recordedSites))))))))
+    (builderSites.trans (builderExitSites.trans (voluntarySites.trans
+    (thresholdSites.trans recordedSites)))))))
 
 /-- From PQ, a block's consolidation calls trace the consolidation queue and append their entries.
 

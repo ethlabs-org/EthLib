@@ -534,35 +534,6 @@ theorem key_fall_of_run {g x u : ForkedBeaconState preset}
 
 /-! ## The rise of a position from a state to a later one -/
 
-/-- `StakeFall.window_rise` and `window_rise_at_cap` together, from a start with a surplus `d`.
-
-The start need not be within its bands.
-
-Its balance may exceed the effective balance and the upward band by `d`.
-
-Below its cap the rise is at most its credits, the window term and `d`.
-
-At its cap the rise is at most the rise of its cap. -/
-theorem window_rise_of_surplus {g R y : ForkedBeaconState preset}
-    (genesis : Genesis (config := config) (checks := checks) g)
-    (history : Run config checks g R) (seg : Run config checks R y) (pq : .pq ≤ R.fork)
-    (caps : CapOrder preset) {i d : Nat}
-    (atR : effectiveAt R i < StakeFall.capAt R i →
-      actualBalanceAt R i ≤ effectiveAt R i + preset.upwardBand + d)
-    (atY : Hysteresis y.state) {high : Nat} (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    {events : List (BalanceEvent preset)} (replayed : seg.balanceEvents high = .ok events) :
-    effectiveAt y i ≤ effectiveAt R i + StakeFall.credits i events + StakeFall.windowTerm preset +
-      d + (StakeFall.capAt y i - StakeFall.capAt R i) := by
-  by_cases below : effectiveAt R i < StakeFall.capAt R i
-  · have ledger := StakeFall.run_level seg pq cover replayed i
-    have matchedY := ((history.append seg).invariant genesis.invariant).balancesMatch
-    have down := StakeFall.effectiveAt_le_of_hysteresis atY matchedY i
-    have up := atR below
-    unfold StakeFall.windowTerm
-    omega
-  · have capped := StakeFall.window_rise_at_cap genesis history seg caps (Nat.le_of_not_lt below)
-    omega
-
 /-- Two credits sums: the events of the middle of three runs credit at most those of all three. -/
 theorem credits_middle_le {g a b c d : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
@@ -707,7 +678,6 @@ theorem refKey_fall_le {g x u : ForkedBeaconState preset}
   rw [key] at fall
   rw [least, Option.getD_some]
   omega
-
 
 /-- From PQ, the reference keys of `x` fall to their least held prices by at most their charges.
 

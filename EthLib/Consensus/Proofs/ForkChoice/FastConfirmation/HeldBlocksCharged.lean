@@ -62,11 +62,16 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
     (fresh : x.state.latestBlockHeader.slot = x.state.slot)
     (holds : ChainHolds config start step budget startEpoch blocks x.state)
     (ejection : 0 < config.EJECTION_BALANCE.toNat)
-    (bound : orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat budget ≤
+    (bound : orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat budget ≤
       step.orbit) :
     ∀ {y : ForkedBeaconState preset} (run : Run config checks x y),
       (∀ fork, fork ≤ y.fork → step.Covers preset limits start budget epochs fork) →
       (.izar ≤ y.fork → config.UpgradeDelayFits) →
+      -- From Izar the stored maximum is a whole number of increments, and the increment is small.
+      IzarAlignment preset y.fork →
+      -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
+      (x.fork < .izar → .izar ≤ y.fork →
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
       y.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
       run.DepositBudget limits step.allowance → run.SignersAtEnds →
       run.PqSupplyOpenAtEnds budget step.epochOrbit → run.PqBlocksFloored config →
@@ -74,9 +79,9 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
   intro y run
   -- The floor bound at the PQ cap and the budget is within the step's orbit bound (`bound`).
   induction run with
-  | nil => intro _ _ _ _ _ _ _; trivial
+  | nil => intro _ _ _ _ _ _ _ _ _; trivial
   | @snoc m _ run step ih =>
-    intro covers delays within budgeted signers opened floored
+    intro covers delays izarAligned order within budgeted signers opened floored
     cases step with
     | slot ok =>
       -- A slot step moves the slot on by one and keeps the fork or raises it.
@@ -84,6 +89,8 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
       have slotSucc := (advanceSlotAcross_cases ok).1
       exact ⟨ih (fun f le => covers f (Nat.le_trans le forkLe))
         (fun pq => delays (Nat.le_trans pq forkLe))
+        (fun izar => izarAligned (Nat.le_trans izar forkLe))
+        (fun early izar => order early (Nat.le_trans izar forkLe))
         ((Nat.div_le_div_right (by omega)).trans within) budgeted signers.1 opened.1 floored.1,
         trivial⟩
     | @block fork before after engine signed due okBlock =>
@@ -99,12 +106,13 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
           startEpoch + epochs := by
         rw [← sameSlot]
         exact within
-      have charged := ih covers delays prefixWithin prefixBudget signers opened floored.1
+      have charged :=
+        ih covers delays izarAligned order prefixWithin prefixBudget signers opened floored.1
       refine ⟨charged, fun pq => ?_⟩
       -- The prefix keeps the facts of the chain, so the state before the block keeps them.
       obtain ⟨count, beforeHolds⟩ := Run.chainHolds_of_inputs (y := ⟨fork, before⟩) conditions fits
-        covers inclusion activationIncrement delays consensus fresh holds run prefixWithin
-        prefixBudget signers opened charged
+        covers inclusion activationIncrement delays izarAligned order consensus fresh holds run
+        prefixWithin prefixBudget signers opened charged
       have cond := conditions.spend spentLe
       have time : (getCurrentEpoch before).toNat ≤ startEpoch + epochs := by
         rwa [getCurrentEpoch_toNat]
@@ -121,7 +129,7 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
           omega
       -- Each effective balance is within the PQ cap, before and after the block.
       have capped : ∀ {s : BeaconState preset fork}, Shaped s →
-          ∀ i, effectiveAt ⟨fork, s⟩ i ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+          ∀ i, effectiveAt ⟨fork, s⟩ i ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         intro s shaped i
         by_cases inside : i < s.validators.data.size
         · simp only [effectiveAt, Array.getElem?_eq_getElem inside, Option.map_some,
@@ -129,7 +137,7 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
           exact (UInt64.le_iff_toNat_le.mp (shaped.capped _ (Array.getElem_mem inside))).trans
             ((UInt64.le_iff_toNat_le.mp
               (capBoundAt_le_capMaxAt conditions.run.caps fork _)).trans
-              (capMaxAt_le_electra conditions.run.caps))
+              (Nat.le_of_eq (congrArg UInt64.toNat (capMaxAt_of_pq pq))))
         · simp [effectiveAt, Array.getElem?_eq_none (by omega : s.validators.data.size ≤ i)]
       have afterFloor : TotalActiveFloor config blockRun.result := floored.2
       -- A block keeps the epoch, both attesting sets and the reward curve.
@@ -148,7 +156,7 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
         rw [atSlot, Nat.sub_self]
         rfl
       have charge : PqBlockCharge config checks
-          (orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat budget)
+          (orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat budget)
           ⟨fork, before⟩ signed blockRun.result :=
         PqBlockCharge.of_floor ejection
           (fun _ advanced advancedOk => by
@@ -164,7 +172,7 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
 It is 1,393,230,062,551,040 Gwei, with no room to spare. -/
 theorem BlockStep.orbit_pqMainnet :
     BlockStep.pqMainnet.orbit = orbitFloorBound Preset.mainnet Config.mainnet
-      Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat (2 ^ 57) := by
+      Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat (2 ^ 57) := by
   rw [orbitFloorBound_mainnet]
   rfl
 
