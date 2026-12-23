@@ -452,8 +452,7 @@ private theorem prefix_account_regime
         have same := Option.some.inj (located.symm.trans final)
         subst last
         simp [clean] at marked
-    refine ⟨unmarked, prefix_exit_gt_of_endpoint post
-      (((shared.append head).snoc step).registeredEligible genesis) w u found final retained,
+    refine ⟨unmarked, prefix_exit_gt_of_endpoint post w u found final retained,
       short_window_of_guard guard endpoint ((Run.nil.snoc step).append post),
       slashing_quotient_le_of_regime (shared.append pre) genesis endpoint guard head
         (regime_prefix regime ((Run.nil.snoc step).append post)), ?_⟩
@@ -515,7 +514,7 @@ private theorem firstUpdate_of_guarded_slot_regime
       (regime_prefix regime (Run.nil.snoc (.slot ok))) outerEarly
       (outerEpoch.trans endpoint) (outerEpoch.trans localEndpoint) i v u initial located
       unslashed unmarked activated
-      (prefix_exit_gt_of_endpoint edge ((shared.append pre).registeredEligible genesis) u w
+      (prefix_exit_gt_of_endpoint edge u w
         located final retained) prefixReplay
   have parameters := guard
   obtain ⟨_, _, _, _, _, _, _, _, _, delay, _⟩ := parameters
@@ -573,8 +572,7 @@ private theorem firstUpdate_of_firstDown_regime
     (regime_prefix regime post)
     nEarly (epochOrder.trans endpoint) (epochOrder.trans localEndpoint) i v u nextValidator
     initial located found unslashed unmarked activated
-    (prefix_exit_gt_of_endpoint post
-      (((shared.append pre).snoc (.slot ok)).registeredEligible genesis) nextValidator w found
+    (prefix_exit_gt_of_endpoint post nextValidator w found
       final retained) advanceOk lower
     (noEarlier_of_localized_decrease tail pre (.slot ok) post split offset ordered) prefixReplay
 private theorem Stop.firstUpdate_of_firstDown_regime
@@ -598,8 +596,7 @@ private theorem Stop.firstUpdate_of_firstDown_regime
     (regime_prefix regime stop.post) i v u
     initial final unslashed clean activated
     (localHigh := (getCurrentEpoch stop.state.state).toNat) (by omega)
-    (stop.selected_prefix_exit_gt chosen Run.nil
-      ((shared.append stop.pre).registeredEligible genesis) u final
+    (stop.selected_prefix_exit_gt chosen Run.nil u final
       (getCurrentEpoch_succ_lt_farFuture twoSlots stop.state.state)) replayed drop
 private theorem effectiveAt_eq_of_epoch_zero
     (tail : Run config checks x y)
@@ -699,8 +696,7 @@ private theorem retained_effective_loss_positive_regime
         have same := Option.some.inj (located.symm.trans final)
         subst last
         simp [clean] at marked
-    refine ⟨unmarked, exits post (((shared.append pre).snoc step).registeredEligible genesis)
-      u found,
+    refine ⟨unmarked, exits post u found,
       short_window_of_guard guard endpoint ((Run.nil.snoc step).append post),
       slashing_quotient_le_of_regime (shared.append tail) genesis endpoint guard pre
         (regime_prefix regime ((Run.nil.snoc step).append post)), ?_⟩

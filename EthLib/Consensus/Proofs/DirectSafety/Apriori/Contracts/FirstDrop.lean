@@ -321,15 +321,13 @@ theorem retained_local_replay
     (active : (getCurrentEpoch y.state).toNat < w.exitEpoch.toNat) :
     tail.balanceEvents ((getCurrentEpoch y.state).toNat - 1) = .ok events ∧
       ∀ {m : ForkedBeaconState preset} (_rest : Run config checks m y),
-        (∀ (heze : .hegota ≤ m.fork) (before : m.fork < .izar), RegisteredValidatorsEligible m.state
-          ⟨heze, before⟩) →
         ∀ v : Validator, m.state.validators.data[i]? = some v →
         (getCurrentEpoch y.state).toNat - 1 + 1 < v.exitEpoch.toNat := by
   constructor
   · rw [← balanceEvents_eq_of_endpoint_le tail endpoint (by omega)]
     exact replayed
-  · intro m rest eligible v found
-    have cutoff := prefix_exit_gt_of_endpoint rest eligible v w found final active
+  · intro m rest v found
+    have cutoff := prefix_exit_gt_of_endpoint rest v w found final active
     omega
 private theorem Stop.selected_local_replay
     {tail : Run config checks x y} (stop : Stop tail i)
@@ -339,15 +337,13 @@ private theorem Stop.selected_local_replay
     (replayed : stop.pre.balanceEvents high = .ok events) :
     stop.pre.balanceEvents (getCurrentEpoch stop.state.state).toNat = .ok events ∧
       ∀ {m : ForkedBeaconState preset} (_rest : Run config checks m stop.state),
-        (∀ (heze : .hegota ≤ m.fork) (before : m.fork < .izar), RegisteredValidatorsEligible m.state
-          ⟨heze, before⟩) →
         ∀ v : Validator, m.state.validators.data[i]? = some v →
         (getCurrentEpoch stop.state.state).toNat + 1 < v.exitEpoch.toNat := by
   constructor
   · rw [← balanceEvents_eq_of_endpoint_le stop.pre endpoint (by omega)]
     exact replayed
-  · intro m rest eligible v found
-    exact stop.selected_prefix_exit_gt chosen rest eligible v found
+  · intro m rest v found
+    exact stop.selected_prefix_exit_gt chosen rest v found
       (getCurrentEpoch_succ_lt_farFuture twoSlots stop.state.state)
 /-- The effective balance of a key reached from genesis is at most its largest, at every fork. -/
 theorem effectiveAt_le_withdrawalMax (shared : Run config checks g x)
@@ -1805,7 +1801,7 @@ private theorem reachable_replay_middle_bounds
   refine ⟨?_, middleCaps v (Array.mem_of_getElem? found)⟩
   have kept := slot_replay_middle_effective cachedOk epochOk replayed i inside
   have original := reachable_effective_alignment shared genesis aligned
-    outer.state.validators.data[i] (by simp)
+    (izarAlignment_of_run_of_lt_pq shared genesis early) outer.state.validators.data[i] (by simp)
   have originalRead := Array.getElem?_eq_getElem inside
   simp only [effectiveAt, found, originalRead, Option.map_some, Option.getD_some] at kept
   rw [kept]
@@ -2043,8 +2039,7 @@ private theorem Stop.selected_effective_loss
         have same := Option.some.inj (located.symm.trans final)
         subst last
         simp [clean] at marked
-    exact ⟨unmarked, exits post
-      (((shared.append pre).snoc step).registeredEligible genesis) u found, short,
+    exact ⟨unmarked, exits post u found, short,
       quotientBound, noCrossing⟩
   obtain ⟨last, _, _, debt, _, _, _, path⟩ := unslashed_floor_run shared stop.pre
     genesis caps delay early (getCurrentEpoch stop.state.state).toNat (by omega)
