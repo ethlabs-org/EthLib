@@ -52,7 +52,7 @@ def proposerPreferencesSigningRoot (config : Config) (state : BeaconState preset
 
 /-- Whether the validator of some preferences signed them, under its key in a state.
 
-Before PQ a validator index outside the registry is an error.
+A validator index outside the registry is an error.
 
 From PQ the leanXMSS signature verifies under the XMSS key of the validator.
 
@@ -63,10 +63,10 @@ def isValidProposerPreferencesSignature (config : Config) (checks : SignatureChe
     Except ForkChoiceError Bool := do
   if izar : .izar ≤ fork then
     -- The XMSS key of the validator, on the signing root of the preferences.
+    let validator ← (getValidator state signed.message.validatorIndex).mapError .accessor
     let root ← (proposerPreferencesSigningRoot config state signed.message).mapError .ssz
-    let pubkey :=
-      getValidatorXmssPubkey state (Nat.le_trans (by decide) izar) signed.message.validatorIndex
-    return checks.xmssVerify pubkey (pqSigningMessage root) (signed.xmssSignature izar)
+    return checks.xmssVerify validator.xmssPubkey (pqSigningMessage root)
+      (signed.xmssSignature izar)
   else
     -- The signature verifies under the key of the validator.
     --

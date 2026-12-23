@@ -239,34 +239,50 @@ end ProposerSlashing
 
 section AttesterSlashing
 
-variable {slashing : AttesterSlashing preset fork} {valid1 valid2 : Bool}
+variable {slashing : AttesterSlashing preset fork} {valid1 valid2 : Bool} {currentTimeMs : UInt64}
+
+/-- From PQ, an attester slashing is ignored while `IZAR_FORK_EPOCH` is in the future.
+
+This is the first check, so nothing else about the slashing or the store is read. -/
+theorem validateAttesterSlashing_of_early (pq : Fork.pq ≤ fork)
+    (early : store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok true) :
+    validateAttesterSlashing config checks seen store slashing currentTimeMs =
+      .ok (.ignore "attester slashings are disabled") := by
+  simp [validateAttesterSlashing, pq, early, bind, Except.bind, pure, Except.pure]
 
 /-- An attester slashing whose every slashable validator is already recorded is ignored.
 
-This holds when the two attestations share no validator, since then nothing is new. -/
+This holds when the two attestations share no validator, since then nothing is new.
+
+From PQ the clock must have reached `IZAR_FORK_EPOCH`. -/
 theorem validateAttesterSlashing_of_seen
+    (enabled : Fork.pq ≤ fork →
+      store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
     (fits : Fork.pq ≤ fork → attesterSlashingSignaturesFit slashing = true)
     (known : ∀ index ∈ slashableIndices slashing,
       index ∈ seen.attesterSlashingIndices) :
-    validateAttesterSlashing config checks seen store slashing =
+    validateAttesterSlashing config checks seen store slashing currentTimeMs =
       .ok (.ignore "all attester slashing indices already seen") := by
   have none_new : (slashableIndices slashing).any
       (!seen.attesterSlashingIndices.contains ·) = false := by
     simpa [seenKeys_contains_eq_false] using known
-  have carried : (!decide (Fork.pq ≤ fork) || attesterSlashingSignaturesFit slashing) = true := by
-    by_cases pq : Fork.pq ≤ fork <;> simp [pq, fits]
-  simp [validateAttesterSlashing, none_new, carried, pure, Except.pure]
+  by_cases pq : Fork.pq ≤ fork
+  · simp [validateAttesterSlashing, pq, enabled pq, none_new, fits pq, bind, Except.bind, pure,
+      Except.pure]
+  · simp [validateAttesterSlashing, pq, none_new, bind, Except.bind, pure, Except.pure]
 
 /-- A valid attester slashing records its slashable validators.
 
 So the same slashing is then ignored, when from PQ it carries no more signatures than a block can.
 -/
 theorem validateAttesterSlashing_recordAttesterSlashing
+    (enabled : Fork.pq ≤ fork →
+      store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
     (fits : Fork.pq ≤ fork → attesterSlashingSignaturesFit slashing = true) :
     validateAttesterSlashing config checks (seen.recordAttesterSlashing slashing) store
-        slashing =
+        slashing currentTimeMs =
       .ok (.ignore "all attester slashing indices already seen") :=
-  validateAttesterSlashing_of_seen fits fun index mem => by
+  validateAttesterSlashing_of_seen enabled fits fun index mem => by
     simp [Seen.recordAttesterSlashing, mem]
 
 /-- At PQ, an indexed attestation that checks as valid has the structure that the topic asks.
@@ -321,13 +337,17 @@ theorem indexedAttestationStructure_ne_ignore {pq : Fork.pq ≤ fork} {number : 
 
 From PQ the chain starts with the signature count and has the structure checks of both attestations.
 
+From PQ the clock must have reached `IZAR_FORK_EPOCH`, or the slashing is ignored first.
+
 This holds once the head state and the validity of both attestations are computed. -/
 theorem validateAttesterSlashing_eq (head : store.getHeadState config = .ok state)
+    (enabled : Fork.pq ≤ fork →
+      store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
     (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
       .ok valid1)
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
       .ok valid2) :
-    validateAttesterSlashing config checks seen store slashing =
+    validateAttesterSlashing config checks seen store slashing currentTimeMs =
       .ok ((rejectUnless (!decide (Fork.pq ≤ fork) || attesterSlashingSignaturesFit slashing)
           "too many attester slashing signatures").andThen fun _ =>
         (ignoreUnless ((slashableIndices slashing).any
@@ -355,7 +375,8 @@ theorem validateAttesterSlashing_eq (head : store.getHeadState config = .ok stat
           "no slashable validators in intersection") := by
   unfold validateAttesterSlashing
   by_cases pq : Fork.pq ≤ fork
-  · simp only [pq, ↓reduceDIte, head, attestation1, attestation2, bind, Except.bind,
+  · simp only [pq, enabled pq, ↓reduceIte, Bool.not_false, ↓reduceDIte, head, attestation1,
+      attestation2, bind, Except.bind,
       pure, Except.pure, Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen,
       rejectUnless_andThenM, rejectUnless_andThen, apply_ite (Except.ok (ε := ForkChoiceError))]
     -- The structure checks are the only checks whose outcome is not a boolean test.
@@ -364,25 +385,28 @@ theorem validateAttesterSlashing_eq (head : store.getHeadState config = .ok stat
     cases r1 <;> cases r2 <;>
       simp [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure,
         apply_ite (Except.ok (ε := ForkChoiceError))]
-  · simp only [pq, ↓reduceDIte, head, attestation1, attestation2, bind, Except.bind,
+  · simp only [pq, ↓reduceIte, Bool.not_false, ↓reduceDIte, head, attestation1, attestation2, bind,
+      Except.bind,
       pure, Except.pure, Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen,
       rejectUnless_andThenM, rejectUnless_andThen, apply_ite (Except.ok (ε := ForkChoiceError))]
 
-/-- An attester slashing is ignored only when it names no new validator.
+/-- From `IZAR_FORK_EPOCH`, an attester slashing is ignored only when it names no new validator.
 
 Once its inputs are computed, it is ignored exactly when each validator that both name is seen.
 
 From PQ it must also carry no more signatures than a block can, or it is rejected first. -/
 theorem validateAttesterSlashing_ignored (head : store.getHeadState config = .ok state)
+    (enabled : Fork.pq ≤ fork →
+      store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
     (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
       .ok valid1)
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
       .ok valid2) :
-    (∃ reason, validateAttesterSlashing config checks seen store slashing =
+    (∃ reason, validateAttesterSlashing config checks seen store slashing currentTimeMs =
         .ok (.ignore reason)) ↔
       (Fork.pq ≤ fork → attesterSlashingSignaturesFit slashing = true) ∧
         ∀ index ∈ slashableIndices slashing, index ∈ seen.attesterSlashingIndices := by
-  rw [validateAttesterSlashing_eq head attestation1 attestation2]
+  rw [validateAttesterSlashing_eq head enabled attestation1 attestation2]
   by_cases pq : Fork.pq ≤ fork
   · have none1 := fun r => indexedAttestationStructure_ne_ignore (pq := pq) (number := 1)
       (attestation := slashing.attestation1) (reason := r)
@@ -404,13 +428,17 @@ theorem validateAttesterSlashing_ignored (head : store.getHeadState config = .ok
     repeat' split
     all_goals simp_all [seenKeys_contains_eq_false, Decidable.imp_iff_not_or]
 
-/-- Once its inputs are computed, an attester slashing is valid exactly when each check passes. -/
+/-- Once its inputs are computed, an attester slashing is valid exactly when each check passes.
+
+From PQ the clock must have reached `IZAR_FORK_EPOCH`. -/
 theorem validateAttesterSlashing_eq_accept (head : store.getHeadState config = .ok state)
+    (enabled : Fork.pq ≤ fork →
+      store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
     (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
       .ok valid1)
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
       .ok valid2) :
-    validateAttesterSlashing config checks seen store slashing = .ok accept ↔
+    validateAttesterSlashing config checks seen store slashing currentTimeMs = .ok accept ↔
       (Fork.pq ≤ fork → attesterSlashingSignaturesFit slashing = true) ∧
       (∃ index ∈ slashableIndices slashing,
           index ∉ seen.attesterSlashingIndices) ∧
@@ -418,7 +446,7 @@ theorem validateAttesterSlashing_eq_accept (head : store.getHeadState config = .
         indicesInRange state slashing.attestation1 = true ∧ valid1 = true ∧
         indicesInRange state slashing.attestation2 = true ∧ valid2 = true ∧
         ∃ index ∈ slashableIndices slashing, isSlashableIndex state index = true := by
-  rw [validateAttesterSlashing_eq head attestation1 attestation2]
+  rw [validateAttesterSlashing_eq head enabled attestation1 attestation2]
   by_cases pq : Fork.pq ≤ fork
   · -- A valid attestation passes the structure checks, so they add no condition to the iff.
     have shape1 : valid1 = true → indexedAttestationStructure pq 1 slashing.attestation1 =
