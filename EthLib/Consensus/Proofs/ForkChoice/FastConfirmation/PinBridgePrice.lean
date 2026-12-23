@@ -4,7 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.EffectiveKept
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPartialQueue
 import EthLib.Consensus.Proofs.Transition.Totality.Bound
 import EthLib.Consensus.Proofs.Transition.ActiveKept
-import EthLib.Consensus.Proofs.StakeFall.CapFloor
+import EthLib.Consensus.Proofs.StakeFall.EpochCapRaises
 import Batteries.Data.UInt
 
 /-!
@@ -39,39 +39,28 @@ theorem effective_le_origin_max {fork : Fork} {fin split : BeaconState preset fo
   · rw [same]
     exact funded.trans ((noIncrease m pre post joined).trans (Nat.le_max_right _ _))
 
-/-- From PQ a cap stays above a floor of the balances, unless it starts below that floor.
-
-An owner can lower a cap, but not below the balance.
-
-Every cap on the path is at least the lesser of the starting cap and the balance floor. -/
-theorem min_cap_floor_on_balance_path {x y : ForkedBeaconState preset}
+/-- From PQ every cap on the balance path of a run is the cap at its start. -/
+theorem capAt_on_balance_path {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (pq : .pq ≤ x.fork) {i : Nat}
-    (inside : i < x.state.validators.data.size) {floor : Nat}
-    (funded : ∀ p ∈ run.balancePath, floor ≤ actualBalanceAt p i) :
-    ∀ p ∈ run.balancePath, min (capAt x i) floor ≤ capAt p i := by
+    (inside : i < x.state.validators.data.size) :
+    ∀ p ∈ run.balancePath, capAt p i = capAt x i := by
   intro p member
   -- From PQ a slot step runs no upgrade, so every state of the path is a state of the run.
-  obtain ⟨pre, post, joined⟩ : ∃ (pre : Run config checks x p) (post : Run config checks p y),
-      run = pre.append post := by
+  obtain ⟨pre⟩ : Nonempty (Run config checks x p) := by
     rcases run.mem_balancePath_split member with
-      split | ⟨q, n, rq, ok, rest, adv, joined, -, rfl, upgraded⟩
-    · exact split
+      ⟨pre, -, -⟩ | ⟨q, n, rq, ok, -, adv, -, -, rfl, upgraded⟩
+    · exact ⟨pre⟩
     · have late : .pq ≤ q.fork := Nat.le_trans pq (fork_le_of_chainSteps rq.chainSteps)
       have same := processUpgrades_eq_of_pq (forked := ⟨q.fork, adv⟩) late upgraded
       subst same
-      exact ⟨rq.snoc (.slot ok), rest, joined⟩
-  refine pre.min_cap_floor_le pq inside fun m before after cut => funded m ?_
-  rw [joined, ← cut, Run.balancePath_append, Run.balancePath_append]
-  exact List.mem_append_left _
-    (List.mem_append_left _ (List.mem_of_getLast? before.balancePath_ends.2))
+      exact ⟨rq.snoc (.slot ok)⟩
+  exact pre.capAt_eq_of_izar (Nat.le_trans (by decide) pq) inside
 
 /-- A funded PQ run loses at most payment, origin deficit and one increment minus one Gwei. -/
 theorem effective_loss_le_of_payment_floor {fork : Fork} {split last : BeaconState preset fork}
     (run : Run config checks ⟨fork, split⟩ ⟨fork, last⟩)
     (pq : .pq ≤ fork) (i : Nat)
-    -- The effective balance is within the cap at the split.
-    --
-    -- From Izar an owner can break this, by lowering the cap before the split.
+    -- The effective balance is within the cap at the split, as on every run from genesis.
     (capped : effectiveAt ⟨fork, split⟩ i ≤ capAt ⟨fork, split⟩ i)
     (v : Validator) (found : split.validators.data[i]? = some v)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH)
@@ -111,11 +100,11 @@ theorem effective_loss_le_of_payment_floor {fork : Fork} {split last : BeaconSta
       dsimp [rounded, amount]
       omega)
     (by rw [value]; dsimp [rounded, amount]; omega)
-  -- A cap on the path stays above the balances that the payment leaves.
+  -- Every cap on the path is the cap at the split, which holds the effective balance.
   have lower : reference.toNat ≤ effectiveAt ⟨fork, last⟩ i := by
     rcases bound with low | ⟨p, member, low⟩
     · exact low
-    · have kept := min_cap_floor_on_balance_path run pq inside funded p member
+    · have kept := capAt_on_balance_path run pq inside p member
       rw [value]
       dsimp [rounded, amount]
       omega
@@ -137,13 +126,7 @@ theorem effective_kept_of_constant_balance {fork : Fork} {split last : BeaconSta
     (originEffective originBalance : Nat)
     (upper : effectiveAt ⟨fork, split⟩ i ≤ max originEffective originBalance)
     (deficit : originEffective - originBalance ≤ preset.downwardBand)
-    (constant : ∀ p ∈ run.balancePath, actualBalanceAt p i = originBalance)
-    -- The downward band is less than an increment, and each cap is a whole number of increments.
-    --
-    -- So a cap lowered to the balance is still at least the effective balance.
-    (band : preset.downwardBand < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-    (whole : ∀ p ∈ run.balancePath,
-      capAt p i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0) :
+    (constant : ∀ p ∈ run.balancePath, actualBalanceAt p i = originBalance) :
     effectiveAt ⟨fork, split⟩ i ≤ effectiveAt ⟨fork, last⟩ i := by
   have result := run.effectiveAt_ge_of_noEscape holds i v found activated aligned
     (fun p hp => by rw [constant p hp]; omega)
@@ -155,13 +138,9 @@ theorem effective_kept_of_constant_balance {fork : Fork} {split last : BeaconSta
       omega)
   rcases result with lower | ⟨p, member, low⟩
   · exact lower
-  · have kept := min_cap_floor_on_balance_path run pq (Array.getElem?_eq_some_iff.mp found).1
-      (fun q hq => (constant q hq).ge) p member
-    -- The cap and the effective balance differ by a whole number of increments.
-    have divides := Nat.dvd_sub (Nat.dvd_of_mod_eq_zero aligned)
-      (Nat.dvd_of_mod_eq_zero (whole p member))
-    have step := Nat.le_of_dvd (Nat.sub_pos_of_lt low) divides
-    omega
+  · have kept := capAt_on_balance_path run pq (Array.getElem?_eq_some_iff.mp found).1 p member
+    rw [kept] at low
+    exact absurd capped (Nat.not_le_of_lt low)
 
 /-- The isolated payment-floor bound can read the due amount from the finalized queue. -/
 theorem effective_loss_le_due_of_payment_floor {fork : Fork}

@@ -3,7 +3,8 @@ module
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreReserves
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPostBookings
-import EthLib.Consensus.Proofs.StakeFall.ExitedCap
+import EthLib.Consensus.Proofs.Transition.StoredBound
+import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 import EthLib.Consensus.Proofs.Transition.BlockCredits
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
@@ -183,45 +184,24 @@ private theorem held_active {s : BeaconState preset fork} {pq : .pq ≤ fork}
     · exact ⟨_, by omega, readActive _ cur⟩
   · exact ⟨_, Nat.mod_le _ _, readActive _ next⟩
 
-/-- A validator whose exit the finalized state fixes weighs at most its charge at the split.
+/-- From PQ a validator of the split weighs at most its cap at the call.
 
-The charge is its cap at the call, or its effective balance at the finalized state if larger.
+On a run from genesis its effective balance is at most its stored maximum.
 
-The validator is active before its exit, so the finalized state already holds that exit.
-
-From PQ a validator with an exit keeps its cap, and its effective balance rises at most to it. -/
-private theorem balanceAt_split_le_of_exit (pq : .pq ≤ fork)
-    {fin split pulled : BeaconState preset fork}
-    (toSplit : Run config checks ⟨fork, fin⟩ ⟨fork, split⟩)
+The run to the call keeps that maximum. -/
+private theorem balanceAt_split_le_capAt {g : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (caps : CapOrder preset) (pq : .pq ≤ fork)
+    {split pulled : BeaconState preset fork} (pre : Run config checks g ⟨fork, split⟩)
     (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
-    {i : ValidatorIndex} {v : Validator} (read : split.validators.data[i.toNat]? = some v)
-    (set : v.exitEpoch ≠ FAR_FUTURE_EPOCH) {e : Epoch} (before : e < v.exitEpoch)
-    (active : isActiveAt split e i.toNat = true)
-    (fixed : v.exitEpoch ≤ activityFixedEpoch fin) :
-    balanceAt split i.toNat ≤
-      max (PinTerms.capAt ⟨fork, pulled⟩ i.toNat) (balanceAt fin i.toNat) := by
-  have kept := activeKept_of_chainSteps_of_pq toSplit.chainSteps (Nat.le_trans (by decide) pq)
-  have actFin := (kept e (UInt64.le_trans (UInt64.le_of_lt before) fixed) i.toNat).symm.trans active
-  have outFin := kept v.exitEpoch fixed i.toNat
-  cases readF : fin.validators.data[i.toNat]? with
-  | none => simp [isActiveAt, readF] at actFin
-  | some u =>
-    simp [isActiveAt, readF, isActiveValidator] at actFin
-    have setF : u.exitEpoch ≠ FAR_FUTURE_EPOCH := by
-      intro eq
-      have started := UInt64.le_trans actFin.1 (UInt64.le_of_lt before)
-      have below : v.exitEpoch < FAR_FUTURE_EPOCH := UInt64.lt_of_le_of_ne
-        (UInt64.le_iff_toNat_le.mpr (by
-          change _ ≤ 2 ^ 64 - 1
-          have := v.exitEpoch.toNat_lt
-          omega)) set
-      simp [isActiveAt, readF, read, isActiveValidator, eq, started, below] at outFin
-    obtain ⟨capSplit, effective⟩ := toSplit.exited_cap_effective pq readF setF
-    obtain ⟨capPulled, -⟩ := toPulled.exited_cap_effective pq read set
-    change effectiveAt ⟨fork, split⟩ i.toNat ≤
-      max (EthLib.Consensus.capAt ⟨fork, pulled⟩ i.toNat) (effectiveAt ⟨fork, fin⟩ i.toNat)
-    rw [capPulled, capSplit]
-    exact effective
+    {i : ValidatorIndex} {v : Validator} (read : split.validators.data[i.toNat]? = some v) :
+    balanceAt split i.toNat ≤ PinTerms.capAt ⟨fork, pulled⟩ i.toNat := by
+  have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨w, readW, same⟩ := toPulled.maxEffectiveBalance_eq izar read
+  have readP : pulled.validators.data[i.toNat]? = some w := readW
+  have own := UInt64.le_iff_toNat_le.mp (pre.effectiveBalance_le_maxEffectiveBalance genesis caps
+    izar v (Array.mem_of_getElem? read))
+  simpa [balanceAt, PinTerms.capAt, read, readP, withdrawalMaxEffectiveBalance, izar, same]
+    using own
 
 /-- At depth four, the pulled registry's cohort pays all departures at the pin's prices.
 
@@ -232,7 +212,7 @@ Activity at that epoch and inactivity at the exit are already fixed at the split
 The assigned exit then persists on the pulled branch.
 -/
 theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (_caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤
+    (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤
       preset.MAX_SEED_LOOKAHEAD.toNat) (seed : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (slots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) :
     PinExitEnvelopeLaw (fork := fork) config checks g := by
@@ -297,17 +277,9 @@ theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Gene
       have cohort : pinCohortMember pulled fin i.toNat = true := by
         simp [pinCohortMember, readB, exitEq]; omega
       refine ⟨(Array.getElem?_eq_some_iff.mp readB).1, cohort, ?_⟩
-      have exitW : w.exitEpoch = v.exitEpoch := life.exitEpoch set
-      -- Up to depth 4 the finalized state already fixes the activity at the exit epoch.
-      have fixedFin : v.exitEpoch ≤ activityFixedEpoch fin := by
-        rw [← exitW, UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
-        have := w.exitEpoch.toNat_lt
-        omega
-      have actSplit : isActiveAt split e i.toNat = true := by
-        simp [isActiveAt, read, isActiveValidator, act]
       simp only [pinPrice, cohort, ↓reduceIte]
       exact Nat.max_le.mpr ⟨Nat.le_max_left _ _,
-        balanceAt_split_le_of_exit pq toSplit toPulled read set (exitW ▸ before) actSplit fixedFin⟩
+        (balanceAt_split_le_capAt genesis caps pq pre toPulled read).trans (Nat.le_max_left _ _)⟩
   apply Nat.le_trans _ (Nat.le_add_left _ _)
   unfold stake pinCohort
   refine Finset.sum_le_sum_of_injOn UInt64.toNat (fun _ _ _ _ eq => UInt64.toNat_inj.mp eq)
@@ -336,9 +308,7 @@ No assumption on the carries is needed: from PQ the queues drain (`Run.pinCarrie
 
 On the call's branch the pulled cohort holds every departure.
 
-The limit is depth 4, so the finalized state holds each departure's exit (`pinDeepGuard`).
-
-That fixes each departure's cap, and with it the price in `pinCohort`. -/
+From PQ a cap is fixed and holds the effective balance, so it covers the price at the split. -/
 theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset) (order : ExitChurnOrder config)
     -- From Izar the cap of Izar is at least that of Electra.
@@ -362,8 +332,7 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
   have early (i : ValidatorIndex) (mem : i ∈ D) {w : Validator}
       (readW : last.validators.data[i.toNat]? = some w)
       (fixed : w.exitEpoch ≤ activityFixedEpoch split) :
-      ∃ v e, split.validators.data[i.toNat]? = some v ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-        w.exitEpoch = v.exitEpoch ∧ e < v.exitEpoch ∧ isActiveAt split e i.toNat = true := by
+      ∃ v, split.validators.data[i.toNat]? = some v ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH := by
     obtain ⟨held, w', readW', _, lo, hi⟩ := departed i mem
     obtain rfl := Option.some.inj (readW.symm.trans readW')
     have far : w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
@@ -408,12 +377,7 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
         change _ ≤ 2^64-1
         have := w.exitEpoch.toNat_lt
         omega
-      obtain ⟨a, readA, life⟩ := (toLast.registryLifecycle_of_pq (Nat.le_trans (by decide)
-        pq)).validators _ _ read
-      obtain rfl := Option.some.inj (readW.symm.trans readA)
-      have exitW : w.exitEpoch = v.exitEpoch := life.exitEpoch set
-      exact ⟨v, e, rfl, set, exitW, exitW ▸ before, by
-        simp [isActiveAt, read, isActiveValidator, act]⟩
+      exact ⟨v, rfl, set⟩
   -- A key with an exit at the split keeps it on the pulled branch, in the pulled cohort.
   have keptCohort (i : ValidatorIndex) (mem : i ∈ D) {v : Validator}
       (read : split.validators.data[i.toNat]? = some v) (set : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
@@ -449,7 +413,7 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
         rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
         have := w.exitEpoch.toNat_lt
         omega
-      obtain ⟨v, _, read', set, _⟩ := early i mem readW fixed
+      obtain ⟨v, read', set⟩ := early i mem readW fixed
       obtain rfl := Option.some.inj (read.symm.trans read')
       exact set unset
     refine ⟨old, w, read, unset, readW, fun far => ?_, late, hi⟩
@@ -507,14 +471,10 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
         rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
         have := w.exitEpoch.toNat_lt
         omega
-      obtain ⟨v, e, read, set, exitW, before, active⟩ := early i mem readW fixed
-      have fixedFin : v.exitEpoch ≤ activityFixedEpoch fin := by
-        rw [← exitW, UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
-        have := w.exitEpoch.toNat_lt
-        omega
+      obtain ⟨v, read, set⟩ := early i mem readW fixed
       simp only [pinPrice, keptCohort i mem read set, ↓reduceIte]
       exact Nat.max_le.mpr ⟨Nat.le_max_left _ _,
-        balanceAt_split_le_of_exit pq toSplit toPulled read set before active fixedFin⟩
+        (balanceAt_split_le_capAt genesis caps pq pre toPulled read).trans (Nat.le_max_left _ _)⟩
     refine (Finset.sum_le_sum priced).trans ?_
     rw [← Finset.sum_filter]
     unfold pinCohort

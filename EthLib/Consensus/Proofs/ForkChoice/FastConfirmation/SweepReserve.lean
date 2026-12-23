@@ -9,17 +9,17 @@ import Mathlib.Algebra.Order.BigOperators.Group.Finset
 /-!
 # The reserve for stored maxima that move the weight of a vote
 
-At Izar an owner can lower or raise a validator's stored maximum.
+A maximum below the effective balance would let an epoch update drop weight without exit churn.
 
-A maximum below the effective balance lets an epoch update drop weight without exit churn.
+From Izar no request changes a stored maximum, so this cannot happen on a run from genesis.
 
-A raised maximum lets an update add weight without deposit churn.
+There each effective balance is at most its maximum (`Run.effectiveBalance_le_maxEffectiveBalance`).
 
-A call reads both amounts from its own states, so nothing is assumed of later epochs.
+So the excess is zero there (`registrySweepExcess_eq_zero`).
 
-These terms stay apart from the other reserves.
+The terms stay until the proofs that read them are rebuilt without them.
 
-If a request could never set a maximum below the effective balance, the excess would be zero.
+A call reads them from its own states, and they stay apart from the other reserves.
 -/
 
 @[expose] public section
@@ -46,23 +46,6 @@ def targetStart (config : Config) (checks : SignatureChecks) (anc : BeaconState 
     if anc.slot < slot then ((processSlots config checks anc slot).toOption).getD anc else anc
   | .error _ => anc
 
-/-- What raised maxima can add beyond the surplus and the charged credits, counted twice.
-
-One epoch's payloads raise at most their limit of requests, one payload per slot.
-
-Each raised validator can cross one upward band.
-
-A second band covers a credit that is too small to be charged by itself. -/
-def sweepRaiseCharge (preset : Preset) : ℕ :=
-  2 * (preset.SLOTS_PER_EPOCH.toNat * preset.MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD.toNat *
-    (2 * preset.upwardBand))
-
-/-- The charge is 2,560 ETH on mainnet and 640 ETH on minimal. -/
-theorem sweepRaiseCharge_values :
-    sweepRaiseCharge Preset.mainnet = 2560 * 10 ^ 9 ∧
-      sweepRaiseCharge Preset.minimal = 640 * 10 ^ 9 := by
-  decide
-
 /-- What stored maxima can move over the epoch of a call's target.
 
 `start` is the target's checkpoint state, `targetStart`.
@@ -76,8 +59,7 @@ The excess is then 0.75 ETH, and `3 * 0.75` is less than the 3 ETH that the drop
 `three_mul_gap_le` shows that four times is enough. -/
 noncomputable def sweepDrift (start : BeaconState preset fork) : ℕ :=
   if .izar ≤ fork then
-    4 * registrySweepExcess ⟨fork, start⟩ + 2 * registrySurplus ⟨fork, start⟩ +
-      sweepRaiseCharge preset
+    4 * registrySweepExcess ⟨fork, start⟩ + 2 * registrySurplus ⟨fork, start⟩
   else 0
 
 /-- What stored maxima can move in a call's window, beyond the pin reserve.
@@ -163,28 +145,5 @@ theorem three_mul_open_gaps_le {s : ForkedBeaconState preset} (izar : .izar ≤ 
   · rename_i near
     exact three_mul_gap_le quarter (alignedE i) (alignedC i) near
   · split <;> omega
-
-/-- **The charge of the raised validators fits the surplus and the raise charge.**
-
-The rise bound charges each raised validator its balance above the upward band, and two bands.
-
-An epoch's payloads raise at most one maximum per request. -/
-theorem raised_charge_le {s : ForkedBeaconState preset} (izar : .izar ≤ s.fork)
-    {raised : Finset ℕ}
-    (inside : raised ⊆ Finset.range s.state.validators.data.size)
-    (few : raised.card ≤ preset.SLOTS_PER_EPOCH.toNat *
-      preset.MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD.toNat) :
-    2 * ∑ i ∈ raised, ((actualBalanceAt s i - (effectiveAt s i + preset.upwardBand)) +
-        2 * preset.upwardBand) ≤
-      2 * registrySurplus s + sweepRaiseCharge preset := by
-  have each : ∑ i ∈ raised, (actualBalanceAt s i - (effectiveAt s i + preset.upwardBand)) ≤
-      registrySurplus s := by
-    refine (Finset.sum_le_sum fun i _ => ?_).trans (Finset.sum_le_sum_of_subset inside)
-    simp only [DirectSafety.openingSurplusAt, izar, ↓reduceIte, surplus, pointAt]
-    omega
-  have bands := Nat.mul_le_mul_right (2 * preset.upwardBand) few
-  rw [Finset.sum_add_distrib, Finset.sum_const, nsmul_eq_mul, Nat.cast_id]
-  unfold sweepRaiseCharge
-  omega
 
 end EthLib.Consensus.Models.Network
