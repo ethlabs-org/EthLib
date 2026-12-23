@@ -649,6 +649,7 @@ noncomputable def directObservedPqJoint (x : ForkedBeaconState preset) (high : N
     (right : Run config checks x b) : Nat :=
   4 * windowQueuedCoreExitStake x high + 2 * openingRotation x +
     4 * pinCarryExcess (config := config) x.state + 4 * openingDeficit x +
+    4 * openingSweepExcess x +
     4 * dueQueuedPartials x high +
     2 * max (derivedBalanceChargesNoPartials high left)
       (derivedBalanceChargesNoPartials high right) +
@@ -1020,6 +1021,7 @@ noncomputable def directObservedPqJointCap (x : ForkedBeaconState preset) (high 
     (right : Run config checks x b) : Nat :=
   4 * windowQueuedCoreExitStake x high + 2 * openingRotation x +
     4 * pinCarryExcess (config := config) x.state + 4 * openingDeficit x +
+    4 * openingSweepExcess x +
     4 * dueQueuedPartials x high +
     2 * max (derivedBalanceChargesCapNoPartials high left)
       (derivedBalanceChargesCapNoPartials high right) +
@@ -1177,6 +1179,7 @@ theorem directObservedPqJointCap_le_row {g x a b : ForkedBeaconState Preset.main
     directObservedPqJointCap (config := Config.mainnet) x high left right ≤
       4 * windowQueuedCoreExitStake x high + 2 * openingRotation x +
         4 * pinCarryExcess (config := Config.mainnet) x.state + 4 * openingDeficit x +
+    4 * openingSweepExcess x +
         4 * dueQueuedPartials x high + 2 * tailChargesRowMainnet 10 n 0 +
         slashedRefStake x.state := by
   have l := derivedBalanceChargesCapNoPartials_le_mainnet genesis history pq left high n start

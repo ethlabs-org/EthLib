@@ -30,7 +30,8 @@ noncomputable def fallChargesOn (x : ForkedBeaconState preset) (S : Finset BLSPu
     (events : List (BalanceEvent preset)) : Nat :=
   ∑ k ∈ S, (StakeFall.penalties (keyPosition x.state k) events +
     StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
-      openingDeficitAt x (keyPosition x.state k))
+      openingDeficitAt x (keyPosition x.state k) +
+      StakeFall.openingSweepExcessAt x (keyPosition x.state k))
 
 /-- The balance charges of a tail that remain after the credit of a quorum `Q` at its end.
 

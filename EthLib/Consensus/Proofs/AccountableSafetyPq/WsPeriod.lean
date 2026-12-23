@@ -280,6 +280,7 @@ noncomputable def directObservedPq (x : ForkedBeaconState preset) (high : Nat)
     (right : Run config checks x b) : Nat :=
   4 * windowQueuedCoreExitStake x high + 2 * openingRotation x +
     4 * pinCarryExcess (config := config) x.state + 4 * openingDeficit x +
+    4 * openingSweepExcess x +
     2 * max (derivedBalanceCharges high left) (derivedBalanceCharges high right) +
     slashedRefStake x.state
 
@@ -448,6 +449,7 @@ noncomputable def directObservedPqAt (x : ForkedBeaconState preset) (high : Nat)
   4 * windowQueuedCoreExitStake x high + 2 * openingRotation x +
     4 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
       x.state + 4 * openingDeficit x +
+    4 * openingSweepExcess x +
     2 * max (derivedBalanceCharges high left) (derivedBalanceCharges high right) +
     slashedRefStake x.state
 

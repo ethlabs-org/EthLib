@@ -249,11 +249,12 @@ theorem coreBalanceLawMin {checks : SignatureChecks} :
     Finset.sum_le_sum_of_subset (Finset.filter_subset _ _)
   have fallSplit : ∑ k ∈ refKeys x.state, (StakeFall.penalties (keyPosition x.state k) events +
         StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
-          openingDeficitAt x (keyPosition x.state k)) =
+          openingDeficitAt x (keyPosition x.state k) +
+          StakeFall.openingSweepExcessAt x (keyPosition x.state k)) =
       fallChargesAt x events + StakeFall.windowTerm preset * (refKeys x.state).card +
-        openingDeficit x := by
+        openingDeficit x + openingSweepExcess x := by
     simp only [Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul, fallChargesAt,
-      openingDeficit]
+      openingDeficit, openingSweepExcess]
     ring
   unfold coreBalanceDrift coreBalanceBudget balanceChargesMin riseChargesMin
   rw [tailEv]
@@ -436,6 +437,7 @@ noncomputable def directObservedPqJointMin (x : ForkedBeaconState preset) (high 
     (right : Run config checks x b) : Nat :=
   4 * windowQueuedCoreExitStake x high + 2 * openingRotation x +
     4 * pinCarryExcess (config := config) x.state + 4 * openingDeficit x +
+    4 * openingSweepExcess x +
     4 * dueQueuedPartials x high +
     2 * max (derivedBalanceChargesMinNoPartials high left)
       (derivedBalanceChargesMinNoPartials high right) +

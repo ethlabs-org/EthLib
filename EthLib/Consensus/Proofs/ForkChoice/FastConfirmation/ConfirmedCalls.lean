@@ -713,7 +713,7 @@ theorem call_observed_getCheckpointState
     (ctx : CallsCtx (e := e) anchor u events firstSlot limit)
     {i n : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
-    (anchorUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState) :
+    (anchorUpgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch anchorState) :
     ((e.world n).state u).getCheckpointState config after.currentEpochObservedJustifiedCheckpoint =
       ((e.world n).state u).checkpointState after.currentEpochObservedJustifiedCheckpoint := by
   by_cases pq : Fork.pq ≤ fork

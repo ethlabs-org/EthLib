@@ -1,7 +1,6 @@
 module
 
 public import EthLib.Consensus.Proofs.StakeFall.Floor
-public import EthLib.Consensus.Proofs.StakeFall.Opening
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Contracts.Ledger
 public import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 public import EthLib.Consensus.Proofs.Transition.ChainRoots
@@ -161,15 +160,12 @@ theorem run_floor_of_withdrawable {g R z y : ForkedBeaconState preset}
     {L : Nat} (limit : L ≤ capAt R i) {high : Nat}
     (cover : (getCurrentEpoch z.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)} (replayed : pre.balanceEvents high = .ok events) :
-    min (actualBalanceAt R i) L ≤ actualBalanceAt z i + charged i events := by
-  obtain ⟨vR, foundR⟩ : ∃ v, R.state.validators.data[i]? = some v :=
-    ⟨_, Array.getElem?_eq_getElem inside⟩
-  have limitR : L ≤ (withdrawalMaxEffectiveBalance preset R.fork vR).toNat := by
-    simpa [capAt, foundR] using limit
+    min (actualBalanceAt R i) L ≤ min (actualBalanceAt z i) (capAt z i) + charged i events := by
   induction pre generalizing events with
   | nil =>
     cases replayed
-    exact Nat.le_trans (Nat.min_le_left _ _) (Nat.le_add_right _ _)
+    rw [charged_nil]
+    omega
   | @snoc m x pre step ih =>
     have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
     have epochMX := UInt64.le_iff_toNat_le.mp
@@ -182,27 +178,14 @@ theorem run_floor_of_withdrawable {g R z y : ForkedBeaconState preset}
     obtain ⟨added, addedOk, rfl⟩ := last
     have floor := ih ((Run.nil.snoc step).append after) (by omega) earlierOk
     rw [charged_append]
-    -- The validator before the step, and `L` within its cap there, since caps only rise.
+    -- Each step starts at the current floor, even if an earlier block lowered the maximum.
     have reach : Run config checks g m := history.append pre
     have holds := reach.invariant genesis.invariant
     have grows := registryGrows_of_chainSteps pre.chainSteps
     obtain ⟨val, found⟩ : ∃ val, m.state.validators.data[i]? = some val :=
       ⟨_, Array.getElem?_eq_getElem (Nat.lt_of_lt_of_le inside grows)⟩
-    have limitM : L ≤ (withdrawalMaxEffectiveBalance preset m.fork val).toNat := by
-      obtain ⟨w, foundW, mono⟩ := pre.validatorCap_mono caps i vR foundR
-      rw [found, Option.some.injEq] at foundW
-      subst foundW
-      rw [capBoundAt_eq_withdrawalMaxEffectiveBalance,
-        capBoundAt_eq_withdrawalMaxEffectiveBalance] at mono
-      exact limitR.trans (UInt64.le_iff_toNat_le.mp mono)
-    have capped : val.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset m.fork val := by
-      have bound := reach.effectiveBalance_le_capBoundAt genesis caps val
-        (Array.mem_of_getElem? found)
-      rwa [capBoundAt_eq_withdrawalMaxEffectiveBalance] at bound
-    have keepMin :
-        min (actualBalanceAt R i) L ≤ min (actualBalanceAt m i) L + charged i earlier := by
-      have := Nat.min_le_right (actualBalanceAt R i) L
-      omega
+    have limitM : capAt m i ≤ (withdrawalMaxEffectiveBalance preset m.fork val).toNat := by
+      simp [capAt, found]
     have unwVal := unwithdrawn_after ((Run.nil.snoc step).append after) forkM holds.exitsOrdered
       unwithdrawn found
     cases step with
@@ -235,13 +218,12 @@ theorem run_floor_of_withdrawable {g R z y : ForkedBeaconState preset}
         Nat.le_trans (registryGrows_of_chainSteps after.chainSteps) within
       have foundV : s.validators.data[(UInt64.ofNat i).toNat]? = some val := by
         rw [small]; exact found
-      have block := block_floor_of_withdrawable fork caps blockWithin holds.exitsOrdered processed
-        blockReplay foundV later capped L limitM unwithdrawnT
+      have block := block_floor_of_withdrawable fork blockWithin holds.exitsOrdered processed
+        blockReplay foundV later (capAt ⟨f, s⟩ i) limitM unwithdrawnT
       rw [small] at block
-      change min (actualBalanceAt ⟨f, s⟩ i) L ≤
-        actualBalanceAt ⟨f, blockRun.result⟩ i + charged i added at block
       omega
     | slot ok =>
+      have capLe := slot_cap_le forkM ok i
       obtain ⟨advanced, cached, crossings, advanceOk, upgraded, cachedOk, crossingOk, cases⟩ :=
         Step.balanceEvents_slot_any_fork ok addedOk
       have lastIs := processUpgrades_eq_of_pq (forked := ⟨m.fork, advanced⟩) forkM upgraded
@@ -269,8 +251,7 @@ theorem run_floor_of_withdrawable {g R z y : ForkedBeaconState preset}
           UInt64.lt_of_le_of_lt (currentEpoch_le_of_chainSteps after.chainSteps)
             (unwithdrawn_after after forkM holdsX.exitsOrdered unwithdrawn read).1
         have step := boundary_floor_of_withdrawable ok forkM nextEpoch addedOk
-          (reach.effectiveBalance_le_capBoundAt genesis caps) holdsX.exitsOrdered
-          holdsX.balancesMatch found unwX
+          holdsX.exitsOrdered holdsX.balancesMatch found unwX
         omega
 
 /-- From PQ, along a run, the floor of a validator falls only by what the steps charge.
@@ -281,9 +262,7 @@ The run may cross any number of epochs; its events must cover every step.
 
 It must exit after the epoch of a later state `y`, whose registry is within its limit.
 
-The sweep pays only above the cap, and a switch to compounding leaves the activation balance.
-
-That is the old cap, and caps only rise, so neither lowers the floor. -/
+The sweep pays only above the maximum. A new threshold must cover the current balance. -/
 theorem run_floor {g R z y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (pre : Run config checks R z) (after : Run config checks z y)
@@ -293,7 +272,7 @@ theorem run_floor {g R z y : ForkedBeaconState preset}
     {L : Nat} (limit : L ≤ capAt R i) {high : Nat}
     (cover : (getCurrentEpoch z.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)} (replayed : pre.balanceEvents high = .ok events) :
-    min (actualBalanceAt R i) L ≤ actualBalanceAt z i + charged i events := by
+    min (actualBalanceAt R i) L ≤ min (actualBalanceAt z i) (capAt z i) + charged i events := by
   have orderedY := ((history.append (pre.append after)).invariant genesis.invariant).exitsOrdered
   exact run_floor_of_withdrawable genesis history pre after pq caps within inside
     (fun w read => ⟨UInt64.lt_of_lt_of_le (stays w read)
@@ -317,7 +296,7 @@ The epoch runs from its first state `R` to a state `y` of the next epoch.
 
 At `R` effective balances are within their bands; at `y` the registry is within its limit.
 
-Its effective balance falls by at most what the epoch's recorded passes charge it (`charged`).
+The recorded passes charge penalties and partial withdrawals. The opening pays the sweep excess.
 
 It falls by at most two more amounts: the downward band, and one increment less one Gwei.
 
@@ -334,7 +313,7 @@ theorem stayer_fall {g R y : ForkedBeaconState preset}
     {i : Nat} (inside : i < R.state.validators.data.size)
     (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch) :
     effectiveAt R i ≤ effectiveAt y i +
-      (charged i events + preset.downwardBand +
+      (charged i events + openingSweepExcessAt R i + preset.downwardBand +
         (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1)) := by
   obtain ⟨z, n, pre, ok, rest, split, zEpoch, nEpoch⟩ :=
     seg.cross_split (getCurrentEpoch R.state).toNat (Nat.le_refl _) (by omega)
@@ -366,13 +345,10 @@ theorem stayer_fall {g R y : ForkedBeaconState preset}
   have balR : actualBalanceAt R i = bR.toNat := by simp [actualBalanceAt, ownedR]
   -- Inside the epoch, the floor falls by the charges of its steps.
   have zSame : getCurrentEpoch z.state = getCurrentEpoch R.state := UInt64.toNat_inj.mp zEpoch
-  have withinCap : effectiveAt R i ≤ capAt R i := by
-    have bound := history.effectiveBalance_le_capBoundAt genesis caps vR
-      (Array.mem_of_getElem? foundR)
-    rw [capBoundAt_eq_withdrawalMaxEffectiveBalance] at bound
-    simpa [effectiveAt, capAt, foundR] using UInt64.le_iff_toNat_le.mp bound
+  have opening := opening_floor (s := R) (i := i) (d := preset.downwardBand)
+    (Nat.le_trans (by decide) pq) (by rw [effR, balR]; exact band)
   have floor := run_floor genesis history pre ((Run.nil.snoc (.slot ok)).append rest) pq caps
-    within inside stays withinCap (by omega) preOk
+    within inside stays (Nat.le_refl _) (by omega) preOk
   -- The last slot of the epoch lowers the effective balance by its charges and the rounding.
   have reachZ := history.append pre
   have forkZ : .pq ≤ z.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
@@ -390,8 +366,7 @@ theorem stayer_fall {g R y : ForkedBeaconState preset}
       getCurrentEpoch n.state < w.exitEpoch := fun w read =>
     UInt64.lt_of_le_of_lt epochNY (exit_after rest forkN stays read)
   have boundary := boundary_fall ok forkZ bands (by omega) slotOk
-    (reachZ.effectiveBalance_le_capBoundAt genesis caps) holdsN.exitsOrdered holdsN.balancesMatch
-    foundZ staysN
+    holdsN.exitsOrdered holdsN.balancesMatch foundZ staysN
   -- The next epoch keeps the effective balance up to `y`.
   have nSame : getCurrentEpoch y.state = getCurrentEpoch n.state :=
     UInt64.toNat_inj.mp (by omega)
@@ -400,13 +375,6 @@ theorem stayer_fall {g R y : ForkedBeaconState preset}
       (pre.snoc (Step.slot ok : Step config checks z n)).chainSteps))
   rw [effOld] at boundary
   rw [keptY]
-  have minLe := Nat.min_le_right (actualBalanceAt R i) (effectiveAt R i)
-  have keepMin : min (actualBalanceAt R i) (effectiveAt R i) ≤
-      min (actualBalanceAt z i) (effectiveAt R i) + charged i preEvents := by omega
-  rw [effR, balR] at keepMin minLe
-  rw [effR] at boundary
-  change effectiveAt R i ≤ effectiveAt n i + _
-  rw [effR]
   omega
 
 /-- The validators active at `R` and no longer active at `y`: they leave the active set. -/
@@ -560,12 +528,13 @@ Each leaver's bookings then end at its exit (`bookedPrice_spec_of_leaver`).
 
 On reachable states none of them comes before the upgrade.
 
-The drop is at most five amounts:
+The drop is at most the sum of six amounts:
 
 - the price each validator that leaves the active set had its exit or consolidation booked at;
 - its rise after booking: its effective balance at `R` above that price;
 - the penalties the epoch's passes take from the validators that stay (`penalties`);
 - what the queue of partial withdrawals pays them (`partials`), booked through the exit churn;
+- the opening sweep excess of each stayer whose effective balance falls;
 - the residual: the downward band and one increment less one Gwei per stayer that falls.
 
 An exit already assigned at `x`, which the run does not book, is priced at `x`.
@@ -590,6 +559,7 @@ theorem activeStakeSum_fall_attributed {g x m R y : ForkedBeaconState preset}
       (∑ i ∈ leavers R y,
         (effectiveAt R i - bookedPrice ((tail.snoc (.slot entry)).append seg) i)) +
       (∑ i ∈ stayers R y, penalties i events) + (∑ i ∈ stayers R y, partials i events) +
+      (∑ i ∈ fallers R y, openingSweepExcessAt R i) +
       (preset.downwardBand + (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1)) *
         (fallers R y).card := by
   have forkM : .pq ≤ m.fork := pq
@@ -605,6 +575,8 @@ theorem activeStakeSum_fall_attributed {g x m R y : ForkedBeaconState preset}
         (if activeAt R i ∧ ¬ activeAt y i then effectiveAt R i - price i else 0) +
         (if activeAt R i ∧ activeAt y i then penalties i events else 0) +
         (if activeAt R i ∧ activeAt y i then partials i events else 0) +
+        (if (activeAt R i ∧ activeAt y i) ∧ effectiveAt y i < effectiveAt R i then
+          openingSweepExcessAt R i else 0) +
         (if (activeAt R i ∧ activeAt y i) ∧ effectiveAt y i < effectiveAt R i then K else 0) +
         (if activeAt R i ∧ activeAt y i then effectiveAt y i else 0) := by
     intro i inside
@@ -649,20 +621,23 @@ theorem activeStakeSum_fall_attributed {g x m R y : ForkedBeaconState preset}
     unfold activeStakeSum
     rw [Finset.sum_filter]
   rw [lhs]
-  simp only [leavers, stayers] at atY ⊢
+  simp only [leavers, fallers, stayers, Finset.filter_filter] at atY summed ⊢
   omega
 
 /-- The rise after booking of a leaver is at most the fork's largest cap less its price. -/
 theorem rise_le_cap {g R : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g R)
-    (caps : CapOrder preset) (i price : Nat) :
+    (caps : CapOrder preset)
+    (raised : .izar ≤ R.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (i price : Nat) :
     effectiveAt R i - price ≤ (capMaxAt preset R.fork).toNat - price := by
   have bound : effectiveAt R i ≤ (capMaxAt preset R.fork).toNat := by
     cases found : R.state.validators.data[i]? with
     | none => simp [effectiveAt, found]
     | some v =>
       simpa [effectiveAt, found] using UInt64.le_iff_toNat_le.mp
-        (history.effectiveBalance_capped genesis caps v (Array.mem_of_getElem? found))
+        (history.effectiveBalance_capped genesis caps raised v (Array.mem_of_getElem? found))
   omega
 
 /-- PQ `get_total_active_stake`: the raw sum of active effective stake, at least one increment.
@@ -732,7 +707,7 @@ theorem getTotalActiveStake_eq_activeStake {s : ForkedBeaconState preset} {total
 
 /-- The attribution read as PQ `get_total_active_stake`, floored at one increment at both ends.
 
-The five terms are those of `activeStakeSum_fall_attributed`, and no positivity is assumed. -/
+The six terms are those of `activeStakeSum_fall_attributed`, and no positivity is assumed. -/
 theorem activeStake_fall_attributed {g x m R y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (tail : Run config checks x m)
@@ -748,6 +723,7 @@ theorem activeStake_fall_attributed {g x m R y : ForkedBeaconState preset}
       (∑ i ∈ leavers R y,
         (effectiveAt R i - bookedPrice ((tail.snoc (.slot entry)).append seg) i)) +
       (∑ i ∈ stayers R y, penalties i events) + (∑ i ∈ stayers R y, partials i events) +
+      (∑ i ∈ fallers R y, openingSweepExcessAt R i) +
       (preset.downwardBand + (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1)) *
         (fallers R y).card := by
   have raw := activeStakeSum_fall_attributed genesis history tail entry seg pq caps bands crossing
