@@ -24,7 +24,6 @@ import EthLib.Consensus.Proofs.Transition.Block
 import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 import EthLib.Consensus.Proofs.Transition.Slot
 import EthLib.Consensus.Proofs.Transition.SlashedPersistence
-import EthLib.Consensus.Proofs.Transition.StoredBound
 import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
@@ -55,20 +54,6 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 private def fallGap (inc down effective low : ℕ) : ℕ :=
   if effective ≤ low + down then 0 else effective - (low - low % inc)
 
-/-- How far an effective balance can fall to an earlier largest value `opening` below it.
-
-`start` is the balance read with `opening`.
-
-If `start` is below the downward band, `fallGap` charges the part above `start` already. -/
-private def capGap (down effective start opening : ℕ) : ℕ :=
-  if effective ≤ start + down then effective - opening else start - opening
-
-/-- An effective balance within its earlier largest value has no gap to it. -/
-private theorem capGap_self (down effective start : ℕ) :
-    capGap down effective start effective = 0 := by
-  unfold capGap
-  split <;> omega
-
 /-- The allowed fall shrinks as the balance read grows. -/
 private theorem fallGap_anti (inc down effective : ℕ) {low high : ℕ} (le : low ≤ high) :
     fallGap inc down effective high ≤ fallGap inc down effective low := by
@@ -94,34 +79,15 @@ private theorem fallGap_sub {inc : ℕ} (positive : 0 < inc) (down effective low
   unfold fallGap
   split <;> split <;> omega
 
-/-- An update of one effective balance lowers it by at most two amounts.
+/-- An update lowers an effective balance within its largest value by at most one allowed fall.
 
-The first is the fall allowed below `low`, which the balance read by the update covers.
-
-The second is its gap to `opening`, an earlier largest value read with the balance `start`.
-
-The largest value of the update must cover `opening`.
-
-Otherwise it must cover `low`, and both effective balances must be whole numbers of increments.
-
-Without whole increments the bound fails.
-
-Say an effective balance is 32 ETH and the balance is 31.8 ETH, within the downward band.
-
-A largest value of 31.9 ETH covers that balance. A credit then raises the balance to 33.3 ETH.
-
-The update sets the effective balance to 31.9 ETH, but both amounts are 0 for `opening` 32 ETH. -/
+That fall is read below any `low` that the balance read by the update covers. -/
 private theorem updatedEffectiveBalance_drop {largest balance effective result : Gwei}
     (bands : preset.IncrementWithinUpwardBand)
     (computed : updatedEffectiveBalance preset largest balance effective = .ok result)
-    {low start opening : ℕ} (covered : low ≤ balance.toNat) (lowered : low ≤ start)
-    (stored : opening ≤ largest.toNat ∨ (low ≤ largest.toNat ∧
-      preset.downwardBand < preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
-      effective.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 ∧
-      largest.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)) :
+    {low : ℕ} (covered : low ≤ balance.toNat) (capped : effective.toNat ≤ largest.toNat) :
     effective.toNat ≤ result.toNat +
-      (fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand effective.toNat low +
-        capGap preset.downwardBand effective.toNat start opening) := by
+      fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand effective.toNat low := by
   have increment := bands.1
   have band := bands.2
   rcases updatedEffectiveBalance_split computed with ⟨rfl, -, -⟩ | ⟨rfl, crossed⟩
@@ -135,26 +101,8 @@ private theorem updatedEffectiveBalance_drop {largest balance effective result :
   have remainder := Nat.mod_lt balance.toNat increment
   have remainderLe := Nat.mod_le balance.toNat preset.EFFECTIVE_BALANCE_INCREMENT.toNat
   have lowLe := Nat.sub_le low (low % preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-  unfold fallGap capGap
-  split
-  · -- The covered balance is within the downward band, so the update crossed upwards.
-    rename_i inside
-    have above : effective.toNat ≤
-        balance.toNat - balance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by omega
-    have near : effective.toNat ≤ start + preset.downwardBand := by omega
-    simp only [near, ↓reduceIte]
-    rcases stored with kept | ⟨reach, small, wholeE, wholeL⟩
-    · omega
-    · -- Two whole numbers of increments within less than one increment are in order.
-      have le : effective.toNat ≤ largest.toNat := by
-        by_contra over
-        have apart : effective.toNat - largest.toNat < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
-          by omega
-        have whole := Nat.dvd_sub (Nat.dvd_of_mod_eq_zero wholeE) (Nat.dvd_of_mod_eq_zero wholeL)
-        have := Nat.le_of_dvd (by omega) whole
-        omega
-      omega
-  · rcases stored with kept | ⟨reach, -, -, -⟩ <;> split <;> omega
+  unfold fallGap
+  split <;> omega
 
 /-! ## The epoch transition of a voter -/
 
@@ -341,9 +289,9 @@ private theorem passConsolidations_validators {f : Fork} {next : Epoch} :
 
 Take a validator that exits after its epoch and is not slashed.
 
-Its effective balance falls by at most two amounts, as in `updatedEffectiveBalance_drop`.
+Its effective balance, within its largest one, falls as in `updatedEffectiveBalance_drop`.
 
-The first is read below any `low` that its balance after the rewards pass covers.
+That fall is read below any `low` that its balance after the rewards pass covers.
 
 Every later step of the transition up to the update keeps or raises that balance.
 
@@ -358,17 +306,11 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
       processJustificationAndFinalization c = .ok justified ∧
       EpochStage.Edge config checks .inactivity justified scored ∧
       processRewardsAndPenalties config scored = .ok rewarded ∧
-      ∀ low start opening : ℕ, low ≤ actualBalanceAt ⟨f, rewarded⟩ i → low ≤ start →
-        (opening ≤ (withdrawalMaxEffectiveBalance preset f old).toNat ∨
-          (low ≤ (withdrawalMaxEffectiveBalance preset f old).toNat ∧
-            preset.downwardBand < preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
-            old.effectiveBalance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 ∧
-            (withdrawalMaxEffectiveBalance preset f old).toNat %
-              preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)) →
+      ∀ low : ℕ, low ≤ actualBalanceAt ⟨f, rewarded⟩ i →
+        old.effectiveBalance.toNat ≤ (withdrawalMaxEffectiveBalance preset f old).toNat →
         old.effectiveBalance.toNat ≤ effectiveAt ⟨f, t⟩ i +
-          (fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand
-            old.effectiveBalance.toNat low +
-              capGap preset.downwardBand old.effectiveBalance.toNat start opening) := by
+          fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand
+            old.effectiveBalance.toNat low := by
   obtain ⟨run⟩ := (processEpoch_trace ok).through_payments
   match run with
   | { justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk,
@@ -387,7 +329,7 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
     EpochStage.action_cases.mp updatedOk
   have justifiedEq : processJustificationAndFinalization c = .ok justified := justifiedEdge
   refine ⟨justified, scored, rewarded, justifiedEq, scoredEdge, rewardedEq, ?_⟩
-  intro low start opening covered lowered stored
+  intro low covered capped
   -- Justification, the scores and the rewards keep the registry and the slot.
   have justifiedSame := justifiedEdge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
   have scoredSame := scoredEdge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
@@ -627,13 +569,10 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
   rw [effectiveSame] at effectiveOk ⊢
   -- The cap of the update is the largest effective balance, or from PQ a frozen one.
   rcases capCases with frozen | largestCap
-  · have := updatedEffectiveBalance_drop bands effectiveOk (covered.trans reached) lowered
-      (opening := old.effectiveBalance.toNat) (.inl (by rw [frozen, effectiveSame]))
-    rw [capGap_self] at this
-    omega
-  · rw [← largestSame, ← largestCap] at stored
-    exact updatedEffectiveBalance_drop bands effectiveOk (covered.trans reached) lowered
-      stored
+  · exact updatedEffectiveBalance_drop bands effectiveOk (covered.trans reached)
+      (by rw [frozen, effectiveSame])
+  · rw [← largestSame, ← largestCap] at capped
+    exact updatedEffectiveBalance_drop bands effectiveOk (covered.trans reached) capped
 
 /-- The effective balance that position `i` loses at a slot whose upgrades cross into Izar.
 
@@ -740,18 +679,12 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
       processJustificationAndFinalization cached = .ok justified ∧
       EpochStage.Edge config checks .inactivity justified scored ∧
       processRewardsAndPenalties config scored = .ok rewarded ∧
-      ∀ low start opening : ℕ, low ≤ actualBalanceAt ⟨z.fork, rewarded⟩ i → low ≤ start →
-        (opening ≤ (withdrawalMaxEffectiveBalance preset z.fork old).toNat ∨
-          (low ≤ (withdrawalMaxEffectiveBalance preset z.fork old).toNat ∧
-            preset.downwardBand < preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
-            old.effectiveBalance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 ∧
-            (withdrawalMaxEffectiveBalance preset z.fork old).toNat %
-              preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)) →
+      ∀ low : ℕ, low ≤ actualBalanceAt ⟨z.fork, rewarded⟩ i →
+        old.effectiveBalance.toNat ≤ (withdrawalMaxEffectiveBalance preset z.fork old).toNat →
         old.effectiveBalance.toNat ≤ effectiveAt z' i +
           (Step.slot ok : Step config checks z z').mergeLoss i +
-          (fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand
-            old.effectiveBalance.toNat low +
-              capGap preset.downwardBand old.effectiveBalance.toNat start opening) := by
+          fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand
+            old.effectiveBalance.toNat low := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   obtain ⟨run, advancedEq⟩ := advanceSlot_steps advancedOk
   have slotAfter : z'.state.slot = run.next := by
@@ -784,8 +717,8 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
       cachedExits unslashed
   refine ⟨run.cached, justified, scored, rewarded, run.cachedOk, justifiedOk, scoredOk,
     rewardedOk, ?_⟩
-  intro low start opening covered lowered stored
-  have fall := fall low start opening covered lowered stored
+  intro low covered capped
+  have fall := fall low covered capped
   -- Before Izar the slot keeps the activation.
   --
   -- Before Izar the upgrades keep the effective balance unless they cross into Izar.
@@ -1242,7 +1175,7 @@ private theorem min_le_withdrawalMax_of_compounding {f : Fork} (caps : CapOrder 
 
 /-- The payload of the parent keeps a validator's record and its effective balance.
 
-It needs no bound of the effective balance by the stored maximum, which Izar does not give.
+It needs no bound of the effective balance by the largest one.
 
 The record cannot withdraw in full, as the premise on its later state says.
 -/
@@ -2573,24 +2506,11 @@ private theorem owed_card {x y : ForkedBeaconState preset} (run : Run config che
 
 /-! ## The floor of a balance over the blocks of one epoch -/
 
-/-- From Izar a block lowers no stored maximum. -/
-private theorem block_stored {f : Fork} {s t : BeaconState preset f}
-    {engine : ExecutionEngine preset f} {block : BeaconBlock preset f} (izar : .izar ≤ f)
-    (computed : processBlock config checks engine s block = .ok t) (i : ℕ) :
-    capAt ⟨f, s⟩ i ≤ capAt ⟨f, t⟩ i := by
-  cases found : s.validators.data[i]? with
-  | none => simp [capAt, found]
-  | some v =>
-    obtain ⟨w, read, same⟩ := maxEffectiveBalance_eq_processBlock computed found
-    simp [capAt, found, read, withdrawalMaxEffectiveBalance, izar, same]
-
 /-- Take a run inside one epoch, to a registry within its limit.
 
 Each of its blocks keeps the floor of a validator with a sync amount `S`.
 
-Then the balance falls below the smaller of its start and a reference by at most a sum.
-
-From Izar the stored maximum does not fall, or it falls below that smaller amount by at most it. -/
+Then the balance falls below the smaller of its start and a reference by at most a sum. -/
 private theorem run_floor {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (within : y.state.RegistryWithinLimit)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
@@ -2613,10 +2533,7 @@ private theorem run_floor {x y : ForkedBeaconState preset} (tail : Run config ch
       --
       -- That cap is the reference above the activation balance.
       (tail.blockCount ≤ 1 →
-        extra ≤ min (runQueuePaid tail v) (EB - preset.MIN_ACTIVATION_BALANCE.toNat)) ∧
-      (.izar ≤ y.fork → capAt x v.toNat ≤ capAt y v.toNat ∨
-        min (actualBalanceAt x v.toNat) EB ≤
-          capAt y v.toNat + tail.blockCount * S + extra) := by
+        extra ≤ min (runQueuePaid tail v) (EB - preset.MIN_ACTIVATION_BALANCE.toNat)) := by
   refine Run.induction_of_same_epoch
     (motive := fun w r => w.state.RegistryWithinLimit →
       getCurrentEpoch w.state = getCurrentEpoch x.state →
@@ -2625,14 +2542,10 @@ private theorem run_floor {x y : ForkedBeaconState preset} (tail : Run config ch
           actualBalanceAt w v.toNat + r.blockCount * S + extra ∧
         extra ≤ runQueuePaid r v ∧
         (r.blockCount ≤ 1 →
-          extra ≤ min (runQueuePaid r v) (EB - preset.MIN_ACTIVATION_BALANCE.toNat)) ∧
-        (.izar ≤ w.fork → capAt x v.toNat ≤ capAt w v.toNat ∨
-          min (actualBalanceAt x v.toNat) EB ≤
-            capAt w v.toNat + r.blockCount * S + extra))
+          extra ≤ min (runQueuePaid r v) (EB - preset.MIN_ACTIVATION_BALANCE.toNat)))
     ?_ ?_ ?_ tail same within same unslashed
   · intro _ _ _
-    exact ⟨0, by simp [Run.blockCount], Nat.zero_le _, fun _ => Nat.zero_le _,
-      fun _ => .inl (Nat.le_refl _)⟩
+    exact ⟨0, by simp [Run.blockCount], Nat.zero_le _, fun _ => Nat.zero_le _⟩
   · intro f s t engine signed due ok pre ih withinT epochT clearT
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     have processed := blockRun.processedOk
@@ -2642,10 +2555,10 @@ private theorem run_floor {x y : ForkedBeaconState preset} (tail : Run config ch
     have clearS := unslashed_before (Step.block engine signed due ok).slashedPersistence clearT
     have withinS : s.RegistryWithinLimit :=
       Nat.le_trans (frame_processBlock processed).registryGrows withinT
-    obtain ⟨extra, floor, paid, single, stored⟩ := ih withinS epochS clearS
+    obtain ⟨extra, floor, paid, single⟩ := ih withinS epochS clearS
     have blockFloor := step ok pre (pre.snoc (.block engine signed due ok)) withinT epochS clearT
     refine ⟨extra + min (blockQueuePaid (config := config) (checks := checks) s signed.message v)
-      (EB - preset.MIN_ACTIVATION_BALANCE.toNat), ?_, ?_, ?_, ?_⟩
+      (EB - preset.MIN_ACTIVATION_BALANCE.toNat), ?_, ?_, ?_⟩
     · simp only [Run.blockCount, Nat.add_mul, Nat.one_mul]
       omega
     · simp only [runQueuePaid, stepQueuePaid]
@@ -2663,28 +2576,20 @@ private theorem run_floor {x y : ForkedBeaconState preset} (tail : Run config ch
         omega
       simp only [runQueuePaid, stepQueuePaid, zero, Nat.zero_add, extraZero]
       exact Nat.le_refl _
-    · intro izar
-      have prior := stored izar
-      have moved : capAt ⟨f, s⟩ v.toNat ≤ capAt ⟨f, blockRun.result⟩ v.toNat :=
-        block_stored izar processed v.toNat
-      simp only [Run.blockCount, Nat.add_mul, Nat.one_mul]
-      omega
   · intro middle last cached next pre ok lastEq cachedOk epochNext ih withinLast epochLast
       clearLast
     have clearMiddle := unslashed_before (Step.slot ok).slashedPersistence clearLast
     have withinMiddle : middle.state.RegistryWithinLimit :=
       Nat.le_trans (registryGrows_of_chainSteps (Run.nil.snoc (.slot ok)).chainSteps) withinLast
     subst lastEq
-    obtain ⟨extra, floor, paid, single, stored⟩ :=
+    obtain ⟨extra, floor, paid, single⟩ :=
       ih withinMiddle (epochNext.symm.trans epochLast) clearMiddle
     obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
-    refine ⟨extra, ?_, ?_, ?_, ?_⟩
+    refine ⟨extra, ?_, ?_, ?_⟩
     · simpa [Run.blockCount, actualBalanceAt, cachedEq] using floor
     · simpa [runQueuePaid, stepQueuePaid] using paid
     · intro count
       simpa [runQueuePaid, stepQueuePaid] using single (by simpa [Run.blockCount] using count)
-    · intro izar
-      simpa [Run.blockCount, capAt, cachedEq] using stored izar
 
 /-! ## What every reachable state keeps -/
 
@@ -2869,10 +2774,10 @@ private theorem rewards_fall_of_lt_altair {f : Fork} {s after : BeaconState pres
         exact Nat.add_le_add_right fewer _
 
 /-- The arithmetic that closes the fall of a credited voter. -/
-private theorem fall_credit_arith {EB after gTrue gSub gLow clamp c credit q down inc nS : ℕ}
-    (fallZ : EB ≤ after + (gTrue + clamp)) (one : gTrue ≤ gSub)
+private theorem fall_credit_arith {EB after gTrue gSub gLow c credit q down inc nS : ℕ}
+    (fallZ : EB ≤ after + gTrue) (one : gTrue ≤ gSub)
     (two : gSub ≤ gLow + c + inc + down - 1) (hc : min credit (down + q + nS) = c) :
-    EB - after ≤ gLow + (inc + 2 * down + nS + min credit q) + clamp := by
+    EB - after ≤ gLow + (inc + 2 * down + nS + min credit q) := by
   omega
 
 /-! ## The fall of a voter -/
@@ -2949,12 +2854,6 @@ theorem effectiveFall_le_of_scales_risers
     -- From Izar the largest cap of Electra is at most that of Izar.
     (order : .izar ≤ R.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    -- From Izar a lowered maximum is a whole number of increments, and so are the presets' caps.
-    --
-    -- The downward band is less than an increment.
-    (small : .izar ≤ R.fork → preset.downwardBand < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-    (aligned : .izar ≤ R.fork → MaxEffectiveBalancesAligned preset)
-    (params : IzarAlignment preset R.fork)
     -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -3054,18 +2953,7 @@ theorem effectiveFall_le_of_scales_risers
           --
           -- That term is the smaller of its credit and a queued amount.
           (if credit v = 0 then 0
-           else inc + 2 * preset.downwardBand + syncP v.toNat + min (credit v) (below v)) +
-          -- From Izar a request can set the voter's own maximum below its effective balance.
-          --
-          -- The next update that leaves the band then lowers it to that maximum.
-          --
-          -- A maximum lowered after `T` is at least the balance then, so `fall` covers it.
-          --
-          -- If the balance at `T` is below the band, `fall` charges the part above it already.
-          (if .izar ≤ P.fork then
-            (if effective v.toNat ≤ actualBalanceAt T v.toNat + preset.downwardBand then
-              effective v.toNat - capAt T v.toNat
-            else actualBalanceAt T v.toNat - capAt T v.toNat) else 0) := by
+           else inc + 2 * preset.downwardBand + syncP v.toNat + min (credit v) (below v)) := by
   intro state epoch inc slots p validator effective actual totalGwei
     base seatReward seats sync score delay inactivity penalty syncP partials fall
     maskCap creditBound
@@ -3300,12 +3188,12 @@ theorem effectiveFall_le_of_scales_risers
         exact floor
       · omega
     -- The boundary run, with at most one block.
-    obtain ⟨extraRT, floorRT, -, belowRT, -⟩ := run_floor boundary withinT boundaryEpoch clearT
+    obtain ⟨extraRT, floorRT, -, belowRT⟩ := run_floor boundary withinT boundaryEpoch clearT
       (stepFloor history .nil rfl)
     have belowBound := belowRT single
     -- The blocks of the branch of `y` inside the epoch.
     have histT := history.append boundary
-    obtain ⟨extraTZ, floorTZ, paidTZ, -, storedTZ⟩ := run_floor toZ withinZ zEpoch clearZ
+    obtain ⟨extraTZ, floorTZ, paidTZ, -⟩ := run_floor toZ withinZ zEpoch clearZ
       (stepFloor histT boundary boundaryEpoch)
     -- Those blocks pay at most the partial withdrawals queued at `T` and due by the epoch.
     have queueTZ : runQueuePaid toZ v ≤ partials v.toNat := by
@@ -3623,51 +3511,20 @@ theorem effectiveFall_le_of_scales_risers
     generalize hLow : min (actualBalanceAt T v.toNat) EB - (partials v.toNat +
       ((pv + inactivity v.toNat) + slots * sync v.toNat)) = lowTrue
     have rewardedLow : lowTrue ≤ actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat := by omega
-    have lowStart : lowTrue ≤ actualBalanceAt T v.toNat := by omega
-    -- What the voter's effective balance has above its largest one at `T`.
-    generalize hClamp : (if .izar ≤ P.fork then
-      (if EB ≤ actualBalanceAt T v.toNat + preset.downwardBand then EB - capAt T v.toNat
-        else actualBalanceAt T v.toNat - capAt T v.toNat) else 0) = clamp
-    have capZ : capAt z v.toNat = (withdrawalMaxEffectiveBalance preset z.fork valZ).toNat := by
-      simp [capAt, foundZ]
     have fallY : EB ≤ (effectiveAt y v.toNat + tailS.mergeLoss v.toNat) +
-        (fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand EB lowTrue +
-          clamp) := by
+        fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand EB lowTrue := by
       rw [yEff]
-      by_cases izar : .izar ≤ P.fork
-      · -- From Izar the maximum at `z` covers the one at `T`, or the lowered balance.
-        have izarZ : .izar ≤ z.fork := by rw [ZT, ← PT]; exact izar
-        have izarR : .izar ≤ R.fork := by rw [← RT, ← PT]; exact izar
-        have wholeZ := invZ.aligned (aligned izarR) (by rw [ZT, RT]; exact params)
-        have covers := storedTZ izarZ
-        have := fallZ lowTrue (actualBalanceAt T v.toNat) (capAt T v.toNat) rewardedLow lowStart
-          (by
-            rw [← capZ]
-            rcases covers with kept | covered
-            · exact .inl kept
-            · refine .inr ⟨by omega, small izarR, ?_, ?_⟩
-              · have whole := congrArg UInt64.toNat (wholeZ.1 valZ (Array.mem_of_getElem? foundZ))
-                rw [UInt64.toNat_mod, effZ] at whole
-                exact whole
-              · have whole := congrArg UInt64.toNat
-                  (wholeZ.2 izarZ valZ (Array.mem_of_getElem? foundZ))
-                rw [UInt64.toNat_mod] at whole
-                simpa only [capZ, withdrawalMaxEffectiveBalance, izarZ, ↓reduceIte,
-                  UInt64.toNat_zero] using whole)
-        have gap : capGap preset.downwardBand EB (actualBalanceAt T v.toNat) (capAt T v.toNat) =
-            clamp := by
-          rw [← hClamp, ite_eq_left izar]
-          rfl
-        rw [gap] at this
-        omega
-      · -- Before Izar the voter is within its largest effective balance.
-        have early : z.fork < .izar := by rw [ZT, ← PT]; exact Nat.lt_of_not_le izar
-        have capped := UInt64.le_iff_toNat_le.mp
-          (cappedAt (boundary.append toZ) zEpochR early valZ foundZ)
-        have := fallZ lowTrue (actualBalanceAt T v.toNat) EB rewardedLow lowStart
-          (.inl (effZ ▸ capped))
-        rw [capGap_self] at this
-        omega
+      -- The voter is within its largest effective balance at `z`, before Izar and from it.
+      have capped : EB ≤ (withdrawalMaxEffectiveBalance preset z.fork valZ).toNat := by
+        by_cases izar : .izar ≤ z.fork
+        · have within := UInt64.le_iff_toNat_le.mp
+            (histZ.effectiveBalance_le_maxEffectiveBalance genesis caps izar valZ
+              (Array.mem_of_getElem? foundZ))
+          simpa only [withdrawalMaxEffectiveBalance, izar, ↓reduceIte, effZ] using within
+        · exact effZ ▸ UInt64.le_iff_toNat_le.mp
+            (cappedAt (boundary.append toZ) zEpochR (Nat.lt_of_not_le izar) valZ foundZ)
+      have := fallZ lowTrue rewardedLow capped
+      omega
     apply regroup
     clear fallZ
     generalize effectiveAt y v.toNat + tailS.mergeLoss v.toNat = afterY at fallY ⊢
@@ -3695,25 +3552,20 @@ theorem effectiveFall_le_of_scales_risers
 
 That fall is read at the last state `z` of the epoch.
 
-It reads the smaller of its largest effective balance there and its balance less a penalty.
+It reads its balance there less a penalty `pen`, which is at least its own at `z`.
 
-The penalty `pen` is at least its own at `z`.
-
-So a largest effective balance below the effective balance lowers it only as far as itself.
+On a run from genesis its effective balance is within its largest one, so that one needs no charge.
 
 It reads the epoch's last state, so no queue enters. -/
 theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g z)
     (ok : advanceSlotAcross config checks z = .ok z') (pq : .pq ≤ z.fork)
-    (within : z.state.RegistryWithinLimit)
+    (caps : CapOrder preset) (within : z.state.RegistryWithinLimit)
     (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (delays : config.UpgradeDelayFits)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    -- Both balances are whole numbers of increments, and the downward band is less than one.
-    (small : preset.downwardBand < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-    (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset z.fork)
     -- `max 1 (scale i)` bounds the orbit scaling of member `i`'s penalty at the epoch end.
     {scale : ValidatorIndex → ℕ}
     (orbit : ∀ set, getAttestingSet z.state pq (getPreviousEpoch z.state) = .ok set →
@@ -3731,8 +3583,7 @@ theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
     let inactivity := effective * (score + config.INACTIVITY_SCORE_BIAS.toNat) /
       (config.INACTIVITY_SCORE_BIAS.toNat *
         (parameters preset z.fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
-    -- Its largest effective balance can be below its effective one.
-    let low := min (actualBalanceAt z v.toNat - pen) (capAt z v.toNat)
+    let low := actualBalanceAt z v.toNat - pen
     base * max 1 (scale (UInt64.ofNat v.toNat)) + inactivity ≤ pen →
     effective ≤ effectiveAt z' v.toNat +
       (if effective ≤ low + preset.downwardBand then 0 else effective - (low - low % inc)) := by
@@ -3837,17 +3688,12 @@ theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
     simp only [low, inactivity, actualBalanceAt] at bound penLe ⊢
     omega
   have izar : .izar ≤ z.fork := Nat.le_trans (by decide) pq
-  have capZ : capAt z v.toNat = (withdrawalMaxEffectiveBalance preset z.fork old).toNat := by
-    simp [capAt, found]
-  have whole := inv.aligned aligned params
-  have wholeE := congrArg UInt64.toNat (whole.1 old (Array.mem_of_getElem? found))
-  have wholeC := congrArg UInt64.toNat (whole.2 izar old (Array.mem_of_getElem? found))
-  rw [UInt64.toNat_mod] at wholeE wholeC
-  have fall := fallZ low low effective rewardedLow (Nat.le_refl _)
-    (.inr ⟨capZ ▸ Nat.min_le_right _ _, small, wholeE,
-      by simpa only [withdrawalMaxEffectiveBalance, izar, ↓reduceIte, UInt64.toNat_zero]
-        using wholeC⟩)
-  rw [mergeZero, Nat.add_zero, capGap_self, Nat.add_zero] at fall
+  have capped := UInt64.le_iff_toNat_le.mp
+    (history.effectiveBalance_le_maxEffectiveBalance genesis caps izar old
+      (Array.mem_of_getElem? found))
+  have fall := fallZ low rewardedLow
+    (by simpa only [withdrawalMaxEffectiveBalance, izar, ↓reduceIte] using capped)
+  rw [mergeZero, Nat.add_zero] at fall
   exact fall
 
 /-- The fall of the effective balance of a voter that is never slashed, over the end of an epoch.
@@ -3874,12 +3720,6 @@ theorem effectiveFall_le_of_scales
     -- From Izar the largest cap of Electra is at most that of Izar.
     (order : .izar ≤ R.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    -- From Izar a lowered maximum is a whole number of increments, and so are the presets' caps.
-    --
-    -- The downward band is less than an increment.
-    (small : .izar ≤ R.fork → preset.downwardBand < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-    (aligned : .izar ≤ R.fork → MaxEffectiveBalancesAligned preset)
-    (params : IzarAlignment preset R.fork)
     -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -3976,22 +3816,11 @@ theorem effectiveFall_le_of_scales
           --
           -- That term is the smaller of its credit and a queued amount.
           (if credit v = 0 then 0
-           else inc + 2 * preset.downwardBand + syncP v.toNat + min (credit v) (below v)) +
-          -- From Izar a request can set the voter's own maximum below its effective balance.
-          --
-          -- The next update that leaves the band then lowers it to that maximum.
-          --
-          -- A maximum lowered after `T` is at least the balance then, so `fall` covers it.
-          --
-          -- If the balance at `T` is below the band, `fall` charges the part above it already.
-          (if .izar ≤ P.fork then
-            (if effective v.toNat ≤ actualBalanceAt T v.toNat + preset.downwardBand then
-              effective v.toNat - capAt T v.toNat
-            else actualBalanceAt T v.toNat - capAt T v.toNat) else 0) := by
+           else inc + 2 * preset.downwardBand + syncP v.toNat + min (credit v) (below v)) := by
   have low : getCurrentEpoch P.state ≤ activityFixedEpoch R.state := by
     rw [callEpoch]; exact getCurrentEpoch_le_activityFixedEpoch R.state
   exact effectiveFall_le_of_scales_risers genesis history boundary tailP tailS caps bands
-    withdrawDelay delays order small aligned params lookahead orbit hysteresis within boundaryEpoch
+    withdrawDelay delays order lookahead orbit hysteresis within boundaryEpoch
     callEpoch next uncrossed single counted credit
     (fun i => isActiveAt P.state (getCurrentEpoch P.state) i)
     fun _ act => ⟨_, UInt64.le_refl _, low, act⟩
@@ -4018,12 +3847,6 @@ theorem effectiveFall_le
     -- From Izar the largest cap of Electra is at most that of Izar.
     (order : .izar ≤ R.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    -- From Izar a lowered maximum is a whole number of increments, and so are the presets' caps.
-    --
-    -- The downward band is less than an increment.
-    (small : .izar ≤ R.fork → preset.downwardBand < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-    (aligned : .izar ≤ R.fork → MaxEffectiveBalancesAligned preset)
-    (params : IzarAlignment preset R.fork)
     -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -4119,20 +3942,9 @@ theorem effectiveFall_le
           --
           -- That term is the smaller of its credit and a queued amount.
           (if credit v = 0 then 0
-           else inc + 2 * preset.downwardBand + syncP v.toNat + min (credit v) (below v)) +
-          -- From Izar a request can set the voter's own maximum below its effective balance.
-          --
-          -- The next update that leaves the band then lowers it to that maximum.
-          --
-          -- A maximum lowered after `T` is at least the balance then, so `fall` covers it.
-          --
-          -- If the balance at `T` is below the band, `fall` charges the part above it already.
-          (if .izar ≤ P.fork then
-            (if effective v.toNat ≤ actualBalanceAt T v.toNat + preset.downwardBand then
-              effective v.toNat - capAt T v.toNat
-            else actualBalanceAt T v.toNat - capAt T v.toNat) else 0) :=
+           else inc + 2 * preset.downwardBand + syncP v.toNat + min (credit v) (below v)) :=
   effectiveFall_le_of_scales genesis history boundary tailP tailS caps bands withdrawDelay delays
-    order small aligned params lookahead (scale := fun _ => scale)
+    order lookahead (scale := fun _ => scale)
     (fun pq set read _ _ => orbit pq set read) hysteresis
     within boundaryEpoch callEpoch next uncrossed single counted credit
 
