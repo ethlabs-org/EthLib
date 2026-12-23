@@ -2059,17 +2059,6 @@ theorem Run.pqForkEpoch_le {first last : ForkedBeaconState preset}
         simp only [getCurrentEpoch, slot], epoch]
       exact UInt64.le_refl _
 
-/-- An upgrade never reaches Izar: its target is a consensus fork, and Izar is not one. -/
-theorem upgradeNext_fork_ne_izar {pre : ForkedBeaconState preset}
-    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) : post.val.fork ≠ .izar := by
-  obtain ⟨fork, state⟩ := pre
-  cases fork <;>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed <;>
-    first
-      | (obtain ⟨_, -, rfl⟩ := computed; exact fun izar => by revert izar; decide)
-      | cases computed
-
 /-- The upgrades of a slot end outside Izar when the slot starts outside it. -/
 theorem processUpgrades_fork_ne_izar {forked after : ForkedBeaconState preset}
     (start : forked.fork ≠ .izar)
