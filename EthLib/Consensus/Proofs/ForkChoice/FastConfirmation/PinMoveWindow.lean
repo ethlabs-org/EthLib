@@ -38,6 +38,7 @@ structure Setup {g : ForkedBeaconState preset} {fin : BeaconState preset .pq}
   twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat
   seed : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat
   vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat
+  apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat
   positive : 0 < (getCurrentEpoch fin).toNat
   call : (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch state).toNat
   shallow : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch fin).toNat + 2

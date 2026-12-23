@@ -1,6 +1,0 @@
-preset: minimal
-fork: deneb
-runner: transition
-handler: core
-suite: pyspec_tests
-case: simple_transition

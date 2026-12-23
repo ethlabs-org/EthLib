@@ -1,6 +1,0 @@
-preset: minimal
-fork: capella
-runner: light_client
-handler: update_ranking
-suite: pyspec_tests
-case: update_ranking

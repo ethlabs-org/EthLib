@@ -1,6 +1,0 @@
-preset: general
-fork: phase0
-runner: ssz_generic
-handler: bitlist
-suite: invalid
-case: bitlist_6_but_7

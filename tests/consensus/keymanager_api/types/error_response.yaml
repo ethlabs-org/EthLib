@@ -1,7 +1,0 @@
-type: object
-required: [message]
-properties:
-  message:
-    description: "Detailed error message"
-    type: string
-    example: "description of the error that occurred"

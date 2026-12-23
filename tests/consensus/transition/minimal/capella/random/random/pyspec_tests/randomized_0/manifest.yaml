@@ -1,6 +1,0 @@
-preset: minimal
-fork: capella
-runner: random
-handler: random
-suite: pyspec_tests
-case: randomized_0

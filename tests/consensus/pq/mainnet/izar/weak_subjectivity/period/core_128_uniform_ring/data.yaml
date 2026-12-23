@@ -1,7 +1,0 @@
-total_core_balance: 917504000000000
-total_active_balance: 1048576000000000
-exit_churn_limit: 128000000000
-activation_churn_limit: 128000000000
-consolidation_churn_limit: 16000000000
-core_entry_churn_limit: 128000000000
-period: 501

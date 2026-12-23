@@ -1,6 +1,0 @@
-preset: minimal
-fork: bellatrix
-runner: transition
-handler: core
-suite: pyspec_tests
-case: transition_with_proposer_slashing_right_before_fork

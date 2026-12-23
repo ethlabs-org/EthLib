@@ -73,7 +73,7 @@ theorem Path.capped (path : Path inc up down cap balance effective n b e g l s q
 /-- At any size of the moves, each end adds at most one increment to the rises and to the falls. -/
 theorem Path.loud (path : Path inc up down cap balance effective n b e g l s q d x r f)
     (positive : 0 < inc) (within : effective ≤ cap) :
-    r + (b - e) ≤ (balance - effective) + g + s + n * inc ∧
+    r + (min b cap - e) ≤ (min balance cap - effective) + g + s + n * inc ∧
       f + (e - min b cap) ≤ (effective - balance) + l + d + n * inc := by
   induction path with
   | start => constructor <;> omega

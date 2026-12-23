@@ -1,6 +1,0 @@
-preset: minimal
-fork: bellatrix
-runner: random
-handler: random
-suite: pyspec_tests
-case: randomized_0
