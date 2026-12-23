@@ -42,6 +42,50 @@ Let F be the first Izar epoch. `EnoughRegistered` covers F and F+1. A booked exi
 
 The [historical floor check](scripts/xmss-review/README.md) and [two-step boundary control](review/pq-ring/README.md) do not cover this model. Their direct replacements are [pending](https://github.com/ethlabs-org/pq-orbit-swarm/issues/582).
 
+## Fast confirmation charges for slashed core members
+
+**Status: statements approved, subject to a build and a source review.**
+
+A slashed core member keeps its seat until its exit epoch, which a long exit queue can delay by weeks.
+The headlines used to say nothing about a run with one such member near an honest store's state.
+Now they charge for its effect.
+
+| Member | What can differ between the branches | Who pays |
+|---|---|---|
+| Slashed after the split | the first penalty and the rounding, 4 ETH per epoch end on mainnet | the call's `margin`: 38 × 4 = 152 ETH per member and branch |
+| Slashed earlier, exit in the window | it leaves both cores at the same epoch | `pinCohort`, as for any exit |
+| Slashed earlier, slashing penalty in the window | up to its whole balance, on one branch only | the reserve: `9 × pinCorrelation` |
+| Slashed earlier, otherwise | nothing beyond the ordinary falls | the transport premise |
+
+The slashing penalty comes half a slashings vector before the withdrawable epoch.
+A member is still in the core then only if the exit queue is longer than 4,096 epochs on mainnet.
+
+`pinCorrelation` reads the member's stored maximum.
+That covers its balance and every consolidation that can still land in it, chained ones included.
+It also overcharges a member far below its maximum.
+A member with 2,048 ETH costs 18,432 ETH if its maximum is 2,048 ETH, and 73,728 ETH if its maximum is 8,192 ETH.
+A narrower charge would read the balance and the queued consolidations.
+
+If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
+Without a slashed core member every new term is zero, and `slashCharge_of_unslashed` gives the earlier result at margin 0.
+
+**The transport premise covers more runs.**
+`PinEndsTransport` used to exempt branches with a slashed core member.
+Now it asks today's bounds of them too, plus `pinSlashSlack` for the newly slashed.
+
+### Statement changes
+
+| Statement | Change |
+|---|---|
+| the six `confirmedWalk_end_on_honest_heads_pq` forms | implicit `margin`; `CallObligations margin` in place of `CallObligations 0`; `PinSlashOver g limit margin u events i` in place of `PinCoreSlashed g limit` |
+| `confirmedWalk_end_on_honest_heads_pq` and its `_of_windowsRead` form | take `5 ≤ EPOCHS_PER_SLASHINGS_VECTOR`, so that a new slashing's penalty comes after the window |
+| `PinEndsTransport` | loses the two unslashed premises; each bound gains `pinSlashSlack` |
+| `PinBalanceDriftWithin` | loses the two unslashed premises; gains `38 × pinSlashSlack` |
+| `BridgeFits`, `BridgeFitsJoint`, `PinBranchDriftWithin` | lose the two unslashed premises |
+| `pinCallAllowance` | gains `9 × pinCorrelation` |
+
+Older entries below describe the earlier alternative `PinCoreSlashed`.
+
 ## The pin needs no charge for lowered maxima
 
 **Status: approved, subject to a build and a source review.**
@@ -5213,7 +5257,7 @@ The run premises that the theorem before Gloas also takes stay premises:
 - each call's `CallObligations`.
 
 `StaleHeadVotersInWindow` is not among them: [it is read only before PQ](#two-premises-of-the-call-invariant-are-weakened).
-The conclusion is `(the conclusion before Gloas) ∨ PinCoreSlashed (e := e) g limit ∨ PinDeepCoreSlashed (e := e) g limit ∨ LegacyKeyCollision pre.legacyKeys`.
+The conclusion is `(the conclusion before Gloas) ∨ PinSlashOver (e := e) g limit margin u events i ∨ PinDeepCoreSlashed (e := e) g limit ∨ LegacyKeyCollision pre.legacyKeys`.
 The collision alternative is there for the reason above, and [the slashed-core alternative](#the-slashed-core-alternative) is the pin's.
 
 `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits`, `weights` and `stakeFits`.
@@ -5650,6 +5694,8 @@ So a consolidation that raises an exiting member after the split costs nothing m
   So the premise stays OPEN, and the producer route is L11 ([#165](https://github.com/ethlabs-org/pq-orbit-swarm/issues/165)): its PQ balance laws, extended to branches that part before the target's epoch and to a fall bound of the core's total.
 
 #### The slashed-core alternative
+
+The headlines no longer have this alternative: they [charge for slashed core members](#fast-confirmation-charges-for-slashed-core-members).
 
 `PinCoreSlashed (e := e) g limit` says: from PQ, a state that an honest store reads by the limit has a slashed member of its cores or of the cores of a split state within three epochs before it.
 The state is a call's pulled-up head state or a state that a store counts in.

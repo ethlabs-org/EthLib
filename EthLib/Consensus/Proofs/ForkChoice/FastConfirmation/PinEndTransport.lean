@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowRun
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Committees
+import EthLib.Consensus.Proofs.Transition.SlashedPersistence
 
 /-!
 # The pin's window from the finalized state: one fork, joiners fixed at `fin`, and the transport
@@ -447,10 +448,57 @@ A single proposer reward on that branch can do it, and no adversary or fork is n
 
 The counted state can be an epoch after the call, so an ordinary chain can break it too.
 
-At Izar a branch can also include an honest validator's threshold raise that the other lacks.
+Each bound has a slack for the core members that a branch newly slashed, `pinSlashSlack`.
+
+It is zero without one, and the bounds are then those of the call.
+
+The premise also covers branches with slashed core members, so it assumes more on those runs.
 
 Route (J) of pq-orbit-swarm task 349 proves `PinBalanceDriftWithin` from it at depth 4 or less. -/
 def PinEndsTransport (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
+  ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
+    (pulled anc fin : BeaconState preset fork)
+    (target : Checkpoint),
+    (e.world n).time ≤ last →
+    ((e.world n).state u).getHead config = .ok node →
+    ((e.world n).state u).getPulledUpHeadState config node.root = .ok pulled →
+    ((e.world n).state u).getCurrentTarget config node.root = .ok target →
+    ((e.world n).state u).blockStates[target.root]? = some anc →
+    (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
+      ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
+    (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
+    ∀ w ∈ J, ∀ k (root : Root) (base counted split : BeaconState preset fork),
+    (e.world k).time ≤ last →
+    ((e.world k).state w).blockStates[root]? = some base →
+    (counted = base ∨ ∃ slot, processSlots config checks base slot = .ok counted) →
+    Nonempty (Run config checks g ⟨fork, fin⟩) →
+    Nonempty (Run config checks ⟨fork, fin⟩ ⟨fork, split⟩) →
+    ∀ (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
+      (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩),
+    anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch split →
+    getCurrentEpoch pulled ≤ getCurrentEpoch counted →
+    (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
+    pinDepth pulled fin ≤ 4 →
+    ∀ (z : BeaconState preset fork) (y : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨fork, z⟩ = .ok y),
+    (toPulled.Contains (Step.slot computed) ∨ toCounted.Contains (Step.slot computed)) →
+    getCurrentEpoch z < getCurrentEpoch y.state →
+    -- Before the call's epoch the inflow charge pays the due stake, so the kept rise drops it.
+    (getCurrentEpoch z < getCurrentEpoch pulled →
+        dueFreeRise config z fin (getCurrentEpoch pulled + 1) ≤
+          (pinCallParts config pulled fin).keptRise + pinSlashSlack pq split pulled counted) ∧
+      (getCurrentEpoch pulled ≤ getCurrentEpoch z →
+        (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).keptRise ≤
+          (pinCallParts config pulled fin).keptRise + pinSlashSlack pq split pulled counted) ∧
+      (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls ≤
+        (pinCallParts config pulled fin).falls + pinSlashSlack pq split pulled counted
+
+/-! ## A run without a slashed core member gets the uncharged result -/
+
+/-- `PinEndsTransport` asked only of branches without a slashed core member, and without slack.
+
+It is what the pin assumed before it charged slashed core members. -/
+def PinEndsTransportUnslashed (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
     (pulled anc fin : BeaconState preset fork)
     (target : Checkpoint),
@@ -491,6 +539,105 @@ def PinEndsTransport (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
           (pinCallParts config pulled fin).keptRise) ∧
       (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls ≤
         (pinCallParts config pulled fin).falls
+
+/-- Without `PinCoreSlashed`, no core member near a state that an honest store reads is slashed. -/
+theorem unslashed_of_not_coreSlashed {g : ForkedBeaconState preset} {last : ℕ}
+    (none : ¬ PinCoreSlashed (e := e) g last) (pq : .pq ≤ fork)
+    {split state : BeaconState preset fork}
+    (toSplit : Nonempty (Run config checks g ⟨fork, split⟩))
+    (toState : Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, state⟩))
+    (recent : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch split).toNat + 3)
+    (read : ∃ w ∈ J, ∃ k, (e.world k).time ≤ last ∧
+      ((∃ head, ((e.world k).state w).getPulledUpHeadState config head = .ok state) ∨
+        ∃ (root : Root) (base : BeaconState preset fork),
+          ((e.world k).state w).blockStates[root]? = some base ∧
+          (state = base ∨ ∃ slot, processSlots config checks base slot = .ok state))) :
+    ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets state pq,
+      (slashedFlagAt state v.toNat).getD false = false := by
+  intro v member
+  by_contra flagged
+  exact none ⟨pq, split, state, v, toSplit, toState, recent, read, member, by simpa using flagged⟩
+
+/-- Without a slashed core member at the end of either branch, the slack is zero. -/
+theorem pinSlashSlack_eq_zero {pq : .pq ≤ fork} {split pulled counted : BeaconState preset fork}
+    (cleanA : ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq,
+      (slashedFlagAt pulled v.toNat).getD false = false)
+    (cleanB : ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq,
+      (slashedFlagAt counted v.toNat).getD false = false) :
+    pinSlashSlack pq split pulled counted = 0 := by
+  have empty : ∀ {state : BeaconState preset fork},
+      (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets state pq,
+        (slashedFlagAt state v.toNat).getD false = false) → pinNewlySlashed pq split state = ∅ := by
+    intro state clean
+    refine Finset.eq_empty_of_forall_notMem fun v member => ?_
+    obtain ⟨held, -, flag⟩ := Finset.mem_filter.mp member
+    rw [clean v held] at flag
+    exact Bool.false_ne_true flag
+  simp [pinSlashSlack, empty cleanA, empty cleanB]
+
+/-- **Without a slashed core member, the charged pin at margin `0` is the uncharged one.**
+
+Then the old assumption gives the new one, `PinSlashOver` never holds, and `pinCorrelation` is zero.
+
+So each call's reserve and obligations at margin `0` are the uncharged ones. -/
+theorem slashCharge_of_unslashed {g : ForkedBeaconState preset} {last : ℕ}
+    (none : ¬ PinCoreSlashed (e := e) g last)
+    (old : PinEndsTransportUnslashed (e := e) g last) :
+    PinEndsTransport (e := e) g last ∧
+      (∀ u ∈ J, ∀ events index, ¬ PinSlashOver (e := e) g last 0 u events index) ∧
+      ∀ (_ : .pq ≤ fork), ∀ u ∈ J, ∀ n (head : Root) (pulled fin : BeaconState preset fork),
+        (e.world n).time ≤ last →
+        ((e.world n).state u).getPulledUpHeadState config head = .ok pulled →
+        Nonempty (Run config checks g ⟨fork, fin⟩) →
+        Nonempty (Run config checks ⟨fork, fin⟩ ⟨fork, pulled⟩) →
+        pinDepth pulled fin ≤ 4 → pinCorrelation pulled fin = 0 := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro pq u caller n node pulled anc fin target time headOk pulledOk targetOk ancOk finHeld
+      finAnchor w receiver k root base counted split timeK held reach ⟨toFin⟩ ⟨fromFin⟩ toPulled
+      toCounted finalized later near shallow
+    have finSplit := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps fromFin.chainSteps)
+    dsimp only at finSplit
+    have deep := shallow
+    unfold pinDepth at deep
+    have cleanA := unslashed_of_not_coreSlashed none pq ⟨toFin.append fromFin⟩ ⟨toPulled⟩
+      (by omega) ⟨u, caller, n, time, .inl ⟨node.root, pulledOk⟩⟩
+    have cleanB := unslashed_of_not_coreSlashed none pq ⟨toFin.append fromFin⟩ ⟨toCounted⟩
+      (by omega) ⟨w, receiver, k, timeK, .inr ⟨root, base, held, reach⟩⟩
+    rw [pinSlashSlack_eq_zero cleanA cleanB]
+    exact old pq u caller n node pulled anc fin target time headOk pulledOk targetOk ancOk finHeld
+      finAnchor w receiver k root base counted split timeK held reach ⟨toFin⟩ ⟨fromFin⟩ toPulled
+      toCounted finalized later near shallow cleanA cleanB
+  · rintro u caller events index ⟨j, -, n, -, pq, node, pulled, anc, fin, split, counted, base,
+      target, time, -, pulledOk, -, -, -, -, shallow, ⟨w, receiver, k, root, timeK, held, reach⟩, -,
+      near, ⟨toFin⟩, ⟨fromFin⟩, toPulled, toCounted, over⟩
+    have finSplit := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps fromFin.chainSteps)
+    dsimp only at finSplit
+    unfold pinDepth at shallow
+    rw [pinSlashSlack_eq_zero
+      (unslashed_of_not_coreSlashed none pq ⟨toFin.append fromFin⟩ toPulled (by omega)
+        ⟨u, caller, n, time, .inl ⟨node.root, pulledOk⟩⟩)
+      (unslashed_of_not_coreSlashed none pq ⟨toFin.append fromFin⟩ toCounted (by omega)
+        ⟨w, receiver, k, timeK, .inr ⟨root, base, held, reach⟩⟩)] at over
+    omega
+  · intro pq u caller n head pulled fin time pulledOk toFin ⟨run⟩ shallow
+    unfold pinDepth at shallow
+    have clean := unslashed_of_not_coreSlashed none pq toFin ⟨run⟩ (by omega)
+      ⟨u, caller, n, time, .inl ⟨head, pulledOk⟩⟩
+    unfold pinCorrelation
+    rw [dite_eq_left pq]
+    refine Finset.sum_eq_zero fun v member => ?_
+    -- A slashed member at the finalized state is still slashed at the call.
+    exfalso
+    obtain ⟨held, due⟩ := Finset.mem_filter.mp member
+    unfold pinCorrelationDue at due
+    cases found : fin.validators.data[v.toNat]? with
+    | none => simp [found] at due
+    | some a =>
+      simp only [found, Option.any_some, Bool.and_eq_true] at due
+      obtain ⟨b, foundP, flagP⟩ := run.slashedPersistence v.toNat a found due.1
+      have foundP : pulled.validators.data[v.toNat]? = some b := foundP
+      have flat := clean v (Finset.mem_union_left _ held)
+      simp [slashedFlagAt, foundP, flagP] at flat
 
 end Execution
 

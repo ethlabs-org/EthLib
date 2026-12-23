@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointEnds
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointMembership
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinSlashCharge
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDriftBound.ExitCharges
 import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
@@ -553,17 +554,6 @@ theorem riser_of_core {g : ForkedBeaconState preset} {split z X : BeaconState pr
       fixedT v.toNat] at act
   exact PinBranchDrift.pinUpcomingAt_of_active_between act low high reach
 
-/-- A key unslashed at the end of a run is unslashed at its start. -/
-theorem clean_before {x y : ForkedBeaconState preset} (run : Run config checks x y) {i : ℕ}
-    (clean : (slashedFlagAt y.state i).getD false = false) :
-    ((x.state.validators.data[i]?).map (·.slashed)).getD false = false := by
-  cases found : x.state.validators.data[i]? with
-  | none => rfl
-  | some a =>
-    have flat := PinDrift.Internal.unslashed_of_run run found fun w read => by
-      simpa [slashedFlagAt, read] using clean
-    simp [flat]
-
 /-- A run's end amounts depend only on the amounts read from its first epoch on. -/
 theorem endAmount_congr_of_ge (f f' : ForkedBeaconState preset → ForkedBeaconState preset → ℤ)
     {x y : ForkedBeaconState preset} (run : Run config checks x y)
@@ -878,7 +868,9 @@ theorem branchB_ends {g : ForkedBeaconState preset}
       runB.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch w.state →
       ∀ C : Finset ValidatorIndex,
         (∀ v ∈ C, pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true) →
-        (∀ v ∈ C, v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq) →
+        (∀ v ∈ C, v ∈ heldCoreSets split pq ∪
+          (coreSetAt counted pq (getPreviousEpoch counted) ∪
+            coreSetAt counted pq (getCurrentEpoch counted))) →
         ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat - lost v ⟨.pq, z⟩ w) ≤
           (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls)
     (updates : List (BeaconState preset .pq))
@@ -930,7 +922,7 @@ theorem branchB_ends {g : ForkedBeaconState preset}
   have otherIn : ∀ v ∈ O, v ∈ Cc ∨ v ∈ prevC := fun v member => by
     have := quorumVoters_subset_pq pq counted (Finset.mem_sdiff.mp member).1
     simpa [Finset.mem_union] using this
-  refine branchEnds_le runB U (heldCoreSets split pq ∪ heldCoreSets counted pq) _ _ _
+  refine branchEnds_le runB U (heldCoreSets split pq ∪ (prevC ∪ Cc)) _ _ _
     restPart a lost fun z w computed member crossing => ?_
   have riseEnd := rise z w computed member crossing
   have fallEnd := fall z w computed member crossing
@@ -952,17 +944,11 @@ theorem branchB_ends {g : ForkedBeaconState preset}
   have reach : (getCurrentEpoch z).toNat + 1 ≤ (getCurrentEpoch pulled + 1).toNat := by
     rw [WNat]; omega
   -- Support: the counted cores of `Q - 1` and `Q`, the counted quorum, and at the first end `K`.
-  have heldC : ∀ v ∈ prevC ∪ Cc, v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq := by
-    intro v member
-    simp only [heldCoreSets, Finset.mem_union] at member ⊢
-    rcases member with a | a
-    · exact .inr (.inl (.inl a))
-    · exact .inr (.inl (.inr a))
   have supportC : v ∈ prevC ∪ Cc →
       pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true ∧
-        v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq := by
+        v ∈ heldCoreSets split pq ∪ (prevC ∪ Cc) := by
     intro member
-    refine ⟨?_, heldC v member⟩
+    refine ⟨?_, Finset.mem_union_right _ member⟩
     rcases Finset.mem_union.mp member with a | a
     · exact riser_of_core genesis window toG pre runB fixedS
         (UInt64.le_iff_toNat_le.mpr (by rw [prevNat]; omega))
@@ -972,7 +958,7 @@ theorem branchB_ends {g : ForkedBeaconState preset}
         (UInt64.le_iff_toNat_le.mpr (by rw [WNat]; omega)) reach a
   have supportO : v ∈ O →
       pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true ∧
-        v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq := by
+        v ∈ heldCoreSets split pq ∪ (prevC ∪ Cc) := by
     intro member
     refine supportC ?_
     rcases otherIn v member with a | a
@@ -980,7 +966,7 @@ theorem branchB_ends {g : ForkedBeaconState preset}
     · exact Finset.mem_union_left _ a
   have supportK : k = 0 → v ∈ K →
       pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true ∧
-        v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq := by
+        v ∈ heldCoreSets split pq ∪ (prevC ∪ Cc) := by
     intro first member
     refine ⟨riser_of_core genesis window toG pre .nil fixedS
       (UInt64.le_iff_toNat_le.mpr (by rw [KNat]; omega))
@@ -990,7 +976,7 @@ theorem branchB_ends {g : ForkedBeaconState preset}
   -- A key with a drift weight is in the counted quorum or the counted core.
   have driftSupport : wB pq counted voters v ≠ 0 →
       pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true ∧
-        v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq := by
+        v ∈ heldCoreSets split pq ∪ (prevC ∪ Cc) := by
     intro nonzero
     by_cases o : v ∈ O
     · exact supportO o
@@ -1721,7 +1707,9 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
       run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch w.state →
       ∀ C : Finset ValidatorIndex,
         (∀ v ∈ C, pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true) →
-        (∀ v ∈ C, v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq) →
+        (∀ v ∈ C, v ∈ heldCoreSets split pq ∪
+          (coreSetAt counted pq (getPreviousEpoch counted) ∪
+            coreSetAt counted pq (getCurrentEpoch counted))) →
         ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat - lost v ⟨.pq, z⟩ w) ≤
           (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls) :
     ∃ (runA : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩)
@@ -2196,27 +2184,27 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (seed : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- A new slashing's penalty comes after the pin's window.
+    (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
     (hysteresis : Hysteresis b)
     (startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat)
     (splitEpoch : getCurrentEpoch split = getCurrentEpoch b)
     (fixedB : getCurrentEpoch pulled + 1 ≤ activityFixedEpoch b)
     (fixedS : getCurrentEpoch pulled + 1 ≤ activityFixedEpoch split)
-    (fromFin : Run config checks ⟨.pq, fin⟩ ⟨.pq, split⟩)
+    (history : Run config checks g ⟨.pq, fin⟩) (fromFin : Run config checks ⟨.pq, fin⟩ ⟨.pq, split⟩)
+    (positive : 0 < (getCurrentEpoch fin).toNat)
     (finSplit : (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch split).toNat)
     (later : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch counted).toNat)
     (near : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
     (shallow : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch split).toNat + 2)
+    (shallowFin : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch fin).toNat + 2)
     (within : ∀ z : ForkedBeaconState preset, Nonempty (Run config checks ⟨.pq, fin⟩ z) →
       (getCurrentEpoch z.state).toNat ≤ (getCurrentEpoch pulled).toNat →
         z.state.RegistryWithinLimit)
     (pq : .pq ≤ Fork.pq) (voters : Finset ValidatorIndex)
     (voting : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled))
-    (cleanA : ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq,
-      (slashedFlagAt pulled v.toNat).getD false = false)
-    (cleanB : ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq,
-      (slashedFlagAt counted v.toNat).getD false = false)
     {updatesA updatesB : List (BeaconState preset .pq)}
     (branchA : PinBranchUpdates config checks pq split pulled updatesA)
     (branchB : PinBranchUpdates config checks pq split counted updatesB) :
@@ -2241,7 +2229,8 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
             (jointRiseB ((getCurrentEpoch counted).toNat - (getCurrentEpoch split).toNat)) runB +
           PinBranchDrift.runEndPartWeighted config fin (getCurrentEpoch pulled + 1) (·.falls)
             (jointFallB ((getCurrentEpoch counted).toNat - (getCurrentEpoch split).toNat)) runB +
-          pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin : ℕ) : ℤ) := by
+          pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin : ℕ) : ℤ) +
+        9 * (pinCorrelation pulled fin : ℤ) := by
   -- Each risers' rise at an end of a branch is at most the end's kept rise.
   have rise : ∀ {last : BeaconState preset .pq}, (getCurrentEpoch last).toNat ≤
       (getCurrentEpoch pulled).toNat + 1 → ∀ (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
@@ -2262,10 +2251,9 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
       activation window delays order toB toSplit hysteresis startSlot
       splitEpoch fixedB run computed member crossing registry (anc := fin)).1 V risers
   -- The fallers' falls at an end of a branch are at most the end's falls.
+  --
+  -- What a due slashing penalty takes is left out of them, as `slashLost`.
   have fall : ∀ {last : BeaconState preset .pq},
-      -- No core member that the branch's two ends hold is slashed.
-      (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets last pq,
-        (slashedFlagAt last v.toNat).getD false = false) →
       (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
       ∀ (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
       (z : BeaconState preset .pq) (w : ForkedBeaconState preset)
@@ -2273,32 +2261,46 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
       run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch w.state →
       ∀ C : Finset ValidatorIndex,
         (∀ v ∈ C, pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true) →
-        (∀ v ∈ C, v ∈ heldCoreSets split pq ∪ heldCoreSets last pq) →
-        ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat - 0) ≤
+        (∀ v ∈ C, v ∈ PinSlashCharge.slashSupport pq split pulled counted) →
+        ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat -
+            PinSlashCharge.slashLost (PinSlashCharge.slashSupport pq split pulled counted) v
+              ⟨.pq, z⟩ w) ≤
           (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls := by
-    intro last clean high run z w computed member crossing C risers held
+    intro last high run z w computed member crossing C risers held
     obtain ⟨pre, post, -⟩ := Run.contains_split run (Step.slot computed) member
     have wLe := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps post.chainSteps)
     have zLt := UInt64.lt_iff_toNat_lt.mp crossing
     dsimp only at wLe
     have registry := within ⟨.pq, z⟩ ⟨fromFin.append pre⟩ (by dsimp only; omega)
-    -- An unslashed key has no slashing penalty due.
     have bound := (PinBranchDrift.end_bounds genesis bands withdrawDelay caps activation window
       delays order toB toSplit hysteresis startSlot splitEpoch fixedB run computed member crossing
       registry (anc := fin)).2 C risers
     refine le_trans (le_of_eq (Finset.sum_congr rfl fun v inside => ?_)) bound
-    rw [PinBranchDrift.pinSlashDue_of_clean (Run.nil.snoc (Step.slot computed))
-      (clean_before post (clean v (held v inside)))]
+    simp only [PinSlashCharge.slashLost, held v inside, ↓reduceIte]
   obtain ⟨runA, runB, joint⟩ := jointDrift_le_ends genesis window twoSlots (toB.append toSplit)
     fixedS finSplit later near shallow pq voters voting branchA branchB
-    (fun _ => (·.keptRise)) (fun _ _ _ => 0) (fun _ _ _ => 0) (fun _ _ _ _ => rfl)
-    (rise (by omega)) (rise near) (fall cleanA (by omega)) (fall cleanB near)
+    (fun _ => (·.keptRise)) (fun _ _ _ => 0)
+    (PinSlashCharge.slashLost (PinSlashCharge.slashSupport pq split pulled counted))
+    (fun _ _ _ _ => rfl) (rise (by omega)) (rise near)
+    (fun run z w computed member crossing C risers held =>
+      fall (by omega) run z w computed member crossing C risers fun v inside =>
+        Finset.mem_union_left _ (held v inside))
+    (fun run z w computed member crossing C risers held =>
+      fall near run z w computed member crossing C risers fun v inside => by
+        have member := held v inside
+        simp only [PinSlashCharge.slashSupport, Finset.mem_union] at member ⊢
+        rcases member with atSplit | counted
+        · exact .inl (.inl atSplit)
+        · exact .inr counted)
   refine ⟨runA, runB, ?_⟩
   have zero : ∀ {x y : ForkedBeaconState preset} (run : Run config checks x y),
       run.endAmount (fun _ _ => (0 : ℤ)) = 0 := fun run => by
     simpa using run.endAmount_const_mul 0 (fun _ _ => 0)
   simp only [PinBranchDrift.runEndPartWeightedAt_const, Nat.cast_zero, zero, max_self,
     Finset.sum_const_zero, mul_zero, add_zero] at joint
+  have penalties := PinSlashCharge.slashLost_le_correlation pq genesis caps order window twoSlots
+    withdrawDelay seed vector history fromFin runA runB positive shallowFin near
+    (jointKeys config pq pulled counted fin voters updatesA updatesB)
   linarith
 
 end PinJointRun

@@ -62,6 +62,21 @@ From Izar no stored maximum changes, so no epoch end drops an effective balance 
 - Changed: `pinBalanceDriftWithin_of_transport`, `pinJointWithin_of_run`, `PinBranchDrift.end_bounds` and `PinBranchDrift.pinEndFall_le_falls` lose `quarter`, `aligned` and `params`. The last two also lose the gap and the premise `known`.
 - Removed: the files `PinCapGap.lean` and `StakeFall/CapDrop.lean`, with `PinJointRun.gapTerm_le` and `PinJointRun.gap_fall`.
 
+### Breaking change: fast confirmation charges for slashed core members
+
+The six PQ headlines used to say nothing about a run with one slashed core member near an honest store's state. Now each call can leave a margin for such members. A run without one gets the earlier result at margin 0 (`slashCharge_of_unslashed`).
+
+- Changed: the six `confirmedWalk_end_on_honest_heads_pq` forms take the implicit argument `margin`, and `obligations` reads it in place of 0. In the conclusion, `PinSlashOver g limit margin u events i` replaces `PinCoreSlashed g limit`.
+- Changed: `confirmedWalk_end_on_honest_heads_pq` and its `_of_windowsRead` form take `vector : 5 ≤ EPOCHS_PER_SLASHINGS_VECTOR` after `izarCap`. Mainnet has 8,192 and minimal 64.
+- Changed: `PinEndsTransport` also covers branches with slashed core members, and its three bounds gain `pinSlashSlack`. `PinEndsTransportUnslashed` is the earlier text.
+- Changed: `PinBalanceDriftWithin`, `BridgeFits`, `BridgeFitsJoint` and `PinBranchDriftWithin` no longer ask that core members are unslashed. The first gains `38 * pinSlashSlack`.
+- Changed: `pinCallAllowance` gains `9 * pinCorrelation`: nine times the stored maximum of each slashed core member whose slashing penalty can fall in the window. It is zero unless the exit queue is longer than half the slashings vector, 4,096 epochs on mainnet.
+- Changed: `justifiedPinnedAt_of_pq_setting` and `walkPinned_of_pq_setting` conclude `PinSlashOverAt` and `PinSlashOver`. `quorum_outside_lt_of_pin` takes `covered`.
+- Changed: `pinBalanceDriftWithin_of_transport` takes `vector`.
+- Changed: the call invariant and its readers in `ConfirmedCalls` and `ConfirmedCallStep` take any `margin`.
+- Moved: `heldCoreSets` from `PinJustifiedPq` to `QuorumReserve`.
+- Added: `PinSlashCharge.lean`.
+
 ### Breaking change: the pin's ledger bridge has no departure credits
 
 No departure funds an entrant, slashed or not, so within depth 4 the bridge now counts the admitted and the popped stake only. No headline changes.

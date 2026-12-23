@@ -1117,6 +1117,11 @@ def coreSetAt (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : Epo
   | .ok set => set.core.data.toList.toFinset
   | .error _ => ∅
 
+/-- The cores a state holds: those of its previous, current and next epochs. -/
+def heldCoreSets (state : BeaconState preset fork) (pq : .pq ≤ fork) : Finset ValidatorIndex :=
+  coreSetAt state pq (getPreviousEpoch state) ∪ coreSetAt state pq (getCurrentEpoch state) ∪
+    coreSetAt state pq (getCurrentEpoch state + 1)
+
 /-- The depth of a pin: the call's epoch plus two, less the epoch of the finalized state.
 
 It is the depth that `pinTerms` reads as `depthFin`. -/
@@ -1891,6 +1896,33 @@ def pinWeightedEnds (parts : ReserveParts) (depth : ℕ) : ℕ :=
     (depth - 1) * (3 * parts.gain + 2 * parts.loss) +
     pinExtraFalls depth * parts.falls + 3 * (depth - 2) * parts.keptRise
 
+/-- Parts that are each larger by `slack` weigh at most `38 * slack` more, within depth 4.
+
+At depth 4 the rises and the falls weigh `19` each. -/
+theorem pinWeightedEnds_slack_le (parts : ReserveParts) (slack : ℕ) {depth : ℕ}
+    (shallow : depth ≤ 4) :
+    pinWeightedEnds { parts with
+        gain := parts.gain + slack, loss := parts.loss + slack,
+        falls := parts.falls + slack, keptRise := parts.keptRise + slack } depth ≤
+      pinWeightedEnds parts depth + 38 * slack := by
+  obtain rfl | rfl | rfl | rfl | rfl :
+      depth = 0 ∨ depth = 1 ∨ depth = 2 ∨ depth = 3 ∨ depth = 4 := by omega
+  · have extra : pinExtraFalls 0 = 0 := rfl
+    simp only [pinWeightedEnds, extra]
+    omega
+  · have extra : pinExtraFalls 1 = 0 := rfl
+    simp only [pinWeightedEnds, extra]
+    omega
+  · have extra : pinExtraFalls 2 = 0 := rfl
+    simp only [pinWeightedEnds, extra]
+    omega
+  · have extra : pinExtraFalls 3 = 1 := rfl
+    simp only [pinWeightedEnds, extra]
+    omega
+  · have extra : pinExtraFalls 4 = 5 := rfl
+    simp only [pinWeightedEnds, extra]
+    omega
+
 /-- The deposit balance to consume that the finalized state carries, `0` before Electra. -/
 def pinDepositCarry (finalizedState : BeaconState preset fork) : ℕ :=
   if electra : .pectra ≤ fork then (finalizedState.depositBalanceToConsume electra).toNat else 0
@@ -2013,6 +2045,43 @@ At depth 2 no end of a branch is before the call's epoch, so nothing is charged.
 def pinInflowCoeff (depth : ℕ) : ℕ :=
   if depth ≤ 2 then 0 else 6
 
+/-- Whether the slashing penalty of a slashed validator can fall in the pin's window.
+
+The penalty comes half a slashings vector before the validator can withdraw.
+
+The window runs from the finalized state's epoch to the call's. -/
+def pinCorrelationDue (state finalizedState : BeaconState preset fork) (v : ValidatorIndex) :
+    Bool :=
+  (finalizedState.validators.data[v.toNat]?).any fun w =>
+    w.slashed &&
+      (decide ((getCurrentEpoch finalizedState).toNat +
+          preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 ≤ w.withdrawableEpoch.toNat) &&
+        decide (w.withdrawableEpoch.toNat ≤
+          (getCurrentEpoch state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2))
+
+/-- The stored maxima of the slashed core members whose slashing penalty falls in the window.
+
+After a mass slashing that penalty can take a member's whole balance on one branch only.
+
+A core member pays it before its exit only if the exit queue is longer than half that vector.
+
+On mainnet that is 4,096 epochs, so on an ordinary chain this is zero.
+
+The stored maximum covers the balance and every consolidation that can still land in the member.
+
+It overcharges a member far below its maximum, and the reserve takes it nine times.
+
+A member with 2,048 ETH and a maximum of 2,048 ETH costs 18,432 ETH.
+
+With 2,048 ETH and a maximum of 8,192 ETH it costs 73,728 ETH, even if nothing is queued into it.
+
+A narrower charge would read the balance and the queued consolidations, up to the maximum. -/
+def pinCorrelation (state finalizedState : BeaconState preset fork) : ℕ :=
+  if pq : .pq ≤ fork then
+    ∑ v ∈ heldCoreSets finalizedState pq with pinCorrelationDue state finalizedState v = true,
+      PinTerms.capAt ⟨fork, finalizedState⟩ v.toNat
+  else 0
+
 /-- From PQ within depth 4, the call's allowance for its balance drift since the split.
 
 Its branch part weighs each epoch end that the branches cross, `pinWeightedEnds`.
@@ -2025,6 +2094,10 @@ It adds the cohort's caps at its joint coefficient.
 
 It adds the consolidations that the finalized state's queue can move into a key by the call.
 
+It adds nine times the slashing penalties that can fall in the window, `pinCorrelation`.
+
+Nine is the largest weight that one key's fall has over both branches (`jointKeyWeights_le`).
+
 The partial-due keys add nothing: the bridge charges them at most their falls (`PinDueBridge.lean`).
 
 The outer `max` keeps the call's own quorum reserve. -/
@@ -2036,7 +2109,8 @@ def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconSt
     pinBridgeBound state finalizedState +
     pinCohortCoeff (pinDepth state finalizedState) * pinCohort state finalizedState +
     pinSeparatorTerm state finalizedState +
-    pinConsolidationInflow (pinInflowCoeff (pinDepth state finalizedState)) state finalizedState
+    pinConsolidationInflow (pinInflowCoeff (pinDepth state finalizedState)) state finalizedState +
+    9 * pinCorrelation state finalizedState
 
 /-- The extra weight on the falls at an epoch end that the deep ledger's bridge needs at depth `d`.
 

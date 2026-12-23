@@ -159,7 +159,7 @@ A member of the core read can stay slashed until its exit epoch (pq-orbit 5f07d0
 
 So the written core as a whole need not be unslashed.
 -/
-private theorem written_live (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+theorem written_live (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     {u after : BeaconState preset fork} {pq : .pq ≤ fork}
     (ok : processAttestingSetUpdate config u pq = .ok after) :
     (getCurrentEpoch u).toNat + 2 < 2 ^ 64 ∧

@@ -355,18 +355,6 @@ def pinSlashDue (z : ForkedBeaconState preset) (i : ℕ) : ℕ :=
     effectiveAt z i
   else 0
 
-/-- A key that is unslashed at a later state of the run has no slashing penalty due. -/
-theorem pinSlashDue_of_clean {x y : ForkedBeaconState preset} (run : Run config checks x y) {i : ℕ}
-    (clean : ((y.state.validators.data[i]?).map (·.slashed)).getD false = false) :
-    pinSlashDue x i = 0 := by
-  unfold pinSlashDue
-  cases found : x.state.validators.data[i]? with
-  | none => simp
-  | some a =>
-    have flat := PinDrift.Internal.unslashed_of_run run found fun w read => by
-      simpa [read] using clean
-    simp [SlashingPenaltyDue, flat]
-
 /-- From PQ, the risers of an end fall over it by at most the end's falls.
 
 A riser whose slashing penalty the end charges is left out, by `pinSlashDue`.
