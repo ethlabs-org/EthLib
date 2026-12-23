@@ -796,11 +796,16 @@ theorem first_floor_of_guard {g x : ForkedBeaconState preset} {high : ℕ}
 
 /-- `first_floor_of_guard` at every fork.
 
-The seed lookahead must keep the attesting sets well formed. -/
+The seed lookahead must keep the attesting sets well formed.
+
+The registrations at the upgrade to Izar must be held by the owners of their keys.
+
+From Izar the stored maxima must be aligned to the increment. -/
 theorem first_floor_of_guard_of_lookahead {g x : ForkedBeaconState preset} {high : ℕ}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (keys : NoLegacyKeyCollision shared) (aligned : MaxEffectiveBalancesAligned preset)
+    (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared)
+    (aligned : MaxEffectiveBalancesAligned preset) (izarAligned : IzarAlignment preset x.fork)
     (electra : .pectra ≤ x.fork) (guard : aprioriGuardAt config x high)
     (facts : PinPresetFacts preset) :
     -- The window is shorter than the slashings vector, and an increment is at least 900 vectors.
@@ -811,7 +816,8 @@ theorem first_floor_of_guard_of_lookahead {g x : ForkedBeaconState preset} {high
       9 * (EthLib.Consensus.parameters preset .fusaka).MIN_SLASHING_PENALTY_QUOTIENT.toNat ≤
         stakeFloorAt config x high 0 :=
   first_floor_of_unit electra guard
-    (ceiling_unit_of_guard_of_lookahead lookahead shared genesis keys aligned electra guard) facts
+    (ceiling_unit_of_guard_of_lookahead lookahead shared genesis possessed keys aligned izarAligned
+      electra guard) facts
 
 end PinDrift.Internal
 
