@@ -46,9 +46,48 @@ open Base DirectSafety
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- A stayer keeps its opening effective balance or funds the last change from the floor.
+/-- From PQ, an effective balance is its opening one, or funded by the floor and the charges.
 
-Only penalties and queued partial withdrawals can lower that floor after the change. -/
+The floor is the smaller of the balance and the cap.
+
+Only penalties and queued partial withdrawals can lower that floor after the change.
+
+At `y` the validator cannot withdraw in full. It may have exited, unless it is slashed. -/
+theorem run_effective_le_level_of_withdrawable {g R z y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g R) (pre : Run config checks R z) (after : Run config checks z y)
+    (pq : .pq ≤ R.fork) (caps : CapOrder preset) (within : y.state.RegistryWithinLimit)
+    {i : Nat} (inside : i < R.state.validators.data.size)
+    (unwithdrawn : ∀ w, y.state.validators.data[i]? = some w →
+      getCurrentEpoch y.state < w.withdrawableEpoch ∧
+        (w.slashed = true → getCurrentEpoch y.state < w.exitEpoch))
+    {high : Nat} (cover : (getCurrentEpoch z.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : pre.balanceEvents high = .ok events) :
+    effectiveAt z i ≤ max (effectiveAt R i)
+      (min (actualBalanceAt z i) (capAt z i) + charged i events) := by
+  induction pre generalizing events with
+  | nil => exact Nat.le_max_left _ _
+  | @snoc m u pre step ih =>
+    have forkM := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have insideM := Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
+    rcases step_effective step forkM insideM with same | funded
+    · -- The step keeps the effective balance, and the floor falls only by the step's charges.
+      have epoch := UInt64.le_iff_toNat_le.mp
+        (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
+      have covered : (getCurrentEpoch m.state).toNat ≤ high + 1 := by omega
+      simp only [Run.balanceEvents, bind_ok_iff, covered, ↓reduceIte, pure, Except.pure,
+        Except.ok.injEq] at replayed
+      obtain ⟨earlier, earlierOk, added, addedOk, rfl⟩ := replayed
+      have prior := ih ((Run.nil.snoc step).append after) covered earlierOk
+      have floor := run_floor_of_withdrawable genesis (history.append pre) (Run.nil.snoc step)
+        after forkM caps within insideM unwithdrawn (Nat.le_refl _) cover (events := added)
+        (by simp [Run.balanceEvents, covered, addedOk, bind, Except.bind, pure, Except.pure])
+      rw [charged_append]
+      omega
+    · -- The step sets the effective balance within the floor.
+      exact Nat.le_trans funded (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_max_right _ _))
+
+/-- `run_effective_le_level_of_withdrawable` for a stayer, which exits after the epoch of `y`. -/
 theorem run_effective_le_level {g R z y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (pre : Run config checks R z) (after : Run config checks z y)
@@ -60,25 +99,10 @@ theorem run_effective_le_level {g R z y : ForkedBeaconState preset}
     effectiveAt z i ≤ max (effectiveAt R i)
       (min (actualBalanceAt z i) (capAt z i) + (penalties i events + partials i events)) := by
   rw [← charged_eq]
-  induction pre generalizing events with
-  | nil => exact Nat.le_max_left _ _
-  | @snoc m u pre step ih =>
-    have forkM := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-    have insideM := Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
-    rcases step_effective step forkM insideM with same | funded
-    · have epoch := UInt64.le_iff_toNat_le.mp
-        (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
-      have covered : (getCurrentEpoch m.state).toNat ≤ high + 1 := by omega
-      simp only [Run.balanceEvents, bind_ok_iff, covered, ↓reduceIte, pure, Except.pure,
-        Except.ok.injEq] at replayed
-      obtain ⟨earlier, earlierOk, added, addedOk, rfl⟩ := replayed
-      have prior := ih ((Run.nil.snoc step).append after) covered earlierOk
-      have floor := run_floor genesis (history.append pre) (Run.nil.snoc step) after forkM caps
-        within insideM stays (Nat.le_refl _) cover (events := added)
-        (by simp [Run.balanceEvents, covered, addedOk, bind, Except.bind, pure, Except.pure])
-      rw [charged_append]
-      omega
-    · exact Nat.le_trans funded (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_max_right _ _))
+  have orderedY := ((history.append (pre.append after)).invariant genesis.invariant).exitsOrdered
+  exact run_effective_le_level_of_withdrawable genesis history pre after pq caps within inside
+    (fun w read => ⟨UInt64.lt_of_lt_of_le (stays w read)
+      (orderedY w (Array.mem_of_getElem? read)), fun _ => stays w read⟩) cover replayed
 
 /-- What recorded passes take from position `i` beyond penalties and queued partial withdrawals.
 

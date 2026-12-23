@@ -1235,8 +1235,9 @@ theorem Run.balanceChargesCap_le_perKey {checks : SignatureChecks}
         StakeFall.partials (keyPosition u.state k) events + StakeFall.windowTerm preset +
         (if keyPosition u.state k < x.state.validators.data.size then
             StakeFall.capAt u (keyPosition u.state k) - effectiveAt x (keyPosition u.state k)
-          else StakeFall.capAt u (keyPosition u.state k)) +
-        openingDeficitAt x (keyPosition u.state k) := by
+          else effectiveAt u (keyPosition u.state k)) +
+        (openingDeficitAt x (keyPosition u.state k) +
+          StakeFall.openingSweepExcessAt x (keyPosition u.state k)) := by
     intro k _
     refine (Nat.min_le_right _ _).trans ?_
     by_cases here : keyPosition u.state k < x.state.validators.data.size
@@ -1277,7 +1278,7 @@ theorem Run.balanceChargesCap_le_perKey {checks : SignatureChecks}
   unfold balanceChargesCap
   rw [tailEv]
   unfold riseChargesCap at boundary ⊢
-  simp only [partialsOf, headroomOf, deficitOf] at fallEq riseSum ⊢
+  simp only [partialsOf, headroomOf, deficitOf, Finset.sum_add_distrib] at fallEq riseSum ⊢
   omega
 
 /-- **From PQ, the inactivity penalties of positions `S` inside `x`, of which those in `M` miss.**

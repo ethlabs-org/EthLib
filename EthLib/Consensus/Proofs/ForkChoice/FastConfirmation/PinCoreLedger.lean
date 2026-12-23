@@ -187,8 +187,12 @@ A run from PQ goes from a split state `S` that a run from genesis reaches to a l
 
 Then the run's updates up to the epoch before `L`'s form a `PinBranchLedger`.
 
-Its budget is `MAX_EFFECTIVE_BALANCE_ELECTRA` and `depth` times `coreEntryChurnCap`. -/
-theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset) (window : RingWindow preset)
+Its budget is three times `MAX_EFFECTIVE_BALANCE_IZAR`, and `depth` times `coreEntryChurnCap`. -/
+theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset)
+    -- From Izar the run's balances are within Izar's maximum only if that is at least Electra's.
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     {split last : BeaconState preset fork} (pre : Run config checks g ⟨fork, split⟩)
@@ -197,11 +201,11 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset) (window : RingWi
     (deep : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch split).toNat + depth) :
     ∃ updates, PinBranchUpdates config checks pq split last updates ∧
       PinBranchLedger config pq split last updates
-        (3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        (3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
           depth * coreEntryChurnCap config preset) := by
   obtain ⟨mid, toMid, ⟨toLast⟩, midEpoch⟩ := Run.exists_mid pq run
   obtain ⟨updates, ledger, admLe, dispLe⟩ :=
-    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis pre toMid
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis raised pre toMid
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   set c := (getCurrentEpoch split).toNat with hc
   set L := (getCurrentEpoch last).toNat with hL
@@ -452,8 +456,12 @@ Then the run's updates up to the epoch before `L`'s form a `PinRunBranchLedger`.
 
 Each credit is in the core that its update reads, which the run's state at that update holds.
 
-Its budget is `MAX_EFFECTIVE_BALANCE_ELECTRA` and `depth` times `coreEntryChurnCap`. -/
-theorem Run.pinRunBranchLedger_of_genesis (caps : CapOrder preset) (window : RingWindow preset)
+Its budget is three times `MAX_EFFECTIVE_BALANCE_IZAR`, and `depth` times `coreEntryChurnCap`. -/
+theorem Run.pinRunBranchLedger_of_genesis (caps : CapOrder preset)
+    -- From Izar the run's balances are within Izar's maximum only if that is at least Electra's.
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     {split last : BeaconState preset fork} (pre : Run config checks g ⟨fork, split⟩)
@@ -461,11 +469,11 @@ theorem Run.pinRunBranchLedger_of_genesis (caps : CapOrder preset) (window : Rin
     (deep : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch split).toNat + depth) :
     ∃ updates, PinBranchUpdates config checks pq split last updates ∧
       PinRunBranchLedger config checks pq split last updates
-        (3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        (3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
           depth * coreEntryChurnCap config preset) := by
   obtain ⟨mid, toMid, ⟨toLast⟩, midEpoch⟩ := Run.exists_mid pq run
   obtain ⟨updates, ledger, admLe, dispLe⟩ :=
-    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis pre toMid
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis raised pre toMid
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   set c := (getCurrentEpoch split).toNat with hc
   set L := (getCurrentEpoch last).toNat with hL
@@ -739,7 +747,11 @@ theorem Run.pinRunBranchLedger_of_genesis (caps : CapOrder preset) (window : Rin
 Each branch from the split takes the updates of `Run.pinRunBranchLedger_of_genesis`.
 
 A branch ends by the epoch after the call's, so before `pinDepth` epochs from the split. -/
-theorem pinRunLedgerLaw_of_genesis (caps : CapOrder preset) (window : RingWindow preset)
+theorem pinRunLedgerLaw_of_genesis (caps : CapOrder preset)
+    -- From Izar the run's balances are within Izar's maximum only if that is at least Electra's.
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) : PinRunLedgerLaw (fork := fork) config checks g := by
   unfold PinRunLedgerLaw
@@ -748,15 +760,19 @@ theorem pinRunLedgerLaw_of_genesis (caps : CapOrder preset) (window : RingWindow
     UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps fromFin.chainSteps)
   have depthEq : pinDepth pulled fin =
       (getCurrentEpoch pulled).toNat + 2 - (getCurrentEpoch fin).toNat := rfl
-  exact Run.pinRunBranchLedger_of_genesis caps window twoSlots pq genesis (toFin.append fromFin)
-    toLast (by omega)
+  exact Run.pinRunBranchLedger_of_genesis caps raised window twoSlots pq genesis
+    (toFin.append fromFin) toLast (by omega)
 
 /-- **`PinCoreLedgerLaw` holds from PQ on every run from genesis (leaf L8(i′)).**
 
 Each branch from the split takes the updates of `Run.pinBranchLedger_of_genesis`.
 
 At depth 4 the branch ends at most three epochs after the split, and before `pinDepth`. -/
-theorem pinCoreLedgerLaw_of_genesis (caps : CapOrder preset) (window : RingWindow preset)
+theorem pinCoreLedgerLaw_of_genesis (caps : CapOrder preset)
+    -- From Izar the run's balances are within Izar's maximum only if that is at least Electra's.
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) : PinCoreLedgerLaw (fork := fork) config checks g := by
   unfold PinCoreLedgerLaw
@@ -767,7 +783,7 @@ theorem pinCoreLedgerLaw_of_genesis (caps : CapOrder preset) (window : RingWindo
     UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps toPulled.chainSteps)
   have depthEq : pinDepth pulled fin =
       (getCurrentEpoch pulled).toNat + 2 - (getCurrentEpoch fin).toNat := rfl
-  exact Run.pinBranchLedger_of_genesis caps window twoSlots pq genesis (toFin.append fromFin)
-    toLast (by omega) (by omega)
+  exact Run.pinBranchLedger_of_genesis caps raised window twoSlots pq genesis
+    (toFin.append fromFin) toLast (by omega) (by omega)
 
 end EthLib.Consensus.Models.Network
