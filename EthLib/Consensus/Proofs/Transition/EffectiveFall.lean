@@ -1364,6 +1364,30 @@ private theorem min_le_withdrawalMax_of_compounding {f : Fork} (caps : CapOrder 
   simp only [compounding, electra, ↓reduceIte]
   exact caps.compounding
 
+/-- The payload of the parent keeps a validator's record and its effective balance.
+
+It needs no bound of the effective balance by the stored maximum, which Izar does not give.
+
+It reads the withdrawable epoch of the record after the payload, from the premise on its later state.
+-/
+theorem processParentExecutionPayload_record_of_later {f : Fork} {s parented : BeaconState preset f}
+    {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f}
+    (computed : processParentExecutionPayload config checks s gloas body = .ok parented)
+    {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
+    (laterAt : ∀ wp, parented.validators.data[v.toNat]? = some wp →
+      getCurrentEpoch s < wp.withdrawableEpoch) :
+    ∃ wp, parented.validators.data[v.toNat]? = some wp ∧
+      wp.effectiveBalance = val.effectiveBalance ∧ getCurrentEpoch s < wp.withdrawableEpoch := by
+  obtain ⟨kept, size⟩ := effectiveKept_parentPayload computed
+  have inside := (Array.getElem?_eq_some_iff.mp found).1
+  obtain ⟨wp, foundP⟩ : ∃ wp, parented.validators.data[v.toNat]? = some wp :=
+    ⟨_, Array.getElem?_eq_getElem (by rw [size]; exact inside)⟩
+  have effP : wp.effectiveBalance = val.effectiveBalance := by
+    have same := kept v.toNat inside
+    simp only [effectiveAt, foundP, found, Option.map_some, Option.getD_some] at same
+    exact UInt64.toNat_inj.mp same
+  exact ⟨wp, foundP, effP, laterAt wp foundP⟩
+
 /-- `processParentExecutionPayload_floor`, given that the record after the payload cannot withdraw.
 
 That is, it cannot withdraw in full in the epoch. -/
