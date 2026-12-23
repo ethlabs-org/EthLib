@@ -440,7 +440,7 @@ private theorem capAt_le_of_exit {x z : ForkedBeaconState preset} (r : Run confi
     (found : x.state.validators.data[i]? = some w) (assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     PinTerms.capAt z i ≤ PinTerms.capAt x i := by
   obtain ⟨wz, foundZ, kept⟩ := r.compounding_of_exit_assigned caps
-    i w found assigned
+    (fun _ late => absurd late (Nat.not_le_of_lt early)) i w found assigned
   rw [Internal.capAt_of_found electraZ early foundZ, Internal.capAt_of_found electraX
     (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r.chainSteps) early) found]
   have order := UInt64.le_iff_toNat_le.mp caps.compounding
