@@ -149,7 +149,7 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
   -- From Izar a deposit request can consume a preregistration, outside the registry frame.
   have deposited : SameSyncCommittees settled _ :=
     SameSyncCommittees.laws.foldlM (fun _ _ _ ok => by
-      obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
+      obtain ⟨_, _, rfl⟩ := processDepositRequest_fields ok
       exact ⟨rfl, rfl, rfl⟩) depositsOk
   refine (first.trans deposited).trans <|
     (of_writes <| (WritesRegistry.laws.foldlM
