@@ -163,14 +163,15 @@ private theorem advanceSlotsAcross_chain
       (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
       SignersAtEnds config checks forked count →
       DrawsEnd config checks forked count → StatesSized config checks forked count →
-      EpochLimitBeforeAltair forked count → IzarUpgradeInputs config checks forked count →
+      EpochLimitBeforeAltair forked count → IzarUpgradeIndices config checks forked count →
+      IzarUpgradeInputs config checks forked count →
       PqEpochsOpen config checks start step budget epochs forked count →
       -- Only the states that the run reaches before its end read the facts of Izar's cap.
       (∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
         IzarAlignment preset reached.fork) →
       ∃ after, advanceSlotsAcross config checks count forked = .ok after ∧
         ChainHolds config start step budget startEpoch blocks after.state :=
-  fun count _ holds within signers draws sized limit izarInputs pqEpochs izarAligned =>
+  fun count _ holds within signers draws sized limit indices izarInputs pqEpochs izarAligned =>
   advanceSlotsAcross_of_step
     (Holds := fun f => ChainHolds config start step budget startEpoch blocks f.state)
     (Ahead := fun f =>
@@ -184,17 +185,17 @@ private theorem advanceSlotsAcross_chain
             upgrading.fork ≠ .izar →
             UpgradeDrawsEnd upgrading) ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
-      IzarUpgradeInputsAt config checks f ∧
+      IzarUpgradeIndicesAt config checks f ∧ IzarUpgradeInputsAt config checks f ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
         ∀ cached, processSlot f.state = .ok cached → ∀ pq : .pq ≤ f.fork,
           PqEpochOpenAt config checks start step budget epochs cached pq) ∧
       IzarAlignment preset f.fork)
     (fun {forked} holds stepWithin ahead stepLimit => by
-      obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepSized, stepInputs, stepPq,
+      obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepSized, stepIndices, stepInputs, stepPq,
         stepAligned⟩ := ahead
       obtain ⟨next, nextOk⟩ := ChainHolds.advanceSlotAcross_exists_ok conditions fits holds
         stepSized stepWithin stepSigners stepPq (fun _ => stepAligned) stepDraws
-        stepUpgradeDraws stepInputs stepLimit
+        stepUpgradeDraws stepIndices stepInputs stepLimit
       exact ⟨next, nextOk, ChainHolds.of_advanceSlotAcross conditions fits holds stepWithin
         stepSigners (fun boundary cached cachedOk pq =>
           (stepPq boundary cached cachedOk pq).supplyOpen)
@@ -202,7 +203,7 @@ private theorem advanceSlotsAcross_chain
     count holds within (fun steps below reached reachedOk =>
       ⟨signers steps below reached reachedOk, (draws steps below reached reachedOk).1,
         (draws steps below reached reachedOk).2, sized steps below reached reachedOk,
-        izarInputs steps below reached reachedOk,
+        indices steps below reached reachedOk, izarInputs steps below reached reachedOk,
         pqEpochs steps below reached reachedOk,
         izarAligned steps below reached reachedOk⟩) limit
 
@@ -229,6 +230,14 @@ theorem ChainHolds.processSlotsAcross_exists_ok
     (draws : DrawsEnd config checks forked (slot.toNat - forked.state.slot.toNat))
     (sized : StatesSized config checks forked (slot.toNat - forked.state.slot.toNat))
     (limit : EpochLimitBeforeAltair forked (slot.toNat - forked.state.slot.toNat))
+    -- At a due upgrade from Heze, each stored index names an entry.
+    --
+    -- It also asks three things of the preset, which mainnet and minimal prove:
+    --
+    -- - Electra's cap is at most Izar's;
+    -- - Izar's cap is below `2^63`;
+    -- - an epoch has at most as many slots as an orbit has members.
+    (indices : IzarUpgradeIndices config checks forked (slot.toNat - forked.state.slot.toNat))
     -- At each due upgrade from Heze, enough validators are registered and the draws end.
     (izarInputs : IzarUpgradeInputs config checks forked (slot.toNat - forked.state.slot.toNat))
     -- From PQ, each epoch end meets its open inputs and the open PQ run supply bound.
@@ -244,7 +253,7 @@ theorem ChainHolds.processSlotsAcross_exists_ok
   have ahead := UInt64.lt_iff_toNat_lt.mp later
   obtain ⟨after, afterOk, afterHolds⟩ := advanceSlotsAcross_chain conditions fits delays
     (slot.toNat - forked.state.slot.toNat) holds (by rwa [Nat.add_sub_cancel' ahead.le])
-    signers draws sized limit izarInputs pqEpochs izarAligned
+    signers draws sized limit indices izarInputs pqEpochs izarAligned
   refine ⟨after, ?_, afterHolds⟩
   have ensured : ensure (forked.state.slot < slot)
       (TransitionError.slotNotAfter slot forked.state.slot) = .ok () := ensure_ok_iff.mpr later
@@ -291,6 +300,14 @@ theorem processSlotsAcross_exists_ok_of_chain
     -- The states of the advance are sized.
     (sized : StatesSized config checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
+    -- At a due upgrade from Heze, each stored index names an entry.
+    --
+    -- It also asks three things of the preset, which mainnet and minimal prove:
+    --
+    -- - Electra's cap is at most Izar's;
+    -- - Izar's cap is below `2^63`;
+    -- - an epoch has at most as many slots as an orbit has members.
+    (indices : IzarUpgradeIndices config checks reached (slot.toNat - reached.state.slot.toNat))
     -- At each due upgrade from Heze, enough validators are registered and the draws end.
     (izarInputs : IzarUpgradeInputs config checks reached (slot.toNat - reached.state.slot.toNat))
     -- From PQ, each epoch end meets its open inputs and the open PQ run supply bound.
@@ -319,7 +336,7 @@ theorem processSlotsAcross_exists_ok_of_chain
       -- The advance starts at the state that the chain reaches.
       (izarAligned 0 (Nat.sub_pos_of_lt (UInt64.lt_iff_toNat_lt.mp later)) reached rfl)
       holds reaches spentLe reachedWithin orbitLe epochOrbitLe) later within
-      signers draws sized limit izarInputs pqEpochs izarAligned
+      signers draws sized limit indices izarInputs pqEpochs izarAligned
 
 /-! ## Mainnet -/
 
@@ -630,7 +647,8 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
     (fun _ le => blockStep_covers_mainnet startEpoch le) (by decide) (by decide) (by decide)
     Config.upgradeDelayFits_mainnet holds reaches
     (by unfold BlockStep.mainnetAt; split <;> exact spentLe) later
-    within signers draws sized limit (IzarUpgradeInputs.mainnet checks reached _)
+    within signers draws sized limit (IzarUpgradeIndices.mainnet checks reached _)
+    (IzarUpgradeInputs.mainnet checks reached _)
     (fun steps below after afterOk boundary _ _ pq =>
       absurd pq (Nat.not_le_of_lt (beforePq steps below after afterOk boundary)))
     (fun _ _ _ _ => by intro _; decide)
@@ -1290,6 +1308,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnet {startEpoch blocks count
   have pqEpochs := ends.epochs early spentLe reachedHolds (by rwa [Nat.add_sub_cancel' lt.le])
   exact reachedHolds.processSlotsAcross_exists_ok ((chainConditions_pqMainnet early).spend spentLe)
     (Nat.le_refl _) Config.upgradeDelayFits_mainnet later within ends.signers draws sized limit
+    (IzarUpgradeIndices.mainnet checks reached _)
     (IzarUpgradeInputs.mainnet checks reached _) pqEpochs
     (fun _ _ _ _ => by intro _; decide)
 
