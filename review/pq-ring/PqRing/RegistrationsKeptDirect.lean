@@ -16,7 +16,9 @@ That is heze/beacon-chain.md:520–521 at consensus-specs 1880af939.
 
 The only writer of the list overwrites or appends a registration by its index.
 
-So an index that a registration names stays named along a run before Izar.
+So an index that a registration names stays named along a run from Heze that ends before PQ.
+
+Such a run stays before Izar, since no upgrade ends at the `.izar` tag.
 
 That is `Run.registeredAt_kept`.
 
@@ -382,12 +384,8 @@ private theorem upgradeNext_registeredAt {pre : ForkedBeaconState preset}
   exfalso
   omega
 
-/-- **A run from Heze that stays before Izar keeps every registration's index named.**
-
-It needs no fact about the run's start.
-
-Heze never removes a registration, whatever the exit of its validator. -/
-theorem _root_.EthLib.Consensus.Run.registeredAt_kept {x y : ForkedBeaconState preset}
+/-- A run from Heze that stays before Izar keeps every registration's index named. -/
+private theorem registeredAt_kept_of_lt_izar {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .izar)
     {i : ValidatorIndex} (registered : RegisteredAt x.state i) : RegisteredAt y.state i := by
   induction run with
@@ -410,6 +408,45 @@ theorem _root_.EthLib.Consensus.Run.registeredAt_kept {x y : ForkedBeaconState p
     | block _ _ _ ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       exact processBlock_registeredAt ⟨mHeze, middle⟩ blockRun.processedOk prior
+
+/-- A run that starts outside Izar ends outside it.
+
+Blocks keep the tag, and no upgrade ends at Izar. -/
+private theorem fork_ne_izar_of_start {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (start : x.fork ≠ .izar) : y.fork ≠ .izar := by
+  induction run with
+  | nil => exact start
+  | snoc _ step before =>
+    cases step with
+    | block => exact before
+    | slot ok =>
+      obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp ok
+      exact processUpgrades_induction (property := fun s => s.fork ≠ .izar)
+        (forked := ⟨_, advanced⟩) (fun _ stepOk => upgradeNext_fork_ne_izar stepOk) before
+        upgraded
+
+/-- **A run from Heze that ends before PQ keeps every registration's index named.**
+
+It needs no fact about the run's start.
+
+A registration names an index only before Izar, so the run starts before Izar.
+
+No upgrade ends at the `.izar` tag (`upgradeNext_fork_ne_izar`), so the run also ends before Izar.
+
+Heze never removes a registration, whatever the exit of its validator. -/
+theorem _root_.EthLib.Consensus.Run.registeredAt_kept {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (heze : .hegota ≤ x.fork) (before : y.fork < .pq)
+    {i : ValidatorIndex} (registered : RegisteredAt x.state i) : RegisteredAt y.state i := by
+  obtain ⟨⟨-, early⟩, -⟩ := id registered
+  have start : x.fork ≠ .izar := fun same => by
+    rw [same] at early
+    exact absurd early (by decide)
+  have ended : y.fork < .izar := by
+    have outside := fork_ne_izar_of_start run start
+    revert before outside
+    generalize y.fork = f
+    cases f <;> decide
+  exact registeredAt_kept_of_lt_izar run heze ended registered
 
 /-! ## H3: a registration across the direct upgrade -/
 
@@ -519,7 +556,8 @@ theorem _root_.EthLib.Consensus.Run.registration_crossing {x : ForkedBeaconState
       pre.validators.data.size ≤ i.toNat ∨
       (legacyAfter pre t i ∧
         (lateWrite pre i ∨ consolidationRegistered pre i ∨ ownDerivedKey pre i)) :=
-  Direct.registration_crossing upgraded segment (run.registeredAt_kept heze (by decide) registered)
+  Direct.registration_crossing upgraded segment
+    (run.registeredAt_kept heze (show Fork.hegota < Fork.pq by decide) registered)
 
 #print axioms Run.registeredAt_kept
 #print axioms causes_of_legacyAfter
