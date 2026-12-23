@@ -301,9 +301,13 @@ def PinTerms.exitedSlashable (anc pulled : BeaconState preset fork) (i : ℕ) : 
     ((pulled.validators.data[i]?).any fun v =>
       decide (anc.finalizedCheckpoint.epoch.toNat < v.withdrawableEpoch.toNat)) = true)
 
-/-- The largest initial slashing penalty at a fork.
+/-- The largest initial slashing penalty at a fork before Izar.
 
-It is the largest effective balance of the fork over its slashing quotient. -/
+It is the largest effective balance of the fork over its slashing quotient.
+
+From Izar a member can hold `MAX_EFFECTIVE_BALANCE_IZAR`, and this value still reads Electra's cap.
+
+No bound reads it there, as `pinTerms` explains. -/
 def PinTerms.slashPenaltyAt (preset : Preset) (fork : Fork) : ℕ :=
   (if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
     else preset.MAX_EFFECTIVE_BALANCE.toNat) /
@@ -408,7 +412,17 @@ def PinTerms.total (t : PinTerms preset) : ℕ :=
 
 The inputs include the pulled-up head state and the state of its target block.
 
-The target block's finalized state gives both branches a common starting point. -/
+The target block's finalized state gives both branches a common starting point.
+
+The terms price a member at Electra's cap, the largest one before Izar.
+
+From PQ a member can hold `MAX_EFFECTIVE_BALANCE_IZAR`, so they are no bound there.
+
+`pinReserve` reads them from PQ only for a call past `pinDeepLimit`.
+
+`pinCoreReserve` then adds three times the call's core, so no voter set meets the reserved count.
+
+So from PQ no theorem on a call depends on their value. -/
 def pinTerms (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
     PinTerms preset :=
   let epoch := getCurrentEpoch state
