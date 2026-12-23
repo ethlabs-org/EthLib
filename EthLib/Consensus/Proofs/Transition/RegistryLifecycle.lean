@@ -537,7 +537,7 @@ theorem registryLifecycle_initiateValidatorExit {index : ValidatorIndex}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨far, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact .refl _
-  · have same := (exitQueue_validators_removed queue).1
+  · have same := (exitQueue_validators queue).1
     -- Only a validator with no exit epoch gets one.
     exact (RegistryLifecycle.of_data (by rw [same])).trans <|
       .setValidator ((getValidator_of_validators_eq same index).trans found) set
@@ -1411,10 +1411,9 @@ theorem registryLifecycle_upgradeNext {pre : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact .of_data (upgradeHezeFields_lists _).1
+  -- The upgrade from Heze goes straight to PQ, which is not before Izar.
   · obtain ⟨_, _, rfl⟩ := computed
-    exact (Nat.lt_irrefl _ beforePq).elim
-  · obtain ⟨_, _, rfl⟩ := computed
-    exact (Nat.lt_irrefl _ (Nat.lt_trans (by decide : Fork.izar < .pq) beforePq)).elim
+    exact absurd (show Fork.pq < Fork.izar from beforePq) (by decide)
 
 /-- Every step of a chain that ends before Izar keeps the lifecycle of the validators. -/
 theorem RegistryLifecycle.chainStep {first last : ForkedBeaconState preset}
@@ -1735,27 +1734,27 @@ theorem registryLifecycleTo_upgradeToIzar {pre : BeaconState preset .hegota}
       fun _ => .inl (by rw [eq, upgradePqKeys_exitEpoch])⟩
   exact (merged.trans (upgradePqValidator_lifecycleTo role)).trans keys
 
-/-- A chain step keeps the registered validators of Heze unexited, once it starts with them so. -/
-theorem ChainStep.registeredEligible {first last : ForkedBeaconState preset}
+/-- A chain step keeps the two facts about the registrations of Heze, once it starts with them. -/
+theorem ChainStep.registrationsReachable {first last : ForkedBeaconState preset}
     (step : ChainStep config checks first last)
     (registered : ∀ (heze : .hegota ≤ first.fork) (before : first.fork < .izar),
-      RegisteredValidatorsEligible first.state ⟨heze, before⟩) :
+      RegistrationsReachable first.state ⟨heze, before⟩) :
     ∀ (heze : .hegota ≤ last.fork) (before : last.fork < .izar),
-      RegisteredValidatorsEligible last.state ⟨heze, before⟩ := by
+      RegistrationsReachable last.state ⟨heze, before⟩ := by
   intro late before
   have middle := Nat.lt_of_le_of_lt step.fork_le before
   cases step with
   | slot ok =>
     obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
     exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
-      ∀ (h : .hegota ≤ z.fork) (before : z.fork < .izar), RegisteredValidatorsEligible z.state ⟨h,
+      ∀ (h : .hegota ≤ z.fork) (before : z.fork < .izar), RegistrationsReachable z.state ⟨h,
         before⟩)
-      (fun {_ post} held step h early => upgradeNext_registeredEligible step held h early)
-      (fun h _ => advanceSlot_registeredEligible slot (registered h middle)) upgrades
+      (fun {_ post} held step h early => upgradeNext_registrationsReachable step held h early)
+      (fun h _ => advanceSlot_registrationsReachable slot (registered h middle)) upgrades
       late before
   | block _ _ _ ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    exact processBlock_registeredEligible blockRun.processedOk (registered late middle)
+    exact processBlock_registrationsReachable blockRun.processedOk (registered late middle)
 
 /-- Take a step of a chain and an assigned epoch.
 
@@ -2022,7 +2021,7 @@ private theorem initiateValidatorExit {i : ValidatorIndex} {v : Validator}
     initiateValidatorExit_ok ok
   · rw [unchanged.2]; exact refl _
   · have equal := Except.ok.inj (read.symm.trans found)
-    have same := (exitQueue_validators_removed queue).1
+    have same := (exitQueue_validators queue).1
     exact (of_data (congrArg (·.data) same)).trans <|
       setValidator ((getValidator_of_validators_eq same i).trans read) set
         (fun h => False.elim (notPending (equal ▸ h)))
@@ -2225,10 +2224,9 @@ theorem upgradeNext {pre : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact of_data (upgradeHezeFields_lists _).1
+  -- The upgrade from Heze goes straight to PQ, which is not before Izar.
   · obtain ⟨_, _, rfl⟩ := computed
-    exact (Nat.lt_irrefl _ beforePq).elim
-  · obtain ⟨_, _, rfl⟩ := computed
-    exact (Nat.lt_irrefl _ (Nat.lt_trans (by decide : Fork.izar < .pq) beforePq)).elim
+    exact absurd (show Fork.pq < Fork.izar from beforePq) (by decide)
 
 end UnassignedKept
 
