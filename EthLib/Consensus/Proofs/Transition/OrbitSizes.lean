@@ -104,17 +104,12 @@ private theorem upgrade_sizes {p q : BeaconState preset .pq}
   obtain ⟨_, _, _, listed, drawn⟩ := drawn
   exact size_of_draw listed drawn
 
-theorem upgradeToPq_sizes {pre : BeaconState preset .izar} {post : BeaconState preset .pq}
-    (ok : upgradeToPq config pre = .ok post) : OrbitSizes config post := by
-  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw ok
-  unfold upgradeToPqLookahead at midOk
-  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
-  obtain ⟨lookahead, lookaheadOk, midOk⟩ := bind_ok_iff.mp midOk
-  simp only [pure, Except.pure, Except.ok.injEq] at midOk
-  subst midOk
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  -- The lookahead written after the sets reads no set.
-  have held := upgrade_sizes setsOk (fun _ => rfl)
+/-- The direct Izar upgrade fills each orbit with as many candidates as fit. -/
+theorem upgradeToIzar1880_sizes {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
+    (ok : upgradeToIzar1880 config pre = .ok post) : OrbitSizes config post := by
+  obtain ⟨_, _, sets, empty, result⟩ := upgradeToIzar1880_attestingSets ok
+  have held := upgrade_sizes sets (fun _ => empty)
+  rw [result]
   exact fun late e set read => held late e set read
 
 theorem OrbitSizes.kept {s t : BeaconState preset fork} (old : OrbitSizes config s)
@@ -173,7 +168,7 @@ private theorem OrbitSizes.step {x y : ForkedBeaconState preset} (old : OrbitSiz
         (fun {pre post} _ stepOk => by
           by_cases crossed : Fork.pq ≤ post.val.fork
           · obtain ⟨_, _, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
-            rw [reached]; exact upgradeToPq_sizes ok
+            rw [reached]; exact upgradeToIzar1880_sizes ok
           · exact fun pq => (crossed pq).elim)
         (forked := ⟨x.fork, advanced⟩) (fun pq => (early pq).elim) upgraded
     | block => exact absurd late early

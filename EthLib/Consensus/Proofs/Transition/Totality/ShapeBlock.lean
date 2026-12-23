@@ -15,6 +15,7 @@ import EthLib.Consensus.Proofs.Transition.ParentPayload
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.StateTransition
+import EthLib.Consensus.Proofs.Transition.StoredBound
 import EthLib.Consensus.Proofs.Transition.TargetFlags
 import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
@@ -28,7 +29,7 @@ A new validator appends one entry to each list indexed by the registry, and star
 
 No other step of a block changes those lengths or an existing effective balance.
 
-A change of credentials never lowers a cap, and a queued consolidation stays in the registry.
+A sweep request can lower the stored maximum. A queued consolidation stays in the registry.
 
 So a block keeps the shape, and so does a block applied across the forks.
 
@@ -203,7 +204,7 @@ private theorem Kept.withdrawalRequest {electra : .pectra ≤ fork} {request : W
 
 private theorem Kept.depositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (ok : processDepositRequest s electra request = .ok t) : Kept s t := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields ok
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem Kept.excess {electra : .pectra ≤ fork} {index : ValidatorIndex}
@@ -354,7 +355,7 @@ private theorem listed_executionRequests {body : BeaconBlockBody preset fork}
 
 Each step other than a consolidation request keeps the registry size and the lists.
 
-From PQ the preregistrations and the voluntary exit requests of the payload run last. -/
+From Izar the voluntary exits and the sweep thresholds of the payload run last. -/
 private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ a, R a a) (trans : ∀ {a b c}, R a b → R b c → R a c)
     (kept : ∀ {a b}, Kept a b → R a b)
@@ -391,10 +392,10 @@ private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState p
       trans (fold (fun _ _ _ ok => kept (Kept.withdrawalRequest ok)) withdrawalsOk) <|
       trans (fold (fun _ _ _ ok => consolidation ok) consolidationsOk) <|
       trans (fold (fun _ _ _ ok => kept (by
-        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
         exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) buildersOk) <|
       fold (fun _ _ _ ok => kept (by
-        obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+        obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
         exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) exitsOk
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
     ⟨-, -, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
@@ -402,23 +403,21 @@ private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState p
   · exact refl _
   · exact trans (common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk)
       (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
+  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
     refine trans (common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk) <|
-      trans (fold (fun _ _ _ ok => kept ?_) preregisteredOk) <|
-      trans (fold (fun _ _ _ ok => kept ?_) builderPreregisteredOk) <|
-      trans (fold (fun _ _ _ ok => kept ?_) requestedOk)
+      trans (fold (fun _ _ _ ok => kept ?_) voluntaryOk) <|
+      trans (fold (fun _ _ _ ok => kept ?_) thresholdsOk)
         (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-    · -- A preregistration writes only the list of preregistrations.
-      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     · -- An exit request keeps the state or starts an exit.
       rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
       · exact Kept.refl _
       · exact Kept.exit exit
+    · -- A sweep threshold request replaces at most one validator.
+      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩
+      · exact Kept.refl _
+      · exact ⟨by simp [BeaconState.putValidator], rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- From Gloas, the payload of the parent keeps the facts. -/
 private theorem listed_parentPayload {gloas : .glamsterdam ≤ fork}
@@ -646,24 +645,31 @@ theorem processBlock_shaped {fork : Fork} {engine : ExecutionEngine preset fork}
   have listed := processBlock_listed computed
     ⟨shaped.participationMatches, shaped.inactivityScoresMatch, shaped.inside⟩
   exact ⟨(frame_processBlock computed).balancesMatch shaped.balancesMatch, listed.1, listed.2.1,
-    processBlock_capped caps computed shaped.capped, listed.2.2⟩
+    processBlock_capped caps computed shaped.storedBound shaped.capped,
+    fun izar => maxEffectiveBalance_le_izar_processBlock izar computed (shaped.storedBound izar),
+    listed.2.2⟩
 
 /-- A run of slots across the forks keeps the shape, with the upgrades on the way. -/
 private theorem advanceSlotsAcross_shaped
     (caps : CapOrder preset) :
     ∀ {count : Nat} {forked after : ForkedBeaconState preset},
+      (forked.fork < .izar → .izar ≤ after.fork →
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
       advanceSlotsAcross config checks count forked = .ok after → Shaped forked.state →
         Shaped after.state
-  | 0, forked, after, computed, shaped => by
+  | 0, forked, after, _, computed, shaped => by
     simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at computed
     exact computed ▸ shaped
-  | count + 1, forked, after, computed, shaped => by
+  | count + 1, forked, after, order, computed, shaped => by
     simp only [advanceSlotsAcross, bind_ok_iff] at computed
     obtain ⟨next, nextOk, rest⟩ := computed
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp nextOk
-    exact advanceSlotsAcross_shaped caps rest
-      (processUpgrades_shaped caps upgraded
-        (advanceSlot_shaped advancedOk shaped))
+    have first := processUpgrades_fork_le upgraded
+    have later := fork_le_of_chainSteps (advanceSlotsAcross_chainSteps rest)
+    exact advanceSlotsAcross_shaped caps (fun early => order (Nat.lt_of_le_of_lt first early)) rest
+      (processUpgrades_shaped (forked := ⟨forked.fork, advanced⟩) caps
+        (fun early izar => order early (Nat.le_trans izar later))
+        upgraded (advanceSlot_shaped advancedOk shaped))
 
 /-- A block that the transition accepts keeps the shape, from a state of an earlier fork or not.
 
@@ -671,11 +677,15 @@ The state advances to the slot of the block, with the upgrades on the way.
 
 The cap before Electra must be at most the activation balance.
 
-The activation balance must be at most the cap of compounding credentials. -/
+The activation balance must be at most the cap of compounding credentials.
+
+Only a crossing into Izar needs the Izar cap to cover the Electra cap. -/
 theorem stateTransitionAcross_shaped {fork : Fork} {engine : ExecutionEngine preset fork}
     {forked : ForkedBeaconState preset} {signed : SignedBeaconBlock preset fork}
     {validateResult : Bool} {after : BeaconState preset fork}
     (caps : CapOrder preset)
+    (order : forked.fork < .izar → .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (computed :
       stateTransitionAcross config checks engine forked signed validateResult = .ok after)
     (shaped : Shaped forked.state) : Shaped after := by
@@ -684,7 +694,7 @@ theorem stateTransitionAcross_shaped {fork : Fork} {engine : ExecutionEngine pre
   obtain ⟨_, _, advancedOk⟩ := slotsOk
   obtain ⟨run, rfl⟩ := applySignedBlock_steps applied
   exact processBlock_shaped caps run.processedOk
-    (advanceSlotsAcross_shaped caps advancedOk shaped)
+    (advanceSlotsAcross_shaped caps order advancedOk shaped)
 
 /-- A genesis state built from deposits has the shape that the epoch steps assume.
 
@@ -698,28 +708,35 @@ theorem Genesis.shaped {g : ForkedBeaconState preset} (genesis : Genesis config 
   subst phase0
   have notAltair : ¬ Fork.altair ≤ Fork.phase0 := by decide
   have notElectra : ¬ Fork.pectra ≤ Fork.phase0 := by decide
+  have notIzar : ¬ Fork.izar ≤ Fork.phase0 := by decide
   exact ⟨genesis.invariant.balancesMatch, fun altair => absurd altair notAltair,
     fun altair => absurd altair notAltair, fun v member =>
       UInt64.le_trans (genesis.effectiveBalance_capped v member)
-        (withdrawalMaxEffectiveBalance_le_capBoundAt v),
+        (withdrawalMaxEffectiveBalance_le_capBoundAt (fun izar => absurd izar notIzar)),
+    fun izar => absurd izar notIzar,
     fun electra => absurd electra notElectra⟩
 
 /-- A run from genesis keeps the shape that the epoch steps assume.
 
 Each block keeps it (`processBlock_shaped`), and so does each slot with its upgrades.
 
-The preset caps must be in order (`CapOrder`). -/
+The comparison with the Izar cap applies only if the run reaches Izar. -/
 theorem Run.shaped {g x : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (caps : CapOrder preset) (run : Run config checks g x) : Shaped x.state := by
+    (caps : CapOrder preset)
+    (order : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (run : Run config checks g x) : Shaped x.state := by
   induction run with
   | nil => exact genesis.shaped
   | snoc _ step held =>
+    specialize held (fun izar => order (Nat.le_trans izar step.chainStep.fork_le))
     cases step with
     | block engine signed due ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       exact processBlock_shaped caps blockRun.processedOk held
     | slot ok =>
       obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-      exact processUpgrades_shaped caps upgraded (advanceSlot_shaped advancedOk held)
+      exact processUpgrades_shaped caps (fun _ => order) upgraded
+        (advanceSlot_shaped advancedOk held)
 
 end EthLib.Consensus

@@ -689,13 +689,16 @@ theorem attestationRewards_ideal_of_pq {config : Config} (altair : .altair ≤ f
   · exact eq (orbitScaleAt_of_not_mem read off)
   · apply eq
     intro x
+    -- A slashed validator keeps its delta.
+    by_cases slashed : (state.validators.data[entry.validatorIndex.toNat]?).any (·.slashed) = true
+    · exact orbitScaleAt_of_slashed slashed x
     by_cases empty : set.orbit.data.size = 0
     · apply orbitScaleAt_of_not_mem read
       intro i hi
       obtain ⟨n, pos⟩ := Array.getElem?_of_mem hi
       have := (Array.getElem?_eq_some_iff.mp pos).1
       omega
-    · simp only [orbitScaleAt, pq, ↓reduceDIte, read, size]
+    · simp only [orbitScaleAt, pq, ↓reduceDIte, slashed, Bool.false_eq_true, ↓reduceIte, read, size]
       generalize set.orbit.data.toList.countP (·.toNat == entry.validatorIndex.toNat) = n
       induction n with
       | zero => rfl

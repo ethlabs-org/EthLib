@@ -1,6 +1,0 @@
-preset: minimal
-fork: pq
-runner: epoch_processing
-handler: attesting_set_update
-suite: pyspec_tests
-case: larger_entrant_waits_for_churn_over_freed_seat

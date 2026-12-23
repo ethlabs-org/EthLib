@@ -1,7 +1,7 @@
-"""The leanXMSS signatures of the validator duties from PQ, through the signature export."""
+"""The leanXMSS signatures of the validator duties from Izar, through the signature export."""
 
-# The cases are those of `tests/consensus/pq/minimal/pq/signing`.
-# The PQ specification wrote them at pq-orbit `196f71028`.
+# The cases are those of `tests/consensus/pq/minimal/izar/signing`.
+# The Izar specification wrote them at `1880af939`.
 # `tests/consensus/pq/README.md` describes them.
 
 from pathlib import Path
@@ -11,8 +11,8 @@ import pytest
 from ethlib import consensus
 from raising import raises
 
-CASES = Path(__file__).resolve().parents[4] / "tests/consensus/pq/minimal/pq/signing"
-# The tests that wrote the cases put every fork at epoch 0.
+CASES = Path(__file__).resolve().parents[4] / "tests/consensus/pq/minimal/izar/signing"
+# The script that wrote the cases puts Izar at epoch 2, and every earlier fork at epoch 0.
 SCHEDULE = {
     f"{fork}_FORK_EPOCH": "0"
     for fork in (
@@ -24,9 +24,8 @@ SCHEDULE = {
         "FULU",
         "GLOAS",
         "HEZE",
-        "PQ",
     )
-}
+} | {"IZAR_FORK_EPOCH": "2"}
 # The duties of the export that sign with leanXMSS; the builder's duties have no export.
 DUTIES = ("block", "attestation", "payload_attestation_message", "proposer_preferences")
 
@@ -68,7 +67,7 @@ def test_duty_signature(case: Path):
 
 
 def _block_case() -> tuple[bytes, bytes]:
-    case = CASES / "block" / "leaf_32768"
+    case = CASES / "block" / "leaf_5"
     return (case / "pre.ssz").read_bytes(), (case / "object.ssz").read_bytes()
 
 
@@ -83,7 +82,7 @@ def test_pq_has_no_randao_signature():
     pre, block = _block_case()
     with raises(consensus.ValidatorDutyError, "no duty randao signs with leanXMSS at pq") as info:
         consensus.get_validator_signature(
-            "minimal", "pq", pre, "randao", block, bytes(32), SCHEDULE, leaf_index=2**15
+            "minimal", "pq", pre, "randao", block, bytes(32), SCHEDULE, leaf_index=5
         )
     assert info.value.code == 0
 
