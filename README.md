@@ -3,8 +3,10 @@
 > **The executable model builds and passes four upgrade tests.** Four direct Heze-to-Izar upgrades matched all 42 fields and the native state root. These checks do not establish transition equivalence.
 >
 > **The accountable-safety bounds are not valid for Izar.** A sweep request can lower a validator’s stored maximum below its effective balance. The effective balance can fall later without an exit. `StakeFall.window_fall_charged` misses that loss.
-> Do not use `accountable_share_direct`, its net or `At` forms, or `accountable_safety_of_wsPeriodPq` for Izar. In a 26-validator Python specification run (`b0ed6f5e2`), two conflicting checkpoints finalized. Only 0.53% of the core’s effective balance at the split remained slashable. Rejecting thresholds below effective balance left 38.5% slashable in the comparison run. Both runs finalized conflicting checkpoints. The proposed check protects accountability, not finality itself.
-> The runs used scaled rewards and applied slashings directly. They are not Lean replays.
+> Do not use `accountable_share_direct`, its net or `At` forms, or `accountable_safety_of_wsPeriodPq` for Izar. They can undercount a loss when **honest validators** have effective balances above their stored maxima and lose that weight on only one branch. No one has run that case. Consolidation targets that exit with more stake than they booked are already charged at Electra and Izar.
+>
+> **The Python run does not disprove these theorems.** They weigh double voters at the shared state `x`, where the double voters held 33.4% of the core. They make no promise about the later amount available to slash. In the 26-validator run (`b0ed6f5e2`), conflicting checkpoints finalized and only 0.53% of the original core remained slashable when the evidence arrived. Losing the double voters’ own weight does not change their weight at `x`.
+> A guarantee about that later amount needs a specification fix. Rejecting thresholds below effective balance left 38.5% slashable in the comparison run, which also finalized conflicting checkpoints. The runs used scaled rewards and applied slashings directly. They are not Lean replays.
 >
 > **We are checking the Izar fast-confirmation results for the same gap.** Their proofs also rely on the stored maximum never falling and effective balance never exceeding it. Both assumptions can fail. We have not established whether the conclusions fail.
 >
