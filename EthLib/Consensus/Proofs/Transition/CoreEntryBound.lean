@@ -21,15 +21,15 @@ A cost is an effective balance, plus twice another for a displacement.
 
 During a leak with a nonempty core the budget is unchanged.
 
-This module proves that every step keeps it below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, or at 0.
+This module proves that every step keeps it below `3 * MAX_EFFECTIVE_BALANCE_IZAR`, or at 0.
 
 The bound reads only the largest effective balance, as a symbolic `B`.
 
-That is `computeCoreIndicesFrom_bounds`; here `B` is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+That is `computeCoreIndicesFrom_bounds`; here `B` is `MAX_EFFECTIVE_BALANCE_IZAR`.
 
-Since pq-orbit c49bb00df every effective balance is at most it.
+Each effective balance is at most it, since `capMaxAt` is the Izar cap from Izar.
 
-On mainnet the carry is then below 6,144 ETH.
+On mainnet the carry is then below 24,576 ETH.
 -/
 
 @[expose] public section
@@ -45,19 +45,19 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 The 0 case matters only for a preset whose largest effective balance is 0. -/
 def CoreEntryWithin (state : BeaconState preset fork) : Prop :=
   ∀ pq : .pq ≤ fork, (state.coreEntryBalance pq).toNat <
-    3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ∨
+    3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ∨
     (state.coreEntryBalance pq).toNat = 0
 
 /-- The budget is at most three times the largest PQ effective balance. -/
 theorem CoreEntryWithin.le {state : BeaconState preset fork} (within : CoreEntryWithin state)
     (pq : .pq ≤ fork) :
-    (state.coreEntryBalance pq).toNat ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    (state.coreEntryBalance pq).toNat ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   rcases within pq with below | zero <;> omega
 
 /-- The budget is below three times the largest PQ effective balance, when that is positive. -/
 theorem CoreEntryWithin.lt {state : BeaconState preset fork} (within : CoreEntryWithin state)
-    (pq : .pq ≤ fork) (positive : 0 < preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) :
-    (state.coreEntryBalance pq).toNat < 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    (pq : .pq ≤ fork) (positive : 0 < preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) :
+    (state.coreEntryBalance pq).toNat < 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   rcases within pq with below | zero <;> omega
 
 /-- Before PQ no budget is read. -/
@@ -65,12 +65,12 @@ theorem CoreEntryWithin.of_lt (before : fork < .pq) (state : BeaconState preset 
     CoreEntryWithin state :=
   fun pq => absurd pq (Nat.not_le_of_lt before)
 
-/-- From PQ, a read effective balance is at most the largest PQ one, when each is within its cap.
--/
-theorem effectiveBalanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
+/-- From PQ, a read effective balance is at most the largest PQ one, when each is within its cap. -/
+theorem effectiveBalanceAt_le_pq (caps : CapOrder preset)
+    (pq : .pq ≤ fork)
     {state : BeaconState preset fork} (capped : EffectiveBalancesCapped state)
     {index : ValidatorIndex} {balance : Gwei} (read : effectiveBalanceAt state index = .ok balance) :
-    balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   unfold effectiveBalanceAt getValidator at read
   split at read
   · rename_i validator found
@@ -78,15 +78,16 @@ theorem effectiveBalanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
     subst read
     have top := (UInt64.le_iff_toNat_le.mp (capped validator (Array.mem_of_getElem? found))).trans
       (UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt caps fork validator))
-    have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-    simpa only [capMaxAt, electra, ↓reduceIte] using top
+    -- From Izar the largest cap is the Izar one.
+    have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+    simpa only [capMaxAt, izar, ↓reduceIte] using top
   · cases read
 
-/-- The update of the core keeps a budget of at most the largest PQ effective balance.
+/-- The legacy update of the core keeps a budget of at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
-That holds when each effective balance it reads is at most that balance.
+That holds when each effective balance it reads is at most that cap.
 
-In a leak the budget stops at that balance.
+In a leak the budget stops at that cap.
 
 Otherwise the entry loop keeps 0, or less than an effective balance.
 
@@ -118,7 +119,7 @@ theorem processAttestingSetUpdate_coreEntry_lt (caps : CapOrder preset)
     {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after)
     (capped : EffectiveBalancesCapped state) (within : CoreEntryWithin state) :
-    (after.coreEntryBalance pq).toNat < 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ∨
+    (after.coreEntryBalance pq).toNat < 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ∨
       (after.coreEntryBalance pq).toNat = 0 := by
   rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨epoch, -, computed⟩ := bind_ok_iff.mp computed
@@ -243,26 +244,23 @@ theorem coreKept_epochTrace {stages : List EpochStage}
   trace.transport CoreKept (fun _ => rfl) (fun one two => coreKeptFrameCoreLaws.trans one two)
     fun _ member _ _ ok => coreKept_epochStage (fun same => without (same ▸ member)) ok
 
-/-- The two stages after the update keep the budget.
+/-- The stage after the update keeps the budget.
 
-They are the PTC window and the expiry of preregistrations. -/
+It is the PTC window. -/
 theorem coreEntryBalance_of_tail {stage : EpochStage}
-    (member : stage ∈ EpochStage.stagesAfter .attestingSetUpdate) {state after : BeaconState preset fork}
+    (member : stage ∈ EpochStage.stagesAfter .attestingSetUpdate)
+    {state after : BeaconState preset fork}
     (computed : EpochStage.action config checks stage state = .ok after) :
     after.coreEntryBalance = state.coreEntryBalance := by
   have edge := EpochStage.action_cases.mp computed
   cases stage <;> first
     | exact absurd member (by decide)
     | simp only [EpochStage.Edge] at edge
-  · split at edge
-    · simp only [processPtcWindow, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
-      obtain ⟨_, _, _, _, rfl⟩ := edge
-      rfl
-    · rw [edge]
-  · split at edge
-    · rw [← edge]
-      rfl
-    · rw [edge]
+  split at edge
+  · simp only [processPtcWindow, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
+    obtain ⟨_, _, _, _, rfl⟩ := edge
+    rfl
+  · rw [edge]
 
 /-- An epoch keeps the budget within the largest PQ effective balance.
 
