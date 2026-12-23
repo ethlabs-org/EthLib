@@ -13,6 +13,7 @@ Not yet released.
 - Fixed: from Izar, a validator index outside the registry is an error where a signature check reads its XMSS key. `isValidIndexedAttestation` read the zero key, so checks that accept every signature accepted a slashing with such an index. An earlier signature that fails still gives false first. The same holds for `verifyBlockSignature`, the envelope signature checks, `isValidPtcMessageXmssSignature`, `isValidProposerPreferencesSignature`, `validateSingleAttestationPq` and `computeBlockAttestations`. New known-answers family `izar-attester-slashing`.
 - Breaking: `validateAttesterSlashing` takes the current time in milliseconds. From PQ its first check ignores a slashing while `IZAR_FORK_EPOCH` is in the future. The theorems on it take the clock condition as a premise. New `validateAttesterSlashing_of_early` and known-answers family `izar-slashing-gossip`.
 - Fixed: `decodeGossipAtTopic` decodes the topics of an Izar fork digest, and `decodeChunkAtFork` the blocks and payload envelopes, where both failed with `forkNotSpecified`. New known-answers family `izar-digest`.
+- Tests: the `izar-*` families accept an XMSS signature only for the public key and the message that the specification verified. Each case records those calls. New wrong-key and wrong-message cases, a valid payload envelope, and the family `izar-envelope`.
 
 ### New validators at Izar
 

@@ -1,10 +1,12 @@
 """A response chunk decodes at the bounds of its fork: the fork of its digest or of the exchange."""
 
+from pathlib import Path
+
 import pytest
 
 from ethlib import consensus
 from ethlib.errors import ConsensusError
-from ethlib.networking import enr, reqresp, uvarint
+from ethlib.networking import enr, reqresp, snappy, uvarint
 from ethlib.networking.reqresp import ResponseChunk
 from raising import raises, raises_shape
 
@@ -194,25 +196,37 @@ def test_digest_of_the_last_scheduled_fork() -> None:
     assert consensus.fork_of_digest("mainnet", ROOT, digest, config) == (700000, "pq")
 
 
+# An Izar block and its envelope, which the Izar specification signed and accepted.
+IZAR_CASES = Path(__file__).parents[4] / "tests/consensus/pq/minimal/izar"
+IZAR_BLOCK = "fork_choice/on_block/izar_block/block.ssz_snappy"
+IZAR_ENVELOPE = "operations/execution_payload_envelope/self_build/signed_envelope.ssz_snappy"
+
+
 # Izar p2p-interface.md:1612-1771 lists an Izar block and an Izar envelope under the Izar digest.
 @pytest.mark.parametrize(
-    ("name", "version"),
+    ("name", "version", "file"),
     [
-        ("beacon_blocks_by_range", 2),
-        ("beacon_blocks_by_root", 2),
-        ("beacon_blocks_by_head", 1),
-        ("execution_payload_envelopes_by_range", 1),
-        ("execution_payload_envelopes_by_root", 1),
+        ("beacon_blocks_by_range", 2, IZAR_BLOCK),
+        ("beacon_blocks_by_root", 2, IZAR_BLOCK),
+        ("beacon_blocks_by_head", 1, IZAR_BLOCK),
+        ("execution_payload_envelopes_by_range", 1, IZAR_ENVELOPE),
+        ("execution_payload_envelopes_by_root", 1, IZAR_ENVELOPE),
     ],
 )
-def test_scheduled_pq_digest_selects_the_pq_type(name: str, version: int) -> None:
+def test_scheduled_pq_digest_selects_the_pq_type(name: str, version: int, file: str) -> None:
     config = LAST_FORKS_CONFIG
-    digest = consensus.compute_fork_digest("mainnet", ROOT, config["IZAR_FORK_EPOCH"], config)
+    digest = consensus.compute_fork_digest("minimal", ROOT, config["IZAR_FORK_EPOCH"], config)
     protocol = _id(name, version)
+    payload = snappy.decompress((IZAR_CASES / file).read_bytes())
+    decoded = consensus.reqresp_decode_chunk(
+        "hegota", protocol, ROOT, _success(digest, payload), name="minimal", config=config
+    )
+    assert decoded == ("pq", ResponseChunk(0, digest, payload))
     # A chunk of one byte is below the least length of either type.
-    data = _success(digest, bytes(1))
     with raises_shape(ConsensusError, "declared length 1 is below {n}") as info:
-        consensus.reqresp_decode_chunk("hegota", protocol, ROOT, data, config=config)
+        consensus.reqresp_decode_chunk(
+            "hegota", protocol, ROOT, _success(digest, bytes(1)), name="minimal", config=config
+        )
     assert info.value.code == 9
 
 

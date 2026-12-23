@@ -90,7 +90,7 @@ source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/pq_vect
 imports = ["eth_consensus_specs", "snappy"]
 
 [generators."izar pyspec, EthLib scenarios"]
-computes = "the Izar Python specification of ethlabs-org/consensus-specs, unchanged, called by a script that EthLib wrote; each case records what its on_block, process_attester_slashing or validate_attester_slashing_gossip does, with XMSS in py-lean-pq"
+computes = "the Izar Python specification of ethlabs-org/consensus-specs, unchanged, called by a script that EthLib wrote; each case records what its on_block, process_attester_slashing, verify_execution_payload_envelope or validate_attester_slashing_gossip does, and the calls of xmss_verify that it made, with XMSS in py-lean-pq"
 version = "ethlabs-org/consensus-specs 1880af939, package eth-consensus-specs 1.7.1, py-lean-pq 0.26.0, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/izar_vectors.py"
 imports = ["eth_consensus_specs", "snappy"]

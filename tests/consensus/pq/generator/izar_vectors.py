@@ -1,5 +1,6 @@
 """Write the cases of `minimal/izar` with the Izar executable specification."""
 
+import hashlib
 import sys
 from dataclasses import fields
 from pathlib import Path
@@ -24,6 +25,22 @@ heze.config = heze.config._replace(**{key: heze.Epoch(0) for key in schedule})
 izar.config = izar.config._replace(
     **{key: izar.Epoch(0) for key in schedule}, IZAR_FORK_EPOCH=izar.Epoch(FORK_EPOCH)
 )
+
+
+# Every call of `xmss_verify` since the last case: the SHA-256 of its input, and its verdict.
+verifications = {}
+library_verify = xmss.Verify
+
+
+def recorded_verify(pubkey, message, signature):
+    verdict = library_verify(pubkey, message, signature)
+    # The three parts have fixed lengths, 40, 40 and 2264 bytes, so the hash binds each of them.
+    data = bytes(pubkey) + bytes(message) + bytes(signature)
+    verifications[hashlib.sha256(data).hexdigest()] = verdict
+    return verdict
+
+
+xmss.Verify = recorded_verify
 
 
 def privkey(index):
@@ -84,8 +101,8 @@ def sign(state, index, obj, domain_type, epoch, leaf):
     )
 
 
-def next_block(anchor_state, anchor):
-    """A self-built block on the anchor, signed by its proposer."""
+def next_block(anchor_state, anchor, domain_type=izar.DOMAIN_BEACON_PROPOSER):
+    """A self-built block on the anchor, signed by its proposer under a domain."""
     state = anchor_state.copy()
     izar.process_slots(state, BLOCK_SLOT)
     proposer = izar.get_beacon_proposer_index(state)
@@ -111,7 +128,7 @@ def next_block(anchor_state, anchor):
     izar.process_block(state, block)
     block.state_root = izar.hash_tree_root(state)
     epoch = izar.get_current_epoch(state)
-    signature = sign(state, proposer, block, izar.DOMAIN_BEACON_PROPOSER, epoch, 1)
+    signature = sign(state, proposer, block, domain_type, epoch, 1)
     return izar.SignedBeaconBlock(message=block, signature=signature)
 
 
@@ -149,9 +166,13 @@ def write(case, data, **objects):
         (path / f"{name}.ssz_snappy").write_bytes(snappy.compress(izar.ssz_serialize(obj)))
     lines = [f"{key}: {value}\n" for key, value in data.items()]
     (path / "data.yaml").write_text("".join(lines))
+    calls = [f"'0x{digest}': {str(verdict).lower()}\n" for digest, verdict in verifications.items()]
+    (path / "xmss_verify.yaml").write_text("".join(calls))
+    verifications.clear()
 
 
 def write_on_block(state, anchor):
+    """The block that the store takes, and the state after it."""
     block = next_block(state, anchor)
     store = izar.get_forkchoice_store(state, anchor)
     izar.on_tick(store, izar.compute_time_at_slot_ms(store.genesis_time_ms, BLOCK_SLOT))
@@ -177,6 +198,52 @@ def write_on_block(state, anchor):
         anchor_block=anchor,
         block=block,
     )
+    return block, store.block_states[root]
+
+
+def write_rejected_block(case, state, anchor, block):
+    """A block that the store rejects for the signature of its proposer."""
+    store = izar.get_forkchoice_store(state, anchor)
+    izar.on_tick(store, izar.compute_time_at_slot_ms(store.genesis_time_ms, BLOCK_SLOT))
+    try:
+        izar.on_block(store, block)
+    except AssertionError:
+        assert list(verifications.values()) == [False]
+    else:
+        raise ValueError(f"{case} is accepted")
+    data = {"time_ms": store.time_ms, "raises": "AssertionError"}
+    write(
+        f"fork_choice/on_block/{case}", data, anchor_state=state, anchor_block=anchor, block=block
+    )
+
+
+def write_envelope(case, state, block, domain_type):
+    """The envelope of a self-built block, signed by the proposer under a domain."""
+    bid = state.latest_execution_payload_bid
+    envelope = izar.ExecutionPayloadEnvelope(
+        payload=izar.ExecutionPayload(
+            parent_hash=state.latest_block_hash,
+            prev_randao=bid.prev_randao,
+            gas_limit=bid.gas_limit,
+            timestamp=izar.compute_time_at_slot(state.genesis_time, state.slot),
+            block_hash=bid.block_hash,
+            withdrawals=state.payload_expected_withdrawals,
+            slot_number=state.slot,
+        ),
+        builder_index=izar.BUILDER_INDEX_SELF_BUILD,
+        beacon_block_root=izar.hash_tree_root(block.message),
+        parent_beacon_block_root=block.message.parent_root,
+    )
+    epoch = izar.get_current_epoch(state)
+    signature = sign(state, block.message.proposer_index, envelope, domain_type, epoch, 3)
+    signed = izar.SignedExecutionPayloadEnvelope(message=envelope, signature=signature)
+    data = {"outcome": "accept"}
+    try:
+        izar.verify_execution_payload_envelope(state, signed, izar.EXECUTION_ENGINE)
+    except AssertionError:
+        assert list(verifications.values()) == [False]
+        data = {"raises": "AssertionError"}
+    write(f"operations/execution_payload_envelope/{case}", data, pre=state, signed_envelope=signed)
 
 
 def write_slashing(case, state, slashing):
@@ -213,7 +280,22 @@ def write_gossip(case, state, anchor, slashing, time_ms):
 
 def main():
     state, anchor = izar_anchor()
-    write_on_block(state, anchor)
+    block, block_state = write_on_block(state, anchor)
+    write_envelope("self_build", block_state, block, izar.DOMAIN_BEACON_BUILDER)
+    write_envelope("wrong_message", block_state, block, izar.DOMAIN_BEACON_PROPOSER)
+
+    # The proposer signs under the domain of attesters, so it signs another message.
+    wrong_domain = next_block(state, anchor, izar.DOMAIN_BEACON_ATTESTER)
+    write_rejected_block("wrong_message", state, anchor, wrong_domain)
+    # The registry gives the proposer the key of the next validator.
+    proposer = int(block.message.proposer_index)
+    other = state.copy()
+    other.validators[proposer].pubkey = state.validators[(proposer + 1) % VALIDATORS].pubkey
+    other_anchor = anchor.copy()
+    other_anchor.state_root = izar.hash_tree_root(other)
+    wrong_key = next_block(other, other_anchor)
+    assert wrong_key.message.proposer_index == proposer
+    write_rejected_block("wrong_key", other, other_anchor, wrong_key)
 
     last, past = VALIDATORS - 1, VALIDATORS
     write_slashing("last_index", state, double_vote(state, [OFFENDER, last], [OFFENDER]))
@@ -221,6 +303,14 @@ def main():
     write_slashing("index_past_registry", state, outside)
     broken = double_vote(state, [OFFENDER, past], [OFFENDER], broken=True)
     write_slashing("invalid_signature_before_index_past_registry", state, broken)
+    # The votes that `state` accepts, against another key and against another signing domain.
+    votes = double_vote(state, [OFFENDER], [OFFENDER])
+    other = state.copy()
+    other.validators[OFFENDER].pubkey = state.validators[OFFENDER + 1].pubkey
+    write_slashing("wrong_key", other, votes)
+    other = state.copy()
+    other.genesis_validators_root = izar.Root(b"\x01" * 32)
+    write_slashing("wrong_message", other, votes)
 
     start = izar.compute_time_at_slot_ms(
         izar.seconds_to_milliseconds(state.genesis_time), izar.Slot(FORK_SLOT)
