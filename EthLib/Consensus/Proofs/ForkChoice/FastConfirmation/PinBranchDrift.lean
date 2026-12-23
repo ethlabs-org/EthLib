@@ -806,10 +806,10 @@ This is the private `processUpgrades_epoch_of_crossing` of `QuorumDrift.lean`, r
 private theorem upgrades_epoch_of_crossing {forked after : ForkedBeaconState preset}
     (computed : processUpgrades config checks forked = .ok after) (early : forked.fork < .pq)
     (late : .pq ≤ after.fork) :
-    computeEpochAtSlot preset forked.state.slot = config.PQ_FORK_EPOCH := by
+    computeEpochAtSlot preset forked.state.slot = config.IZAR_FORK_EPOCH := by
   obtain ⟨-, crossed⟩ := processUpgrades_induction_due
     (property := fun s => s.state.slot = forked.state.slot ∧
-      (s.fork < .pq ∨ computeEpochAtSlot preset forked.state.slot = config.PQ_FORK_EPOCH))
+      (s.fork < .pq ∨ computeEpochAtSlot preset forked.state.slot = config.IZAR_FORK_EPOCH))
     (fun {pre post} due ⟨slot, held⟩ stepOk => by
       refine ⟨(upgradeFrame_upgradeNext stepOk).slot.trans slot, ?_⟩
       by_cases below : post.val.fork < .pq
@@ -840,7 +840,7 @@ theorem boundary_of_run {g : ForkedBeaconState preset} (genesis : Genesis config
     (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
     (activation : ActivationWithinMaxEffective preset) :
     ∀ {x : ForkedBeaconState preset}, Run config checks g x → .pq ≤ x.fork →
-      config.PQ_FORK_EPOCH < getCurrentEpoch x.state →
+      config.IZAR_FORK_EPOCH < getCurrentEpoch x.state →
       ∃ b : BeaconState preset x.fork, b.slot % preset.SLOTS_PER_EPOCH = 0 ∧
         getCurrentEpoch b = getCurrentEpoch x.state ∧ Hysteresis b ∧
         Nonempty (Run config checks g ⟨x.fork, b⟩) ∧
@@ -1026,7 +1026,7 @@ theorem pinBranchDriftWithin_of_run {anchor : Store preset fork} {g : ForkedBeac
     {horizon : Epoch} {last : ℕ} (pq : .pq ≤ fork) (genesis : Genesis config checks g)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (initial : ∀ x ∈ J, e.start x = anchor)
-    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (long : 1 < preset.SLOTS_PER_EPOCH) (exitWindow : preset.SeedLookaheadAtLeastThree)
@@ -1280,7 +1280,7 @@ theorem pinBalanceDriftWithin_of_bridgeFits_run {anchor : Store preset fork}
     (genesis : Genesis config checks g)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (initial : ∀ x ∈ J, e.start x = anchor)
-    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (long : 1 < preset.SLOTS_PER_EPOCH) (exitWindow : preset.SeedLookaheadAtLeastThree)
