@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
+public import EthLib.Consensus.Proofs.StakeGrowth
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 public import EthLib.Consensus.Proofs.WeakSubjectivity
 
@@ -669,6 +670,126 @@ Each is built from `Config.mainnet` and `Preset.mainnet`, with `W` the period le
 def capCoreMainnet : Nat :=
   Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
 
+/-! ## The core of 14,680,064 ETH, with the churn of its own stake
+
+These rows are the main example: 7,168 core members at 2,048 ETH each.
+
+The candidates for the orbit hold 32 ETH each, and the rows vary their count.
+
+The churns are read at `stakeCeiling` of what that state shows, not at the largest Izar ring.
+
+**What is proved is the value of `stakeCeiling` for that observation.**
+
+No theorem here shows that a run from such a state stays below it.
+
+`windowCeiling_of_growth` gives that bound on a run from a growth premise, which is still open.
+
+So each row is arithmetic at a proved value of the ceiling, not a guarantee for a run. -/
+
+/-- What the example state shows: a core of 14,680,064 ETH and `candidates` at 32 ETH each.
+
+The entry budget is the largest that a run can carry, three maximal balances (`CoreEntryWithin`).
+
+The inactivity scores, both queues and their carries, the unfunded rise and the core gap are zero.
+
+The slashable stake is the core and the candidates. -/
+def realCoreObserved (candidates : Nat) : StakeObserved where
+  openingCore := capCoreMainnet
+  latent := 0
+  bank := 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+  depositCarry := 0
+  queuedConsolidations := 0
+  consolidationCarry := 0
+  slashable := capCoreMainnet + candidates * Preset.mainnet.MIN_ACTIVATION_BALANCE.toNat
+  coreUnslashed := capCoreMainnet
+  exitBacklog := 0
+  coreGap := 0
+  maxScore := 0
+  candidates := candidates
+
+/-- The ceiling on the attesting stake of the example state over `W` epochs. -/
+noncomputable def realCoreCeiling (candidates W : Nat) : Gwei :=
+  UInt64.ofNat (stakeCeiling Config.mainnet Preset.mainnet (realCoreObserved candidates) W)
+
+/-- **The ceiling is `A` if the growth reaches `A` from zero and does not pass it.**
+
+The iterates bound the ceiling from below, and a stake that the growth does not pass from above. -/
+theorem realCoreCeiling_eq {candidates W A : Nat} (k : Nat)
+    (reached : growthIter Config.mainnet Preset.mainnet (realCoreObserved candidates) W k = A)
+    (held : stakeGrowth Config.mainnet Preset.mainnet (realCoreObserved candidates) W A ≤ A) :
+    realCoreCeiling candidates W = UInt64.ofNat A := by
+  have fits : ringCapacity Config.mainnet Preset.mainnet < 2 ^ 64 := by decide
+  have below := growthIter_le_stakeCeiling (config := Config.mainnet) (preset := Preset.mainnet)
+    (o := realCoreObserved candidates) (W := W) fits k
+  rw [reached] at below
+  have above := stakeCeiling_le_of_growth
+    (Nat.le_trans below (stakeCeiling_le _ _ _ _)) held
+  unfold realCoreCeiling
+  rw [Nat.le_antisymm above below]
+
+/-- Whether the direct charges over `W` epochs fit 30% of the core, at the example's own ceiling.
+
+The observed terms are zero, and so are the tail balance charges. -/
+def realCoreFits (candidates W : Nat) : Prop :=
+  10 * directChargesPqAt Config.mainnet Preset.mainnet W (realCoreCeiling candidates W) ≤
+    3 * capCoreMainnet
+
+/-- **The core of 14,680,064 ETH keeps 23.33% over 641 to 708 epochs, at its own ceiling.**
+
+| Orbit candidates | Epochs | Ceiling | Exit churn | Consolidation churn |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,048,576 | 641 | 27,151,778 ETH | 828 ETH | 414 ETH |
+| 524,288 | 676 | 25,721,295 ETH | 784 ETH | 392 ETH |
+| 262,144 | 697 | 24,952,526 ETH | 761 ETH | 380 ETH |
+| 131,072 | 708 | 24,550,243 ETH | 749 ETH | 374 ETH |
+
+One epoch more does not fit in any row.
+
+With the churns of the largest Izar ring the same core fits only 259 epochs.
+
+The ceilings are proved values of `stakeCeiling`; that a run stays below them is not proved. -/
+theorem realCoreWindow_mainnet :
+    (realCoreFits (2 ^ 20) 641 ∧ ¬ realCoreFits (2 ^ 20) 642) ∧
+      (realCoreFits (2 ^ 19) 676 ∧ ¬ realCoreFits (2 ^ 19) 677) ∧
+      (realCoreFits (2 ^ 18) 697 ∧ ¬ realCoreFits (2 ^ 18) 698) ∧
+      (realCoreFits (2 ^ 17) 708 ∧ ¬ realCoreFits (2 ^ 17) 709) := by
+  unfold realCoreFits
+  rw [realCoreCeiling_eq (A := 27151778484587742) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 27158362842568305) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 25721295309592232) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 25726031504837767) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 24952526569886329) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 24955260901679127) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 24550243131027690) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 24552340588259493) 8 (by decide +kernel) (by decide +kernel)]
+  decide +kernel
+
+/-- **Over the churn epochs of the two reference periods, the same core keeps 19.30% and 17.16%.**
+
+The state has 1,048,576 orbit candidates, and the ceiling is the example's own at each window.
+
+At 860 epochs the exit churn is 875 ETH, and at 967 epochs it is 900 ETH.
+
+Both shares are below the 23.33% that a 10% decay asks.
+
+Each is a gap in what is proved, not a shown failure. -/
+theorem realCoreShare_mainnet :
+    (1930 * (3 * capCoreMainnet) ≤ 10000 * (capCoreMainnet -
+          directChargesPqAt Config.mainnet Preset.mainnet 860 (realCoreCeiling (2 ^ 20) 860)) ∧
+        10000 * (capCoreMainnet -
+          directChargesPqAt Config.mainnet Preset.mainnet 860 (realCoreCeiling (2 ^ 20) 860)) <
+        1931 * (3 * capCoreMainnet)) ∧
+      1716 * (3 * capCoreMainnet) ≤ 10000 * (capCoreMainnet -
+          directChargesPqAt Config.mainnet Preset.mainnet 967 (realCoreCeiling (2 ^ 20) 967)) ∧
+        10000 * (capCoreMainnet -
+          directChargesPqAt Config.mainnet Preset.mainnet 967 (realCoreCeiling (2 ^ 20) 967)) <
+        1717 * (3 * capCoreMainnet) := by
+  rw [realCoreCeiling_eq (A := 28696004371316448) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 29497402420994653) 8 (by decide +kernel) (by decide +kernel)]
+  decide +kernel
+
+/-! ## The ring where every member holds 8,192 ETH -/
+
 /-- The core of a ring where every member holds the maximum of Izar, 58,720,256 ETH on mainnet.
 
 No such ring is expected on mainnet.
@@ -700,7 +821,7 @@ Both exceed the 23.33% that a 10% decay asks.
 
 Those are the largest churns of any Izar ring, not the churns of that core.
 
-A proved ceiling on its stake (`StakeCeiling`) is meant to bring that to 641 to 720 epochs. -/
+At the ceiling of its own stake it fits 641 to 708 epochs (`realCoreWindow_mainnet`). -/
 theorem directShare_mainnet :
     2524 * (3 * maxRingCore) ≤
         10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet
@@ -732,7 +853,7 @@ So these are gaps in what is proved, not shown failures.
 
 Those are the largest churns of any Izar ring, not the churns of that core.
 
-A proved ceiling on its stake (`StakeCeiling`) is meant to bring that to 641 to 720 epochs. -/
+At the ceiling of its own stake it fits 641 to 708 epochs (`realCoreWindow_mainnet`). -/
 theorem directShare_fullPeriod_mainnet :
     2286 * (3 * maxRingCore) ≤
         10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet 1116) ∧
@@ -764,7 +885,7 @@ The fixed charges keep it below 7/30.
 
 For the direct reading, a core of 14,680,064 ETH keeps 23.33% only up to 259 epochs.
 
-A proved ceiling on its stake (`StakeCeiling`) is meant to bring that to 641 to 720 epochs. -/
+At the ceiling of its own stake it fits 641 to 708 epochs (`realCoreWindow_mainnet`). -/
 theorem periodShare_mainnet :
     2324 * (300 * maxRingCore) ≤
         10000 * (70 * maxRingCore - 100 * directChargesPq Config.mainnet Preset.mainnet 0) ∧

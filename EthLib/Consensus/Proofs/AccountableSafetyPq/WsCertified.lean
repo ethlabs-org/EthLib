@@ -502,6 +502,44 @@ theorem certifiedWindowAt_vs_period_mainnet :
       ¬ certifiedNetAtMainnet 128 501 ∧ ¬ certifiedNetAtMainnet 128 504) := by
   decide
 
+/-! ## Net rows for the core of 14,680,064 ETH, at its own ceiling
+
+The rows above price the orbit at 8,192 ETH a member and take a ceiling that no theorem gives.
+
+These read `realCoreCeiling`, whose value for the example state is proved.
+
+As in `realCoreWindow_mainnet`, that a run stays below that ceiling is not proved. -/
+
+/-- Whether the net charges over `W` epochs fit 30% of the core, at the example's own ceiling. -/
+def certifiedNetRealCore (candidates W : Nat) : Prop :=
+  100 * certifiedNetRowCharges Config.mainnet Preset.mainnet W (realCoreCeiling candidates W) ≤
+    3 * SAFETY_DECAY.toNat * capCoreMainnet
+
+/-- **The core of 14,680,064 ETH certifies 631 to 697 epochs on the net reading.**
+
+With 1,048,576, 524,288, 262,144 and 131,072 orbit candidates the windows are 631, 666, 686 and 697.
+
+One epoch more does not fit in any row.
+
+They are 10 or 11 epochs shorter than the gross windows of `realCoreWindow_mainnet`.
+
+The net reading pays for the queued exits, which the gross rows observe at zero. -/
+theorem certifiedNetRealCore_mainnet :
+    (certifiedNetRealCore (2 ^ 20) 631 ∧ ¬ certifiedNetRealCore (2 ^ 20) 632) ∧
+      (certifiedNetRealCore (2 ^ 19) 666 ∧ ¬ certifiedNetRealCore (2 ^ 19) 667) ∧
+      (certifiedNetRealCore (2 ^ 18) 686 ∧ ¬ certifiedNetRealCore (2 ^ 18) 687) ∧
+      (certifiedNetRealCore (2 ^ 17) 697 ∧ ¬ certifiedNetRealCore (2 ^ 17) 698) := by
+  unfold certifiedNetRealCore
+  rw [realCoreCeiling_eq (A := 27083854338665752) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 27090423483731059) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 25679787480170228) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 25683791779090228) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 24921759077128847) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 24924489065271464) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 24526474070143108) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 24528568411785147) 8 (by decide +kernel) (by decide +kernel)]
+  decide +kernel
+
 /-! ## Against the spec's period
 
 Each reference state is a ring of a full core and a full orbit, every member at one balance.

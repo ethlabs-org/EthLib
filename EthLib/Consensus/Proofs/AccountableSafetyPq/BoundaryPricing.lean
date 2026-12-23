@@ -333,4 +333,91 @@ theorem boundaryPartialsRowMainnet_no_share :
   simp only [boundaryPartialsRowMainnet_eq, directChargesPq_mainnet_eq]
   decide +kernel
 
+/-! ## The price of the core of 14,680,064 ETH against its own room
+
+The state is the one of `realCoreObserved` with 1,048,576 orbit candidates.
+
+The rows take `floor` (T = 34,000,000 ETH) and an orbit at 32 ETH, with 1,036 candidates a seat.
+
+The room is 30% of the core less the direct charges at the example's own ceiling.
+
+That ceiling allows an orbit at 8,192 ETH a member, so only the price assumes 32 ETH. -/
+
+/-- The flag price of `K` keys at 2,048 ETH each and an orbit at 32 ETH, 1,036 candidates a seat. -/
+def realCoreFlagRow (K : Nat) : Nat :=
+  flagPenaltyPrice Preset.mainnet (K * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+      (34000000 * 10 ^ 9) +
+    (1036 - 1) * flagPenaltyPrice Preset.mainnet
+      (Config.mainnet.ORBIT_SIZE.toNat * (32 * 10 ^ 9)) (34000000 * 10 ^ 9)
+
+/-- **The tail price over `n` epochs, `L` of them in a leak, with every key at 2,048 ETH.**
+
+It has the shape of `tailChargesRowMainnetAt`, which prices each key at 8,192 ETH.
+
+No theorem bounds a run's charges by this row: a key that joins the core can hold more. -/
+def realCorePriceRow (n L : Nat) : Nat :=
+  2 * leakPenaltySum Preset.mainnet Config.mainnet (realCoreFlagRow 7168)
+      (7168 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+    3 * (leakPenaltySum Preset.mainnet Config.mainnet (realCoreFlagRow 14336)
+      (14336 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+      14336 * StakeFall.windowTerm Preset.mainnet)
+
+/-- Whether twice the price `B` fits the room of the core of 14,680,064 ETH over `W` epochs. -/
+def fitsRealCoreRoom (W B : Nat) : Prop :=
+  10 * (directChargesPqAt Config.mainnet Preset.mainnet W (realCoreCeiling (2 ^ 20) W) + 2 * B) ≤
+    3 * capCoreMainnet
+
+private theorem realCoreFlagRow_values :
+    realCoreFlagRow 7168 = 10805265842 ∧ realCoreFlagRow 14336 = 14069432674 := by
+  have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  simp only [realCoreFlagRow, flagPenaltyPrice, root]
+  decide
+
+/-- **Arithmetic: with every key at 2,048 ETH and no leak, the price fits up to 613 epochs.**
+
+At 600 epochs it also fits 12 leak epochs, and at 500 epochs it fits 142.
+
+One more epoch, of either kind, does not fit.
+
+The price is not a proved bound on a run's charges (`realCorePriceRow`). -/
+theorem realCorePrice_mainnet :
+    (fitsRealCoreRoom 613 (realCorePriceRow 613 0) ∧
+        ¬ fitsRealCoreRoom 614 (realCorePriceRow 614 0)) ∧
+      (fitsRealCoreRoom 600 (realCorePriceRow 600 12) ∧
+        ¬ fitsRealCoreRoom 600 (realCorePriceRow 600 13)) ∧
+      fitsRealCoreRoom 500 (realCorePriceRow 500 142) ∧
+        ¬ fitsRealCoreRoom 500 (realCorePriceRow 500 143) := by
+  obtain ⟨one, two⟩ := realCoreFlagRow_values
+  simp only [fitsRealCoreRoom, realCorePriceRow, one, two, leakPenaltySum_eq_rec]
+  rw [realCoreCeiling_eq (A := 26961655369328136) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 26968894266446851) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 26874694035156575) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 26209997960735215) 8 (by decide +kernel) (by decide +kernel)]
+  decide +kernel
+
+/-- **With the conditional price of `tailChargesRowMainnetAt`, the same room fits 601 epochs.**
+
+That price takes each key at 8,192 ETH, with the orbit at 32 ETH.
+
+At 500 epochs it fits 28 leak epochs, and at 600 epochs it fits none.
+
+The price has the premises of the rows above it: the floor, the uplift and zero observed terms.
+
+The room has one more, since no theorem shows that a run stays below the ceiling. -/
+theorem realCoreTailPrice_mainnet :
+    (fitsRealCoreRoom 601 (tailChargesRowMainnetAt 1036 601 0 (32 * 10 ^ 9)) ∧
+        ¬ fitsRealCoreRoom 602 (tailChargesRowMainnetAt 1036 602 0 (32 * 10 ^ 9))) ∧
+      (fitsRealCoreRoom 600 (tailChargesRowMainnetAt 1036 600 0 (32 * 10 ^ 9)) ∧
+        ¬ fitsRealCoreRoom 600 (tailChargesRowMainnetAt 1036 600 1 (32 * 10 ^ 9))) ∧
+      fitsRealCoreRoom 500 (tailChargesRowMainnetAt 1036 500 28 (32 * 10 ^ 9)) ∧
+        ¬ fitsRealCoreRoom 500 (tailChargesRowMainnetAt 1036 500 29 (32 * 10 ^ 9)) := by
+  obtain ⟨one, two, -⟩ := flagRowMainnetAt_values
+  simp only [fitsRealCoreRoom, tailChargesRowMainnetAt, one, two, leakPenaltySum_eq_rec]
+  rw [realCoreCeiling_eq (A := 26881217472668028) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 26887741995305783) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 26874694035156575) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 26209997960735215) 8 (by decide +kernel) (by decide +kernel)]
+  decide +kernel
+
 end EthLib.Consensus
