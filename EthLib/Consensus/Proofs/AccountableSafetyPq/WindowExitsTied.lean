@@ -270,10 +270,8 @@ private theorem Run.windowExitsPartials_le_open_carry_tied {g : ForkedBeaconStat
         charge.amount = y.call.amount.toNat := by
     intro v member
     obtain ⟨charge, inTail, index, landed, due⟩ := charged v member
-    have amount : charge.amount ≤ M := by
-      have bound := charge_amount_le genesis caps (shared.append tail) charge
-        (by rw [Run.departureCharges_append]; exact List.mem_append_right _ inTail)
-      simpa [capMaxAt_of_pq pq] using bound
+    have amount : charge.amount ≤ M :=
+      tail_charge_amount_le genesis caps pq shared tail charge inTail
     rcases matched charge inTail with ⟨y, yIn, yIndex, yEpoch, yAmount⟩ | ⟨-, atFork⟩
     · exact ⟨y, yIn, by rw [yIndex, index], by omega, by omega, by omega,
         charge, inTail, index, yAmount.symm⟩
@@ -814,10 +812,8 @@ theorem Run.bookingsPartials_le_jointFrom {g : ForkedBeaconState preset} {fork :
         charge.amount = y.call.amount.toNat := by
     intro v member
     obtain ⟨charge, inTail, index, landed, dueBy⟩ := charged v member
-    have amount : charge.amount ≤ M := by
-      have bound := charge_amount_le genesis caps (shared.append tail) charge
-        (by rw [Run.departureCharges_append]; exact List.mem_append_right _ inTail)
-      simpa [capMaxAt_of_pq pq] using bound
+    have amount : charge.amount ≤ M :=
+      tail_charge_amount_le genesis caps pq shared tail charge inTail
     rcases matched charge inTail with ⟨y, yIn, yIndex, yEpoch, yAmount⟩ | ⟨-, atFork⟩
     · exact ⟨y, yIn, by rw [yIndex, index], by omega, by omega, by omega,
         charge, inTail, index, yAmount.symm⟩

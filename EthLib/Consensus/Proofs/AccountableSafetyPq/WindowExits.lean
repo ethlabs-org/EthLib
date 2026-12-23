@@ -1466,6 +1466,33 @@ theorem Run.pinChurnRates {g : ForkedBeaconState preset} {fork : Fork}
     fun _ member _ _ computed =>
       consolidationChurnLimit_le_capAt order (stepTotals member) computed⟩
 
+/-- A departure booked on the PQ tail reads a validator already subject to the Izar maximum.
+
+Earlier bookings in the shared history need not satisfy this bound. -/
+theorem tail_charge_amount_le {g x u : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (caps : CapOrder preset) (pq : .pq ≤ x.fork)
+    (shared : Run config checks g x) (tail : Run config checks x u) :
+    ∀ charge ∈ tail.departureCharges, charge.amount ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
+  induction tail with
+  | nil => simp [Run.departureCharges]
+  | @snoc middle last pre step ih =>
+    intro charge member
+    rcases List.mem_append.mp member with earlier | latest
+    · exact ih charge earlier
+    obtain ⟨⟨v, i⟩, entry, added⟩ := List.mem_filterMap.mp latest
+    have present : v ∈ middle.state.validators.data := by
+      have read := List.mem_zipIdx_iff_getElem?.mp entry
+      exact Array.mem_of_getElem? (by simpa only [Array.getElem?_toList] using read)
+    have capped := effectiveBalance_le_capMaxAt genesis caps (shared.append pre) present
+    rw [capMaxAt_of_pq (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))] at capped
+    dsimp only at added
+    split at added
+    · cases added
+    · split at added
+      · cases Option.some.inj added
+        exact capped
+      · cases added
+
 /-- The open-epoch window bound for one set of positions, with each queue's carry as an argument.
 
 A queue that opens after `c` carries at most its churn and `XE` or `XC`. -/
@@ -1535,10 +1562,8 @@ private theorem Run.windowExitsPartials_le_open_carry {g : ForkedBeaconState pre
         charge.amount = y.call.amount.toNat := by
     intro v member
     obtain ⟨charge, inTail, index, landed, due⟩ := charged v member
-    have amount : charge.amount ≤ M := by
-      have bound := charge_amount_le genesis caps (shared.append tail) charge
-        (by rw [Run.departureCharges_append]; exact List.mem_append_right _ inTail)
-      simpa [capMaxAt_of_pq pq] using bound
+    have amount : charge.amount ≤ M :=
+      tail_charge_amount_le genesis caps pq shared tail charge inTail
     rcases matched charge inTail with ⟨y, yIn, yIndex, yEpoch, yAmount⟩ | ⟨-, atFork⟩
     · exact ⟨y, yIn, by rw [yIndex, index], by omega, by omega, by omega,
         charge, inTail, index, yAmount.symm⟩
