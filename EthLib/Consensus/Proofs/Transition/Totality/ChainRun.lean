@@ -75,7 +75,7 @@ inductive ChainReaches (config : Config) (checks : SignatureChecks) (limits : Bl
         ⟨fork, after⟩
 
 /-- A chain of blocks never moves the fork back. -/
-private theorem fork_le_of_chainReaches {limits : BlockLimits} {budget orbit epochOrbit count : Nat}
+theorem fork_le_of_chainReaches {limits : BlockLimits} {budget orbit epochOrbit count : Nat}
     {spent : ChainSpend} {forked reached : ForkedBeaconState preset}
     (reaches :
       ChainReaches config checks limits budget orbit epochOrbit forked count spent reached) :

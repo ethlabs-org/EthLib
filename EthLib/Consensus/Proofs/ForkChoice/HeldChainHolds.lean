@@ -225,6 +225,9 @@ theorem Run.chainHolds_of_inputs {start : RunStart} {step : BlockStep} {limits :
     (delays : .izar ≤ y.fork → config.UpgradeDelayFits)
     -- From Izar the stored maximum is a whole number of increments, and the increment is small.
     (izarAligned : IzarAlignment preset y.fork)
+    -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
+    (order : x.fork < .izar → .izar ≤ y.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (consensus : x.fork.consensus = x.fork)
     (fresh : x.state.latestBlockHeader.slot = x.state.slot)
     (holds : ChainHolds config start step budget startEpoch blocks x.state)
@@ -242,10 +245,12 @@ theorem Run.chainHolds_of_inputs {start : RunStart} {step : BlockStep} {limits :
   have holdsU := ChainHolds.of_chainReaches conditions fits
     (fun f le => covers f (Nat.le_trans le uLe)) inclusion conditions.run.withdrawable
     activationIncrement (fun pq => delays (Nat.le_trans pq uLe))
-    (fun izar => izarAligned (Nat.le_trans izar uLe)) holds reach budgeted.2
+    (fun izar => izarAligned (Nat.le_trans izar uLe))
+    (fun early izar => order early (Nat.le_trans izar uLe)) holds reach budgeted.2
     ((Nat.div_le_div_right (by omega)).trans within) (Nat.le_refl _) (Nat.le_refl _)
   exact ⟨count, ChainHolds.of_advanceSlotsAcross (conditions.spend budgeted.2) fits k holdsU
-    (by rw [← slotY]; exact within) sig sup delays izarAligned adv⟩
+    (by rw [← slotY]; exact within) sig sup delays izarAligned
+    (fun early => order (Nat.lt_of_le_of_lt (fork_le_of_chainReaches reach) early)) adv⟩
 
 /-! ## The states that a store holds -/
 
@@ -293,7 +298,9 @@ theorem Store.Reachable.chainHolds_of_blockState {fork : Fork}
   obtain ⟨run⟩ := reachable.nonempty_run_of_blockState imported early held
   obtain ⟨budgeted, signers, opened, charged⟩ := inputs run
   obtain ⟨count, chain⟩ := run.chainHolds_of_inputs conditions fits covers inclusion
-    activationIncrement delays params consensus fresh holds within budgeted signers opened charged
+    activationIncrement delays params
+    (fun early izar => by exact absurd izar (Nat.not_le_of_lt early))
+    consensus fresh holds within budgeted signers opened charged
   exact ⟨run.blockSpent, count, budgeted.2, chain⟩
 
 /-- On mainnet, a state that a reachable PQ store holds keeps the facts of a PQ chain.
