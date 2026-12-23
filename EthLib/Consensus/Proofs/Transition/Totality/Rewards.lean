@@ -25,29 +25,72 @@ namespace EthLib.Consensus
 
 open Base Uint64
 
-/-- The largest cap on an effective balance, at any fork and for any credentials.
+/-- The largest cap on an effective balance before Izar, for any credentials.
 
-PQ keeps Electra's caps, so no fork adds a larger one. -/
+From Izar the cap is larger: `Preset.largestCapAt` reads it at the fork. -/
 def Preset.largestEffectiveBalance (preset : Preset) : Nat :=
   max preset.MAX_EFFECTIVE_BALANCE.toNat
     (max preset.MIN_ACTIVATION_BALANCE.toNat preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
 
-/-- The cap on the effective balance of a validator is at most the largest cap. -/
+/-- The largest cap on an effective balance that the bounds of a fork read.
+
+Before Izar it is the largest cap of all those forks, and from Izar `MAX_EFFECTIVE_BALANCE_IZAR`. -/
+def Preset.largestCapAt (preset : Preset) (fork : Base.Fork) : Nat :=
+  if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat else preset.largestEffectiveBalance
+
+/-- Before Izar the largest cap does not depend on the fork. -/
+theorem Preset.largestCapAt_of_lt_izar (preset : Preset) {fork : Base.Fork}
+    (early : fork < .izar) : preset.largestCapAt fork = preset.largestEffectiveBalance := by
+  have before : ¬Fork.izar ≤ fork := Nat.not_le_of_lt early
+  simp only [Preset.largestCapAt, before, ↓reduceIte]
+
+/-- From Izar the largest cap is `MAX_EFFECTIVE_BALANCE_IZAR`. -/
+theorem Preset.largestCapAt_of_izar (preset : Preset) {fork : Base.Fork} (izar : .izar ≤ fork) :
+    preset.largestCapAt fork = preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
+  simp only [Preset.largestCapAt, izar, ↓reduceIte]
+
+/-- Before Izar, the cap on the effective balance of a validator is at most the largest cap. -/
 theorem withdrawalMaxEffectiveBalance_le_largestEffectiveBalance (preset : Preset)
-    (fork : Base.Fork) (validator : Validator) :
+    {fork : Base.Fork} (early : fork < .izar) (validator : Validator) :
     (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤
       preset.largestEffectiveBalance := by
-  unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance Preset.largestEffectiveBalance
+  have before : ¬Fork.izar ≤ fork := Nat.not_le_of_lt early
+  simp only [withdrawalMaxEffectiveBalance, before, ↓reduceIte, getMaxEffectiveBalance,
+    Preset.largestEffectiveBalance]
   split
   · split <;> omega
   · omega
 
-/-- The bound of the cap law on an effective balance is at most the largest cap. -/
-theorem capBoundAt_le_largestEffectiveBalance (preset : Preset) (fork : Base.Fork)
-    (validator : Validator) :
+/-- The cap on the effective balance of a validator is at most the largest cap at the fork.
+
+From Izar the cap is the stored maximum, which must be at most `MAX_EFFECTIVE_BALANCE_IZAR`. -/
+theorem withdrawalMaxEffectiveBalance_le_largestCapAt (preset : Preset) (fork : Base.Fork)
+    {validator : Validator}
+    (stored : .izar ≤ fork → validator.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
+    (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤ preset.largestCapAt fork := by
+  by_cases izar : Fork.izar ≤ fork
+  · rw [preset.largestCapAt_of_izar izar]
+    simpa only [withdrawalMaxEffectiveBalance, izar, ↓reduceIte]
+      using UInt64.le_iff_toNat_le.mp (stored izar)
+  · have early := Nat.lt_of_not_le izar
+    rw [preset.largestCapAt_of_lt_izar early]
+    exact withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset early validator
+
+/-- Before Izar, the bound of the cap law on an effective balance is at most the largest cap. -/
+theorem capBoundAt_le_largestEffectiveBalance (preset : Preset) {fork : Base.Fork}
+    (early : fork < .izar) (validator : Validator) :
     (capBoundAt preset fork validator).toNat ≤ preset.largestEffectiveBalance := by
-  rw [capBoundAt_eq_withdrawalMaxEffectiveBalance]
-  exact withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator
+  rw [capBoundAt_of_lt_izar early]
+  exact withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset early validator
+
+/-- The bound of the cap law on an effective balance is at most the largest cap at the fork. -/
+theorem capBoundAt_le_largestCapAt (preset : Preset) (fork : Base.Fork) (validator : Validator) :
+    (capBoundAt preset fork validator).toNat ≤ preset.largestCapAt fork := by
+  by_cases izar : Fork.izar ≤ fork
+  · rw [capBoundAt_of_izar izar, preset.largestCapAt_of_izar izar]
+  · have early := Nat.lt_of_not_le izar
+    rw [preset.largestCapAt_of_lt_izar early]
+    exact capBoundAt_le_largestEffectiveBalance preset early validator
 
 /-- From Altair, a bound on the base reward of a validator.
 
@@ -66,6 +109,15 @@ def Preset.baseRewardCeiling (preset : Preset) (cap : Nat := preset.largestEffec
   cap / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
     (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt)
+
+/-- From Altair, the bound on the base reward of a validator at the largest cap of a fork. -/
+def Preset.baseRewardCeilingAt (preset : Preset) (fork : Base.Fork) : Nat :=
+  preset.baseRewardCeiling (preset.largestCapAt fork)
+
+/-- Before Izar the bound on a base reward at a fork is the bound of every earlier fork. -/
+theorem Preset.baseRewardCeilingAt_of_lt_izar (preset : Preset) {fork : Base.Fork}
+    (early : fork < .izar) : preset.baseRewardCeilingAt fork = preset.baseRewardCeiling := by
+  rw [Preset.baseRewardCeilingAt, preset.largestCapAt_of_lt_izar early]
 
 /-- The whole increments of a budget, or of one increment if the budget is smaller.
 
@@ -126,9 +178,9 @@ At a budget of 1024 ETH and `C / K = 2^15`, the PQ ceiling exceeds the old one a
 
 This compares two ceilings; it does not assert that a replay reaches either one. -/
 theorem rewardsCeiling_lt_rewardsCeilingPq_mainnet :
-    Preset.mainnet.rewardsCeiling (2 ^ 10 * 10 ^ 9) (2 ^ 11 * 10 ^ 9) <
-        Preset.mainnet.rewardsCeilingPq (2 ^ 10 * 10 ^ 9) (2 ^ 15) (2 ^ 11 * 10 ^ 9) ∧
-      Preset.mainnet.rewardsCeilingPq (2 ^ 10 * 10 ^ 9) (2 ^ 15) (2 ^ 11 * 10 ^ 9) < 2 ^ 64 := by
+    Preset.mainnet.rewardsCeiling (2 ^ 10 * 10 ^ 9) (2 ^ 13 * 10 ^ 9) <
+        Preset.mainnet.rewardsCeilingPq (2 ^ 10 * 10 ^ 9) (2 ^ 15) (2 ^ 13 * 10 ^ 9) ∧
+      Preset.mainnet.rewardsCeilingPq (2 ^ 10 * 10 ^ 9) (2 ^ 15) (2 ^ 13 * 10 ^ 9) < 2 ^ 64 := by
   have root : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [Preset.rewardsCeiling, Preset.rewardsCeilingPq, Preset.budgetIncrements,
@@ -137,9 +189,9 @@ theorem rewardsCeiling_lt_rewardsCeilingPq_mainnet :
 
 /-- On mainnet, at the largest cap, the scaled flag deltas fit: `b * 26 < 2^38 * 64`.
 
-The base reward bound is 4 144 961 536 Gwei, so `b * 26 / 64` is 1 683 890 624 Gwei. -/
+The base reward bound is 16 579 846 144 Gwei, so `b * 26 / 64` is 6 735 562 496 Gwei. -/
 theorem orbitDeltaFit_mainnet :
-    Preset.mainnet.baseRewardCeiling (2 ^ 11 * 10 ^ 9) * 26 < 2 ^ 38 * 64 := by
+    Preset.mainnet.baseRewardCeiling (2 ^ 13 * 10 ^ 9) * 26 < 2 ^ 38 * 64 := by
   have root : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [Preset.baseRewardCeiling, root]
@@ -268,23 +320,40 @@ structure RewardsFitRoot (preset : Preset) (config : Config) (cap budget scoreBo
       preset.BASE_REWARD_FACTOR.toNat * slack / preset.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt) <
     2 ^ 64
 
-/-- The largest cap of a fork is at most the cap of a compounding validator.
-
-PQ keeps Electra's caps, so this holds at every fork. -/
-theorem capMaxAt_le_electra {preset : Preset} (caps : CapOrder preset) {fork : Base.Fork} :
+/-- Before Izar, the largest cap of a fork is at most the cap of a compounding validator. -/
+theorem capMaxAt_le_electra {preset : Preset} (caps : CapOrder preset) {fork : Base.Fork}
+    (early : fork < .izar) :
     (capMaxAt preset fork).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+  have before : ¬Fork.izar ≤ fork := Nat.not_le_of_lt early
   have activation := UInt64.le_iff_toNat_le.mp caps.activation
   have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
-  simp only [capMaxAt]
+  simp only [capMaxAt, before, ↓reduceIte]
   split <;> omega
 
-/-- The largest cap of a fork is at least the cap before Electra. -/
-theorem capMaxAt_ge {preset : Preset} (caps : CapOrder preset) (fork : Base.Fork) :
+/-- The largest cap of a fork is at most `MAX_EFFECTIVE_BALANCE_IZAR`, when Izar raises the cap. -/
+theorem capMaxAt_le_izar {preset : Preset} (caps : CapOrder preset)
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {fork : Base.Fork} :
+    (capMaxAt preset fork).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
+  by_cases izar : Fork.izar ≤ fork
+  · simp only [capMaxAt, izar, ↓reduceIte, Nat.le_refl]
+  · exact (capMaxAt_le_electra caps (Nat.lt_of_not_le izar)).trans
+      (UInt64.le_iff_toNat_le.mp raised)
+
+/-- The largest cap of a fork is at least the cap before Electra.
+
+From Izar this needs that Izar does not lower the cap. -/
+theorem capMaxAt_ge {preset : Preset} (caps : CapOrder preset) (fork : Base.Fork)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
     preset.MAX_EFFECTIVE_BALANCE.toNat ≤ (capMaxAt preset fork).toNat := by
   have activation := UInt64.le_iff_toNat_le.mp caps.activation
   have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
   unfold capMaxAt
-  split <;> omega
+  split
+  · have := UInt64.le_iff_toNat_le.mp (raised ‹_›)
+    omega
+  · split <;> omega
 
 /-- The rewards of mainnet fit at the cap of a compounding validator.
 
@@ -309,13 +378,17 @@ private theorem rewardsFit_mainnet_electra : RewardsFit Preset.mainnet Config.ma
     simp only [parameters]
     split_ifs <;> decide
 
-/-- At every fork, the rewards of mainnet fit at the largest cap of the fork.
+/-- Before Izar, the rewards of mainnet fit at the largest cap of the fork.
 
-The budget is 2^57 Gwei, and the scores are at most 2^23. -/
-theorem rewardsFit_mainnet {fork : Base.Fork} :
+The budget is 2^57 Gwei, and the scores are at most 2^23.
+
+At the cap of Izar the penalty at that score and the numerator of a flag pass 2^64.
+
+`rewardsFitRoot_mainnet` bounds both at every fork, for scores of at most 2^21. -/
+theorem rewardsFit_mainnet {fork : Base.Fork} (early : fork < .izar) :
     RewardsFit Preset.mainnet Config.mainnet (capMaxAt Preset.mainnet fork).toNat (2 ^ 57)
       (2 ^ 23) :=
-  rewardsFit_mainnet_electra.mono (capMaxAt_le_electra CapOrder.mainnet)
+  rewardsFit_mainnet_electra.mono (capMaxAt_le_electra CapOrder.mainnet early)
 
 /-- The root bounds that hold under a cap hold under any smaller cap. -/
 theorem RewardsFitRoot.mono {preset : Preset} {config : Config}
@@ -331,39 +404,43 @@ theorem RewardsFitRoot.mono {preset : Preset} {config : Config}
     (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (Nat.div_le_div_right le)))
     fit.flagNumeratorRoot
 
-/-- The root bounds of mainnet hold at `MAX_EFFECTIVE_BALANCE_ELECTRA`, 2048 ETH, which PQ keeps.
+/-- The root bounds of mainnet hold at `MAX_EFFECTIVE_BALANCE_IZAR`, 8192 ETH.
 
-The budget is 2^57 Gwei, about 1.44 * 10^8 ETH, and the scores are at most 2^21.
+The budget is 2^57 Gwei, about 1.44 * 10^8 ETH, and the slack is at most 4 * 10^16 Gwei.
 
-The slack is at most 4 * 10^16 Gwei, 40 million ETH.
+The scores are at most 2251799, the largest score whose product with the cap is below 2^64.
 
-The numerator bound is then `2048 * 26 * (64 * 379625064 + 64 * slack / 31622)`.
-
-That is about 4.31 * 10^18 at the largest slack, below 2^64. -/
-theorem rewardsFitRoot_mainnet_electra {slack : Nat} (small : slack ≤ 4 * 10 ^ 16) :
-    RewardsFitRoot Preset.mainnet Config.mainnet Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
-      (2 ^ 57) (2 ^ 21) slack := by
+From a score of zero, the bias of 4 reaches it after 562949 epochs. -/
+theorem rewardsFitRoot_mainnet_izar {scoreBound slack : Nat} (scored : scoreBound ≤ 2251799)
+    (small : slack ≤ 4 * 10 ^ 16) :
+    RewardsFitRoot Preset.mainnet Config.mainnet Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+      (2 ^ 57) scoreBound slack := by
   have root : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
-  refine ⟨⟨by decide, by decide, ?_, by decide, ?_⟩, ?_⟩
+  refine ⟨⟨by decide, by decide, ?_, ?_, ?_⟩, ?_⟩
   · simp only [Preset.rewardsCeiling, Preset.baseRewardCeiling, root]
     decide
+  · exact (Nat.mul_le_mul_left _ scored).trans_lt (by decide)
   · intro fork
     simp only [parameters]
     split_ifs <;> decide
-  · have inc : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
+  · -- The numerator is `8192 * 26 * (64 * 379625064 + 64 * slack / 31622)`.
+    --
+    -- That is about 1.73 * 10^19 at the largest slack, below 2^64.
+    have inc : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
     have factor : Preset.mainnet.BASE_REWARD_FACTOR.toNat = 64 := by decide
-    have cap : Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat / 10 ^ 9 = 2048 := by decide
+    have cap : Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat / 10 ^ 9 = 8192 := by decide
     have budgetRoot : (max (10 ^ 9) (2 ^ 57) : Nat).sqrt = 379625062 :=
       (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
     rw [root, inc, factor, cap, budgetRoot]
     omega
 
-/-- From PQ, the root bounds of mainnet hold at the largest cap of each fork. -/
+/-- The root bounds of mainnet hold at the largest cap of each fork. -/
 theorem rewardsFitRoot_mainnet (fork : Base.Fork) {slack : Nat} (small : slack ≤ 4 * 10 ^ 16) :
     RewardsFitRoot Preset.mainnet Config.mainnet (capMaxAt Preset.mainnet fork).toNat (2 ^ 57)
       (2 ^ 21) slack :=
-  (rewardsFitRoot_mainnet_electra small).mono (capMaxAt_le_electra CapOrder.mainnet)
+  (rewardsFitRoot_mainnet_izar (by decide) small).mono
+    (capMaxAt_le_izar CapOrder.mainnet (by decide))
 
 /-- On mainnet, the ceiling on the balances after the rewards is below 2^63 at every fork.
 
@@ -373,7 +450,7 @@ theorem rewardsCeiling_mainnet {fork : Base.Fork} :
   have root : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   refine Nat.lt_of_le_of_lt (Preset.mainnet.rewardsCeiling_mono _
-    (capMaxAt_le_electra CapOrder.mainnet)) ?_
+    (capMaxAt_le_izar CapOrder.mainnet (by decide))) ?_
   simp only [Preset.rewardsCeiling, Preset.baseRewardCeiling, root]
   decide
 
@@ -385,7 +462,7 @@ theorem rewardsCeiling_minimal {fork : Base.Fork} :
   have root : (Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   refine Nat.lt_of_le_of_lt (Preset.minimal.rewardsCeiling_mono _
-    (capMaxAt_le_electra CapOrder.minimal)) ?_
+    (capMaxAt_le_izar CapOrder.minimal (by decide))) ?_
   simp only [Preset.rewardsCeiling, Preset.baseRewardCeiling, root]
   decide
 
@@ -407,13 +484,15 @@ private theorem rewardsFit_minimal_electra : RewardsFit Preset.minimal Config.mi
     simp only [parameters]
     split_ifs <;> decide
 
-/-- At every fork, the rewards of minimal fit at the largest cap of the fork.
+/-- Before Izar, the rewards of minimal fit at the largest cap of the fork.
 
-The budget is 2^57 Gwei, and the scores are at most 2^23. -/
-theorem rewardsFit_minimal {fork : Base.Fork} :
+The budget is 2^57 Gwei, and the scores are at most 2^23.
+
+At the cap of Izar the penalty at that score and the numerator of a flag pass 2^64. -/
+theorem rewardsFit_minimal {fork : Base.Fork} (early : fork < .izar) :
     RewardsFit Preset.minimal Config.minimal (capMaxAt Preset.minimal fork).toNat (2 ^ 57)
       (2 ^ 23) :=
-  rewardsFit_minimal_electra.mono (capMaxAt_le_electra CapOrder.minimal)
+  rewardsFit_minimal_electra.mono (capMaxAt_le_electra CapOrder.minimal early)
 
 variable {preset : Preset} {fork : Base.Fork} {state : BeaconState preset fork}
 
@@ -862,7 +941,7 @@ theorem participating_le_baseTotal_add_exitingStake {config : Config} (pq : .pq 
     omega
   · omega
 
-/-- On mainnet, a flag's numerator fits at 2048 ETH and a budget of 2^57 Gwei.
+/-- On mainnet, a flag's numerator fits at 8192 ETH and a budget of 2^57 Gwei.
 
 The stake that stops being active must be at most 2 * 10^16 Gwei.
 
@@ -874,15 +953,15 @@ theorem flagNumerator_mainnet_pq {total exiting perIncrement participating weigh
       Preset.mainnet.BASE_REWARD_FACTOR.toNat / total.sqrt)
     (part : participating * Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ total + exiting)
     (heavy : weight ≤ 26) :
-    Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+    Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
         Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement * weight *
       participating < 2 ^ 64 := by
-  -- The base reward is the whole increments of 2048 ETH, times the reward of one increment.
+  -- The base reward is the whole increments of 8192 ETH, times the reward of one increment.
   --
   -- That reward times the square root of the total is at most the increment times 64.
   have inc : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
   have factor : Preset.mainnet.BASE_REWARD_FACTOR.toNat = 64 := by decide
-  have cap : Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat / 10 ^ 9 = 2048 := by decide
+  have cap : Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat / 10 ^ 9 = 8192 := by decide
   rw [inc] at low per part
   rw [factor] at per
   rw [inc, cap]
@@ -921,11 +1000,11 @@ theorem flagNumerator_mainnet_pq {total exiting perIncrement participating weigh
       Nat.mul_le_mul_right _ over
     have square : (r + 1) * (r + 1) ≤ (r + 1) * 379625063 := Nat.mul_le_mul_left _ (by omega)
     omega
-  calc 2048 * perIncrement * weight * participating
-      = 2048 * weight * (perIncrement * participating) := by
-        rw [Nat.mul_assoc 2048 weight, Nat.mul_assoc 2048 perIncrement, Nat.mul_assoc,
+  calc 8192 * perIncrement * weight * participating
+      = 8192 * weight * (perIncrement * participating) := by
+        rw [Nat.mul_assoc 8192 weight, Nat.mul_assoc 8192 perIncrement, Nat.mul_assoc,
           Nat.mul_assoc, Nat.mul_left_comm weight]
-    _ ≤ 2048 * 26 * (41 * 10 ^ 12) :=
+    _ ≤ 8192 * 26 * (41 * 10 ^ 12) :=
         Nat.mul_le_mul (Nat.mul_le_mul_left _ heavy) small
     _ < 2 ^ 64 := by decide
 
@@ -1572,6 +1651,65 @@ theorem ParticipatingWithin.of_exitingStake {config : Config} (pq : .pq ≤ fork
   fun _ _ _ _ computed participatingOk baseTotalOk => Nat.le_trans
     (participating_le_baseTotal_add_exitingStake pq altair within wellFormed summed computed
       participatingOk baseTotalOk) (Nat.add_le_add_left exiting _)
+
+/-- The stake active at an epoch, as a sum over the positions of the registry. -/
+private theorem stakeEffectiveSum_eq_sum_range (epoch : Epoch) :
+    stakeEffectiveSum state epoch = ((List.range state.validators.data.size).map fun j =>
+      ((state.validators.data[j]?).map fun v =>
+        if isActiveValidator v epoch then v.effectiveBalance.toNat else 0).getD 0).sum := by
+  -- The validators that are not active add zero.
+  have kept : ∀ entries : List (Validator × Nat),
+      ((entries.filter fun entry => isActiveValidator entry.1 epoch).map
+        (·.1.effectiveBalance.toNat)).sum = (entries.map fun entry =>
+          if isActiveValidator entry.1 epoch then entry.1.effectiveBalance.toNat else 0).sum := by
+    intro entries
+    induction entries with
+    | nil => rfl
+    | cons entry _ ih =>
+      by_cases active : isActiveValidator entry.1 epoch = true <;> simp [active, ih]
+  rw [stakeEffectiveSum, kept]
+  congr 1
+  apply List.ext_getElem
+  · simp
+  · intro i first _
+    simp [List.getElem_zipIdx, Array.getElem?_eq_getElem (by simpa using first)]
+
+/-- Before PQ, the stake that stops being active is a slack for the participating balance.
+
+The flags are those of the previous epoch, and the total is the active balance of the current one.
+
+A participant was active at the previous epoch, so it is active now or its stake is in the slack. -/
+theorem ParticipatingWithin.of_exitingStake_of_lt {config : Config} (before : fork < .pq)
+    (altair : .altair ≤ fork) (within : state.RegistryWithinLimit) {slack : Nat}
+    (exiting : exitingStake state ≤ slack) : ParticipatingWithin config state altair slack := by
+  intro flag indices participating baseTotal computed participatingOk baseTotalOk
+  have marked := sumMarked_participating_le_of_lt before within.indexable altair computed
+  obtain ⟨-, fits, rfl⟩ := getTotalBalance_ok_iff.mp participatingOk
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [getBaseRewardTotal, notPq, ↓reduceIte] at baseTotalOk
+  -- Before PQ each validator active by its epochs is in the list that the total sums.
+  have active : stakeEffectiveSum state (getCurrentEpoch state) ≤
+      activeEffectiveSum state (getCurrentEpoch state) := by
+    rw [stakeEffectiveSum_eq_sum_range, activeEffectiveSum, sumMarked_eq_sum]
+    refine sum_map_le_sum_map fun j range => ?_
+    have inside := List.mem_range.mp range
+    have small : j < 2 ^ 64 := inside.trans_le within.indexable
+    simp only [Array.getElem?_eq_getElem inside]
+    by_cases now : isActiveValidator state.validators.data[j] (getCurrentEpoch state)
+    · have listed : j.toUInt64 ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by
+        refine mem_getActiveValidatorIndices_of_isActiveAt before (isActiveAt_eq_true_iff.mpr
+          ⟨state.validators.data[j], ?_, now⟩)
+        rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small, Array.getElem?_eq_getElem inside]
+      have named : ∃ index ∈ getActiveValidatorIndices state (getCurrentEpoch state),
+          index.toNat = j :=
+        ⟨_, listed, by rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]⟩
+      simp [now, getElem?_markIndices, inside, named]
+    · simp [now]
+  rw [getTotalActiveBalance_eq_activeEffectiveSum baseTotalOk, UInt64.max_def]
+  split
+  · rw [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits]
+    omega
+  · omega
 
 /-- The total that the base reward reads is at most the budget, or one increment. -/
 theorem getBaseRewardTotal_le_budget {config : Config} {budget : Nat}
