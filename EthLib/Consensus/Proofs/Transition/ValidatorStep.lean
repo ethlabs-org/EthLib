@@ -6646,8 +6646,8 @@ theorem maxEffectiveBalance_le_izar_processParentExecutionPayload {f : Fork}
 
 From PQ no slot step writes a stored maximum, so each cap stays (`StakeFall.slot_max_eq`).
 
-The intermediate `.izar` tag is excluded: the direct upgrade goes from Heze to `.pq`, so no run
-reaches a state at that fork. -/
+The intermediate `.izar` tag is excluded. The direct upgrade goes from Heze to `.pq`, so no run
+that starts outside `.izar` reaches a state at that fork; `Run.nil` can still start there. -/
 theorem withdrawalMaxEffectiveBalance_advanceSlot {f : Fork} {s t : BeaconState preset f}
     (notIzar : f ≠ .izar)
     (ok : advanceSlot config checks s = .ok t) (i : Nat) (v : Validator)
