@@ -34,6 +34,7 @@ From Izar every effective balance on a run from genesis is within its stored max
 
 - Changed: `effectiveFall_le`, `effectiveFall_le_of_scales` and `effectiveFall_le_of_scales_risers` lose the premises `small`, `aligned` and `params`, and the last term of the bound. Drop those arguments at each call.
 - Changed: `effectiveFall_at_crossing_of_pq` loses the same three premises and takes `caps : CapOrder preset` just before `within`. Its bound reads the balance less the penalty, without the maximum.
+- Changed: `PinBranchDrift.pinEndFall_le_falls` takes `caps : CapOrder preset` just before `window`. Its bound is the same.
 
 ### The direct Izar upgrade preserves total balance
 
