@@ -184,7 +184,7 @@ def PinCoreLedgerLaw (config : Config) (checks : SignatureChecks) (g : ForkedBea
     (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
     ∃ updates, PinBranchUpdates config checks pq split last updates ∧
       PinBranchLedger config pq split last updates
-        (3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        (3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
           pinDepth pulled fin * pinCoreChurn config preset)
 
 /-- The ledger bridge: from the event prices of the two branch ledgers to the pin's prices.
@@ -307,7 +307,7 @@ def PinRunLedgerLaw (config : Config) (checks : SignatureChecks) (g : ForkedBeac
     (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
     ∃ updates, PinBranchUpdates config checks pq split last updates ∧
       PinRunBranchLedger config checks pq split last updates
-        (3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        (3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
           pinDepth pulled fin * pinCoreChurn config preset)
 
 /-- Keys whose exits a branch booked after the split, each at the price it booked.
@@ -883,10 +883,11 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
             (coreSetAt pulled pq (getCurrentEpoch pulled)) +
           3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
           3 * stake (pinPrice split pulled fin) voters +
-          pinTurnover pulled pq + pinCallAllowance config pulled anc fin : ℕ) : ℤ))
+          pinTurnover pulled pq + pinCallAllowance config pulled anc fin +
+        12 * StakeFall.registrySweepExcess ⟨fork, fin⟩ : ℕ) : ℤ))
     {total pulledTotal : Gwei} (totalOk : getTotalCoreBalance counted pq = .ok total)
     (pulledTotalOk : getTotalCoreBalance pulled pq = .ok pulledTotal) {margin : ℕ}
-    (quorum : pulledTotal.toNat + (margin + pinReserve config pulled anc fin) <
+    (quorum : pulledTotal.toNat + (margin + callReserve config checks pulled anc fin) <
       3 * stake (fun v => balanceAt pulled v.toNat) voters) :
     3 * stake (fun v => balanceAt counted v.toNat) {v ∈ quorumVoters counted | ¬ v ∈ voters} <
       2 * total.toNat := by
@@ -912,7 +913,7 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
     shallow near depB departedB
   set price := pinPrice split pulled fin
   set budget :=
-    3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
       pinDepth pulled fin * pinCoreChurn config preset
   -- No slashed member is removed, since none is slashed.
   have noSlashA : slA = ∅ := Finset.eq_empty_of_forall_notMem fun v member => by
@@ -963,7 +964,9 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
   have totalC := stake_core_le_total pq totalOk
   have totalP := stake_core_le_total pq pulledTotalOk
   rw [← Finset.sdiff_eq_filter]
-  rw [reserveEq, chargeEq] at quorum
+  rw [callReserve, reserveEq, chargeEq] at quorum
+  have sweep := twelve_excess_le_sweepReserve (Nat.le_trans (by decide) pq)
+    (targetStart config checks anc (getCurrentEpoch pulled)) fin
   omega
 
 /-- From PQ past depth 4, up to `pinDeepLimit`, the call's voters keep a count the quorum misses.
@@ -1019,10 +1022,11 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
             (coreSetAt pulled pq (getCurrentEpoch pulled)) +
           3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
           3 * stake (pinPrice split pulled fin) voters +
-          pinTurnover pulled pq + pinDeepAllowance config pulled anc fin : ℕ) : ℤ))
+          pinTurnover pulled pq + pinDeepAllowance config pulled anc fin +
+        12 * StakeFall.registrySweepExcess ⟨fork, fin⟩ : ℕ) : ℤ))
     {total pulledTotal : Gwei} (totalOk : getTotalCoreBalance counted pq = .ok total)
     (pulledTotalOk : getTotalCoreBalance pulled pq = .ok pulledTotal) {margin : ℕ}
-    (quorum : pulledTotal.toNat + (margin + pinReserve config pulled anc fin) <
+    (quorum : pulledTotal.toNat + (margin + callReserve config checks pulled anc fin) <
       3 * stake (fun v => balanceAt pulled v.toNat) voters) :
     3 * stake (fun v => balanceAt counted v.toNat) {v ∈ quorumVoters counted | ¬ v ∈ voters} <
       2 * total.toNat := by
@@ -1060,7 +1064,7 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
     omega
   set price := pinPrice split pulled fin
   set budget :=
-    3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
       pinDepth pulled fin * pinCoreChurn config preset
   -- No slashed member is removed, since none is slashed.
   have noSlashA : slA = ∅ := Finset.eq_empty_of_forall_notMem fun v member => by
@@ -1156,7 +1160,9 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
   have totalC := stake_core_le_total pq totalOk
   have totalP := stake_core_le_total pq pulledTotalOk
   rw [← Finset.sdiff_eq_filter]
-  rw [reserveEq, chargeEq] at quorum
+  rw [callReserve, reserveEq, chargeEq] at quorum
+  have sweep := twelve_excess_le_sweepReserve (Nat.le_trans (by decide) pq)
+    (targetStart config checks anc (getCurrentEpoch pulled)) fin
   omega
 
 section Execution
@@ -1188,6 +1194,10 @@ The ledgers are those of any core updates of the branches, with their credits cl
 It covers every pair of branches, including those that part before the target's epoch.
 
 The named terms are the call's allowance `pinCallAllowance`, one quorum reserve per epoch end.
+
+Twelve times the sweep excess at the finalized state pays the drops to a lowered maximum.
+
+One drop costs at most nine times its size within depth 4, and the excess is at least 3/4 of it.
 
 No core member of the split state or of either branch's state is slashed there. -/
 def PinBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
@@ -1239,7 +1249,8 @@ def PinBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
         stake (fun v => balanceAt pulled v.toNat) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
         3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
         3 * stake (pinPrice split pulled fin) voters +
-        pinTurnover pulled pq + pinCallAllowance config pulled anc fin : ℕ) : ℤ)
+        pinTurnover pulled pq + pinCallAllowance config pulled anc fin +
+        12 * StakeFall.registrySweepExcess ⟨fork, fin⟩ : ℕ) : ℤ)
 
 /-- An assumption on the run, the balance side of the PQ pin past depth 4, up to `pinDeepLimit`.
 
@@ -1309,7 +1320,8 @@ def PinDeepBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop
         stake (fun v => balanceAt pulled v.toNat) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
         3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
         3 * stake (pinPrice split pulled fin) voters +
-        pinTurnover pulled pq + pinDeepAllowance config pulled anc fin : ℕ) : ℤ)
+        pinTurnover pulled pq + pinDeepAllowance config pulled anc fin +
+        12 * StakeFall.registrySweepExcess ⟨fork, fin⟩ : ℕ) : ℤ)
 
 /-- From PQ, core stake was slashed near a state that an honest store reads by the limit.
 
@@ -1473,6 +1485,8 @@ theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Sto
     (parameters : DirectSafety.Parameters preset) (delay : preset.InclusionDelayPositive)
     (long : 1 < preset.SLOTS_PER_EPOCH)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (roots : HeldBlockStateRootsNonzero (e := e) last) (absent : AnchorParentAbsent (e := e) last)
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
@@ -1538,7 +1552,7 @@ theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Sto
         (coreSetAt pulled pq (getCurrentEpoch pulled)) := by
       simp only [pinCoreReserve, pq, shallow, guarded, ↓reduceDIte, ↓reduceIte]
     have inside := stake_mono (w := fun v => balanceAt pulled v.toNat) votersCore
-    unfold pinReserve at quorum
+    unfold callReserve pinReserve at quorum
     omega
   obtain ⟨anchorRoot, -, -, -, anchorJustified, -⟩ := getForkchoiceStore_anchor anchored
   have anchorEpochEq : getCurrentEpoch anchorState = anchorEpoch := by
@@ -1567,8 +1581,8 @@ theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Sto
       nonzeroA ancOk
   have signed := (Execution.justifiedSigned_at (epoch := getCurrentEpoch anchorState) anchored
     start anchorSlot anchorHeader anchorZero slots parameters (fun _ => window) delay genesis
-    pre roots absent heldEarly bounded enough terminal (UInt64.le_refl _) receiver high slotOk later
-    (· ∈ voters)
+    pre possessed roots absent heldEarly bounded enough terminal (UInt64.le_refl _) receiver high
+    slotOk later (· ∈ voters)
     fun root base state totalC held shape rootRead _ justifiedLe' near inside totalOkC => by
     -- The receiver's chain at the counting root passes the finalized block of the target state.
     have finReadRoot : getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
@@ -1710,6 +1724,8 @@ theorem walkPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store pres
     (parameters : DirectSafety.Parameters preset) (delay : preset.InclusionDelayPositive)
     (long : 1 < preset.SLOTS_PER_EPOCH)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (roots : HeldBlockStateRootsNonzero (e := e) last) (absent : AnchorParentAbsent (e := e) last)
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
@@ -1745,7 +1761,8 @@ theorem walkPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store pres
   refine .inl fun j within n listed => ?_
   -- Each call of the walk is pinned, since neither slashing alternative holds for it.
   rcases justifiedPinnedAt_of_pq_setting bls pq window anchored start anchorSlot anchorEpochOk
-      anchorHeader anchorZero parameters delay long genesis pre roots absent bounded enough terminal
+      anchorHeader anchorZero parameters delay long genesis pre possessed roots absent bounded
+      enough terminal
       unslashed finality forkWindow ledger exits balance deepLedger deepExits deepBalance caller n
     with (pinned | core | deep) | legacy
   · exact pinned
@@ -1775,53 +1792,53 @@ theorem pinExitEnvelope_eq_exitReserveBoundWithin (pq : .pq ≤ fork) (config : 
       exitReserveBoundWithin config preset fork (pinCoreTotal config preset) epochs := by
   simp only [pinExitEnvelope, exitReserveBoundWithin, capMaxAt_of_pq pq]
 
-/-- On mainnet the core entry churn is 512 ETH per epoch.
+/-- On mainnet the core entry churn is 2,048 ETH per epoch.
 
-It is the exit churn of 16,777,216 ETH, the largest PQ total (pq-orbit 5f07d0fe8 and c49bb00df).
--/
-theorem pinCoreChurn_mainnet : pinCoreChurn Config.mainnet Preset.mainnet = 512 * 10 ^ 9 := by
+It is the exit churn of 67,108,864 ETH, the largest PQ total: 8,192 members at 8,192 ETH. -/
+theorem pinCoreChurn_mainnet : pinCoreChurn Config.mainnet Preset.mainnet = 2048 * 10 ^ 9 := by
   decide
 
-/-- On mainnet the envelope over four epochs is 7,168 ETH.
+/-- On mainnet the envelope over four epochs is 28,672 ETH.
 
-Each epoch lands 512 ETH of exits and 256 ETH of consolidations; two overshoots add 4,096 ETH.
+Each epoch lands 2,048 ETH of exits and 1,024 ETH of consolidations.
+
+Two overshoots add 16,384 ETH.
 -/
 theorem pinExitEnvelope_mainnet_four :
-    pinExitEnvelope Config.mainnet Preset.mainnet 4 = 7168 * 10 ^ 9 := by
+    pinExitEnvelope Config.mainnet Preset.mainnet 4 = 28672 * 10 ^ 9 := by
   decide
 
-/-- On mainnet at depth 4, with an empty cohort, the core charge is 91,136 ETH.
+/-- On mainnet at depth 4, with an empty cohort, the core charge is 364,544 ETH.
 
-That is `5 * (3 * 2,048 + 4 * 512) + 7 * 7,168` ETH, before the call's turnover. -/
+That is `5 * (3 * 8,192 + 4 * 2,048) + 7 * 28,672` ETH, before the call's turnover. -/
 theorem pinCoreCharge_mainnet_four :
-    pinCoreCharge Config.mainnet Preset.mainnet 4 0 = 91136 * 10 ^ 9 := by
+    pinCoreCharge Config.mainnet Preset.mainnet 4 0 = 364544 * 10 ^ 9 := by
   decide
 
-/-- On mainnet at depth 4, the control cohort of 32 members at the 2,048 ETH cap costs 549,888 ETH.
+/-- On mainnet at depth 4, the charge with 32 departing members of 2,048 ETH is 823,296 ETH.
 
 The cohort's caps sum to 65,536 ETH, charged seven times. -/
 theorem pinCoreCharge_mainnet_control :
-    pinCoreCharge Config.mainnet Preset.mainnet 4 (32 * 2048 * 10 ^ 9) = 549888 * 10 ^ 9 := by
+    pinCoreCharge Config.mainnet Preset.mainnet 4 (32 * 2048 * 10 ^ 9) = 823296 * 10 ^ 9 := by
   decide
 
 /-- For a 12.3M ETH core at 80% participation, the control charge is below the margin.
 
-The margin is 4,920,000 ETH, and the charge is 11.2% of it. -/
+The margin is 4,920,000 ETH, and the charge is 16.7% of it. -/
 theorem pinCoreCharge_mainnet_control_lt_margin :
     5 * pinCoreCharge Config.mainnet Preset.mainnet 4 (32 * 2048 * 10 ^ 9) <
       2 * (12300000 * 10 ^ 9) := by
   decide
 
-/-- For the stress core of 7,168 members at 32 ETH, the charge is below the margin to depth 4.
+/-- For a core of 7,168 members at 32 ETH, no depth has a charge below the margin.
 
 The margin at 80% participation is 91,750.4 ETH.
 
-The charge is 91,136 ETH at depth 4, below it, and 99,072 ETH at depth 5, above it.
+The charge is already 237,568 ETH at depth 0, since it prices each member at the 8,192 ETH cap.
 
-With the 8,192 ETH cap it was 237,568 ETH at depth 0, so no depth confirmed there. -/
+So the theorems on justification say nothing about calls on such a small core. -/
 theorem pinCoreCharge_mainnet_stress :
-    5 * pinCoreCharge Config.mainnet Preset.mainnet 4 0 < 2 * (7168 * 32 * 10 ^ 9) ∧
-      2 * (7168 * 32 * 10 ^ 9) < 5 * pinCoreCharge Config.mainnet Preset.mainnet 5 0 := by
+    2 * (7168 * 32 * 10 ^ 9) < 5 * pinCoreCharge Config.mainnet Preset.mainnet 0 0 := by
   decide
 
 end EthLib.Consensus.Models.Network

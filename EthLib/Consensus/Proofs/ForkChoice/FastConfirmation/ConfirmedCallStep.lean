@@ -714,7 +714,10 @@ Otherwise two keys of the run to the anchor derive one legacy key at the PQ upgr
 That would be a collision of SHAKE256. -/
 theorem Execution.observedRestart_covers_or_evidence
     {Δ limit : ℕ} {anchor : Store preset fork} {horizon : Epoch} {g : ForkedBeaconState preset}
-    (pre : Run config checks g ⟨fork, anchorState⟩) (genesis : Genesis config checks g)
+    (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (genesis : Genesis config checks g)
     (parameters : DirectSafety.Parameters preset) (sync : e.Synchronous Δ)
     (admitted : BlocksAdmitted e 0 Δ limit) (fits : DelayFits fork config genesisTimeMs Δ)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
@@ -758,10 +761,10 @@ theorem Execution.observedRestart_covers_or_evidence
   exact observedRestart_core pre ctx sync admitted fits bounded signedAll
     ((e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots absent
         parameters
-      genesis pre heldEarly enough terminal).resolve_right keys)
+      genesis pre possessed heldEarly enough terminal).resolve_right keys)
     ((e.crossStoreFinality_or_evidence anchored start anchorSlot anchorBoundary slots
         bounded roots
-      absent parameters genesis pre heldEarly enough terminal
+      absent parameters genesis pre possessed heldEarly enough terminal
       ).resolve_right keys) calls nBound slotOk replaces
 
 /-- At a call that replaces its base, the observed justified checkpoint covers honest heads.
@@ -855,6 +858,8 @@ Such a pair would be a collision of SHAKE256. -/
 private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : ℕ}
     {anchor : Store preset fork} {limit : ℕ} {horizon anchorEpoch : Epoch}
     {g : ForkedBeaconState preset} (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (keys : NoLegacyKeyCollision pre)
     -- The execution verifies signatures with BLS, as the pulled-up head state of the rule does.
     (bls : checks = .bls)
@@ -912,7 +917,10 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     (pqDrift : .pq ≤ fork → QuorumDriftWithin (e := e) horizon limit)
     -- From PQ four attesting sets at the PQ cap fit the window weight in a Gwei value.
     (pqFits : .pq ≤ fork →
-      4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64)
+      4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (band : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- From Izar the upgrade delays fit.
@@ -958,11 +966,11 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
   have ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot :=
     { bls, anchorGenesis, sync, slots, positive, minLookahead, exitWindow, ring, room, weights,
-      caps, pqFits, supply, ringWindow, windowsRead, callerWindows, counts,
+      caps, pqFits, izarCap, supply, ringWindow, windowsRead, callerWindows, counts,
       admitted, half, long, window, maxAligned, params, incrementPositive, votes, fits, prompt,
       windows, fit, anchored, sound, anchorSlot, anchorBoundary, start,
       anchorEpochOk, increment, bounded, roots, unslashed, ceiling, scoreFits, parameters,
-      genesis, heldEarly, enough, terminal, absent, signedAll,
+      genesis, possessed, heldEarly, enough, terminal, absent, signedAll,
       included, stale, reference, caller,
       confirmationEpoch, anchorEpochBefore, upToDate, atSlots }
   suffices goal : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n
@@ -970,13 +978,13 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   -- Honest justified checkpoints agree, or the cross-store justified evidence holds.
   rcases (e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots
       absent parameters
-      genesis pre heldEarly enough terminal).resolve_right keys with agree | evidence
+      genesis pre possessed heldEarly enough terminal).resolve_right keys with agree | evidence
   swap
   · exact .inr (.inr (.inr (.inr (.inl evidence))))
   -- Each store's finalized checkpoint is on the chain of each justified one, or evidence holds.
   rcases (e.crossStoreFinality_or_evidence anchored start anchorSlot anchorBoundary
       slots bounded
-      roots absent parameters genesis pre heldEarly enough terminal
+      roots absent parameters genesis pre possessed heldEarly enough terminal
       ).resolve_right keys with finality | evidence
   swap
   · exact .inr (.inr (.inr (.inl evidence)))
@@ -1118,7 +1126,10 @@ From PQ a further alternative is two keys of the run that derive one legacy key 
 theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset fork}
     {limit : ℕ} {horizon anchorEpoch : Epoch} {g : ForkedBeaconState preset}
     -- The execution verifies signatures with BLS, as the pulled-up head state of the rule does.
-    (pre : Run config checks g ⟨fork, anchorState⟩) (bls : checks = .bls)
+    (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (bls : checks = .bls)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
@@ -1215,7 +1226,10 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     --
     -- It holds on mainnet and minimal.
     (pqFits : .pq ≤ fork →
-      4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64)
+      4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (band : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- From Izar the upgrade delays fit.
@@ -1272,7 +1286,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     rw [← anchorEpochOk, anchorJustified]
     exact UInt64.le_refl _
   have signedAll := (Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader
-    anchorZero slots parameters ringWindow delay genesis pre roots absent
+    anchorZero slots parameters ringWindow delay genesis pre possessed roots absent
     heldEarly bounded enough terminal
     afterAnchor byzantine).resolve_right keys
   by_cases bad : Bad (e := e) pre limit
@@ -1285,8 +1299,8 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
       -- Without evidence, each honest finalized checkpoint is on each honest justified chain.
       have finality := ((e.crossStoreFinality_or_evidence anchored
           start anchorSlot anchorBoundary
-        slots bounded roots absent parameters genesis pre heldEarly enough terminal).resolve_right
-        keys).resolve_right
+        slots bounded roots absent parameters genesis pre possessed heldEarly enough
+        terminal).resolve_right keys).resolve_right
         fun evidence => bad (.inr (.inr (.inl evidence)))
       exact justifiedPinned_of_setting bls anchored start anchorSlot anchorEpochOk anchorHeader
         anchorZero parameters delay genesis pre roots absent bounded enough terminal unslashed
@@ -1310,15 +1324,15 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
   -- The call invariant holds at every call by the limit, by strong induction on the index.
   induction i using Nat.strong_induction_on generalizing n fcr after with
   | _ i earlier =>
-    rcases e.callInvariant_step pre keys bls anchorGenesis sync slots minLookahead
+    rcases e.callInvariant_step pre possessed keys bls anchorGenesis sync slots minLookahead
       exitWindow ring
       room weights supply ringWindow windowsRead callerWindows counts
       admitted half long maxAligned params votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis heldEarly enough terminal absent
       (pinnedRun i within n calls.1) signedAll
-      beforeAltair pqDrift pqFits band withdrawDelay delays caps activation forkWindow included
-      stale reference caller
+      beforeAltair pqDrift pqFits izarCap band withdrawDelay delays caps activation forkWindow
+      included stale reference caller
       confirmationEpoch anchorEpochBefore upToDate atSlots calls bound
       (obligations i n fcr after calls)
       -- The run's calls are ordered in time, so an earlier call is also by the limit.
@@ -1346,7 +1360,10 @@ From PQ a further alternative is two keys of the run that derive one legacy key 
 theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset fork}
     {limit : ℕ} {horizon anchorEpoch : Epoch} {g : ForkedBeaconState preset}
     -- The execution verifies signatures with BLS, as the pulled-up head state of the rule does.
-    (pre : Run config checks g ⟨fork, anchorState⟩) (bls : checks = .bls)
+    (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (bls : checks = .bls)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
@@ -1440,7 +1457,10 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     --
     -- It holds on mainnet and minimal.
     (pqFits : .pq ≤ fork →
-      4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64)
+      4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (band : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- From Izar the upgrade delays fit.
@@ -1512,13 +1532,13 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     have calls : CallAt (e := e) u optimistic (ys ++ [n]) (getFastConfirmationStore anchor)
         ys.length n fcr last := ⟨by simp, by simpa using prefixOk, callOk⟩
     -- The cover of the last root is the first clause of the call invariant at the last call.
-    rcases e.callInvariant_of_run pre bls anchorGenesis sync slots minLookahead exitWindow ring
-      room weights supply ringWindow windowsRead callerWindows counts
+    rcases e.callInvariant_of_run pre possessed bls anchorGenesis sync slots minLookahead exitWindow
+      ring room weights supply ringWindow windowsRead callerWindows counts
       admitted half long maxAligned params votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent
       (fun window => (pinned window).walk caller _ _) pinOrGuard anchorHeader
-      anchorZero delay byzantine beforeAltair pqDrift pqFits band withdrawDelay delays caps
+      anchorZero delay byzantine beforeAltair pqDrift pqFits izarCap band withdrawDelay delays caps
       activation forkWindow included stale reference caller confirmationEpoch anchorEpochBefore
       upToDate atSlots obligations calls (timeLe _ _ calls.1) with
       (holds | bad) | collision
@@ -1674,7 +1694,9 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
   have atPq : .izar ≤ fork → .pq ≤ fork := fun izar => pre.pq_le_of_izar_le genesis izar
   -- With the anchor before PQ, the anchor is then before Izar.
   have before : fork < .izar := Nat.lt_of_not_le fun izar => Nat.not_le_of_lt early (atPq izar)
-  exact (e.confirmedRoot_covers pre bls anchorGenesis sync slots minLookahead exitWindow ring
+  exact (e.confirmedRoot_covers pre
+      (pre.registrationsPossessed_of_uncrossed (.of_lt_izar before)) bls anchorGenesis sync
+      slots minLookahead exitWindow ring
     room weights supply ringWindow
     -- The windows and the counts are given for every parent, those from the anchor on among them.
     (fun gloas parentRoot parent n _ => windowsRead gloas parentRoot parent n) callerWindows
@@ -1683,7 +1705,8 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
     anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
     scoreFits parameters genesis enough terminal absent pinned pinOrGuard anchorHeader
     anchorZero delay byzantine beforeAltair (fun pq => absurd pq (Nat.not_le_of_lt early))
-    (fun pq => absurd pq (Nat.not_le_of_lt early)) band withdrawDelay
+    (fun pq => absurd pq (Nat.not_le_of_lt early))
+    (fun izar => absurd izar (Nat.not_le_of_lt before)) band withdrawDelay
     (fun izar => absurd izar (Nat.not_le_of_lt before)) caps activation
     forkWindow included (fun _ => stale) reference caller confirmationEpoch anchorEpochBefore
     upToDate atSlots folded

@@ -176,7 +176,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
   -- Before Gloas the assumptions from Gloas say nothing.
   have early : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
   -- Before PQ the run derives no legacy key, which removes the collision alternative.
-  rcases (e.callInvariant_of_run pre rfl anchorGenesis sync slots minLookahead exitWindow ring
+  rcases (e.callInvariant_of_run pre (pre.registrationsPossessed_of_uncrossed
+      (.of_lt_izar (Nat.lt_trans before (by decide)))) rfl anchorGenesis sync slots minLookahead
+      exitWindow ring
       (fun gloas => absurd gloas early) (fun gloas => absurd gloas early)
       (fun gloas => absurd gloas early) (fun pq => absurd (Nat.le_trans (by decide) pq) early)
       (fun gloas => absurd gloas early)
@@ -192,6 +194,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
       anchorHeader anchorZero delay byzantine drift
       (fun pq => absurd (Nat.le_trans (by decide) pq) early)
       (fun pq => absurd (Nat.le_trans (by decide) pq) early)
+      (fun izar => absurd (Nat.le_trans (by decide) izar) early)
       band withdrawDelay
       (fun izar => absurd izar (Nat.not_le_of_lt (Nat.lt_trans before (by decide))))
       caps activation forkWindow included (fun _ => stale) reference
@@ -216,11 +219,21 @@ Further alternatives are core stake slashed near a state that an honest store re
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
+The reserve prices each core member at up to 8,192 ETH, so it says nothing for a very small core.
+
+On mainnet a core of 7,168 members at 32 ETH each has no depth at which the charge fits the margin.
+
 The anchor is past the Izar fork epoch, and the run gives the quorum drift bound.
 
 The pin of each call's justification follows within depth 4 from one more assumption.
 
 It is that each branch end's rise and falls are at most the call's, `PinEndsTransport`.
+
+One branch can break that assumption, and the theorem then says nothing about the run.
+
+A single proposer reward on one branch can do it, even on an ordinary chain without forks.
+
+At Izar so can an honest validator's threshold raise that only one branch includes.
 
 The rise is `dueFreeRise` before the call's epoch and the full kept rise from then on.
 
@@ -251,7 +264,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
-    (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g)
+    (pre : Run config .bls g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (genesis : Genesis config .bls g)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -286,7 +302,12 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     --
     -- This holds on mainnet and minimal.
     (pqFits :
-      4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64)
+      4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- Four downward bands fit an increment, as on mainnet and minimal.
+    (quarter : 4 * preset.downwardBand ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- The head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- The horizon precedes the next scheduled fork.
@@ -302,7 +323,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     --
     -- From PQ that stake also bounds each weight of the weak-head test.
     (stakeFits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
@@ -379,8 +400,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     e.quorumDriftWithin_of_pq pq anchored initial anchorSlot slots fit.positive genesis pre room
       upgraded forkWindow bounded
       (by have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := exitWindow; omega)
-      band (by omega) caps activation ringWindow (UInt64.lt_iff_toNat_lt.mp long)
-      (by have := pqFits; rw [Nat.mul_assoc] at this; omega) delays
+      band (by omega) caps activation ringWindow (UInt64.lt_iff_toNat_lt.mp long) izarCap
+      (by have := pqFits; rw [Nat.mul_assoc] at this; omega) quarter maxAligned params delays
   -- A receiver after the limit is not asked about, so a late following slot is vacuous.
   by_cases late : limit < following.toNat
   · exact .inl (.inl fun _ _ _ _ low high _ _ =>
@@ -394,16 +415,17 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
   have heldEarly := e.heldStatesBeforeUpgrade_of_bounded anchored initial anchorSlot slots
     fit.positive forkWindow bounded
   rcases (e.crossStoreFinality_or_evidence anchored initial anchorSlot anchorBoundary slots bounded
-      roots absent parameters genesis pre heldEarly enough terminal).resolve_right collision with
+      roots absent parameters genesis pre possessed heldEarly enough terminal).resolve_right
+      collision with
     finality | evidence
   swap
   · exact .inl (.inr (.inr (.inr (.inl evidence))))
   -- The pin follows from the core laws and the balance drift, unless core stake was slashed.
   rcases walkPinned_of_pq_setting (margin := 0) (first := 0) rfl pq ringWindow anchored
-      initial anchorSlot rfl anchorHeader anchorZero parameters delay long genesis pre roots absent
-      bounded enough terminal unslashed
+      initial anchorSlot rfl anchorHeader anchorZero parameters delay long genesis pre possessed
+      roots absent bounded enough terminal unslashed
       (fun a ha b hb i j ti tj => finality a ha b hb i j ti tj _ (.inl rfl)) forkWindow
-      (pinCoreLedgerLaw_of_genesis caps ringWindow (by
+      (pinCoreLedgerLaw_of_genesis caps izarCap ringWindow (by
         have := UInt64.lt_iff_toNat_lt.mp long
         simp only [UInt64.toNat_one] at this
         omega) genesis)
@@ -412,11 +434,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       (PinJointRun.pinBalanceDriftWithin_of_transport pq genesis anchored initial upgraded
         room bounded long exitWindow ring band withdrawDelay caps activation ringWindow delays
         transport)
-      (pinRunLedgerLaw_of_genesis caps ringWindow (by
+      (pinRunLedgerLaw_of_genesis caps izarCap ringWindow (by
         have := UInt64.lt_iff_toNat_lt.mp long
         simp only [UInt64.toNat_one] at this
         omega) genesis)
-      (pinRunExitLaw_of_run genesis caps order stakeFits ringWindow.seedRoom
+      (pinRunExitLaw_of_run genesis caps order izarCap stakeFits ringWindow.seedRoom
         (by exact UInt64.lt_iff_toNat_lt.mp long)) deepBalance caller
         events i with
     (pinned | slashedCore | deepSlashed) | collision
@@ -426,9 +448,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
   · exact .inr (.inr (.inr collision))
   -- From PQ the run caps the active stake of honest checkpoint states.
   have ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit :=
-    .of_run_of_pq anchored initial genesis pre pq caps stakeFits
+    .of_run_of_pq anchored initial genesis pre pq caps izarCap stakeFits
   -- From PQ each gated premise applies, and no fork is from Electra up to Gloas.
-  rcases e.callInvariant_of_run pre rfl anchorGenesis sync slots minLookahead exitWindow ring
+  rcases e.callInvariant_of_run pre possessed rfl anchorGenesis sync slots minLookahead exitWindow
+      ring
       (fun _ => room) (fun _ => weights) (fun _ => .of_stakeCeiling pq ceiling)
       (fun _ => ringWindow)
       (fun _ => windowsRead)
@@ -441,7 +464,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       scoreFits parameters genesis enough terminal absent (fun _ => pinned)
       (fun _ gloas => absurd pq (Nat.not_le_of_lt (Nat.lt_trans gloas (by decide))))
       anchorHeader anchorZero delay byzantine (fun _ => drift) (fun _ => drift) (fun _ => pqFits)
-      band (by omega) (fun _ => delays) caps activation forkWindow included
+      izarCap band (by omega) (fun _ => delays) caps activation forkWindow included
       -- From PQ the stale-head premise is not read.
       (fun early => absurd pq (Nat.not_le_of_lt early)) reference
       caller confirmationEpoch anchorEpochBefore upToDate atSlots obligations calls bound with
@@ -464,11 +487,21 @@ Further alternatives are core stake slashed near a state that an honest store re
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
+The reserve prices each core member at up to 8,192 ETH, so it says nothing for a very small core.
+
+On mainnet a core of 7,168 members at 32 ETH each has no depth at which the charge fits the margin.
+
 The anchor is past the Izar fork epoch, and the run gives the quorum drift bound.
 
 The pin of each call's justification follows within depth 4 from one more assumption.
 
 It is that each branch end's rise and falls are at most the call's, `PinEndsTransport`.
+
+One branch can break that assumption, and the theorem then says nothing about the run.
+
+A single proposer reward on one branch can do it, even on an ordinary chain without forks.
+
+At Izar so can an honest validator's threshold raise that only one branch includes.
 
 The rise is `dueFreeRise` before the call's epoch and the full kept rise from then on.
 
@@ -500,7 +533,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
-    (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g)
+    (pre : Run config .bls g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (genesis : Genesis config .bls g)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -535,7 +571,12 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     --
     -- This holds on mainnet and minimal.
     (pqFits :
-      4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64)
+      4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- Four downward bands fit an increment, as on mainnet and minimal.
+    (quarter : 4 * preset.downwardBand ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- The head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- The horizon precedes the next scheduled fork.
@@ -551,7 +592,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     --
     -- From PQ that stake also bounds each weight of the weak-head test.
     (stakeFits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
@@ -616,13 +657,14 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
-  Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded delays pre genesis
+  Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded delays pre possessed
+  genesis
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters
     half maxAligned params increment
-    band delay withdrawDelay caps activation ringWindow pqFits weights forkWindow room bounded roots
-    absent unslashed stakeFits scoreFits enough terminal transport deepBalance order
+    band delay withdrawDelay caps activation ringWindow pqFits izarCap quarter weights forkWindow
+    room bounded roots absent unslashed stakeFits scoreFits enough terminal transport deepBalance order
     byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq ringWindow fit slots pre genesis
       anchored initial anchorSlot bounded room absent)
@@ -667,7 +709,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
-    (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g)
+    (pre : Run config .bls g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (genesis : Genesis config .bls g)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -778,12 +823,14 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
   -- Every fact read about the configuration reads no fork epoch, so it holds for the member.
   obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
   exact Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded
-    ⟨Config.upgradeDelayFits_mainnet.1, Config.upgradeDelayFits_mainnet.2⟩ pre genesis anchorGenesis
+    ⟨Config.upgradeDelayFits_mainnet.1, Config.upgradeDelayFits_mainnet.2⟩ pre possessed genesis
+    anchorGenesis
     anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters
     half maxAligned (fun _ => ⟨by decide, by decide⟩) increment
     band delay (by dsimp only [Config.withForkEpochs]; decide)
-    caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
+    caps activation RingWindow.mainnet windowVoterStakeFits_mainnet (fun _ => by decide)
+    (by decide)
     ⟨Config.headWeightsFit_mainnet.1, Config.headWeightsFit_mainnet.2⟩ forkWindow room bounded roots
     absent unslashed
     checkpointStakeFits_mainnet
@@ -816,7 +863,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
-    (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g)
+    (pre : Run config .bls g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (genesis : Genesis config .bls g)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -918,6 +968,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead scheduled pq upgraded pre
+  possessed
     genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync
     slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters
@@ -967,7 +1018,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
-    (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g)
+    (pre : Run config .bls g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (genesis : Genesis config .bls g)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -1078,12 +1132,14 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
   -- Every fact read about the configuration reads no fork epoch, so it holds for the member.
   obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
   exact Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded
-    ⟨Config.upgradeDelayFits_minimal.1, Config.upgradeDelayFits_minimal.2⟩ pre genesis anchorGenesis
+    ⟨Config.upgradeDelayFits_minimal.1, Config.upgradeDelayFits_minimal.2⟩ pre possessed genesis
+    anchorGenesis
     anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters
     half maxAligned (fun _ => ⟨by decide, by decide⟩) increment
     band delay (by dsimp only [Config.withForkEpochs]; decide)
-    caps activation RingWindow.minimal windowVoterStakeFits_minimal
+    caps activation RingWindow.minimal windowVoterStakeFits_minimal (fun _ => by decide)
+    (by decide)
     ⟨Config.headWeightsFit_minimal.1, Config.headWeightsFit_minimal.2⟩ forkWindow room bounded roots
     absent unslashed
     checkpointStakeFits_minimal
@@ -1116,7 +1172,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
-    (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g)
+    (pre : Run config .bls g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (genesis : Genesis config .bls g)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -1218,6 +1277,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead scheduled pq upgraded pre
+  possessed
     genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync
     slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters

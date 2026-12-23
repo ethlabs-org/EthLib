@@ -1397,10 +1397,6 @@ private theorem rewards_le_of_pq {f : Fork} {state scored after : BeaconState pr
 
 That slot is on the branch of `y`, from its last state `z` in the epoch.
 
-Marking extra validators as `raised` can only increase the charge or leave it unchanged.
-
-Callers bound the marked set using the requests on the path from `R` to `z`.
-
 Less what `z` reads into them from the consolidations, they fit the gain without the due stake. -/
 theorem effectiveRise_le_pq_risers_split
   -- The epoch starts at `R`, right after its epoch transition.
@@ -1468,7 +1464,8 @@ theorem effectiveRise_le_pq_risers_split
     -- The charge of a marked validator reads its balance at `T`, on the path from `R` to `z`.
     (raised : ℕ → Bool) (T : ForkedBeaconState preset)
     (onPath : .izar ≤ P.fork → T ∈ toZ.balancePath)
-    (unraised : .izar ≤ P.fork → ∀ i, raised i = false → capAt z i ≤ capAt R i) :
+    (unraised : .izar ≤ P.fork → ∀ i < R.state.validators.data.size,
+      raised i = false → capAt z i ≤ capAt R i) :
     -- Every read is at `P`.
     let state := P.state
     let epoch := getCurrentEpoch state
@@ -2444,7 +2441,7 @@ theorem effectiveRise_le_pq_risers_split
           (capZ := capAt ⟨F, zs⟩ i) (raised := raised i = true)
           (debited := UInt64.ofNat i ∈ debitedKeys) (by rw [capZ]; exact upd)
           (by rw [capR]; exact debitedI) (by rw [creditEq]; omega) (by rw [creditEq]; omega)
-          (fun off => unraised izar i (by simpa using off))
+          (fun off => unraised izar i inside (by simpa using off))
           (fun off => by
             have := offDebited (UInt64.ofNat i) off
             rw [idx] at this
@@ -2848,7 +2845,8 @@ theorem effectiveRise_le_pq_risers_inside
     -- The charge of a marked validator reads its balance at `T`, on the path from `R` to `z`.
     (raised : ℕ → Bool) (T : ForkedBeaconState preset)
     (onPath : .izar ≤ P.fork → T ∈ toZ.balancePath)
-    (unraised : .izar ≤ P.fork → ∀ i, raised i = false → capAt z i ≤ capAt R i) :
+    (unraised : .izar ≤ P.fork → ∀ i < R.state.validators.data.size,
+      raised i = false → capAt z i ≤ capAt R i) :
     -- Every read is at `P`.
     let state := P.state
     let epoch := getCurrentEpoch state
@@ -3059,7 +3057,8 @@ theorem effectiveRise_le_pq_risers
     -- The charge of a marked validator reads its balance at `T`, on the path from `R` to `z`.
     (raised : ℕ → Bool) (T : ForkedBeaconState preset)
     (onPath : .izar ≤ P.fork → T ∈ toZ.balancePath)
-    (unraised : .izar ≤ P.fork → ∀ i, raised i = false → capAt z i ≤ capAt R i) :
+    (unraised : .izar ≤ P.fork → ∀ i < R.state.validators.data.size,
+      raised i = false → capAt z i ≤ capAt R i) :
     -- Every read is at `P`.
     let state := P.state
     let epoch := getCurrentEpoch state
@@ -3202,10 +3201,6 @@ The sum runs over the validators of `keys` active in the next epoch.
 
 From Izar the cap is `MAX_EFFECTIVE_BALANCE_IZAR`.
 
-Marking more validators as `raised` never reduces the charge.
-
-Callers supply the request bound on the marked set.
-
 From PQ the orbit factors scale the credits. -/
 theorem effectiveRise_le_pq
   -- The epoch starts at `R`, right after its epoch transition.
@@ -3265,7 +3260,8 @@ theorem effectiveRise_le_pq
     -- The charge of a marked validator reads its balance at `T`, on the path from `R` to `z`.
     (raised : ℕ → Bool) (T : ForkedBeaconState preset)
     (onPath : .izar ≤ P.fork → T ∈ toZ.balancePath)
-    (unraised : .izar ≤ P.fork → ∀ i, raised i = false → capAt z i ≤ capAt R i) :
+    (unraised : .izar ≤ P.fork → ∀ i < R.state.validators.data.size,
+      raised i = false → capAt z i ≤ capAt R i) :
     -- Every read is at `P`.
     let state := P.state
     let epoch := getCurrentEpoch state
