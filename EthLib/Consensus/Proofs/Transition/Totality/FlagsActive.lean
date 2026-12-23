@@ -208,8 +208,6 @@ private theorem flagsFrameLaws : EpochFrameLaws (@FlagsFrame preset fork) where
   syncCommittees _ _ _ := .refl _
   proposerLookahead _ _ := .refl _
   ptcWindow _ _ := .refl _
-  -- From PQ these steps write neither the registry nor the flags.
-  preregistrationExpiry _ _ := .refl _
   bookConsolidation _ _ _ _ _ _ _ _ _ := .refl _
   -- From PQ, the attester record writes touch only the attester records.
   coreEntryBalance _ _ := .refl _

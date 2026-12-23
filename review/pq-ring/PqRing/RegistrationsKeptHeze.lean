@@ -461,11 +461,6 @@ private theorem held_epoch (heze : .hegota ≤ fork) (before : fork < .izar)
   case registry => exact held_registryUpdates heze before delay edge h
   case slashings => rw [processSlashings_frame edge]; exact h
   case eth1Reset => exact edge ▸ h
-  case preregistrationExpiry =>
-    split at edge
-    · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt before)
-    · exact edge ▸ h
   case attestingSetUpdate =>
     split at edge
     · rename_i pq
@@ -909,11 +904,6 @@ private theorem kept_stage {good : Epoch → Gwei → Prop} {e0 : Gwei} {i : Nat
       (fun _ _ _ _ _ prior step => kept_registryEntry (ejects rfl) step prior) held edge
   case slashings => rw [processSlashings_frame edge]; exact held
   case eth1Reset => exact edge ▸ held
-  case preregistrationExpiry =>
-    split at edge
-    · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt before)
-    · exact edge ▸ held
   case attestingSetUpdate =>
     split at edge
     · rename_i pq

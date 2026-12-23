@@ -101,6 +101,18 @@ theorem mapM_getValidator_of_lt {β : Type} (read : Validator → β) {indices :
     simp only [getValidator, Array.getElem?_eq_getElem lt, liftAccessor, Except.mapError, bind,
       Except.bind, pure, Except.pure, List.filterMap_cons, Option.map_some]
 
+/-- A check of a list gives no error when the check of each item gives none. -/
+private theorem allM_total {ε α : Type} {check : α → Except ε Bool} :
+    ∀ items : List α, (∀ item ∈ items, ∃ passed, check item = .ok passed) →
+      ∃ passed, items.allM check = .ok passed
+  | [], _ => ⟨true, List.allM_nil⟩
+  | item :: rest, each => by
+    obtain ⟨passed, checked⟩ := each item (List.mem_cons_self ..)
+    rw [List.allM_cons, checked]
+    cases passed
+    · exact ⟨false, rfl⟩
+    · exact allM_total rest fun other member => each other (List.mem_cons_of_mem _ member)
+
 /-- An indexed attestation whose indices each name a validator is checked without error.
 
 This holds at every fork and for every target epoch. -/
@@ -118,8 +130,14 @@ theorem isValidIndexedAttestation_total {attestation : IndexedAttestation preset
   · rw [mapM_getValidator_of_lt Validator.pubkey inRange]
     simp only [domained, rooted, liftAccessor, liftSsz, Except.mapError, bind, Except.bind,
       pure, Except.pure]
-    -- From PQ the check splits on the signature length; each branch gives a Boolean.
-    repeat' split
-    all_goals exact ⟨_, rfl⟩
+    split
+    · split
+      · -- From PQ each lookup of a key finds a validator, so no signature check gives an error.
+        refine allM_total _ fun i _ => ?_
+        have lt := inRange _ (List.getElem_mem i.isLt)
+        simp only [Fin.getElem_fin, getValidator, Array.getElem?_eq_getElem lt]
+        exact ⟨_, rfl⟩
+      · exact ⟨_, rfl⟩
+    · split <;> exact ⟨_, rfl⟩
 
 end EthLib.Consensus

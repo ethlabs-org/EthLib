@@ -97,8 +97,6 @@ theorem depositCarryLaws : EpochStepLaws (fork := fork) (preset := preset)
   -- From PQ, the attester record writes touch only the attester records.
   coreEntryBalance _ _ := rfl
   attestingSets _ _ := rfl
-  -- From PQ, the expiry writes only the preregistrations.
-  preregistrationExpiry _ _ := rfl
 
 /-- Every epoch stage other than the pending deposits keeps the deposit balance to consume. -/
 theorem EpochStage.Edge.depositCarry {stage : EpochStage}

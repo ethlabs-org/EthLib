@@ -117,15 +117,23 @@ def HonestXmssBlockSignature (config : Config) (state : BeaconState preset fork)
       block.proposerIndex) (pqSigningMessage root) signature = true
 
 /-- From Izar, a block whose leanXMSS signature is the honest proposer's passes the signature check.
--/
+
+The check reads the proposer first, so its index must name a validator (`registered`). -/
 theorem verifyBlockSignature_of_honestXmss {config : Config} {state : BeaconState preset fork}
     {signed : SignedBeaconBlock preset fork} (pq : .izar ≤ fork)
+    (registered : ∃ proposer, getValidator state signed.message.proposerIndex = .ok proposer)
     (honest : HonestXmssBlockSignature config state pq signed.message (signed.xmssSignature pq)) :
     verifyBlockSignature config .bls state signed = .ok true := by
   obtain ⟨domain, root, domained, rooted, verifies⟩ := honest
+  obtain ⟨proposer, found⟩ := registered
+  -- The key that the honest signature verifies under is the proposer's registered key.
+  have key : proposer.xmssPubkey = getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
+      signed.message.proposerIndex := by
+    unfold getValidatorXmssPubkey
+    rw [getValidator_eq_ok_iff.mp found]
   unfold verifyBlockSignature
-  simp only [liftAccessor, liftSsz, domained, rooted, Except.mapError, bind, Except.bind, pure,
-    Except.pure, pq, ↓reduceDIte, SignatureChecks.bls, verifies]
+  simp only [liftAccessor, liftSsz, found, domained, rooted, Except.mapError, bind, Except.bind,
+    pure, Except.pure, pq, ↓reduceDIte, SignatureChecks.bls, key, verifies]
 
 /-- Before Izar, the BLS RANDAO reveal of the proposer passes the RANDAO check of its block.
 

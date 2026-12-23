@@ -211,15 +211,16 @@ private theorem le_prEvent_drawAccepts {preset : Preset} {fork : Base.Fork}
     (2 ^ drawBits fork : ℝ≥0∞)⁻¹ ≤
       Pr{let random ← $ᵗ Bytes32}[drawAccepts preset fork random i e = .ok true] := by
   unfold DrawFits at fits
-  unfold drawCap at capped positive
   unfold drawBits
   by_cases electra : .pectra ≤ fork
-  · rw [ite_eq_left electra] at fits capped positive ⊢
+  · rw [ite_eq_left electra] at fits ⊢
+    rw [drawCap_of_pectra electra] at fits capped positive
     rw [prEvent_drawAccepts_uniform_of_pectra preset fork electra i e positive capped fits,
       ← one_div]
     gcongr
     exact_mod_cast Nat.succ_pos _
-  · rw [ite_eq_right electra] at fits capped positive ⊢
+  · have early : ¬ .izar ≤ fork := fun h => electra (Nat.le_trans (by decide) h)
+    simp only [drawCap, early, electra, ↓reduceIte] at fits capped positive ⊢
     rw [prEvent_drawAccepts_uniform_of_before_pectra preset fork electra i e positive capped fits,
       ← one_div]
     gcongr

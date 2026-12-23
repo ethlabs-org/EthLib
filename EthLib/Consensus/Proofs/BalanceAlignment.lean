@@ -3,7 +3,7 @@ module
 public import EthLib.Consensus.Containers.State
 
 /-!
-# Alignment of the effective balances and the preset caps before Izar
+# Alignment of effective balances, preset caps and stored maxima
 
 The Izar upgrade uses both facts to show that its new per-validator thresholds are aligned.
 -/
@@ -17,6 +17,12 @@ def EffectiveBalancesAligned {preset : Preset} {fork : Base.Fork}
     (state : BeaconState preset fork) : Prop :=
   ∀ validator ∈ state.validators.data,
     validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0
+
+/-- From Izar, each validator stores its own maximum effective balance. -/
+def StoredCapsAligned {preset : Preset} {fork : Base.Fork}
+    (state : BeaconState preset fork) : Prop :=
+  ∀ v ∈ state.validators.data,
+    v.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0
 
 /-- The three preset caps used before Izar are whole numbers of increments. -/
 def MaxEffectiveBalancesAligned (preset : Preset) : Prop :=

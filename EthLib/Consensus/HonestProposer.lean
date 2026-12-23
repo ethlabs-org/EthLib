@@ -362,8 +362,10 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
     if !committee.contains s.attesterIndex then continue
     let domain ← (getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch)).mapError
       .accessor
+    -- The attester's record holds its XMSS key; an index that names no validator is an error.
+    let attester ← (getValidator state s.attesterIndex).mapError .accessor
     let root ← (computeSigningRoot s.data domain).mapError .ssz
-    if !checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
+    if !checks.xmssVerify attester.xmssPubkey
         (pqSigningMessage root) s.signature then continue
     -- An orbit single at the orbit cap is skipped; the orbit is that of the epoch of its slot.
     let set ← (getAttestingSet state (by decide) epoch).mapError .accessor

@@ -581,7 +581,8 @@ theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_pq (pq : .iz
       -- Or the XMSS key of the state verifies the signature under the builder domain.
       ∃ xmss : .izar ≤ blockFork, ∃ key,
         ((signed.message.builderIndex = BUILDER_INDEX_SELF_BUILD ∧
-          key = getValidatorXmssPubkey state heze block.proposerIndex) ∨
+          ∃ proposer, getValidator state block.proposerIndex = .ok proposer ∧
+            proposer.xmssPubkey = key) ∨
         (signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
           isOriginalBuilder state (Nat.le_trans gloas later) signed.message.builderIndex
             block.slot = true ∧
@@ -605,19 +606,24 @@ theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_pq (pq : .iz
   simp only [pq, before, ↓reduceDIte, ↓reduceIte]
   by_cases self : signed.message.builderIndex = BUILDER_INDEX_SELF_BUILD
   · simp only [self, ↓reduceIte, pure, Except.pure, bind, Except.bind]
-    cases domained : computeDomain config DOMAIN_BEACON_BUILDER
-        (config.computeForkVersion (computeEpochAtSlot preset block.slot))
-        state.genesisValidatorsRoot with
-    | error e => simp [Except.mapError]
-    | ok domain =>
-      cases rooted : computeSigningRoot signed.message domain with
-      | error e => simp [Except.mapError, rooted]
-      | ok root =>
-        by_cases xmss : .izar ≤ blockFork
-        · by_cases valid : checks.xmssVerify (getValidatorXmssPubkey state heze block.proposerIndex)
-              (pqSigningMessage root) (signed.xmssSignature xmss) = true <;>
-            simp [Except.mapError, rooted, xmss, valid, throw, throwThe, MonadExceptOf.throw]
-        · simp [Except.mapError, rooted, xmss, throw, throwThe, MonadExceptOf.throw]
+    -- A proposer index that names no validator is an error.
+    cases read : getValidator state block.proposerIndex with
+    | error e => simp [Except.mapError, Except.map]
+    | ok proposer =>
+      simp only [Except.mapError, Except.map]
+      cases domained : computeDomain config DOMAIN_BEACON_BUILDER
+          (config.computeForkVersion (computeEpochAtSlot preset block.slot))
+          state.genesisValidatorsRoot with
+      | error e => simp
+      | ok domain =>
+        cases rooted : computeSigningRoot signed.message domain with
+        | error e => simp [rooted]
+        | ok root =>
+          by_cases xmss : .izar ≤ blockFork
+          · by_cases valid : checks.xmssVerify proposer.xmssPubkey (pqSigningMessage root)
+                (signed.xmssSignature xmss) = true <;>
+              simp [rooted, xmss, valid, throw, throwThe, MonadExceptOf.throw]
+          · simp [rooted, xmss, throw, throwThe, MonadExceptOf.throw]
   · have original : isOriginalBuilder state (Nat.le_trans gloas later)
         signed.message.builderIndex block.slot = true := by
       simpa [self] using unknown

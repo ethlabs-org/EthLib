@@ -283,7 +283,7 @@ theorem getCheckpointState_of_lt_pq {checkpoint : Checkpoint} (before : fork < .
 
 /-- From PQ a checkpoint at or after the upgrade epoch reads as the plain one. -/
 theorem getCheckpointState_of_ge {checkpoint : Checkpoint}
-    (ge : ¬ checkpoint.epoch < config.PQ_FORK_EPOCH) :
+    (ge : ¬ checkpoint.epoch < config.IZAR_FORK_EPOCH) :
     store.getCheckpointState config checkpoint = store.checkpointState checkpoint := by
   unfold getCheckpointState
   exact ite_eq_right fun both => ge both.2
