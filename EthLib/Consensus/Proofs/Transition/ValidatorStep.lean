@@ -28,6 +28,7 @@ import EthLib.Consensus.Proofs.Transition.IzarCapAtDeposit
 import EthLib.Consensus.Proofs.Transition.IzarCapAtSweep
 import EthLib.Consensus.Proofs.Transition.IzarCapAtUpgrade
 import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
+import EthLib.Consensus.Proofs.StakeFall.SlotCap
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Batteries.Data.UInt
 
@@ -6643,15 +6644,22 @@ theorem maxEffectiveBalance_le_izar_processParentExecutionPayload {f : Fork}
 
 /-- A slot, with its epoch transition when it ends an epoch, lowers no validator's own cap.
 
-DRAFT: proved before Izar only. The ruled statement has no fork guard; from Izar it waits on the
-slot keeping every stored maximum (task 576). -/
+From PQ no slot step writes a stored maximum, so each cap stays (`StakeFall.slot_max_eq`).
+
+The intermediate `.izar` tag is excluded: the direct upgrade goes from Heze to `.pq`, so no run
+reaches a state at that fork. -/
 theorem withdrawalMaxEffectiveBalance_advanceSlot {f : Fork} {s t : BeaconState preset f}
-    (early : f < .izar)
+    (notIzar : f ≠ .izar)
     (ok : advanceSlot config checks s = .ok t) (i : Nat) (v : Validator)
     (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
-      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
-  (CapStepR.slot ok).1.capRises (Nat.le_refl _) early i v found
+      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w := by
+  by_cases early : f < .izar
+  · exact (CapStepR.slot ok).1.capRises (Nat.le_refl _) early i v found
+  · have pq : Fork.pq ≤ f := by
+      cases f <;> simp_all +decide
+    obtain ⟨w, read, same⟩ := StakeFall.slot_max_eq pq ok i v found
+    exact ⟨w, read, UInt64.le_of_eq same.symm⟩
 
 /-- A slot, with its epoch transition when it ends an epoch, is a cap step. -/
 theorem CapStep.advanceSlot {f : Fork} {s t : BeaconState preset f}
