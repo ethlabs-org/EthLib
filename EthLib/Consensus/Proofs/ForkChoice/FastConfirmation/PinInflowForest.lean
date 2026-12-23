@@ -9,6 +9,7 @@ import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 public import Mathlib.Logic.Function.Iterate
 public import Mathlib.Data.Nat.Find
 public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+import Batteries.Data.UInt
 
 /-!
 # The pin's consolidation inflow: where each charged source's stake ends
