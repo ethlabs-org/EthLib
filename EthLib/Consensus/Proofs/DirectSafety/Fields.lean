@@ -63,15 +63,39 @@ theorem EpochCall.selected_prefix {g a : ForkedBeaconState preset}
   rw [cachedEq]
   exact ⟨rfl, rfl⟩
 
+/-- The registrations of a run are held by their owners in its first part too. -/
+theorem _root_.EthLib.Consensus.Run.RegistrationsPossessed.of_append
+    {first middle last : ForkedBeaconState preset}
+    {one : Run config checks first middle} {two : Run config checks middle last}
+    (possessed : (one.append two).RegistrationsPossessed) : one.RegistrationsPossessed := by
+  induction two with
+  | nil => exact possessed
+  | snoc pre step ih => exact ih possessed.1
+
+/-- The registrations of two runs in a row are held by their owners if those of each run are. -/
+theorem _root_.EthLib.Consensus.Run.RegistrationsPossessed.append
+    {first middle last : ForkedBeaconState preset}
+    {one : Run config checks first middle} {two : Run config checks middle last}
+    (first : one.RegistrationsPossessed) (second : two.RegistrationsPossessed) :
+    (one.append two).RegistrationsPossessed := by
+  induction two with
+  | nil => exact first
+  | snoc pre step ih => exact ⟨ih second.1, second.2⟩
+
 /-- The keys of the registry at the end of a run are distinct.
 
 The run starts at a genesis built from deposits.
 
-No two keys of the run may derive one legacy key at the upgrade to Izar. -/
+No two keys of the run may derive one legacy key at the upgrade to Izar.
+
+A run that crosses into Izar also takes its registrations as held by their owners.
+
+The proof of possession of a registration guarantees it (`Run.RegistrationsPossessed`). -/
 theorem _root_.EthLib.Consensus.Run.pubkeysDistinct_of_keys {g a : ForkedBeaconState preset}
     (run : Run config checks g a) (genesis : Genesis config checks g)
-    (keys : NoLegacyKeyCollision run) : PubkeysDistinct a.state :=
-  run.pubkeysDistinct_of_noLegacyKeyCollision genesis keys
+    (possessed : run.RegistrationsPossessed) (keys : NoLegacyKeyCollision run) :
+    PubkeysDistinct a.state :=
+  run.pubkeysDistinct_of_noLegacyKeyCollision genesis possessed keys
 
 /-- The keys of the registry at the end of a run are distinct.
 
@@ -81,20 +105,24 @@ It must end before Izar, whose upgrade rewrites the key of every validator. -/
 theorem _root_.EthLib.Consensus.Run.pubkeysDistinct {g a : ForkedBeaconState preset}
     (run : Run config checks g a) (genesis : Genesis config checks g) (early : a.fork < .izar) :
     PubkeysDistinct a.state :=
-  run.pubkeysDistinct_of_keys genesis (.of_lt_pq run early)
+  run.pubkeysDistinct_of_keys genesis (run.registrationsPossessed_of_uncrossed (.inl early))
+    (.of_lt_pq run early)
 
 /-- The keys of the registry at an epoch call are distinct.
 
 The run starts at a genesis built from deposits.
 
-No two keys of the run may derive one legacy key at the upgrade to Izar. -/
+No two keys of the run may derive one legacy key at the upgrade to Izar.
+
+A run that crosses into Izar also takes its registrations as held by their owners. -/
 theorem EpochCall.pubkeysDistinct_of_keys {g a : ForkedBeaconState preset}
     {run : Run config checks g a} (genesis : Genesis config checks g) (call : EpochCall run)
-    (keys : NoLegacyKeyCollision run) : PubkeysDistinct call.cached := by
+    (possessed : run.RegistrationsPossessed) (keys : NoLegacyKeyCollision run) :
+    PubkeysDistinct call.cached := by
   obtain ⟨pre, post, same, _, validators, _⟩ := call.selected_prefix
-  rw [same] at keys
+  rw [same] at keys possessed
   simpa [PubkeysDistinct, validatorKeys, validators] using
-    pre.pubkeysDistinct_of_keys genesis keys.of_append
+    pre.pubkeysDistinct_of_keys genesis possessed.of_append keys.of_append
 
 /-- The keys of the registry at an epoch call are distinct.
 
@@ -104,7 +132,8 @@ It must end before Izar, whose upgrade rewrites the key of every validator. -/
 theorem EpochCall.pubkeysDistinct {g a : ForkedBeaconState preset}
     {run : Run config checks g a} (genesis : Genesis config checks g) (call : EpochCall run)
     (early : a.fork < .izar) : PubkeysDistinct call.cached :=
-  call.pubkeysDistinct_of_keys genesis (.of_lt_pq run early)
+  call.pubkeysDistinct_of_keys genesis (run.registrationsPossessed_of_uncrossed (.inl early))
+    (.of_lt_pq run early)
 
 /-- Keys whose balance funds the FFG denominator: current core at PQ, current active set before PQ. -/
 noncomputable def justificationKeys {fork : Fork} (state : BeaconState preset fork) :=
@@ -299,11 +328,13 @@ theorem quorum_count {g a : ForkedBeaconState preset} (run : Run config checks g
     {high : Nat} (enough : EnoughStake run high) (call : QuorumCall run)
     -- The target is at most `high`.
     (within : call.target.epoch.toNat ≤ high)
+    -- The registrations of the run are held by their owners.
+    (possessed : run.RegistrationsPossessed)
     -- No two keys of the run derive one legacy key at the upgrade to PQ.
     (keys : NoLegacyKeyCollision run) :
     2 * Models.stake (effectiveWeight call.cached) (justificationKeys call.cached) ≤
       3 * Models.stake (effectiveWeight call.cached) call.voters :=
-  call.passes.stake_le (call.toEpochCall.pubkeysDistinct_of_keys genesis keys) (enough
+  call.passes.stake_le (call.toEpochCall.pubkeysDistinct_of_keys genesis possessed keys) (enough
       call.toEpochCall
     (call.currentEpoch_le.trans (Nat.add_le_add_right within 1)))
 
@@ -1497,22 +1528,26 @@ The target of the quorum is at most `high`.
 
 The run starts at a genesis built from deposits.
 
+The registrations of the run are held by their owners.
+
 No two keys of the run derive one legacy key at the PQ upgrade. -/
 theorem view_quorum_count {g a : ForkedBeaconState preset} (run : Run config checks g a)
     (genesis : Genesis config checks g)
     {high : Nat} (enough : EnoughStake run high) {view : TerminalView a}
     (terminal : view.enough high) (call : ViewQuorum run view)
-    (within : call.target.epoch.toNat ≤ high) (keys : NoLegacyKeyCollision run) :
+    (within : call.target.epoch.toNat ≤ high) (possessed : run.RegistrationsPossessed)
+    (keys : NoLegacyKeyCollision run) :
     2 * Models.stake (effectiveWeight call.state.state) (justificationKeys call.state.state) ≤
       3 * Models.stake (effectiveWeight call.state.state) call.voters := by
   cases call with
-  | inl c => exact quorum_count run genesis enough c within keys
+  | inl c => exact quorum_count run genesis enough c within possessed keys
   | inr c =>
     rw [c.selected] at terminal
     -- The step counts at most one epoch past its target, so within the horizon of the floor.
     have horizon : (getCurrentEpoch a.state).toNat ≤ high + 1 :=
       c.currentEpoch_le.trans (Nat.add_le_add_right within 1)
-    exact c.passes.stake_le (run.pubkeysDistinct_of_keys genesis keys) (terminal horizon c.later)
+    exact c.passes.stake_le (run.pubkeysDistinct_of_keys genesis possessed keys)
+      (terminal horizon c.later)
 
 /-- A quorum's target root is read at the end of a prefix of its run, after the epoch starts. -/
 private theorem view_target_prefix {g a : ForkedBeaconState preset}

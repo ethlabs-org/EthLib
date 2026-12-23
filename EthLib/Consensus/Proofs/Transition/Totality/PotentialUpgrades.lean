@@ -591,7 +591,11 @@ The upgrades before Electra keep the registry and the balances, so they keep the
 
 The state is assumed shaped, and the caps of the preset in order. -/
 theorem processUpgrades_supplyPotential_le {forked after : ForkedBeaconState preset}
-    (caps : CapOrder preset) (shaped : Shaped forked.state)
+    (caps : CapOrder preset)
+    -- Only a slot that crosses Izar needs Electra's largest effective balance to be at most Izar's.
+    (order : forked.fork < .izar → .izar ≤ after.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (shaped : Shaped forked.state)
     (computed : processUpgrades config checks forked = .ok after) (epoch : Nat) :
     supplyPotential after.state epoch ≤ supplyPotential forked.state epoch +
       (if forked.fork < .pectra then slashedExcess forked.state else 0) +
@@ -599,17 +603,20 @@ theorem processUpgrades_supplyPotential_le {forked after : ForkedBeaconState pre
         izarPotentialRise preset after.state.validators.data.size else 0 := by
   -- Before Electra the bound also counts the balances that the upgrade to Electra would queue.
   have bounded := processUpgrades_induction
-    (property := fun state => Shaped state.state ∧ forked.fork ≤ state.fork ∧
-      supplyPotential state.state epoch +
+    (property := fun state => forked.fork ≤ state.fork ∧ (state.fork ≤ after.fork →
+      Shaped state.state ∧ supplyPotential state.state epoch +
           (if state.fork < .pectra then slashedExcess state.state else 0) ≤
         supplyPotential forked.state epoch +
           (if forked.fork < .pectra then slashedExcess forked.state else 0) +
           if forked.fork < .izar ∧ .izar ≤ state.fork then
-            izarPotentialRise preset state.state.validators.data.size else 0)
-    (fun {pre post} ⟨held, ordered, bound⟩ stepOk => by
+            izarPotentialRise preset state.state.validators.data.size else 0))
+    (fun {pre post} ⟨ordered, facts⟩ stepOk => by
       have forward := post.property
+      refine ⟨Nat.le_trans ordered (Nat.le_of_lt forward), fun within => ?_⟩
+      obtain ⟨held, bound⟩ := facts (Nat.le_trans (Nat.le_of_lt forward) within)
       have grows := (upgradeFrame_upgradeNext stepOk).registryGrows
-      refine ⟨upgradeNext_shaped caps stepOk held, Nat.le_trans ordered (Nat.le_of_lt forward), ?_⟩
+      refine ⟨upgradeNext_shaped caps (fun early izar => order
+        (Nat.lt_of_le_of_lt ordered early) (Nat.le_trans izar within)) stepOk held, ?_⟩
       have rise := upgradeNext_supplyPotential_le caps held stepOk epoch
       by_cases heze : pre.fork = .hegota
       -- The upgrade to Izar crosses it, and only that upgrade does.
@@ -667,8 +674,8 @@ theorem processUpgrades_supplyPotential_le {forked after : ForkedBeaconState pre
           have later : ¬post.val.fork < .pectra := fun lt => electra (Nat.lt_trans forward lt)
           rw [ite_eq_right electra, ite_eq_right later]
           omega)
-    ⟨shaped, Nat.le_refl _, Nat.le_add_right _ _⟩ computed
-  exact (Nat.le_add_right _ _).trans bounded.2.2
+    ⟨Nat.le_refl _, fun _ => ⟨shaped, Nat.le_add_right _ _⟩⟩ computed
+  exact (Nat.le_add_right _ _).trans (bounded.2 (Nat.le_refl _)).2
 
 /-- What the upgrade to Electra would queue for the slashed validators is at most the balances.
 

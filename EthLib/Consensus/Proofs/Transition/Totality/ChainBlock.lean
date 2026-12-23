@@ -194,13 +194,17 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
       (.izar ≤ next.fork → config.UpgradeDelayFits) →
       -- A run that reaches Izar needs Izar's largest effective balance in whole increments.
       IzarAlignment preset next.fork →
+      -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
+      (forked.fork < .izar → .izar ≤ next.fork →
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
       advanceSlotsAcross config checks count forked = .ok next →
       ChainHolds config start step budget startEpoch blocks next.state
-  | 0, forked, next, holds, _, _, _, _, _, computed => by
+  | 0, forked, next, holds, _, _, _, _, _, _, computed => by
     simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
     exact holds
-  | count + 1, forked, next, holds, within, signers, pqOpen, delays, izarAligned, computed => by
+  | count + 1, forked, next, holds, within, signers, pqOpen, delays, izarAligned, order,
+      computed => by
     obtain ⟨reached, reachedOk, rest⟩ := bind_ok_iff.mp computed
     -- The rest of the run does not move the fork back, so a slot at PQ ends the run at PQ.
     have reachedDelays : .izar ≤ reached.fork → config.UpgradeDelayFits := fun pq =>
@@ -212,7 +216,9 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
       (Nat.div_le_div_right (by omega)).trans within
     have reachedHolds := ChainHolds.of_advanceSlotAcross conditions fits holds stepWithin
       (signers 0 (Nat.succ_pos _) forked rfl) (pqOpen 0 (Nat.succ_pos _) forked rfl)
-      (fun _ => stepAligned) reachedDelays reachedOk
+      (fun _ => stepAligned) reachedDelays
+      (fun early izar => order early
+        (Nat.le_trans izar (fork_le_of_chainSteps (advanceSlotsAcross_chainSteps rest)))) reachedOk
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp reachedOk
     have reachedSlot : reached.state.slot.toNat = forked.state.slot.toNat + 1 := by
       rw [processUpgrades_slot upgraded]
@@ -226,7 +232,9 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
       (by rwa [reachedSlot, Nat.add_right_comm, Nat.add_assoc])
       (fun steps below after afterOk => signers (steps + 1) (by omega) after (shifted afterOk))
       (fun steps below after afterOk => pqOpen (steps + 1) (by omega) after (shifted afterOk))
-      delays izarAligned rest
+      delays izarAligned
+      (fun early => order (Nat.lt_of_le_of_lt
+        (processUpgrades_fork_le (forked := ⟨forked.fork, advanced⟩) upgraded) early)) rest
 
 /-! ## The bounds across one block -/
 
@@ -856,6 +864,9 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     (delays : .izar ≤ fork → config.UpgradeDelayFits)
     -- A block from Izar needs Izar's largest effective balance in whole increments.
     (izarAligned : IzarAlignment preset fork)
+    -- A block past the upgrade that crosses Izar needs the two largest effective balances in order.
+    (order : forked.fork < .izar → .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     -- A PQ block pays the orbit's uplift, which the orbit bound of the step must cover.
     (orbitCharge : PqBlockCharge config checks step.orbit forked signed after)
@@ -882,7 +893,8 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   -- The slots before the block keep the facts, with the same count of blocks.
   have advancedHolds : ChainHolds config start step budget startEpoch blocks advanced :=
     ChainHolds.of_advanceSlotsAcross conditions fits _ holds
-      (by rwa [Nat.add_sub_cancel' laterNat.le]) signers pqOpen delays izarAligned advancedOk
+      (by rwa [Nat.add_sub_cancel' laterNat.le]) signers pqOpen delays izarAligned order
+        advancedOk
   -- The block keeps the slot, so the epoch too.
   have afterSlot : after.slot = advanced.slot := (frame_processBlock blockOk).slot
   have epochEq : getCurrentEpoch after = getCurrentEpoch advanced := by
@@ -905,7 +917,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   have le : (getCurrentEpoch advanced).toNat - startEpoch ≤ epochs := by omega
   have baseRun := conditions.at (elapsed := (getCurrentEpoch advanced).toNat - startEpoch)
     (Nat.le_of_succ_le raised) (by omega)
-  have shaped := stateTransitionAcross_shaped conditions.run.caps
+  have shaped := stateTransitionAcross_shaped conditions.run.caps order
     computed holds.shaped
   have budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum advanced) ≤
       budget :=
@@ -1402,6 +1414,9 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     (delays : .izar ≤ fork → config.UpgradeDelayFits)
     -- A block from Izar needs Izar's largest effective balance in whole increments.
     (izarAligned : IzarAlignment preset fork)
+    -- A block past the upgrade that crosses Izar needs the two largest effective balances in order.
+    (order : forked.fork < .izar → .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (advancedOk : advanceSlotsAcross config checks
       (block.slot.toNat - forked.state.slot.toNat) forked = .ok ⟨fork, advanced⟩)
     (later : forked.state.slot.toNat < block.slot.toNat)
@@ -1423,7 +1438,8 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
   -- The slots keep the facts of the chain, and one more block fits its count.
   have advancedHolds : ChainHolds config start step budget startEpoch blocks advanced :=
     ChainHolds.of_advanceSlotsAcross conditions fits _ holds
-      (by rwa [Nat.add_sub_cancel' later.le]) signers pqOpen delays izarAligned advancedOk
+      (by rwa [Nat.add_sub_cancel' later.le]) signers pqOpen delays izarAligned order
+        advancedOk
   have advancedSlot : advanced.slot.toNat = block.slot.toNat := by
     have := advanceSlotsAcross_slot _ advancedOk
     dsimp only at this

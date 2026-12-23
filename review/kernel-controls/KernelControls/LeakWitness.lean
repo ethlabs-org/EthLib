@@ -82,8 +82,8 @@ theorem online_lt {v : ValidatorIndex} (onlineAt : v ∈ online) : v.toNat < 4 :
 theorem block98Ok : processBlock config .acceptAll (.constant true) s98 block98 = .ok sF :=
   processBlock_of_stages parent98 header98 bid98 reveal98 operations98
 
-/-- The proposer of the block of slot 98 is validator 2, an online member. -/
-theorem block98_proposer : block98.proposerIndex = 2 := by decide +kernel
+/-- The proposer of the block of slot 98 is validator 3, an online member. -/
+theorem block98_proposer : block98.proposerIndex = 3 := by decide +kernel
 
 /-- The block of slot 98 carries no slashing and no request of its parent. -/
 theorem block98_quiet : block98.body.proposerSlashings.data = #[] ∧
