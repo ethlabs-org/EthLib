@@ -1403,36 +1403,48 @@ def perKeyRowMainnet (U n L fall rise : Nat) : Nat :=
     3 * (n * flagRowMainnet U 14336 + rise * leakKeyMainnet n L +
       14336 * StakeFall.windowTerm Preset.mainnet)
 
-/-- **The capped ring's per-key rows: no leak, and the leak each share of missing keys tolerates.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-Twice the price fits the W = 860 room of 809,778 ETH at 210,031 ETH with no leak.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-With every key, a half, a quarter or a tenth missing, it fits up to 253, 358, 506 and 860 epochs.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The per-key rows: no leak, and the leak each share of missing keys tolerates.**
+
+Twice the price fits the W = 860 room of 3,368,139 ETH at 453,053 ETH with no leak.
+
+With every key, a half, a quarter or a tenth missing, it fits up to 279, 395, 558 and 860 epochs.
 
 One more epoch exceeds it, except at a tenth, where 860 epochs are the whole window. -/
 theorem perKeyRow_mainnet :
-    2 * perKeyRowMainnet 10 860 0 7168 14336 = 210031294546120 ∧
-      2 * perKeyRowMainnet 10 860 253 7168 14336 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * perKeyRowMainnet 10 860 254 7168 14336 ∧
-      2 * perKeyRowMainnet 10 860 358 3584 7168 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * perKeyRowMainnet 10 860 359 3584 7168 ∧
-      2 * perKeyRowMainnet 10 860 506 1792 3584 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * perKeyRowMainnet 10 860 507 1792 3584 ∧
-      2 * perKeyRowMainnet 10 860 860 717 1434 ≤ 809778 * 10 ^ 9 := by
+    2 * perKeyRowMainnet 10 860 0 7168 14336 = 453053178261880 ∧
+      2 * perKeyRowMainnet 10 860 279 7168 14336 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * perKeyRowMainnet 10 860 280 7168 14336 ∧
+      2 * perKeyRowMainnet 10 860 395 3584 7168 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * perKeyRowMainnet 10 860 396 3584 7168 ∧
+      2 * perKeyRowMainnet 10 860 558 1792 3584 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * perKeyRowMainnet 10 860 559 1792 3584 ∧
+      2 * perKeyRowMainnet 10 860 860 717 1434 ≤ 3368139 * 10 ^ 9 := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [perKeyRowMainnet, one, two, leakKeyMainnet]
   decide +kernel
 
-/-- **The share of missing keys a window-long leak tolerates: about 11.6%.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-Let 1,658 of the 14,336 recent keys and 829 of the 7,168 reference keys miss.
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The share of missing keys a window-long leak tolerates: about 14.1%.**
+
+Let 2,015 of the 14,336 recent keys and 1,008 of the 7,168 reference keys miss.
 
 Then twice the price fits the room through 860 leak epochs.
 
-With 1,659 and 830 it does not. -/
+With 2,016 and 1,008 it does not. -/
 theorem perKeyCrossover_mainnet :
-    2 * perKeyRowMainnet 10 860 860 829 1658 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * perKeyRowMainnet 10 860 860 830 1659 := by
+    2 * perKeyRowMainnet 10 860 860 1008 2015 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * perKeyRowMainnet 10 860 860 1008 2016 := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [perKeyRowMainnet, one, two, leakKeyMainnet]
   decide +kernel

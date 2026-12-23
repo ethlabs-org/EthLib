@@ -1146,18 +1146,24 @@ theorem derivedBalanceChargesCapNoPartials_le_mainnet {g x y : ForkedBeaconState
     floor uplift referenceKeys recentKeys noSlashing noRecentPartials noHeadroom noDeficit epochs
     (Nat.le_of_eq noLeak)
 
-/-- **The capped W = 860 row with the fall partials priced: twice the row fits the room.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-Twice `tailChargesRowMainnet 10 860 0` is 210,031.294546120 ETH, within the room at W = 860.
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The W = 860 row with the fall partials priced: twice the row fits the room.**
+
+Twice `tailChargesRowMainnet 10 860 0` is 453,053.178261880 ETH, within the room at W = 860.
 
 `tailChargesRow_mainnet` and `fullPeriodRoom_mainnet` decide both sides. -/
 theorem directShareJointCapRow_mainnet :
-    2 * tailChargesRowMainnet 10 860 0 = 210031294546120 ∧
+    2 * tailChargesRowMainnet 10 860 0 = 453053178261880 ∧
       10 * (2 * tailChargesRowMainnet 10 860 0) ≤
-        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet
+        3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet
           wsWindowsMainnet.1 := by
   obtain ⟨-, exact, -, -, -, -⟩ := tailChargesRow_mainnet
-  obtain ⟨room, -, -, -⟩ := fullPeriodRoom_mainnet
+  obtain ⟨room, -⟩ := fullPeriodRoom_mainnet
   refine ⟨exact, ?_⟩
   rw [exact]
   exact Nat.le_trans (by decide) room

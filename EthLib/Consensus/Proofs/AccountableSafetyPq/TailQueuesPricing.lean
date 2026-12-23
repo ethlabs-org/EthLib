@@ -159,21 +159,27 @@ def tailQueuesRowMainnet (W : Nat) : Nat :=
         Preset.mainnet)
 
 open DirectSafety in
-/-- **With the partial withdrawals priced, the capped ring's row gives no share at W = 860.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-Twice the price is 3,282,031 ETH, against the room of 809,778 ETH.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-At W = 967 it is 3,839,950 ETH, against the 32 ETH orbit's room of 371,506 ETH.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**With the partial withdrawals priced, the row gives no share at W = 860.**
+
+Twice the price is 12,741,053 ETH, against the room of 3,368,139 ETH.
+
+At W = 967 it is 14,972,728 ETH, against the room of 1,615,051 ETH.
 
 Both are gaps in what is proved, not properties that fail.
 
 Each partial price charges the exit churn of the whole window to the key set. -/
 theorem tailQueuesRow_mainnet :
-    2 * tailQueuesRowMainnet 860 = 3282031294546120 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
+    2 * tailQueuesRowMainnet 860 = 12741053178261880 ∧
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
         10 * (2 * tailQueuesRowMainnet 860) ∧
-      2 * tailQueuesRowMainnet 967 = 3839950109100114 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 967 <
+      2 * tailQueuesRowMainnet 967 = 14972728436487486 ∧
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 967 <
         10 * (2 * tailQueuesRowMainnet 967) := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [tailQueuesRowMainnet, tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec,
@@ -181,18 +187,24 @@ theorem tailQueuesRow_mainnet :
   decide +kernel
 
 open DirectSafety in
-/-- **The proved headline fits the capped ring's room up to 594 epochs at the reference state.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At W = 594 twice the price is 1,895,056 ETH, within the room of 1,899,314 ETH.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-At W = 595 it is 1,900,270 ETH, above the room of 1,895,218 ETH.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-The room is `3 · capCoreMainnet / 10` less `directChargesPq` at the window. -/
+**The proved headline fits the ring's room up to 608 epochs at the reference state.**
+
+At W = 608 twice the price is 7,485,145 ETH, within the room of 7,496,907 ETH.
+
+At W = 609 it is 7,506,002 ETH, above the room of 7,480,523 ETH.
+
+The room is `3 · maxRingCore / 10` less `directChargesPq` at the window. -/
 theorem tailQueuesWindow_mainnet :
-    10 * (2 * tailQueuesRowMainnet 594) ≤
-        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 594 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 595 <
-        10 * (2 * tailQueuesRowMainnet 595) := by
+    10 * (2 * tailQueuesRowMainnet 608) ≤
+        3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 608 ∧
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 609 <
+        10 * (2 * tailQueuesRowMainnet 609) := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [tailQueuesRowMainnet, tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec,
     Models.Network.pinExitChurn_mainnet]
@@ -222,30 +234,42 @@ def tailQueuesJointRowMainnet (W : Nat) : Nat :=
         Preset.mainnet)
 
 open DirectSafety in
-/-- **Assuming task 505's rise pricing, the joint budget fits the room up to 759 epochs.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At W = 759 twice the price is 1,222,469 ETH, within the room of 1,223,474 ETH.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-At W = 760 it is 1,224,611 ETH, above the room of 1,219,378 ETH.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-The room is `3 · capCoreMainnet / 10` less `directChargesPq` at the window. -/
+**Assuming task 505's rise pricing, the joint budget fits the room up to 779 epochs.**
+
+At W = 779 twice the price is 4,674,182 ETH, within the room of 4,695,243 ETH.
+
+At W = 780 it is 4,682,751 ETH, above the room of 4,678,859 ETH.
+
+The room is `3 · maxRingCore / 10` less `directChargesPq` at the window. -/
 theorem tailQueuesJointWindow_mainnet :
-    10 * (2 * tailQueuesJointRowMainnet 759) ≤
-        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 759 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 760 <
-        10 * (2 * tailQueuesJointRowMainnet 760) := by
+    10 * (2 * tailQueuesJointRowMainnet 779) ≤
+        3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 779 ∧
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 780 <
+        10 * (2 * tailQueuesJointRowMainnet 780) := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [tailQueuesJointRowMainnet, tailChargesRowMainnet, one, two,
     leakPenaltySum_eq_rec, Models.Network.pinExitChurn_mainnet]
   decide +kernel
 
 open DirectSafety in
-/-- **Assuming task 505's rise pricing, the joint budget gives no share at W = 860.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-Twice the price is 1,438,831 ETH, against the room of 809,778 ETH. -/
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**Assuming task 505's rise pricing, the joint budget gives no share at W = 860.**
+
+Twice the price is 5,368,253 ETH, against the room of 3,368,139 ETH. -/
 theorem tailQueuesJointRow_mainnet :
-    2 * tailQueuesJointRowMainnet 860 = 1438831294546120 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
+    2 * tailQueuesJointRowMainnet 860 = 5368253178261880 ∧
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
         10 * (2 * tailQueuesJointRowMainnet 860) := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [tailQueuesJointRowMainnet, tailChargesRowMainnet, one, two,
@@ -294,22 +318,28 @@ def tailCreditsRowBookedMainnet (W : Nat) : Nat :=
         Models.Network.pinConsolidationChurn Config.mainnet Preset.mainnet)
 
 open DirectSafety in
-/-- **What this bound gives with the credits priced by the entries' cap: no share at W = 860.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-Twice the price is 127,267,951 ETH, against the room of 809,778 ETH.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-At W = 274 it is 3,108,049 ETH, within the room of 3,210,034 ETH.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-At W = 275 it is 3,331,375 ETH, above the room of 3,205,938 ETH.
+**What this bound gives with the credits priced by the entries' cap: no share at W = 860.**
 
-The factor is 2,048 ETH over `p` = 15 ETH, about 137. -/
+Twice the price is 2,018,634,173 ETH, against the room of 3,368,139 ETH.
+
+At W = 263 it is 10,279,701 ETH, within the room of 13,149,387 ETH.
+
+At W = 264 it is 13,679,757 ETH, above the room of 13,133,003 ETH.
+
+The factor is 8,192 ETH over `p` = 15 ETH, about 546. -/
 theorem tailCreditsRow_mainnet :
-    3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
+    3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
         10 * (2 * tailCreditsRowMainnet 860) ∧
-      10 * (2 * tailCreditsRowMainnet 274) ≤
-        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 274 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 275 <
-        10 * (2 * tailCreditsRowMainnet 275) := by
+      10 * (2 * tailCreditsRowMainnet 263) ≤
+        3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 263 ∧
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 264 <
+        10 * (2 * tailCreditsRowMainnet 264) := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [tailCreditsRowMainnet, consolidationCreditsPriceMainnet, tailQueuesJointRowMainnet,
     tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec, Models.Network.pinExitChurn_mainnet,
@@ -317,20 +347,26 @@ theorem tailCreditsRow_mainnet :
   decide +kernel
 
 open DirectSafety in
-/-- **Even the hypothetical factor-1 row gives no share at W = 860.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-With each entry moving only what it booked, twice the price is 2,360,431 ETH at W = 860.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-At W = 660 it is 1,624,792 ETH, within the room of 1,628,978 ETH.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-At W = 661 it is 1,628,470 ETH, above the room of 1,624,882 ETH. -/
+**Even the hypothetical factor-1 row gives no share at W = 860.**
+
+With each entry moving only what it booked, twice the price is 9,054,653 ETH at W = 860.
+
+At W = 677 it is 6,362,215 ETH, within the room of 6,366,411 ETH.
+
+At W = 678 it is 6,376,928 ETH, above the room of 6,350,027 ETH. -/
 theorem tailCreditsRowBooked_mainnet :
-    3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
+    3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
         10 * (2 * tailCreditsRowBookedMainnet 860) ∧
-      10 * (2 * tailCreditsRowBookedMainnet 660) ≤
-        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 660 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 661 <
-        10 * (2 * tailCreditsRowBookedMainnet 661) := by
+      10 * (2 * tailCreditsRowBookedMainnet 677) ≤
+        3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 677 ∧
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 678 <
+        10 * (2 * tailCreditsRowBookedMainnet 678) := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [tailCreditsRowBookedMainnet, tailQueuesJointRowMainnet, tailChargesRowMainnet, one,
     two, leakPenaltySum_eq_rec, Models.Network.pinExitChurn_mainnet,

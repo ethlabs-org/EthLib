@@ -179,30 +179,48 @@ def refillRowMainnet (n L B D : Nat) : Nat :=
     14336 * StakeFall.windowTerm Preset.mainnet + n * rewardRowMainnet 10 14336 +
     n * depositChurnCap Config.mainnet .pq + 2 * B + D
 
-/-- At W = 860 without leaks, twice the row is 534,189.860861360 ETH plus `4 · B + 2 · D`. -/
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+At W = 860 without leaks, twice the row is 686,775.443491880 ETH plus `4 · B + 2 · D`. -/
 theorem refillRowMainnet_noLeak (B D : Nat) :
-    2 * refillRowMainnet 860 0 B D = 534189860861360 + 4 * B + 2 * D := by
+    2 * refillRowMainnet 860 0 B D = 686775443491880 + 4 * B + 2 * D := by
   obtain ⟨one, -, -, -⟩ := flagRowMainnet_values
   have reward := rewardRowMainnet_values.1
-  have fixed : 2 * refillRowMainnet 860 0 0 0 = 534189860861360 := by
+  have fixed : 2 * refillRowMainnet 860 0 0 0 = 686775443491880 := by
     simp only [refillRowMainnet, one, reward, depositChurnCap_pq_mainnet, leakPenaltySum_eq_rec]
     decide +kernel
   simp only [refillRowMainnet] at fixed ⊢
   omega
 
-/-- **The W = 860 row fits the room exactly when `4 · B + 2 · D` fits 275,588.139138640 ETH.** -/
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The W = 860 row fits the room exactly when `4 · B + 2 · D` fits 2,681,363.556508120 ETH.** -/
 theorem refillRowMainnet_fits_iff (B D : Nat) :
-    2 * refillRowMainnet 860 0 B D ≤ 809778 * 10 ^ 9 ↔ 4 * B + 2 * D ≤ 275588139138640 := by
+    2 * refillRowMainnet 860 0 B D ≤ 3368139 * 10 ^ 9 ↔ 4 * B + 2 * D ≤ 2681363556508120 := by
   rw [refillRowMainnet_noLeak]
   omega
 
-/-- **With `D = 0`, the boundary allowance is 68,897.034784660 ETH, sharp to one Gwei.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**With `D = 0`, the boundary allowance is 670,340.889127030 ETH, sharp to one Gwei.**
 
 This is a sensitivity in observed charges, not a protocol bound on the boundary. -/
 theorem refillRowMainnet_boundary_limit :
-    2 * refillRowMainnet 860 0 68897034784660 0 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * refillRowMainnet 860 0 68897034784661 0 ∧
-      ∀ B, 2 * refillRowMainnet 860 0 B 0 ≤ 809778 * 10 ^ 9 ↔ B ≤ 68897034784660 := by
+    2 * refillRowMainnet 860 0 670340889127030 0 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * refillRowMainnet 860 0 670340889127031 0 ∧
+      ∀ B, 2 * refillRowMainnet 860 0 B 0 ≤ 3368139 * 10 ^ 9 ↔ B ≤ 670340889127030 := by
   simp only [refillRowMainnet_noLeak]
   refine ⟨by omega, by omega, ?_⟩
   intro B

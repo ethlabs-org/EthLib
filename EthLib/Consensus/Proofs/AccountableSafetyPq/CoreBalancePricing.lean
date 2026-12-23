@@ -2832,25 +2832,31 @@ def proposerListMainnet (orbits : Nat) : Nat :=
       ((max 1036 1 - 1) * capRewardAt Preset.mainnet (34000000 * 10 ^ 9))) *
     flagWeightTotal Fork.pq
 
-/-- **The proposer credits a priori at mainnet: 1,883 ETH over two epochs, linear beyond.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The proposer credits a priori: 7,533 ETH over two epochs, linear beyond.**
 
 The rows are in Gwei, at a floor of 34,000,000 ETH, 1,036 candidates a seat and 1,060,864 positions.
 
-Over two epochs, `Run.stepSum_le_window_orbit` with the union of four orbits gives 1,883.32 ETH.
+Over two epochs, `Run.stepSum_le_window_orbit` with the union of four orbits gives 7,533.27 ETH.
 
-Over 860 and 967 epochs, `Run.stepSum_le_segments` gives 811,710 ETH and 911,526 ETH.
+Over 860 and 967 epochs, `Run.stepSum_le_segments` gives 3,246,840 ETH and 3,646,104 ETH.
 
-That is 431 and 484 segments of 1,883.32 ETH.
+That is 431 and 484 segments of 7,533.27 ETH.
 
-A price with one list per epoch and its two orbits, the tightening, would be 282.53 ETH an epoch. -/
+A price with one list per epoch and its two orbits would be 1,130.14 ETH an epoch. -/
 theorem proposerWindow_mainnet :
-    (2 + 2) * proposerListMainnet 4 / 448 = 1883317993472 ∧
-      (860 / 2 + 1) * (4 * proposerListMainnet 4) / 448 = 811710055186432 ∧
-      (967 / 2 + 1) * (4 * proposerListMainnet 4) / 448 = 911525908840448 ∧
-      proposerListMainnet 2 / 448 = 282534084608 := by
+    (2 + 2) * proposerListMainnet 4 / 448 = 7533271973888 ∧
+      (860 / 2 + 1) * (4 * proposerListMainnet 4) / 448 = 3246840220745728 ∧
+      (967 / 2 + 1) * (4 * proposerListMainnet 4) / 448 = 3646103635361792 ∧
+      proposerListMainnet 2 / 448 = 1130136338432 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
-  have w0 : capRewardAt Preset.mainnet (34000000 * 10 ^ 9) = 710656 := by
+  have w0 : capRewardAt Preset.mainnet (34000000 * 10 ^ 9) = 2842624 := by
     rw [capRewardAt, root]
     decide
   simp only [proposerListMainnet, w0]

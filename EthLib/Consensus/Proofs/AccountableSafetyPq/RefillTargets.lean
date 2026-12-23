@@ -705,12 +705,18 @@ private theorem balanceChargesMinNoPartials_le_narrowPrice {g x u : ForkedBeacon
 def blockRowMainnet (n : Nat) : Nat :=
   blockRewardPrice Preset.mainnet Config.mainnet (34000000 * 10 ^ 9) 10 n
 
-/-- **At W = 860 the block reward price is 1,332.985987072 ETH** (`proposerTight_mainnet`). -/
-theorem blockRowMainnet_860 : blockRowMainnet 860 = 1332985987072 := by
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**At W = 860 the block reward price is 5,331.943948288 ETH** (`proposerTight_mainnet`). -/
+theorem blockRowMainnet_860 : blockRowMainnet 860 = 5331943948288 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
-  have maxeb : Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat = 2048 * 10 ^ 9 := by decide
-  have w0 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (2048 * 10 ^ 9) = 710656 := by
+  have maxeb : Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat = 8192 * 10 ^ 9 := by decide
+  have w0 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (8192 * 10 ^ 9) = 2842624 := by
     rw [balanceRewardAt, root]
     decide
   simp only [blockRowMainnet, blockRewardPrice, capRewardAt_eq, maxeb, w0]
@@ -767,28 +773,46 @@ theorem Run.balanceChargesMinNoPartials_le_narrowRow {checks : SignatureChecks}
     unique (by decide) (by decide) RingWindow.mainnet short within replayed scored (by decide)
     (by decide) floor uplift referenceKeys recentKeys noSlashing epochs leaks
 
-/-- At W = 860 without leaks, twice the narrowed row is 536,855.832835504 ETH plus `4 · B + 2 · D`.
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+At W = 860 without leaks, twice the narrowed row is 697,439.331388456 ETH plus `4 · B + 2 · D`.
 -/
 theorem narrowRowMainnet_noLeak (B D : Nat) :
-    2 * narrowRowMainnet 860 0 B D = 536855832835504 + 4 * B + 2 * D := by
+    2 * narrowRowMainnet 860 0 B D = 697439331388456 + 4 * B + 2 * D := by
   rw [narrowRowMainnet, refillRowMainnet_noLeak, blockRowMainnet_860]
   omega
 
-/-- **The narrowed W = 860 row fits the room exactly when `4 · B + 2 · D` fits 272,922.17 ETH.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-The bound is 272,922.167164496 ETH. -/
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The narrowed W = 860 row fits the room when `4 · B + 2 · D` fits 2,670,699.67 ETH, else not.**
+
+The bound is 2,670,699.668611544 ETH. -/
 theorem narrowRowMainnet_fits_iff (B D : Nat) :
-    2 * narrowRowMainnet 860 0 B D ≤ 809778 * 10 ^ 9 ↔ 4 * B + 2 * D ≤ 272922167164496 := by
+    2 * narrowRowMainnet 860 0 B D ≤ 3368139 * 10 ^ 9 ↔ 4 * B + 2 * D ≤ 2670699668611544 := by
   rw [narrowRowMainnet_noLeak]
   omega
 
-/-- **With D = 0, the boundary allowance is 68,230.541791124 ETH, sharp to one Gwei.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**With D = 0, the boundary allowance is 667,674.917152886 ETH, sharp to one Gwei.**
 
 This is a sensitivity in observed charges, not a protocol bound on the boundary. -/
 theorem narrowRowMainnet_boundary_limit :
-    2 * narrowRowMainnet 860 0 68230541791124 0 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * narrowRowMainnet 860 0 68230541791125 0 ∧
-      ∀ B, 2 * narrowRowMainnet 860 0 B 0 ≤ 809778 * 10 ^ 9 ↔ B ≤ 68230541791124 := by
+    2 * narrowRowMainnet 860 0 667674917152886 0 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * narrowRowMainnet 860 0 667674917152887 0 ∧
+      ∀ B, 2 * narrowRowMainnet 860 0 B 0 ≤ 3368139 * 10 ^ 9 ↔ B ≤ 667674917152886 := by
   simp only [narrowRowMainnet_noLeak]
   refine ⟨by omega, by omega, ?_⟩
   intro B

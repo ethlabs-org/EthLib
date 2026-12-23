@@ -2725,7 +2725,9 @@ Those values come from the reference registry, which does not bound later candid
 
 So every row is conditional on them.
 
-The capped ring's no-leak row still fits for U up to 159; its 51-epoch tolerance is at U = 10. -/
+The no-leak row fits for U up to 191; its 62-epoch tolerance is at U = 10.
+
+Every member of that ring holds 8,192 ETH, and no such ring is expected on mainnet. -/
 
 section Rows
 
@@ -2900,70 +2902,84 @@ theorem tailChargesRowMainnet_eq_at (U n L : Nat) :
       tailChargesRowMainnetAt U n L Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat := rfl
 
 theorem flagRowMainnetAt_values :
-    flagRowMainnetAt 1036 7168 (32 * 10 ^ 9) = 10805265842 ∧
-      flagRowMainnetAt 1036 14336 (32 * 10 ^ 9) = 14069432674 ∧
-      flagRowMainnetAt 1036 7168 84244610732 = 23117197352 ∧
-      flagRowMainnetAt 1036 14336 84244610732 = 26381364184 ∧
-      flagRowMainnetAt 1036 7168 84244610733 = 23117198387 ∧
-      flagRowMainnetAt 1036 14336 84244610733 = 26381365219 := by
+    flagRowMainnetAt 1036 7168 (32 * 10 ^ 9) = 20597766338 ∧
+      flagRowMainnetAt 1036 14336 (32 * 10 ^ 9) = 33654433666 ∧
+      flagRowMainnetAt 1036 7168 563454255362 = 145839938888 ∧
+      flagRowMainnetAt 1036 14336 563454255362 = 158896606216 ∧
+      flagRowMainnetAt 1036 7168 563454255363 = 145839939923 ∧
+      flagRowMainnetAt 1036 14336 563454255363 = 158896607251 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [flagRowMainnetAt, flagPenaltyPrice, root]
   decide
 
 theorem flagRowMainnet_values :
-    flagRowMainnet 10 7168 = 7460952755 ∧ flagRowMainnet 10 14336 = 10725119587 ∧
-      flagRowMainnet 1036 7168 = 485894547977 ∧ flagRowMainnet 1036 14336 = 489158714809 := by
+    flagRowMainnet 10 7168 = 29843811029 ∧ flagRowMainnet 10 14336 = 42900478357 ∧
+      flagRowMainnet 1036 7168 = 1943578192943 ∧ flagRowMainnet 1036 14336 = 1956634860271 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [flagRowMainnet, flagPenaltyPrice, root]
   decide
 
-/-- **The capped ring's rows with no leak and at the worst leak, on mainnet.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-The capped ring has 10 candidates a seat.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-Its room is the W = 860 room of `fullPeriodRoom_mainnet`.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-With no leak epoch on the tail (`n_leak = 0`), twice the price is 210,031 ETH against 809,778 ETH.
+**The rows with no leak and at the worst leak.**
 
-When every epoch of the window is a leak epoch it is about 5,393,251 ETH, which does not fit.
+The ring has 10 candidates a seat.
 
-That is a gap in what is proved during a window-long leak.
+Its rooms are those of `fullPeriodRoom_mainnet`, at W = 860 and W = 967.
 
-The W = 967 entries are a cross-state comparison: the capped ring's price, the 32 ETH orbit's room.
+With no leak epoch on the tail (`n_leak = 0`), twice the price is 453,053 ETH against 3,368,139 ETH.
 
-They do not cover the 32 ETH orbit row, which `tailChargesRowOrbit_mainnet` prices. -/
+When every epoch of the window is a leak epoch it is about 21,185,933 ETH, which does not fit.
+
+That is a gap in what is proved during a window-long leak. -/
 theorem tailChargesRow_mainnet :
-    2 * tailChargesRowMainnet 10 860 0 ≤ 809778 * 10 ^ 9 ∧
-      2 * tailChargesRowMainnet 10 860 0 = 210031294546120 ∧
-      2 * tailChargesRowMainnet 10 967 0 ≤ 371506 * 10 ^ 9 ∧
-      2 * tailChargesRowMainnet 10 967 0 = 220110109100114 ∧
-      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 860 860 ∧
-      371506 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 967 967 := by
+    2 * tailChargesRowMainnet 10 860 0 ≤ 3368139 * 10 ^ 9 ∧
+      2 * tailChargesRowMainnet 10 860 0 = 453053178261880 ∧
+      2 * tailChargesRowMainnet 10 967 0 ≤ 1615051 * 10 ^ 9 ∧
+      2 * tailChargesRowMainnet 10 967 0 = 493368436487486 ∧
+      3368139 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 860 860 ∧
+      1615051 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 967 967 := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **The 32 ETH orbit row at its own candidates a seat does not fit its room, with no leak.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At 1,036 candidates a seat, with the orbit priced at the cap, the price is far above the room.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-Twice the price at W = 967 is about 4,846,563 ETH against 371,506 ETH.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**At 1,036 candidates a seat the price does not fit its room, with no leak.**
+
+Twice the price at W = 967 is about 18,999,180 ETH against 1,615,051 ETH.
 
 That is a gap in what is proved, from pricing the orbit at the cap with `U` = 1,036. -/
 theorem tailChargesRowOrbit_mainnet :
-    2 * tailChargesRowMainnet 1036 967 0 = 4846562974896854 ∧
-      371506 * 10 ^ 9 < 2 * tailChargesRowMainnet 1036 967 0 := by
+    2 * tailChargesRowMainnet 1036 967 0 = 18999179909595866 ∧
+      1615051 * 10 ^ 9 < 2 * tailChargesRowMainnet 1036 967 0 := by
   obtain ⟨-, -, one, two⟩ := flagRowMainnet_values
   simp only [tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **The 32 ETH orbit row at its own `U`, under the orbit balance scenario.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At 1,036 candidates a seat and an orbit balance of 32 ETH, twice the price is about 252,450 ETH.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-That fits the 371,506 ETH room.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The same row with the orbit at 32 ETH, under the orbit balance scenario.**
+
+At 1,036 candidates a seat and an orbit balance of 32 ETH, twice the price is about 403,959 ETH.
+
+That fits the room of 1,615,051 ETH.
+
+The room reads the churn of a full ring, which is more than the churn with a 32 ETH orbit.
 
 The row takes `floor` (T = 34,000,000 ETH) and `uplift` (U = 1,036) at each split state.
 
@@ -2971,88 +2987,117 @@ The observed terms are 0.
 
 The scenario prices the orbit at 32 ETH; the cap-priced row stays a gap. -/
 theorem tailChargesRowOrbitBalance_mainnet :
-    2 * tailChargesRowMainnetAt 1036 967 0 (32 * 10 ^ 9) = 252449616651404 ∧
-      2 * tailChargesRowMainnetAt 1036 967 0 (32 * 10 ^ 9) ≤ 371506 * 10 ^ 9 := by
+    2 * tailChargesRowMainnetAt 1036 967 0 (32 * 10 ^ 9) = 403959184325516 ∧
+      2 * tailChargesRowMainnetAt 1036 967 0 (32 * 10 ^ 9) ≤ 1615051 * 10 ^ 9 := by
   obtain ⟨one, two, -⟩ := flagRowMainnetAt_values
   simp only [tailChargesRowMainnetAt, one, two, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **The largest orbit balance the 32 ETH row's room holds, at `U = 1,036` and no leak.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At 84,244,610,732 Gwei twice the price is 371,505.99 ETH, inside the 371,506 ETH room.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-One Gwei more is 371,506.00 ETH, outside it. -/
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The largest orbit balance the W = 967 room holds, at `U = 1,036` and no leak.**
+
+At 563,454,255,362 Gwei twice the price is 1,615,050.99 ETH, inside the 1,615,051 ETH room.
+
+One Gwei more is outside it. -/
 theorem tailChargesRowOrbitBalance_bounds_mainnet :
-    2 * tailChargesRowMainnetAt 1036 967 0 84244610732 ≤ 371506 * 10 ^ 9 ∧
-      371506 * 10 ^ 9 < 2 * tailChargesRowMainnetAt 1036 967 0 84244610733 := by
+    2 * tailChargesRowMainnetAt 1036 967 0 563454255362 ≤ 1615051 * 10 ^ 9 ∧
+      1615051 * 10 ^ 9 < 2 * tailChargesRowMainnetAt 1036 967 0 563454255363 := by
   obtain ⟨-, -, one, two, three, four⟩ := flagRowMainnetAt_values
   simp only [tailChargesRowMainnetAt, one, two, three, four, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **The leak the 32 ETH orbit row tolerates under the scalar score bound.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At `U = 1,036` and an orbit balance of 32 ETH, the row fits the room up to 8 leak epochs.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-9 exceed it.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The leak the row with a 32 ETH orbit tolerates under the scalar score bound.**
+
+At `U = 1,036` and an orbit balance of 32 ETH, the row fits the room up to 22 leak epochs.
+
+23 exceed it.
 
 As in task 494, this bounds the budget, not necessarily a run's own price. -/
 theorem leakToleranceOrbitBalance_mainnet :
-    2 * tailChargesRowMainnetAt 1036 967 8 (32 * 10 ^ 9) ≤ 371506 * 10 ^ 9 ∧
-      371506 * 10 ^ 9 < 2 * tailChargesRowMainnetAt 1036 967 9 (32 * 10 ^ 9) := by
+    2 * tailChargesRowMainnetAt 1036 967 22 (32 * 10 ^ 9) ≤ 1615051 * 10 ^ 9 ∧
+      1615051 * 10 ^ 9 < 2 * tailChargesRowMainnetAt 1036 967 23 (32 * 10 ^ 9) := by
   obtain ⟨one, two, -⟩ := flagRowMainnetAt_values
   simp only [tailChargesRowMainnetAt, one, two, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **The leak each capped row tolerates, under the scalar score bound with no recovery.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-Twice the worst-placement price fits the room up to 51 leak epochs at W = 860.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-One more leak epoch exceeds it, which bounds the budget, not necessarily a run's own price.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-The W = 967 entries, 11 and 12, are the cross-state comparison of `tailChargesRow_mainnet`. -/
+**The leak each row tolerates, under the scalar score bound with no recovery.**
+
+Twice the worst-placement price fits the room up to 62 leak epochs at W = 860, and 20 at W = 967.
+
+One more leak epoch exceeds it, which bounds the budget, not necessarily a run's own price. -/
 theorem leakTolerance_mainnet :
-    2 * tailChargesRowMainnet 10 860 51 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 860 52 ∧
-      2 * tailChargesRowMainnet 10 967 11 ≤ 371506 * 10 ^ 9 ∧
-      371506 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 967 12 := by
+    2 * tailChargesRowMainnet 10 860 62 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 860 63 ∧
+      2 * tailChargesRowMainnet 10 967 20 ≤ 1615051 * 10 ^ 9 ∧
+      1615051 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 967 21 := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **How far the capped ring's covered row reaches in candidates a seat, on mainnet.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**How far the row reaches in candidates a seat.**
 
 The rows read `uplift` at each state that splits the tail, so they are conditional on `U`.
 
-With no leak epoch the W = 860 row fits up to `U` = 159, and not at 160.
+With no leak epoch the W = 860 row fits up to `U` = 191, and not at 192.
 
-At `U` = 16 it tolerates 49 leak epochs, and not 50. -/
+At `U` = 16 it tolerates 60 leak epochs, and not 61. -/
 theorem tailChargesRowSeats_mainnet :
-    2 * tailChargesRowMainnet 159 860 0 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 160 860 0 ∧
-      2 * tailChargesRowMainnet 16 860 49 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 16 860 50 := by
+    2 * tailChargesRowMainnet 191 860 0 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * tailChargesRowMainnet 192 860 0 ∧
+      2 * tailChargesRowMainnet 16 860 60 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * tailChargesRowMainnet 16 860 61 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
-  have values : flagRowMainnet 159 7168 = 76941075258 ∧ flagRowMainnet 159 14336 = 80205242090 ∧
-      flagRowMainnet 160 7168 = 77407384805 ∧ flagRowMainnet 160 14336 = 80671551637 ∧
-      flagRowMainnet 16 7168 = 10258810037 ∧ flagRowMainnet 16 14336 = 13522976869 := by
+  have values : flagRowMainnet 191 7168 = 367451923238 ∧
+      flagRowMainnet 191 14336 = 380508590566 ∧
+      flagRowMainnet 192 7168 = 369317161427 ∧ flagRowMainnet 192 14336 = 382373828755 ∧
+      flagRowMainnet 16 7168 = 41035240163 ∧ flagRowMainnet 16 14336 = 54091907491 := by
     simp only [flagRowMainnet, flagPenaltyPrice, root]
     decide
   obtain ⟨a, b, c, d, e, f⟩ := values
   simp only [tailChargesRowMainnet, a, b, c, d, e, f, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **Per key, the inactivity of a window-long leak, summed over its epochs, on mainnet.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-A capped key charged each epoch at the bound through that epoch pays 45.19 ETH at W = 860.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-Task 459's price, every epoch at the final score, is 90.28 ETH. -/
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**Per key, the inactivity of a window-long leak, summed over its epochs.**
+
+A capped key charged each epoch at the bound through that epoch pays 180.78 ETH at W = 860.
+
+Task 459's price, every epoch at the final score, is 361.13 ETH. -/
 theorem leakPerKey_mainnet :
     leakPenaltySum Preset.mainnet Config.mainnet 0
-        Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat 0 860 860 = 45194091393 ∧
+        Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat 0 860 860 = 180776366865 ∧
       860 * (Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat *
           (Config.mainnet.INACTIVITY_SCORE_BIAS.toNat * 860) /
-        inactivityQuotient Preset.mainnet Config.mainnet) = 90283202480 := by
+        inactivityQuotient Preset.mainnet Config.mainnet) = 361132812500 := by
   simp only [leakPenaltySum_eq_rec]
   decide +kernel
 

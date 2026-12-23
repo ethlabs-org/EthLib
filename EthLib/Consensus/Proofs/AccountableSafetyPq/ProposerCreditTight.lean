@@ -1179,13 +1179,19 @@ theorem Run.proposerCredits_le_attesting_cap {g x y : ForkedBeaconState preset}
       exact UInt64.le_iff_toNat_le.mp le)
   simpa only [capRewardAt_eq] using main
 
-/-- The tight proposer prices at mainnet, in Gwei.
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-The common reference pair gives 243,544.38 ETH at `W = 860`.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-It gives 273,775.53 ETH at `W = 967`.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-The capped ring row uses its own `N = 16,600` and `U = 10`.
+**The tight proposer prices, in Gwei.**
+
+The common reference pair gives 974,177.52 ETH at `W = 860`.
+
+It gives 1,095,102.11 ETH at `W = 967`.
+
+The ring's own row uses `N = 16,600` and `U = 10`.
 
 Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that splits the tail.
 
@@ -1195,35 +1201,32 @@ So the rows are conditional on them.
 
 Only the orbit-balance premise is removed by the `_cap` form.
 
-At `U = 1,036`, the capped ring's cap row is 81,782.61 ETH, 10.10% of its room, so it still fits.
+At `U = 1,036`, the ring's cap row is 327,130.44 ETH, 9.71% of its room, so it still fits.
 
-The 32 ETH orbit row uses its own `N = 1,060,864` and `U = 1,036`.
+The row at `N = 1,060,864` and `U = 1,036` is 367,737.12 ETH with the orbit at the cap.
 
-The 32 ETH orbit row is priced at the cap, 91,934.28 ETH.
-
-Its 32 ETH balance is a conditional sensitivity row. -/
-
+With a 32 ETH orbit it is a conditional sensitivity row. -/
 theorem proposerTight_mainnet :
-    (860 + 2) * proposerEpochList 1060864 1036 (2048 * 10 ^ 9) / 448 = 243544380932096 ∧
-      (967 + 2) * proposerEpochList 1060864 1036 (2048 * 10 ^ 9) / 448 = 273775527985152 ∧
-      4 * proposerEpochList 1060864 1036 (2048 * 10 ^ 9) / 448 = 1130136338432 ∧
-      4 * proposerAttestingTwoList (2048 * 10 ^ 9) (2048 * 10 ^ 9) 1036 / 448 = 756092502016 ∧
-      4 * proposerAttestingList (2048 * 10 ^ 9) (2048 * 10 ^ 9) 1036 / 448 = 379501674496 ∧
-      (860 + 2) * proposerEpochList 16600 10 (2048 * 10 ^ 9) / 448 = 2682511781888 ∧
-      (860 + 2) * proposerAttestingTwoList (2048 * 10 ^ 9) (2048 * 10 ^ 9) 10 / 448 =
-        2038684450816 ∧
-      (860 + 2) * proposerAttestingList (2048 * 10 ^ 9) (2048 * 10 ^ 9) 10 / 448 =
-        1332985987072 ∧
-      (967 + 2) * proposerAttestingTwoList (2048 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 =
-        3469296095232 ∧
-      (967 + 2) * proposerAttestingList (2048 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 =
-        2043840970752 ∧
-      (967 + 2) * proposerAttestingList (2048 * 10 ^ 9) (2048 * 10 ^ 9) 1036 / 448 =
-        91934280646656 := by
+    (860 + 2) * proposerEpochList 1060864 1036 (8192 * 10 ^ 9) / 448 = 974177523728384 ∧
+      (967 + 2) * proposerEpochList 1060864 1036 (8192 * 10 ^ 9) / 448 = 1095102111940608 ∧
+      4 * proposerEpochList 1060864 1036 (8192 * 10 ^ 9) / 448 = 4520545353728 ∧
+      4 * proposerAttestingTwoList (8192 * 10 ^ 9) (8192 * 10 ^ 9) 1036 / 448 = 3024370008064 ∧
+      4 * proposerAttestingList (8192 * 10 ^ 9) (8192 * 10 ^ 9) 1036 / 448 = 1518006697984 ∧
+      (860 + 2) * proposerEpochList 16600 10 (8192 * 10 ^ 9) / 448 = 10730047127552 ∧
+      (860 + 2) * proposerAttestingTwoList (8192 * 10 ^ 9) (8192 * 10 ^ 9) 10 / 448 =
+        8154737803264 ∧
+      (860 + 2) * proposerAttestingList (8192 * 10 ^ 9) (8192 * 10 ^ 9) 10 / 448 =
+        5331943948288 ∧
+      (967 + 2) * proposerAttestingTwoList (8192 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 =
+        5320321880064 ∧
+      (967 + 2) * proposerAttestingList (8192 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 =
+        3894866755584 ∧
+      (967 + 2) * proposerAttestingList (8192 * 10 ^ 9) (8192 * 10 ^ 9) 1036 / 448 =
+        367737122586624 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
-  have maxeb : Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat = 2048 * 10 ^ 9 := by decide
-  have w0 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (2048 * 10 ^ 9) = 710656 := by
+  have maxeb : Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat = 8192 * 10 ^ 9 := by decide
+  have w0 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (8192 * 10 ^ 9) = 2842624 := by
     rw [balanceRewardAt, root]
     decide
   have w32 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (32 * 10 ^ 9) = 11104 := by
@@ -1268,17 +1271,23 @@ theorem Run.proposerCredits_le_attesting_scenario {g x y : ForkedBeaconState pre
     reach.attestingSetsWellFormed window.seedRoom (.of_lt early _)
   exact effectiveBalance_le_of_orbitBalanceScenario scenario split wellFormed read inOrbit found
 
-/-- The 32 ETH orbit's proposer credits at its own `N` and `U`, under the scenario.
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-The row is 2,043.84 ETH against the 371,506 ETH room. -/
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The proposer credits with a 32 ETH orbit, under the scenario.**
+
+The row is 3,894.87 ETH against the 1,615,051 ETH room. -/
 theorem proposerTightScenario_mainnet :
-    (967 + 2) * proposerAttestingList (2048 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 =
-        2043840970752 ∧
-      (967 + 2) * proposerAttestingList (2048 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 ≤
-        371506 * 10 ^ 9 := by
+    (967 + 2) * proposerAttestingList (8192 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 =
+        3894866755584 ∧
+      (967 + 2) * proposerAttestingList (8192 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 ≤
+        1615051 * 10 ^ 9 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
-  have w0 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (2048 * 10 ^ 9) = 710656 := by
+  have w0 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (8192 * 10 ^ 9) = 2842624 := by
     rw [balanceRewardAt, root]
     decide
   have w32 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (32 * 10 ^ 9) = 11104 := by

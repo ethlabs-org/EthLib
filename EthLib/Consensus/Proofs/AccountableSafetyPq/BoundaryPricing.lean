@@ -203,33 +203,51 @@ def boundaryRowMainnet (n L B D : Nat) : Nat :=
     14336 * StakeFall.windowTerm Preset.mainnet + n * rewardRowMainnet 10 14336 +
     n * depositChurnCap Config.mainnet .pq + 2 * B + D
 
-/-- At W = 860 without leaks, the unlabelled remainder is exactly `4 * B + 2 * D`. -/
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+At W = 860 without leaks, the unlabelled remainder is exactly `4 * B + 2 * D`. -/
 theorem boundaryRowMainnet_noLeak (B D : Nat) :
-    2 * boundaryRowMainnet 860 0 B D = 552637066551000 + 4 * B + 2 * D := by
+    2 * boundaryRowMainnet 860 0 B D = 760564266265920 + 4 * B + 2 * D := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   have reward := rewardRowMainnet_values.1
-  have fixed : 2 * boundaryRowMainnet 860 0 0 0 = 552637066551000 := by
+  have fixed : 2 * boundaryRowMainnet 860 0 0 0 = 760564266265920 := by
     simp only [boundaryRowMainnet, one, two, reward, depositChurnCap_pq_mainnet,
       leakPenaltySum_eq_rec]
     decide +kernel
   simp only [boundaryRowMainnet] at fixed ⊢
   omega
 
-/-- The W = 860 row fits exactly when its two observed remainders fit this allowance. -/
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+The W = 860 row fits exactly when its two observed remainders fit this allowance. -/
 theorem boundaryRowMainnet_fits_iff (B D : Nat) :
-    2 * boundaryRowMainnet 860 0 B D ≤ 809778 * 10 ^ 9 ↔
-      4 * B + 2 * D ≤ 257140933449000 := by
+    2 * boundaryRowMainnet 860 0 B D ≤ 3368139 * 10 ^ 9 ↔
+      4 * B + 2 * D ≤ 2607574733734080 := by
   rw [boundaryRowMainnet_noLeak]
   omega
 
-/-- With the other observed terms zero, the boundary allowance is sharp to one Gwei.
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+With the other observed terms zero, the boundary allowance is sharp to one Gwei.
 
 This is a sensitivity row, not a protocol bound on the boundary. -/
 theorem boundaryRowMainnet_boundary_limit :
-    2 * boundaryRowMainnet 860 0 64285233362250 0 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * boundaryRowMainnet 860 0 64285233362251 0 ∧
-      ∀ B, 2 * boundaryRowMainnet 860 0 B 0 ≤ 809778 * 10 ^ 9 ↔
-        B ≤ 64285233362250 := by
+    2 * boundaryRowMainnet 860 0 651893683433520 0 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * boundaryRowMainnet 860 0 651893683433521 0 ∧
+      ∀ B, 2 * boundaryRowMainnet 860 0 B 0 ≤ 3368139 * 10 ^ 9 ↔
+        B ≤ 651893683433520 := by
   simp only [boundaryRowMainnet_noLeak]
   refine ⟨by omega, by omega, ?_⟩
   intro B
@@ -255,11 +273,11 @@ def boundaryPartialsRowMainnet (W B : Nat) : Nat :=
 
 private theorem boundaryPartialsRowMainnet_eq (W B : Nat) :
     boundaryPartialsRowMainnet W B =
-      W * 25647025097 + 21504000000000 + (W - 260) * 1536000000000 + 2 * B := by
+      W * 102588100415 + 21504000000000 + (W - 260) * 6144000000000 + 2 * B := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [boundaryPartialsRowMainnet, one, two, Models.Network.pinExitChurn_mainnet]
-  change 2 * (W * 7460952755) + W * 10725119587 + 14336 * 1500000000 +
-    3 * ((W - 256 - 4) * (512 * 10 ^ 9)) + 2 * B = _
+  change 2 * (W * 29843811029) + W * 42900478357 + 14336 * 1500000000 +
+    3 * ((W - 256 - 4) * (2048 * 10 ^ 9)) + 2 * B = _
   omega
 
 /-- The partials price increases with the window and the observed boundary charge. -/
@@ -270,34 +288,46 @@ theorem boundaryPartialsRowMainnet_mono {W V B C : Nat} (epochs : W ≤ V) (boun
 
 private theorem directChargesPq_mainnet_eq (W : Nat) :
     directChargesPq Config.mainnet Preset.mainnet W =
-      W * 4096000000000 + 71681000000000 := by
+      W * 16384000000000 + 157697000000000 := by
   simp only [directChargesPq, Models.Network.pinExitChurn_mainnet,
     Models.Network.pinConsolidationChurn_mainnet]
-  change W * (6 * (512 * 10 ^ 9) + 4 * (256 * 10 ^ 9)) +
-    14 * (2048 * 10 ^ 9) + 4 * (1500000000 * 7168) + 10 ^ 9 = _
+  change W * (6 * (2048 * 10 ^ 9) + 4 * (1024 * 10 ^ 9)) +
+    14 * (8192 * 10 ^ 9) + 4 * (1500000000 * 7168) + 10 ^ 9 = _
   omega
 
-/-- The zero-boundary partials sensitivity fits exactly up to W = 704.
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+The zero-boundary partials sensitivity fits exactly up to W = 713.
 
 The quantified equivalence proves that no larger window fits this row. -/
 theorem boundaryPartialsRowMainnet_window :
-    10 * (2 * boundaryPartialsRowMainnet 704 0) ≤
-        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 704 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 705 <
-        10 * (2 * boundaryPartialsRowMainnet 705 0) ∧
+    10 * (2 * boundaryPartialsRowMainnet 713 0) ≤
+        3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 713 ∧
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 714 <
+        10 * (2 * boundaryPartialsRowMainnet 714 0) ∧
       ∀ W, (10 * (2 * boundaryPartialsRowMainnet W 0) ≤
-        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet W) ↔ W ≤ 704 := by
+        3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet W) ↔ W ≤ 713 := by
   simp only [boundaryPartialsRowMainnet_eq, directChargesPq_mainnet_eq]
-  have core : capCoreMainnet = 14680064 * 10 ^ 9 := by decide
+  have core : maxRingCore = 58720256 * 10 ^ 9 := by decide
   rw [core]
   refine ⟨by omega, by omega, ?_⟩
   intro W
   omega
 
-/-- Even at zero boundary charge, the partials row fails at W = 860. -/
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+Even at zero boundary charge, the partials row fails at W = 860. -/
 theorem boundaryPartialsRowMainnet_no_share :
-    2 * boundaryPartialsRowMainnet 860 0 = 1930320883166840 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
+    2 * boundaryPartialsRowMainnet 860 0 = 7592259532713800 ∧
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
         10 * (2 * boundaryPartialsRowMainnet 860 0) := by
   simp only [boundaryPartialsRowMainnet_eq, directChargesPq_mainnet_eq]
   decide +kernel
