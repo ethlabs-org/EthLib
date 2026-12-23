@@ -921,7 +921,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync
     slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters
-    half maxAligned (fun _ => ⟨by decide, by decide⟩)
+    half maxAligned
     increment band delay caps activation forkWindow room bounded roots absent
     unslashed scoreFits enough terminal transport deepBalance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.mainnet fit slots pre
@@ -1221,7 +1221,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync
     slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters
-    half maxAligned (fun _ => ⟨by decide, by decide⟩)
+    half maxAligned
     increment band delay caps activation forkWindow room bounded roots absent
     unslashed scoreFits enough terminal transport deepBalance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.minimal fit slots pre
