@@ -77,10 +77,11 @@ theorem EpochFrameLaws.activateAtGenesis
   simp only [Consensus.activateAtGenesis, bind_ok_iff, liftAccessor_ok] at computed
   obtain ⟨validator, found, _, _, set⟩ := computed
   refine laws.setValidatorAt set found (by split <;> rfl) (by split <;> rfl) (fun ordered => ?_)
-    fun maxAligned _ => ?_
+    fun maxAligned aligned => ?_
   · have le := ordered validator (mem_of_getValidatorAt found)
     split <;> exact le
-  · split <;> exact min_sub_mod_mod_self _ maxAligned.1
+  · have cap := fun izar => aligned.2 izar validator (mem_of_getValidatorAt found)
+    split <;> exact ⟨min_sub_mod_mod_self _ maxAligned.1, cap⟩
 
 theorem frame_genesisDeposit {before : fork < .hegota} {leaves : Array DepositData}
     {entry : Deposit × Nat}
