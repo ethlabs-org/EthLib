@@ -286,7 +286,8 @@ private theorem syncAt_le {s t : BeaconState preset fork} (frame : Frame s t)
 /-- What the blocks of one epoch so far did to the balances.
 
 It is read from the start `a` of the epoch at a later state `s` after `n` blocks. -/
-private structure Tally (config : Config) (a s : BeaconState preset fork) (n : ℕ)
+private structure Tally (config : Config) (a s : BeaconState preset fork)
+    (path : List (ForkedBeaconState preset)) (n : ℕ)
     (deb conv props sl : Finset ValidatorIndex) (pc : ValidatorIndex → ℕ)
     (credits shares : ℕ) (keys : Finset ValidatorIndex) (dep : ValidatorIndex → ℕ) : Prop where
   within : Within a s
@@ -302,6 +303,9 @@ private structure Tally (config : Config) (a s : BeaconState preset fork) (n : �
     actualBalanceAt ⟨fork, s⟩ v.toNat + slashBackAt s v + n * syncAt s (syncRewardAt a) v
   up : ∀ v, actualBalanceAt ⟨fork, s⟩ v.toNat ≤
     actualBalanceAt ⟨fork, a⟩ v.toNat + n * syncAt s (syncRewardAt a) v + pc v + dep v
+  -- From every state of the path, a balance rises by at most the same credits.
+  rises : ∀ m ∈ path, ∀ v, actualBalanceAt ⟨fork, s⟩ v.toNat ≤
+    actualBalanceAt m v.toNat + n * syncAt s (syncRewardAt a) v + pc v + dep v
   converted : ∀ v ∈ conv, actualBalanceAt ⟨fork, s⟩ v.toNat ≤
     preset.MIN_ACTIVATION_BALANCE.toNat + n * syncAt s (syncRewardAt a) v + pc v + dep v
   kept : ∀ (v : ValidatorIndex) validator, v ∉ conv →
@@ -348,7 +352,7 @@ private structure Tally (config : Config) (a s : BeaconState preset fork) (n : �
 
 /-- Before any block, the tally is empty. -/
 private theorem Tally.start (a : BeaconState preset fork) (matched : BalancesMatch a)
-    (inRange : AttestingSetsInRange a) : Tally config a a 0 ∅ ∅ ∅ ∅ 0 0 0 ∅ 0 where
+    (inRange : AttestingSetsInRange a) : Tally config a a [⟨fork, a⟩] 0 ∅ ∅ ∅ ∅ 0 0 0 ∅ 0 where
   within := Within.refl a inRange
   matched := matched
   persist v validator found flag := by simp [slashedAt, found, flag]
@@ -356,6 +360,9 @@ private theorem Tally.start (a : BeaconState preset fork) (matched : BalancesMat
   convSub := Finset.empty_subset _
   down v _ := by simp
   up v := by simp
+  rises m member v := by
+    obtain rfl := List.mem_singleton.mp member
+    simp
   converted v member := absurd member (Finset.notMem_empty v)
   kept v validator _ found := ⟨validator, found, rfl, fun _ => rfl⟩
   pcZero _ _ := rfl
@@ -381,15 +388,24 @@ private theorem Tally.start (a : BeaconState preset fork) (matched : BalancesMat
 
 /-- A slot step inside the epoch keeps the tally. -/
 private theorem Tally.slot {a s cached : BeaconState preset fork} {next : Slot} {n : ℕ}
+    {path : List (ForkedBeaconState preset)}
     {deb conv props sl : Finset ValidatorIndex} {pc : ValidatorIndex → ℕ}
     {credits shares : ℕ} {keys : Finset ValidatorIndex} {dep : ValidatorIndex → ℕ}
-    (tally : Tally config a s n deb conv props sl pc credits shares keys dep)
+    (tally : Tally config a s path n deb conv props sl pc credits shares keys dep)
     (computed : processSlot s = .ok cached)
     (epoch : getCurrentEpoch ({ cached with slot := next } : BeaconState preset fork) =
       getCurrentEpoch s) :
-    Tally config a { cached with slot := next } n deb conv props sl pc credits shares keys dep := by
+    Tally config a { cached with slot := next }
+      (path ++ [⟨fork, s⟩, ⟨fork, { cached with slot := next }⟩]) n deb conv props sl pc credits
+      shares keys dep := by
   obtain ⟨_, rfl⟩ := processSlot_ok computed
   exact { tally with
+    rises := fun m member v => by
+      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at member
+      rcases member with old | rfl | rfl
+      · exact tally.rises m old v
+      · exact Nat.le_add_right_of_le (Nat.le_add_right_of_le (Nat.le_add_right _ _))
+      · exact Nat.le_add_right_of_le (Nat.le_add_right_of_le (Nat.le_add_right _ _))
     within := { tally.within with epoch := epoch.trans tally.within.epoch
                                   active := tally.within.active }
     lives := tally.lives.of_data_right rfl
@@ -515,15 +531,17 @@ private theorem maximaFollow_block {s t : BeaconState preset fork}
 
 From PQ the attesting sets of the state before it must be well formed. -/
 private theorem Tally.block {a s t : BeaconState preset fork} {engine : ExecutionEngine preset fork}
-    {block : BeaconBlock preset fork} {n : ℕ} {deb conv props sl : Finset ValidatorIndex}
+    {block : BeaconBlock preset fork} {path : List (ForkedBeaconState preset)}
+    {n : ℕ} {deb conv props sl : Finset ValidatorIndex}
     {pc : ValidatorIndex → ℕ} {credits shares : ℕ} {keys : Finset ValidatorIndex}
     {dep : ValidatorIndex → ℕ}
-    (tally : Tally config a s n deb conv props sl pc credits shares keys dep)
+    (tally : Tally config a s path n deb conv props sl pc credits shares keys dep)
     (wellFormed : AttestingSetsWellFormed s)
     (computed : processBlock config checks engine s block = .ok t) :
     ∃ (deb' conv' props' sl' : Finset ValidatorIndex) (pc' : ValidatorIndex → ℕ)
       (credits' shares' : ℕ) (keys' : Finset ValidatorIndex) (dep' : ValidatorIndex → ℕ),
-      Tally config a t (n + 1) deb' conv' props' sl' pc' credits' shares' keys' dep' := by
+      Tally config a t (path ++ [⟨fork, s⟩, ⟨fork, t⟩]) (n + 1) deb' conv' props' sl' pc'
+        credits' shares' keys' dep' := by
   obtain ⟨paid, cv, slashed, blockKeys, sync, other, slash, blockDep, proposer, credit, share,
     ledger, paidCard, convCard, credited, depositedB, keysCard, indexB, penalized, newly, rewards,
     earlyB, lateB, syncRead, potential, livesB, lifeB, eligibleB⟩ :=
@@ -596,6 +614,7 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
       convSub := Finset.union_subset_union tally.convSub Finset.subset_union_right
       down := ?_
       up := ?_
+      rises := ?_
       converted := ?_
       kept := ?_
       pcZero := ?_
@@ -640,6 +659,18 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     have h5 := Nat.mul_le_mul_left n (syncMono v)
     rw [Nat.succ_mul]
     omega
+  · intro m member v
+    have h2 := ledger.up v
+    simp only [Pi.add_apply] at h2
+    have h4 := syncLe v
+    have h5 := Nat.mul_le_mul_left n (syncMono v)
+    rw [Nat.succ_mul]
+    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with old | rfl | rfl
+    · have h1 := tally.rises m old v
+      omega
+    · omega
+    · omega
   · intro v member
     have h4 := syncLe v
     have h5 := Nat.mul_le_mul_left n (syncMono v)
@@ -942,13 +973,15 @@ private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaco
     ∃ b : BeaconState preset F, y = ⟨F, b⟩ ∧
       ∃ (deb conv props sl : Finset ValidatorIndex) (pc : ValidatorIndex → ℕ)
         (credits shares : ℕ) (keys : Finset ValidatorIndex) (dep : ValidatorIndex → ℕ),
-        Tally config a b tail.blockCount deb conv props sl pc credits shares keys dep :=
+        Tally config a b tail.balancePath tail.blockCount deb conv props sl pc credits shares
+          keys dep :=
     Run.induction_of_same_epoch (fun z pre => ∃ s : BeaconState preset F, z = ⟨F, s⟩ ∧
       ∃ (deb conv props sl : Finset ValidatorIndex) (pc : ValidatorIndex → ℕ)
         (credits shares : ℕ) (keys : Finset ValidatorIndex) (dep : ValidatorIndex → ℕ),
-        Tally config a s pre.blockCount deb conv props sl pc credits shares keys dep)
+        Tally config a s pre.balancePath pre.blockCount deb conv props sl pc credits shares keys
+          dep)
       ⟨a, rfl, _, _, _, _, _, _, _, _, _,
-        by simpa [Run.blockCount] using Tally.start a matched wellFormed.inRange⟩
+        by simpa [Run.blockCount, Run.balancePath] using Tally.start a matched wellFormed.inRange⟩
       (fun engine signed due ok pre prior => by
         obtain ⟨_, eq, _, _, _, _, _, _, _, _, _, tally⟩ := prior
         cases eq
@@ -958,14 +991,24 @@ private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaco
         by_cases pq : Fork.pq ≤ F
         · exact Run.attestingSetsWellFormed (lookahead pq) pre wellFormed
         · exact .of_lt (Nat.lt_of_not_le pq) _)
-      (fun pre ok last computed epoch prior => by
+      (fun {middle after _ _} pre ok last computed epoch prior => by
         have count : (pre.snoc (.slot ok)).blockCount = pre.blockCount := rfl
-        generalize pre.snoc (.slot ok) = run at count ⊢
+        -- Inside an epoch no upgrade runs, so the path adds only the two ends of the slot.
+        have path : ∀ m ∈ (pre.snoc (.slot ok)).balancePath,
+            m ∈ pre.balancePath ++ [middle, after] := by
+          obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+          have same := processUpgrades_eq_of_fork_le upgraded (by rw [last]; exact Nat.le_refl _)
+          intro m member
+          simpa [Run.balancePath, Step.balancePath, advancedOk, Except.toOption, ← same]
+            using member
+        generalize pre.snoc (.slot ok) = run at count path ⊢
         clear ok
         obtain ⟨_, rfl, _, _, _, _, _, _, _, _, _, tally⟩ := prior
         subst last
         rw [count]
-        exact ⟨_, rfl, _, _, _, _, _, _, _, _, _, tally.slot computed epoch⟩)
+        have stepped := tally.slot computed epoch
+        exact ⟨_, rfl, _, _, _, _, _, _, _, _, _,
+          { stepped with rises := fun m member => stepped.rises m (path m member) }⟩)
       tail same
 
 -- `matched` keeps its name so that existing readers keep their arguments, named ones included.
@@ -1026,6 +1069,7 @@ Read at the last state of the run:
 - From Izar, off them, it falls at most to the balance at the first state.
 - A balance rises by at most the sync rewards of the blocks and its other credits.
 - The other credits go only to the proposers and the recipients of deposits.
+- From each earlier state of the run, a balance rises by at most the same credits.
 - From Electra, a block credits no deposit to a balance.
 - The credits apart from deposits sum to at most the proposer credit and whistleblower rewards.
 - The proposer credit covers attestation rewards and the proposer share of sync aggregates.
@@ -1158,6 +1202,9 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
         ∀ v : ValidatorIndex, v ∉ debitedKeys →
           capAt x v.toNat ≤ capAt y v.toNat ∨
             actualBalanceAt x v.toNat ≤ capAt y v.toNat) ∧
+      -- The same credits bound the rise from every state on the balance path of the run.
+      (∀ m ∈ tail.balancePath, ∀ v : ValidatorIndex, actualBalanceAt y v.toNat ≤
+        actualBalanceAt m v.toNat + blocks * sync v.toNat + pc v + deposit v) ∧
       -- Effective balances stay.
       x.fork = y.fork ∧ EffectiveKept x.state y.state := by
   obtain ⟨F, a⟩ := x
@@ -1362,7 +1409,7 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     fun electra v => ?_,
     by rw [sumProps]
        exact Nat.le_trans budget (Nat.add_le_add_left (Nat.div_le_div_right slashedSub) _),
-    ?_, ?_, ⟨props, keys, rfl, propsCard, keysCard, tally.pcZero, tally.depZero⟩, ?_, ?_, rfl,
+    ?_, ?_, ⟨props, keys, rfl, propsCard, keysCard, tally.pcZero, tally.depZero⟩, ?_, ?_, ?_, rfl,
     tally.within.effective⟩
   · have := Finset.card_union_le props keys
     have := propsCard
@@ -1411,5 +1458,9 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
       obtain ⟨later, foundB, -, cap⟩ := tally.stored izar caps delay v validator notIn found
       simpa [capAt, found, foundB,
         withdrawalMaxEffectiveBalance, izar, ← UInt64.le_iff_toNat_le] using cap
+  · intro m member v
+    have := tally.rises m member v
+    rw [syncEq v] at this
+    exact this
 
 end EthLib.Consensus
