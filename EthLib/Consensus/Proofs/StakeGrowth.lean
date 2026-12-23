@@ -22,7 +22,7 @@ open Base Uint64
 
 /-- What a state shows at the start of a window, in Gwei, that the growth of the stake reads.
 
-None of these is a premise. Each is a function of the state. -/
+Each is a function of the state. None is a premise. -/
 structure StakeObserved where
   /-- The largest core stake of the current epoch and the next one, which the ring holds. -/
   openingCore : Nat
@@ -36,40 +36,94 @@ structure StakeObserved where
   queuedConsolidations : Nat
   /-- The consolidation balance that the state carries to consume. -/
   consolidationCarry : Nat
-  /-- A bound on the rewards of an epoch that the flag rewards of the members do not cover.
-
-  They are the proposer share of the orbit attestations and the scaled rewards of the orbit.
-
-  They grow with the count of candidates, so a bound needs a floor on the total stake. -/
-  scaledRewards : Nat
+  /-- The effective balance of the validators that are unslashed and not yet withdrawable. -/
+  slashable : Nat
+  /-- The effective balance of the unslashed members of the core. -/
+  coreUnslashed : Nat
+  /-- What the exit queue holds for members of the core, and the exit balance carried. -/
+  exitBacklog : Nat
+  /-- The largest inactivity score. -/
+  maxScore : Nat
+  /-- The count of the candidates for the orbit. -/
+  candidates : Nat
 
 /-- The largest attesting stake: a full core and a full orbit, at the Izar cap. -/
 def ringCapacity (config : Config) (preset : Preset) : Nat :=
   (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
 
-/-- What the members of a set of stake `A` earn in one epoch, at most.
+/-- What the rewards of every validator add in one epoch, at most, for any total below `2^64`.
 
 It is the bound `Preset.pqEpochIssuance` states. -/
 def memberIssuanceAt (preset : Preset) (A : Nat) : Nat :=
   preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt A + 2) * 56 / 64
 
-/-- What the whistleblower rewards of slashings add to a proposer in one epoch, at most.
+/-- What the whistleblower rewards of slashings pay in the window, at most, paid once.
 
-A block slashes at most half the attester slashing signatures and all the proposer slashings.
+A validator is slashed once, and the payment is its effective balance over the quotient.
 
-Each slashed validator pays its effective balance over the whistleblower quotient, at most Izar's.
+That balance is at most what it has at `x`, plus the rise that the other terms cover. -/
+def slashingRewards (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
+  (o.slashable + o.latent + o.depositCarry + o.queuedConsolidations + o.consolidationCarry +
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+    W * (activationChurnAt config preset (UInt64.ofNat A) +
+      consolidationChurnAt config preset (UInt64.ofNat A) + memberIssuanceAt preset (2 ^ 64))) /
+    preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat
+
+/-- What the unslashed core at `x` keeps of its stake after the inactivity penalties of the window.
+
+A score rises by at most the bias in an epoch.
+
+A penalty is the stake times the score over the bias times the quotient. -/
+def coreKept (config : Config) (preset : Preset) (o : StakeObserved) (W : Nat) : Nat :=
+  o.coreUnslashed *
+      (config.INACTIVITY_SCORE_BIAS.toNat * preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat -
+        min (W * o.maxScore + config.INACTIVITY_SCORE_BIAS.toNat * (W * (W + 1) / 2))
+          (config.INACTIVITY_SCORE_BIAS.toNat *
+            preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat)) /
+    (config.INACTIVITY_SCORE_BIAS.toNat * preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat)
+
+/-- A floor on the total active stake over the window, read from the unslashed core at `x`.
+
+The core members stay active until they exit, and the exits that the window allows are bounded.
+
+Each loses at most the inactivity penalty of the window and a rounding of 1.25 increments.
+
+After a long leak before `x` the floor is 0, and the rewards bound then falls to the ring capacity.
 -/
-def slashingRewardsPerEpoch (preset : Preset) : Nat :=
-  preset.SLOTS_PER_EPOCH.toNat * (preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat / 2 +
-    preset.MAX_PROPOSER_SLASHINGS.toNat) *
-    (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat / preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
+def stakeFloor (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
+  coreKept config preset o W -
+    (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat / 4) *
+      config.CORE_SIZE.toNat -
+    o.exitBacklog - W * exitChurnAt config preset (UInt64.ofNat A) -
+    preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+
+/-- What the rewards of the members add in one epoch, at most, from the floor on the total.
+
+A base reward per increment is the factor over the root of the total.
+
+So the root of the floor bounds it.
+
+Members earn at most their stake times it.
+
+An orbit member's rewards, and the proposer's share, scale by the candidates over the orbit.
+
+Without a root of the floor the bound is `2^64`, which no growth fits. -/
+def memberRewards (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
+  let root := Nat.sqrt (stakeFloor config preset o W A)
+  let candidates := o.candidates +
+    (o.depositCarry + W * activationChurnAt config preset (UInt64.ofNat A)) /
+      preset.MIN_ACTIVATION_BALANCE.toNat
+  if root = 0 then 2 ^ 64 else
+    min (2 ^ 64) ((A + candidates * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) *
+      preset.BASE_REWARD_FACTOR.toNat / root)
 
 /-- What the attesting stake can reach over `W` epochs, when the churn limits read a stake `A`.
 
 - The opening core, a full orbit at the Izar cap, and the observed terms of the state.
 - One more Izar cap, for the overshoot of a consolidation booked after the start.
 - Each epoch, the entries, the top-ups and the consolidations that their churns let in.
-- Each epoch, the rewards of the members, of slashings, and the bound on the scaled rewards. -/
+- Each epoch, the rewards of the members, from the floor on the total.
+- Once, the whistleblower rewards of slashings. -/
 def stakeGrowth (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
   o.openingCore + config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
       o.latent + o.bank + o.depositCarry + o.queuedConsolidations + o.consolidationCarry +
@@ -77,17 +131,19 @@ def stakeGrowth (config : Config) (preset : Preset) (o : StakeObserved) (W A : N
     W * (exitChurnAt config preset (UInt64.ofNat A) +
       activationChurnAt config preset (UInt64.ofNat A) +
       consolidationChurnAt config preset (UInt64.ofNat A)) +
-    W * (memberIssuanceAt preset A + slashingRewardsPerEpoch preset + o.scaledRewards)
+    W * memberRewards config preset o W A + slashingRewards config preset o W A
 
 /-- The ceiling on the attesting stake over `W` epochs.
 
 It is the least `A` at most the ring capacity that the growth at `A` does not pass.
 
-It is the ring capacity exactly when there is no such `A`, and that fallback is always a ceiling.
+If there is none, it is the ring capacity, and that fallback is a ceiling too.
 
-It happens when the opening stake leaves no room below the capacity, or `W` is too long.
+The least `A` can also be the ring capacity, so the capacity is not always the fallback.
 
-On the reference core of 14,680,064 ETH it needs `W` of more than 13,173 epochs, about 58 days. -/
+The fallback happens when the opening stake leaves no room below the capacity.
+
+It also happens when `W` is too long, or a long leak before `x` collapses the floor. -/
 noncomputable def stakeCeiling (config : Config) (preset : Preset) (o : StakeObserved)
     (W : Nat) : Nat := by
   classical
@@ -100,6 +156,59 @@ noncomputable def stakeCeiling (config : Config) (preset : Preset) (o : StakeObs
 theorem toNat_ofNat_stake {A : Nat} (fits : A < 2 ^ 64) : (UInt64.ofNat A).toNat = A :=
   UInt64.toNat_ofNat_of_lt fits
 
+/-- The floor does not grow with the stake read, while the stakes fit a `Gwei`. -/
+theorem stakeFloor_anti (config : Config) (preset : Preset) (o : StakeObserved) (W : Nat)
+    {A A' : Nat} (le : A ≤ A') (fits : A' < 2 ^ 64) :
+    stakeFloor config preset o W A' ≤ stakeFloor config preset o W A := by
+  have lower : (UInt64.ofNat A).toNat ≤ (UInt64.ofNat A').toNat := by
+    rw [toNat_ofNat_stake (Nat.lt_of_le_of_lt le fits), toNat_ofNat_stake fits]
+    exact le
+  have exit := Nat.mul_le_mul_left W (exitChurnAt_mono (preset := preset) config lower)
+  unfold stakeFloor
+  omega
+
+/-- The rewards bound does not shrink as the stake read grows, while the stakes fit a `Gwei`. -/
+theorem memberRewards_mono (config : Config) (preset : Preset) (o : StakeObserved) (W : Nat)
+    {A A' : Nat} (le : A ≤ A') (fits : A' < 2 ^ 64) :
+    memberRewards config preset o W A ≤ memberRewards config preset o W A' := by
+  have lower : (UInt64.ofNat A).toNat ≤ (UInt64.ofNat A').toNat := by
+    rw [toNat_ofNat_stake (Nat.lt_of_le_of_lt le fits), toNat_ofNat_stake fits]
+    exact le
+  have floor := Nat.sqrt_le_sqrt (stakeFloor_anti config preset o W le fits)
+  have activation := activationChurnAt_mono (preset := preset) config lower
+  unfold memberRewards
+  simp only
+  by_cases small : Nat.sqrt (stakeFloor config preset o W A') = 0
+  · simp only [small, ↓reduceIte]
+    split <;> first | exact Nat.le_refl _ | exact Nat.min_le_left _ _
+  · have large : Nat.sqrt (stakeFloor config preset o W A) ≠ 0 := by omega
+    simp only [small, large, ↓reduceIte]
+    refine Nat.le_min.mpr ⟨Nat.min_le_left _ _, Nat.le_trans (Nat.min_le_right _ _) ?_⟩
+    have count : (o.depositCarry + W * activationChurnAt config preset (UInt64.ofNat A)) /
+        preset.MIN_ACTIVATION_BALANCE.toNat ≤
+        (o.depositCarry + W * activationChurnAt config preset (UInt64.ofNat A')) /
+          preset.MIN_ACTIVATION_BALANCE.toNat :=
+      Nat.div_le_div_right (Nat.add_le_add_left (Nat.mul_le_mul_left W activation) _)
+    have scaled := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+      (Nat.add_le_add_left count o.candidates)
+    exact Nat.div_le_div
+      (Nat.mul_le_mul_right _ (by omega)) floor (by omega)
+
+/-- The slashing rewards bound does not shrink as the stake read grows. -/
+theorem slashingRewards_mono (config : Config) (preset : Preset) (o : StakeObserved) (W : Nat)
+    {A A' : Nat} (le : A ≤ A') (fits : A' < 2 ^ 64) :
+    slashingRewards config preset o W A ≤ slashingRewards config preset o W A' := by
+  have lower : (UInt64.ofNat A).toNat ≤ (UInt64.ofNat A').toNat := by
+    rw [toNat_ofNat_stake (Nat.lt_of_le_of_lt le fits), toNat_ofNat_stake fits]
+    exact le
+  have activation := activationChurnAt_mono (preset := preset) config lower
+  have consolidation := consolidationChurnAt_mono (preset := preset) config lower
+  unfold slashingRewards
+  apply Nat.div_le_div_right
+  have := Nat.mul_le_mul_left W (Nat.add_le_add_right (Nat.add_le_add activation consolidation)
+    (memberIssuanceAt preset (2 ^ 64)))
+  omega
+
 /-- The growth does not shrink as the stake read grows, while the stakes fit a `Gwei`. -/
 theorem stakeGrowth_mono (config : Config) (preset : Preset) (o : StakeObserved) (W : Nat)
     {A A' : Nat} (le : A ≤ A') (fits : A' < 2 ^ 64) :
@@ -110,16 +219,11 @@ theorem stakeGrowth_mono (config : Config) (preset : Preset) (o : StakeObserved)
   have exit := exitChurnAt_mono (preset := preset) config lower
   have activation := activationChurnAt_mono (preset := preset) config lower
   have consolidation := consolidationChurnAt_mono (preset := preset) config lower
-  have root : memberIssuanceAt preset A ≤ memberIssuanceAt preset A' := by
-    unfold memberIssuanceAt
-    exact Nat.div_le_div_right (Nat.mul_le_mul_right 56
-      (Nat.mul_le_mul_left _ (Nat.add_le_add_right (Nat.sqrt_le_sqrt le) 2)))
+  have rewards := Nat.mul_le_mul_left W (memberRewards_mono config preset o W le fits)
+  have slashing := slashingRewards_mono config preset o W le fits
   unfold stakeGrowth
   have first := Nat.mul_le_mul_left W
     (Nat.add_le_add (Nat.add_le_add exit activation) consolidation)
-  have second := Nat.mul_le_mul_left W
-    (Nat.add_le_add_right (Nat.add_le_add_right root (slashingRewardsPerEpoch preset))
-      o.scaledRewards)
   omega
 
 /-! ## The two cases of the ceiling -/
