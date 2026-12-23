@@ -241,6 +241,15 @@ theorem ScheduledFrom.altair_lt (scheduled : config.ScheduledFrom base) :
     (UInt64.lt_of_le_of_lt de (UInt64.lt_of_le_of_lt ef (UInt64.lt_of_le_of_lt fg
       (UInt64.lt_of_le_of_lt gh (UInt64.lt_of_le_of_lt hi finite)))))))
 
+/-- Some epoch lies after the Izar epoch of the family, so `IZAR_FORK_EPOCH < epoch` can hold.
+
+So the headline theorems that put the anchor epoch past the Izar epoch have instances.
+
+That holds on every schedule of `Config.mainnet` or `Config.minimal`, whose Izar epoch is finite. -/
+theorem ScheduledFrom.exists_epoch_after_izar (scheduled : config.ScheduledFrom base) :
+    ∃ epoch : Epoch, config.IZAR_FORK_EPOCH < epoch :=
+  ⟨FAR_FUTURE_EPOCH, scheduled.2.1⟩
+
 /-- When the forks start in order, a later consensus fork never starts earlier. -/
 theorem activationEpoch_le_of_le (ordered : config.ForkEpochsOrdered) {earlier later : Fork}
     {start finish : Epoch} (first : config.activationEpoch earlier = some start)
