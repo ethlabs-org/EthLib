@@ -4675,11 +4675,12 @@ theorem Run.new_key_effective_floor {g x y : ForkedBeaconState preset}
       -- Every state of the climb is before Izar, where a cap reads the credentials.
       have pEarly : p.fork < .izar := by
         rcases Run.mem_balancePath_split (pre0.snoc (Step.slot ok)) member with
-          ⟨_, rest, -⟩ | ⟨_, _, _, stepOk, rest, _, -, -, rfl, -⟩
+          ⟨_, rest, -⟩ | ⟨q, _, _, stepOk, rest, _, -, -, rfl, -⟩
         · exact Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps) nEarly)
             (by decide)
-        · exact Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps
-            ((Run.nil.snoc (Step.slot stepOk)).append rest).chainSteps) nEarly) (by decide)
+        · have ahead : q.fork ≤ n.fork :=
+            Nat.le_trans (Step.slot stepOk).chainStep.fork_le (fork_le_of_chainSteps rest.chainSteps)
+          exact Nat.lt_trans (Nat.lt_of_le_of_lt ahead nEarly) (by decide)
       have := UInt64.le_iff_toNat_le.mp (Internal.minimum_cap caps pEarly val)
       simpa [PinTerms.capAt, found] using this)
   have sameEff : effectiveAt y i = effectiveAt n i := by
