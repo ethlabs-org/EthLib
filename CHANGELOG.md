@@ -10,6 +10,7 @@ Not yet released.
 ### Izar blocks, slashings and digests
 
 - Fixed: `Store.onBlock` takes a block of the fork `pq`, Izar in the specification. `recordBlockPtcVotes` records one empty vote per seat of the payload committee, where it failed with `forkNotYetSpecified`. New known-answers family `izar-on-block`.
+- Fixed: from Izar, a validator index outside the registry is an error where a signature check reads its XMSS key. `isValidIndexedAttestation` read the zero key, so checks that accept every signature accepted a slashing with such an index. An earlier signature that fails still gives false first. The same holds for `verifyBlockSignature`, the envelope signature checks, `isValidPtcMessageXmssSignature`, `isValidProposerPreferencesSignature`, `validateSingleAttestationPq` and `computeBlockAttestations`. New known-answers family `izar-attester-slashing`.
 
 ### New validators at Izar
 

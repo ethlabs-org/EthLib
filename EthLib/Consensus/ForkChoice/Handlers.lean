@@ -290,8 +290,10 @@ def isValidPtcMessageXmssSignature (config : Config) (checks : SignatureChecks)
   let domain ← (getDomain config state DOMAIN_PTC_ATTESTER
     (some (computeEpochAtSlot preset message.data.slot))).mapError .accessor
   let signingRoot ← (computeSigningRoot message.data domain).mapError .ssz
-  let pubkey := getValidatorXmssPubkey state (Nat.le_trans (by decide) izar) message.validatorIndex
-  return checks.xmssVerify pubkey (pqSigningMessage signingRoot) (message.xmssSignature izar)
+  -- An index that names no validator is an error.
+  let validator ← (getValidator state message.validatorIndex).mapError .accessor
+  return checks.xmssVerify validator.xmssPubkey (pqSigningMessage signingRoot)
+    (message.xmssSignature izar)
 
 namespace Store
 

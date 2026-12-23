@@ -699,6 +699,28 @@ def izarOnBlock (root : System.FilePath) : IO Tally := do
     |>.add s!"{case}: availability votes"
       (availability.isSome && availability == emptyVotes "empty_availability_votes")
 
+/-- An Izar attester slashing that names a validator index one past the registry is rejected.
+
+The specification fails on the key lookup, an `IndexError`, unless an earlier signature fails.
+
+It accepts the same slashing with the last index of the registry. -/
+def izarAttesterSlashing (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for case in ← caseDirs (root / "tests/consensus/pq/minimal/izar/operations/attester_slashing") do
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let state ← izarObject (Consensus.BeaconState .minimal .pq) case "pre"
+    let slashing ← izarObject (Consensus.AttesterSlashing .minimal .pq) case "attester_slashing"
+    let result := Consensus.processAttesterSlashing izarTestConfig izarTestChecks state slashing
+    tally := tally.add case.toString <| match field yaml "raises", result with
+      | some "IndexError", .error (.accessor (.indexOutOfRange index)) =>
+        index.toNat == state.validators.data.size
+      | some "AssertionError", .error (.invalidIndexedAttestation 1) => true
+      | none, .ok after =>
+        (Serialization.Ssz.SszType.hashTreeRoot after).toOption.map Base.packBytes ==
+          (field yaml "post_root").bind hexBytes
+      | _, _ => false
+  return tally
+
 /-- The leaves of the key that a signing case names, from `key_first_leaf` to `key_last_leaf`. -/
 def keyLeaves (yaml : String) : Option Cryptography.Xmss.SingleTree.KeyLeaves := do
   let first ← (← field yaml "key_first_leaf").toNat?
@@ -904,6 +926,7 @@ public def main (args : List String) : IO UInt32 := do
   let c ← KnownAnswers.report "kzg-trusted-setup" KnownAnswers.kzgTrustedSetup
   -- The Izar families run first, since an old PQ state that does not decode stops the run.
   let s ← KnownAnswers.report "izar-on-block" (KnownAnswers.izarOnBlock root)
+  let t ← KnownAnswers.report "izar-attester-slashing" (KnownAnswers.izarAttesterSlashing root)
   let d ← KnownAnswers.report "pq-xmss-verify" (KnownAnswers.pqXmssVerify root)
   let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
   let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
@@ -918,5 +941,5 @@ public def main (args : List String) : IO UInt32 := do
   let p ← KnownAnswers.report "pq-signing" (KnownAnswers.pqSigning root)
   let q ← KnownAnswers.report "pq-orbit-cap" (KnownAnswers.pqOrbitCap root)
   let r ← KnownAnswers.report "pq-ws-period" (KnownAnswers.pqWsPeriod root)
-  return if a && b && c && d && f && g && h && i && j && l && m && n && o && p && q && r && s
-    then 0 else 1
+  return if a && b && c && d && f && g && h && i && j && l && m && n && o && p && q && r && s &&
+    t then 0 else 1
