@@ -1,5 +1,35 @@
 # Minimal PQ fork
 
+## Izar fixes each validator's maximum at initialization
+
+At [Izar 0a523c914](https://github.com/ethlabs-org/consensus-specs/tree/0a523c914337c6d275fbac8fed61fecace6a1ff3/specs/izar), the execution layer no longer sends Izar voluntary exits or sweep threshold changes (request types `0x07` and `0x08`).
+Heze and Izar hash the same seven request lists, including both registration lists.
+Izar processes only the first five.
+A full withdrawal request can still initiate an exit.
+
+The stored maximum stays fixed for an existing validator from Izar onward.
+That fact alone does not prove that the effective balance stays below it.
+The lowered-maximum example below describes the earlier pin.
+
+## The attester slashing pause from Gloas to Heze is not modeled
+
+From Gloas through Heze, [EIP-8560](https://eips.ethereum.org/EIPS/eip-8560) pauses attester slashings.
+Consensus-specs [#6043](https://github.com/ethereum/consensus-specs/pull/6043) introduced the pause in v1.7.1 and [#6057](https://github.com/ethereum/consensus-specs/pull/6057) moved the gossip check in v1.7.2.
+Izar ends the pause.
+Before Izar we follow upstream EthLib, which closed [#7151](https://github.com/ethereum/EthLib/pull/7151) without adding the pause.
+
+The specification restricts four interfaces during the pause:
+
+- Gossip rejects blocks with attester slashings after the seen-proposer check and ignores standalone attester slashings.
+- Fork choice requires an empty attester slashing list in `on_block`.
+- Proposers must omit attester slashings.
+- The Beacon API follows those restrictions.
+
+The Gloas state transition still processes attester slashings in `process_operations`.
+EthLib also processes them and its fork choice does not reject a block on that ground.
+With respect to this pause, EthLib admits a superset of the specification's chains.
+A theorem over all runs that meet its premises therefore also covers runs that observe the pause and meet the same premises.
+
 ## One epoch controls the direct upgrade
 
 At [Izar 1880af939](https://github.com/ethlabs-org/consensus-specs/tree/1880af939139059909460d27ee8df15dc38fcb4a/specs/izar), `IZAR_FORK_EPOCH` schedules the direct transition from Heze to the `.pq` state. No intermediate `.izar` state occurs on a run from genesis. The Beacon API schedule ends with the Izar version. The payload floor, preference checks and fork digests use that same epoch.
@@ -3610,7 +3640,7 @@ upgradeToPqRing_exited (the base of K0):
 upgrade_legacy_not_active:
   old: (segment : KChain r.beacon s (upgradeLegacy pre) L)
   new: (segment : KChain r.beacon s (upgradeLegacy (F pre)) L)
-accountable_safety_from_upgrade (AccountableSafety.lean):
+accountable_safety_from_upgrade (AccountableSafetyTwoStep.lean in PR #394):
   old: (branchᵢ : KChain r.beacon sᵢ.beacon (upgradeLegacy pre) Lᵢ)
   new: (branchᵢ : KChain r.beacon sᵢ.beacon (upgradeLegacy (F pre)) Lᵢ)
 ```
@@ -11534,7 +11564,9 @@ Cross-family review pending.
 - **A3 (`PqRing.AccountableSafety`).** `branch₁ : KChain x s₁.beacon L₀ L₁`, `branch₂ : KChain x s₂.beacon L₀ L₂` and `exited : LegacyExited L₀ F x` replace `Exited F x`; the key conjunct `(keyOf x i).isSome` becomes `(keyOf x i).isSome ∧ ¬ L₁ i ∧ ¬ L₂ i`.
   A common signer is active at `e₁ ≥ F`, so K0 holds it off `L₁`, and `KChain.legacy_lt_size_iff` gives the same on the second branch, since it is in the registry of `X`.
   `keyOf_eq_of_lt_size` takes the sets; `accountable_safety_next` and `no_conflict_of_byzantine` take no `KChain` since `d2005f430`.
-- **The reader-facing headline is `accountable_safety_from_upgrade`.** Readers take it, not the generic A3.
+- **The two-step upgrade uses `accountable_safety_from_upgrade`.** PR #394 moves it to `AccountableSafetyTwoStep.lean`.
+  For the direct Izar upgrade, see `accountable_safety_from_upgradeDirect` and its run corollary in `AccountableSafetyDirect.lean`.
+  The following premises describe the two-step theorem.
   It takes `ok : upgradeToPqRing config rc pre = .ok r`, `merge : mergeConsolidationRegistrations pre = .ok merged` and branches `KChain r.beacon sᵢ.beacon (upgradeLegacy merged) Lᵢ`, discharges `LegacyExited` with `upgradeToPqRing_exited`, and concludes A3's conclusion at `X = r.beacon`, `L₀ = upgradeLegacy merged` and `F = get_current_epoch(pre)`.
   `merge` adds no assumption: `upgradeToPqRing_cases ok` supplies such a `merged`, and the merge is a function, so it is unique; the same holds for `upgrade_legacy_not_active`.
   A3's other premises, `late`, `inX` and `conflict`, are unchanged, read at `X = r.beacon`.
