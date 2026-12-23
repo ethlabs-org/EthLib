@@ -13934,11 +13934,30 @@ It derives the verification of the payload in the same way.
 Either the head is then the full node of the block, and the vote names it with index 1.
 Or the head is a block of the next slot that builds on that full node, and the vote has index 0.
 During the next slot, the fork choice gives the empty and the full node of the block no weight, so these votes weigh on that choice only from the slot after.
-Reveal safety covers more cases than these, and no theorem states them yet:
 
-- a proposer of the next slot that is not honest, or that does not propose;
-- skipped slots after the block;
-- the child staying in the chain at later slots.
+`ProposalAt.extendsPayload_of_skipped_slot` (same file) covers one skipped slot.
+For example, take a block at slot 100, honest votes at the deadline of slot 101 and an honest proposal at slot 102.
+Assume that the voters and proposer hold the block and no child of it at slot 101.
+In each store the head goes through the pending node of the block and its full node is viable.
+Each voter sees payload committee majorities for timeliness and data availability, so its vote names the block with index 1.
+The same delivery and agreement conditions as above apply to these votes.
+The delay bound must leave time for delivery before slot 102, the committee checks must pass and the proposer must read the same target checkpoints.
+The honest stores start at the common anchor and have no block collision through the proposal time.
+The parent root of the anchor names no block in the voters' stores or the proposer's store.
+The theorem derives that each selected voter's latest vote in the proposer's store supports the full node.
+
+The selected voters must be active and unslashed in the proposer's justified state.
+If the empty node is viable, their stake must cover its weight, including any proposer boost it receives.
+`Store.isAncestor_full_getHead_of_empty_weight_le` (`Consensus/Proofs/ForkChoice/PayloadReveal.lean`) shows that the full node wins even on a tie at slot 102.
+It holds at every slot except the one after the block, where the payload committee decides instead.
+The proposal names the block at slot 100 as its parent and builds on the block hash in that block's bid.
+This result still assumes the ancestry of the pending node and the votes of the payload committee in the voters' stores.
+
+No theorem states these remaining cases of reveal safety:
+
+- A dishonest proposal in the next slot.
+- Several skipped slots after the block.
+- The child staying in the chain at later slots.
 
 `processParentExecutionPayload_ok` (`Consensus/Proofs/Transition/ParentPayload.lean`) is the step of the state that includes the payload: when the bid of a block builds on the block hash of the latest bid, the block applies the payload of its parent.
 `processBlock_paymentRelease_of_full` (`Consensus/Proofs/Transition/PaymentReleaseBlock.lean`) gives its effect on the payment of the parent.
@@ -13988,11 +14007,17 @@ So from Electra the runs that meet `DrawsAtCap` are far shorter than the horizon
 In the random oracle model, `prEvent_querySearch_fails_le` bounds the chance that one balance-weighted search fails, for a fixed seed and `n` members, by `n * (1 - 2^-b)^k` with `k` the floor of `(2^64 - 1) / n`.
 That is a bound on a probability, not a fact about SHA-256, so `DrawsEnd` stays a hypothesis.
 No theorem sums the bound over the draws of a run: a draw input may equal the seed input of a slot, and the oracle search caches every draw input of its seed.
-`prEvent_queryProposerSearch_fails_le` (`Proofs/Accessors/ProposerRandomOracle.lean`) bounds the chance that the proposer search fails by `(1 - 2^-b)^(2^64 - 1)`, the bound with `n = 1`, for any order of the candidates.
-On the same draws, the proposer search ends whenever a search of one member ends.
-Before Gloas, the proposer draw of a slot runs that search on the shuffled order.
-`computeProposerIndex_eq_evalWithAnswerFn` shows that the oracle form of the search, on the shuffled order and answered by SHA-256, is the proposer draw, when there are between 1 and `2^40` candidates and each names a validator.
-The bound needs at least one candidate: a draw with none fails for any hash, so `DrawsEnd` also needs an active validator, unslashed from Gloas for the proposers, in each draw.
+In the random oracle model, `prEvent_queryProposerSearch_fails_le` (`Proofs/Accessors/ProposerRandomOracle.lean`) bounds the chance of a failed proposer search by `(1 - 2^-b)^(2^64 - 1)`, the bound with `n = 1`, for any order of the candidates.
+It assumes `DrawFits`, at least one candidate, a positive draw cap and no balance read above that cap.
+The cache must hold no draw input of the seed.
+On the same draws, the model finds a proposer whenever a search of one member succeeds.
+At a position outside the candidates, the model returns validator index zero, while `proposerSearch` returns an error.
+Before Gloas, the proposer draw of a slot uses a shuffle that keeps every position in range.
+`computeProposerIndex_eq_evalWithAnswerFn` shows that the model on this order, answered by SHA-256, gives the proposer draw.
+It assumes 1 to `2^40` candidates, at most 256 shuffle rounds, and that each candidate names a validator whose effective balance is the supplied balance.
+With no candidates, `computeProposerIndex` and `computeBalanceWeightedSelection` return `AccessorError.noCandidates` before the first draw.
+So `DrawsEnd` needs at least one active validator for each draw.
+From Gloas, each proposer draw needs at least one active validator who is unslashed.
 `processSlotsAcross_exists_ok_emptyGenesisState` shows that the hypotheses can hold together with an empty registry before Altair.
 `runHypotheses_of_quiet_altair` (`Proofs/Transition/Totality/RunFromAltair.lean`) gives `SignersEarly`, `DrawsAtCap` and `EpochLimitBeforeAltair` for a run from Altair that ends before the Electra fork epoch; `DrawsAtCap.drawsEnd` turns the second into `DrawsEnd`.
 It needs a state where no one has voted, every key is valid, every inactivity score is bounded, and one validator at the cap has a balance that covers the leak.

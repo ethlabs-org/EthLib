@@ -14,6 +14,18 @@ Not yet released.
   The proofs in 18 files under `Consensus/Proofs` read it in place of unfolding `getCurrentEpoch` and `getPreviousEpoch` with the slot of the frame.
   No existing statement changes.
 
+- In Lean, the base price of CREATE and CREATE2 is at least 12000 execution gas at every fork ([#7218](https://github.com/ethereum/EthLib/pull/7218)).
+  `createBaseCost_ge` (new, `Execution/Evm/Call/Create.lean`) states it; the price is 32000 before Glamsterdam (Yellow Paper Appendix G) and 12000 from it (EIP-8038).
+  The termination, gas meter and child gas proofs of a creation now use it.
+  No existing statement changes.
+
+- In Lean, from Electra, a successful request for a partial withdrawal either keeps the state or charges the exit churn and queues one entry ([#7216](https://github.com/ethereum/EthLib/pull/7216)).
+  `requestPartialWithdrawal_steps` (new, `Consensus/Proofs/Transition/Requests.lean`) states it, and 18 proofs in 16 files now use it.
+  The exit churn takes an amount, whose value `requestPartialWithdrawal_cases` gives.
+  An entry for that amount joins the pending partial withdrawals of the state that the churn returns.
+  The entry becomes withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after the exit epoch.
+  No existing statement changes.
+
 - In Lean, before Altair, the Beacon API ideal attestation rewards compute at the last slot of an epoch past the first ([#7211](https://github.com/ethereum/EthLib/pull/7211)).
   `idealAttestationRewards_ok_of_lt_altair` (new, `Consensus/Proofs/BeaconApi/Rewards.lean`) states it with `RewardsFitBeforeAltair`, which holds on mainnet and minimal for a budget of `2^57` Gwei (`rewardsFitBeforeAltair_mainnet`, `rewardsFitBeforeAltair_minimal`).
   Its other hypotheses are those of `processRewardsAndPenalties_total_of_lt_altair`, or follow from them.
@@ -74,7 +86,9 @@ Not yet released.
   From Glamsterdam, a message of such code that ends with no error uses the state gas of a new slot per fresh slot, over the net change of the fresh slots of its state.
   A caller that sends a value must have a nonce that is not 0, or code, since a move that empties the caller deletes its storage.
   `ledgerKept_runFrame`, `freshSlots_moveEther` and `stateGasUsed_processMessage_of_ledgerCode` (new, `Execution/Proofs/Evm/Logic/StateGasLedger.lean`) prove it.
-  `Evm.Logic.AtOpcode` and `Evm.Logic.step_atOpcode` (new, `Execution/Proofs/Evm/Logic/MeterFrame.lean`) give the opcode positions; `Evm.Logic.next_boundary` and `Evm.Logic.landing` (`Execution/Proofs/Evm/Logic/MeterReach.lean`) are now public.
+  `Evm.Logic.AtOpcode` (new, `Execution/Proofs/Evm/Logic/MeterReach.lean`) states that a running frame has its counter at an opcode position or past the end of its code.
+  `Evm.Logic.step_atOpcode` (new, `Execution/Proofs/Evm/Logic/MeterFrame.lean`) proves that a step of a running frame with the jump destinations of its code preserves it.
+  `Evm.Logic.next_boundary` and `Evm.Logic.landing` (`Execution/Proofs/Evm/Logic/MeterReach.lean`) are now public.
 
 - In Lean, recording a newer light client update preserves the equivalence between a forwarded history and its latest update of each topic, on which the gossip checks give the same outcome ([#7195](https://github.com/ethereum/EthLib/pull/7195)).
   `LightClientForwarded.SameFreshness` (new, `Consensus/Proofs/Gossip/LightClient.lean`) relates two histories that agree on both freshness checks and have the same latest finality update.
@@ -664,6 +678,13 @@ Not yet released.
   `recordedRootEdge`, `RecordedRoot`, `toRecordedRoot`, `Run.Stamped`, `Run.PostForkRoot` and `Run.FinalizedPast` (new, `Consensus/Proofs/DirectSafety/RecordedOrder.lean`) define the order and the cached headers.
   `toRecordedRoot_le_of_contains`, `toRecordedRoot_conflicting_postForkRoots`, `toRecordedRoot_conflicting_finalized`, `checkpointWeights_epoch_lt_of_split` and `exists_forkedSets_of_split` (new) discharge parts of the premises of the forked accountable safety theorem.
   `header_binding` (`Consensus/Proofs/DirectSafety/Hashes.lean`) is now public.
+
+- In Lean, `ProposalAt.extendsPayload_of_skipped_slot` (new, `Consensus/Proofs/ForkChoice/BuilderReveal.lean`) proves when an honest proposer extends a timely, available payload after one skipped slot ([#7217](https://github.com/ethereum/EthLib/pull/7217)).
+  The proposer and the selected honest voters hold the block and no child of it in the skipped slot, and their heads go through its pending node.
+  Each voter sees payload committee majorities for timeliness and data availability, and the votes reach the proposer in time.
+  If the empty node is viable, the voters' stake must cover its weight, including any boost it receives.
+  The proposal then names the block as its parent and builds on the block hash of its bid.
+  `Store.isAncestor_full_getHead_of_empty_weight_le` (new, `Consensus/Proofs/ForkChoice/PayloadReveal.lean`) shows that, except in the slot after a block, a head through its pending node takes its viable full node unless the empty node is heavier.
 
 - In Lean, callers can derive that the next honest proposer's head goes through the previous slot's block ([#7201](https://github.com/ethereum/EthLib/pull/7201)).
   `ProposalAt.isAncestor_getHead_of_votes` (new, `Consensus/Proofs/ForkChoice/BuilderReveal.lean`) supplies this premise for payload extension and payment release.
@@ -6789,6 +6810,21 @@ Not yet released.
   `traceOn` (new, `Execution/Exports/Transactions.lean`) is the run step of the EIP-3155 export, and `logsHashOf` (new, same file) is the logs step of `runOf`; the state test runner shares both.
 
 ### Changes that break callers
+
+- In Lean, `proposerSearch` now fails when it reaches a position outside the supplied candidates ([#7219](https://github.com/ethereum/EthLib/pull/7219)).
+  It used to try validator zero at that position.
+  Pass an order that keeps every position below the candidate count, or handle `AccessorError.shuffle` with `ShuffleError.indexOutOfRange`.
+  If the invalid position is at least `2^64`, the error is `AccessorError.arith` with `ArithError.overflow`.
+  The shuffle in `computeProposerIndex` already keeps every position in range.
+  `mem_of_proposerSearch` (`Proofs/Accessors.lean`) holds for any order: drop its `nonempty` and `positions` arguments.
+  `proposerSearch_congr_validators` (same file) no longer takes `positive`: drop that argument.
+  `proposerSearch_eq_error_of_size_le` (new, same file) gives that error, before any read of the registry.
+
+- In Lean, the RLP codecs of the six records of a block access list come from the tuples of their fields ([#7220](https://github.com/ethereum/EthLib/pull/7220)).
+  `StorageChange`, `BalanceChange`, `NonceChange`, `CodeChange`, `SlotChanges` and `AccountChanges` (`Execution/Blocks/BlockAccessList.lean`) use `Codec.ofFieldTuple`, and their lawful codecs use `LawfulCodec.ofFieldTuple`.
+  Their encodings, accepted inputs and errors are unchanged.
+  The `toItem` and `ofItem` functions of the six records are removed: use `Codec.toItem` and `Codec.ofItem`.
+  The tactics `peel_decode_fields`, `decode_fields_toItem` and `simp_record_roundtrip` (`Serialization/Proofs/Rlp/Codec.lean`) are removed; `LawfulCodec.ofItem_toItem` and `LawfulCodec.toItem_of_ofItem` give the round trips of a record.
 
 - In Lean, `DirectSafety.processAttesterSlashing_single_slashed_or_accepted_at` (`DirectSafety/Includable.lean`) covers a block in a later epoch than `x`, within the bounds of its premise, across fork upgrades ([#7203](https://github.com/ethereum/EthLib/pull/7203)).
   The fork of the block is quantified per block: `attesters` and `penalty` move from the top-level hypotheses to premises of each block, and `sameFork1`, `sameFork2` and the one-epoch bound are gone.
