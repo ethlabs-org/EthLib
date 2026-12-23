@@ -542,6 +542,77 @@ theorem upgradeToIzar1880_participation {pre : BeaconState preset .hegota}
   have flags := (direct_upgrade_fields computed).2.2.2.2
   ⟨flags false, flags true⟩
 
+/-- The update of an effective balance gives at most the old value or the balance. -/
+private theorem updated_le_max {inc down up cap old bal : Nat} :
+    ConsolidationRounding.updated inc down up cap old bal ≤ max old bal := by
+  by_cases moved : bal + down < old ∨ old + up < bal
+  · exact Nat.le_trans (ConsolidationRounding.updated_le_balance_of_moved moved)
+      (Nat.le_max_right _ _)
+  · unfold ConsolidationRounding.updated
+    simp only [moved, ↓reduceIte]
+    exact Nat.le_max_left _ _
+
+/-- The direct upgrade leaves an effective balance at most its old value or its new balance.
+
+The consolidations move balances and the last update recomputes every effective balance.
+
+So a target can rise to its new balance, and a source can fall. -/
+theorem upgradeToIzar1880_effective_le {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (computed : upgradeToIzar1880 config pre = .ok after)
+    (i : Nat) :
+    (after.validators.data[i]?.map (·.effectiveBalance.toNat)).getD 0 ≤
+      max ((pre.validators.data[i]?.map (·.effectiveBalance.toNat)).getD 0)
+        ((after.balances.data[i]?.map (·.toNat)).getD 0) := by
+  unfold upgradeToIzar1880 at computed
+  obtain ⟨epoch, -, ok⟩ := bind_ok_iff.mp computed
+  obtain ⟨vs, converted, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨⟨builders, payments, withdrawals⟩, paid, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨start, built, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨moved, transfers, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨partials, filtered, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨out, exits, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨updated, balances, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨sets, drawn, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, result⟩ := bind_ok_iff.mp ok
+  cases result
+  have drawnFrame := upgradeAttestingSets_frame (liftAccessor_ok.mp drawn)
+  obtain ⟨balanceKept, each⟩ := IzarEffectiveBalance.processEffectiveBalanceUpdates_ok balances
+  replace exits := liftAccessor_ok.mp exits
+  obtain ⟨first, registry, amounts, -⟩ := initial_carried (builders_size paid) built
+  obtain ⟨transferred, count⟩ := transfer_fields (liftAccessor_ok.mp transfers)
+  have converts : moved.validators.data = vs.map record := by
+    rw [transferred]
+    exact registry
+  rw [converts] at exits
+  obtain ⟨size, same⟩ := exit_fields converted exits
+  have final : updated.validators.data.size = pre.validators.data.size :=
+    (sameSizes_processEffectiveBalanceUpdates balances).1.trans size
+  rw [drawnFrame]
+  dsimp only
+  have hv : ∀ h : i < pre.validators.data.size, i < vs.size := fun h => by
+    rw [upgradeValidatorsToIzar_size converted]
+    exact h
+  by_cases inside : i < pre.validators.data.size
+  · have hi : i < out.size := by omega
+    obtain ⟨bal, r, down, up, bFound, found, -, -, rEq⟩ := each i out[i]
+      (Array.getElem?_eq_getElem hi)
+    have keep := (same i hi inside (hv inside)).2.1
+    have limit := updated_le_max (inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+      (down := down.toNat) (up := up.toNat)
+      (cap := (withdrawalMaxEffectiveBalance preset .pq out[i]).toNat)
+      (old := out[i].effectiveBalance.toNat) (bal := bal.toNat)
+    rw [← rEq] at limit
+    rw [balanceKept] at *
+    simp only [found, bFound, Option.map_some, Option.getD_some,
+      Array.getElem?_eq_getElem inside, keep] at limit ⊢
+    exact limit
+  · have none : updated.validators.data[i]? = none := by
+      rw [Array.getElem?_eq_none]
+      omega
+    simp only [none, Option.map_none, Option.getD_none, Nat.zero_le]
+
 /-- The complete Izar state has tag `pq`. No intermediate state is exposed. -/
 theorem upgradeFrame_upgradeToIzar1880 {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToIzar1880 config pre = .ok after) :
