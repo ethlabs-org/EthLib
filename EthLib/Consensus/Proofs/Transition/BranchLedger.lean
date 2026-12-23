@@ -469,7 +469,7 @@ private theorem maximaFollow_threshold {s t : BeaconState preset fork} {izar : .
 /-- From Izar a block lowers a stored maximum only to a value at or above the balance before it.
 
 The validator then had no exit before the block. -/
-private theorem maximaFollow_block {s t : BeaconState preset fork}
+theorem processBlock_maximum_or_balance {s t : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     (izar : .izar ≤ fork)
     (computed : processBlock config checks engine s block = .ok t)
@@ -803,7 +803,7 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     simp only [Finset.mem_union, not_or] at notIn
     obtain ⟨middle, middleFound, balance, cap⟩ := tally.stored izar caps delay v validator
       notIn.1 found
-    obtain ⟨later, laterFound, follows⟩ := maximaFollow_block izar computed middleFound
+    obtain ⟨later, laterFound, follows⟩ := processBlock_maximum_or_balance izar computed middleFound
     obtain ⟨later', laterFound', kept⟩ := lifeB.validators v.toNat middle middleFound
     obtain rfl : later' = later := Option.some.inj (laterFound'.symm.trans laterFound)
     refine ⟨later', laterFound, fun far => ?_, ?_⟩
