@@ -60,23 +60,41 @@ private theorem size_le_of_filterM_ok {α ε : Type} {f : α → Except ε Bool}
 private theorem processConsolidations_balances {pre : BeaconState preset .hegota} {epoch : Epoch}
     {party : BeaconState preset .pq → ValidatorIndex → Except AccessorError ConsolidationParty}
     {cap : BeaconState preset .pq → ValidatorIndex → Except AccessorError Gwei}
+    -- Each party reads the slashed flag of its own validator.
+    (flag : ∀ s i p, party s i = .ok p →
+      ∃ v, s.validators.data[i.toNat]? = some v ∧ p.slashed = v.slashed)
     {s t : BeaconState preset .pq} (ok : processConsolidations pre epoch party cap s = .ok t) :
     t = { s with balances := t.balances } ∧ t.balances.data.size = s.balances.data.size ∧
-      balanceSum t = balanceSum s := by
+      balanceSum t = balanceSum s ∧
+      -- A slashed validator is no source, so its balance does not fall.
+      ∀ (j : Nat) (v : Validator), s.validators.data[j]? = some v → v.slashed = true →
+        ((s.balances.data[j]?).map (·.toNat)).getD 0 ≤
+          ((t.balances.data[j]?).map (·.toNat)).getD 0 := by
   unfold processConsolidations at ok
   obtain ⟨_, -, fold⟩ := bind_ok_iff.mp ok
   unfold processConsolidationsWith at fold
   refine foldlM_ok_invariant (fun a : BeaconState preset .pq =>
     a = { s with balances := a.balances } ∧ a.balances.data.size = s.balances.data.size ∧
-      balanceSum a = balanceSum s) ?_ ⟨rfl, rfl, rfl⟩ fold
-  rintro a ⟨source, target⟩ b ⟨same, size, sum⟩ step
+      balanceSum a = balanceSum s ∧
+      ∀ (j : Nat) (v : Validator), s.validators.data[j]? = some v → v.slashed = true →
+        ((s.balances.data[j]?).map (·.toNat)).getD 0 ≤
+          ((a.balances.data[j]?).map (·.toNat)).getD 0)
+    ?_ ⟨rfl, rfl, rfl, fun _ _ _ _ => Nat.le_refl _⟩ fold
+  rintro a ⟨source, target⟩ b ⟨same, size, sum, safe⟩ step
   have swap : ∀ bs, { a with balances := bs } = { s with balances := bs } := by
     intro bs
     rw [same]
   simp only [bind_ok_iff] at step
-  obtain ⟨_, -, _, -, applied⟩ := step
+  obtain ⟨from', fromOk, _, -, applied⟩ := step
   split at applied
-  · unfold applyConsolidation at applied
+  · rename_i valid
+    -- The source is not slashed.
+    obtain ⟨owner, owned, flagged⟩ := flag _ _ _ fromOk
+    have clean : owner.slashed = false := by
+      rw [← flagged]
+      simp only [isValidConsolidation, Bool.and_eq_true, Bool.not_eq_true'] at valid
+      exact valid.1.1.2
+    unfold applyConsolidation at applied
     obtain ⟨_, -, applied⟩ := bind_ok_iff.mp applied
     obtain ⟨_, -, applied⟩ := bind_ok_iff.mp applied
     obtain ⟨held, read, applied⟩ := bind_ok_iff.mp applied
@@ -95,13 +113,29 @@ private theorem processConsolidations_balances {pre : BeaconState preset .hegota
     have rose := balanceSum_increaseBalance up
     have total : balanceSum b = balanceSum s := by omega
     clear fell rose
-    obtain ⟨_, set⟩ := decreaseBalance_ok down
-    obtain ⟨_, rfl⟩ := setBalance_eq_ok set
-    obtain ⟨_, set⟩ := increaseBalance_ok up
-    obtain ⟨_, rfl⟩ := setBalance_eq_ok set
-    exact ⟨swap _, by simp [BeaconState.putBalance, size], total⟩
+    obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp down
+    obtain ⟨room, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp up
+    refine ⟨swap _, by simp [BeaconState.putBalance, size], total, fun j v found slashed => ?_⟩
+    refine (safe j v found slashed).trans ?_
+    -- The source is not this validator, and the target only gains.
+    have other : source.toNat ≠ j := by
+      rintro rfl
+      rw [same] at owned
+      rw [owned, Option.some.injEq] at found
+      rw [← found, clean] at slashed
+      cases slashed
+    simp only [BeaconState.putBalance, Array.getElem?_set] at fits ⊢
+    by_cases at' : target.toNat = j
+    · subst at'
+      have inside : target.toNat < a.balances.data.size := by
+        simpa [BeaconState.putBalance] using room
+      simp only [↓reduceIte, Option.map_some, Option.getD_some, Array.getElem?_eq_getElem inside,
+        UInt64.toNat_add] at fits ⊢
+      rw [Nat.mod_eq_of_lt fits, Array.getElem_set_ne (h := other)]
+      exact Nat.le_add_right _ _
+    · rw [ite_eq_right at', ite_eq_right other]
   · cases applied
-    exact ⟨same, size, sum⟩
+    exact ⟨same, size, sum, safe⟩
 
 /-- The deposits that the upgrade to Izar keeps have at most the amounts it reads. -/
 private theorem izarDeposits_le {pre : BeaconState preset .hegota} {validators : Array Validator}
@@ -211,14 +245,36 @@ private theorem izarExits_fields {pre : BeaconState preset .hegota} {vs : Array 
     (exits : initiateLegacyValidatorExits IzarUpgrade.legacy epoch delay pre.validators.data
       (vs.map IzarUpgrade.record) = .ok out) :
     out.size = pre.validators.data.size ∧
-      ∀ v ∈ out, ∃ old ∈ pre.validators.data, v.effectiveBalance = old.effectiveBalance ∧
-        (v.exitEpoch = old.exitEpoch ∨ v.exitEpoch ≤ epoch) := by
+      (∀ v ∈ out, ∃ old ∈ pre.validators.data, v.effectiveBalance = old.effectiveBalance ∧
+        (v.exitEpoch = old.exitEpoch ∨ v.exitEpoch ≤ epoch)) ∧
+      ∀ (i : Nat) (hi : i < out.size) (ho : i < pre.validators.data.size)
+        (hv : i < (vs.map IzarUpgrade.record).size),
+        out[i].slashed = pre.validators.data[i].slashed ∧
+          (vs.map IzarUpgrade.record)[i].slashed = pre.validators.data[i].slashed := by
   unfold initiateLegacyValidatorExits at exits
   obtain ⟨_, -, written⟩ := bind_ok_iff.mp exits
   obtain ⟨size, each⟩ := legacyValidatorExitsWith_ok_iff.mp written
   have sizes : out.size = pre.validators.data.size := by
     rw [size, Array.size_map, upgradeValidatorsToIzar_size converted]
-  refine ⟨sizes, fun v member => ?_⟩
+  refine ⟨sizes, ?_, fun i hi ho hv => ?_⟩
+  rotate_left
+  · have hv' : i < vs.size := by simpa using hv
+    obtain ⟨old, found, keep, change⟩ := each i (by omega)
+    rw [Array.getElem?_eq_getElem ho, Option.some.injEq] at found
+    subst old
+    obtain ⟨-, -, -, slashed, -⟩ := upgradeValidatorsToIzar_fields converted
+      (Array.getElem?_eq_getElem ho) (Array.getElem?_eq_getElem hv')
+    have recorded : (vs.map IzarUpgrade.record)[i].slashed = pre.validators.data[i].slashed := by
+      rw [Array.getElem_map]
+      exact slashed
+    refine ⟨?_, recorded⟩
+    cases h : IzarUpgrade.legacy pre.validators.data[i] (vs.map IzarUpgrade.record)[i] with
+    | false => rw [keep h]; exact recorded
+    | true =>
+      rw [change h, ← recorded]
+      unfold legacyValidatorExit
+      split_ifs <;> rfl
+  intro v member
   obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem member
   have ho : i < pre.validators.data.size := by omega
   have hv : i < vs.size := by rw [upgradeValidatorsToIzar_size converted]; exact ho
@@ -266,6 +322,16 @@ structure IzarUpgradeCarried (pre : BeaconState preset .hegota) (post : BeaconSt
     effectiveBalanceSum post *
         (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
       balanceSum post * preset.HYSTERESIS_QUOTIENT.toNat
+  /-- Each validator keeps its slashed flag, and a slashed one does not lose balance.
+
+  Its effective balance is at most its balance and the downward hysteresis band. -/
+  positions : ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
+    ∃ w b, post.validators.data[i]? = some w ∧ post.balances.data[i]? = some b ∧
+      w.slashed = v.slashed ∧
+      (v.slashed = true → ((pre.balances.data[i]?).map (·.toNat)).getD 0 ≤ b.toNat) ∧
+      w.effectiveBalance.toNat ≤ b.toNat +
+        (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT).toNat *
+          preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat
   /-- An exit is an old one, or at most the upgrade epoch. -/
   exits : ∀ v ∈ post.validators.data, (∃ old ∈ pre.validators.data, v.exitEpoch = old.exitEpoch) ∨
     v.exitEpoch ≤ getCurrentEpoch pre
@@ -320,7 +386,12 @@ theorem IzarUpgradeCarried.of_ok {pre : BeaconState preset .hegota} {post : Beac
     · cases epochOk
       rfl
   subst epochIs
-  obtain ⟨movedFrame, count, total⟩ := processConsolidations_balances (mapError_ok_iff.mp transfers)
+  obtain ⟨movedFrame, count, total, spared⟩ := processConsolidations_balances
+    (fun s i p read => by
+      obtain ⟨v, found, read⟩ := bind_ok_iff.mp read
+      obtain ⟨_, -, read⟩ := bind_ok_iff.mp read
+      cases read
+      exact ⟨v, getValidator_eq_ok_iff.mp found, rfl⟩) (mapError_ok_iff.mp transfers)
   have finalFields := processEffectiveBalanceUpdates_frame balances
   have drawnFrame := upgradeAttestingSets_frame (mapError_ok_iff.mp drawn)
   unfold IzarUpgrade.initial at built
@@ -333,7 +404,7 @@ theorem IzarUpgradeCarried.of_ok {pre : BeaconState preset .hegota} {post : Beac
     rfl
   replace exits := mapError_ok_iff.mp exits
   rw [registry] at exits
-  obtain ⟨size, each⟩ := izarExits_fields converted exits
+  obtain ⟨size, each, flags⟩ := izarExits_fields converted exits
   have finalSize := (sameSizes_processEffectiveBalanceUpdates balances).1.trans size
   obtain ⟨fewer, amounts⟩ := izarDeposits_le depositsOk
   obtain ⟨builderSize, withdrawalSize⟩ := buildersAndPayments_sizes paid
@@ -351,6 +422,37 @@ theorem IzarUpgradeCarried.of_ok {pre : BeaconState preset .hegota} {post : Beac
       obtain ⟨old, inside, same, -⟩ := each v member
       rw [same]
       exact aligned old inside) balances
+  have places : ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
+      ∃ w b, updated.validators.data[i]? = some w ∧ updated.balances.data[i]? = some b ∧
+        w.slashed = v.slashed ∧
+        (v.slashed = true → ((pre.balances.data[i]?).map (·.toNat)).getD 0 ≤ b.toNat) ∧
+        w.effectiveBalance.toNat ≤ b.toNat +
+          (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT).toNat *
+            preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat := by
+    intro i v found
+    obtain ⟨ho, rfl⟩ := Array.getElem?_eq_some_iff.mp found
+    have hi : i < out.size := by omega
+    have hv : i < (vs.map IzarUpgrade.record).size := by
+      rw [Array.size_map, upgradeValidatorsToIzar_size converted]
+      exact ho
+    obtain ⟨kept, recorded⟩ := flags i hi ho hv
+    obtain ⟨b, r, down, up, read, wrote, downIs, -, value⟩ :=
+      (IzarEffectiveBalance.processEffectiveBalanceUpdates_ok balances).2 i out[i]
+        (Array.getElem?_eq_getElem hi)
+    have readFinal : updated.balances.data[i]? = some b := by
+      rw [finalFields]
+      exact read
+    refine ⟨_, b, wrote, readFinal, kept, fun slashed => ?_, ?_⟩
+    · have := spared i _ (Array.getElem?_eq_getElem hv) (recorded.trans slashed)
+      change _ ≤ ((moved.balances.data[i]?).map (·.toNat)).getD 0 at this
+      rw [show moved.balances.data[i]? = some b from read] at this
+      exact this
+    · dsimp only
+      rw [value, ← downIs]
+      unfold ConsolidationRounding.updated
+      split
+      · exact ((Nat.min_le_left _ _).trans (Nat.sub_le _ _)).trans (Nat.le_add_right _ _)
+      · omega
   have dates : ∀ v ∈ updated.validators.data,
       (∃ old ∈ pre.validators.data, v.exitEpoch = old.exitEpoch) ∨
         v.exitEpoch ≤ getCurrentEpoch pre := by
@@ -372,7 +474,7 @@ theorem IzarUpgradeCarried.of_ok {pre : BeaconState preset .hegota} {post : Beac
   -- After the last update, only the attesting sets, the payments and the two lookaheads change.
   refine {
     balances := ?_, registry := ?_, queue := ?_, deposits := ?_
-    effective := ?_, exits := ?_, consolidations := ?_
+    effective := ?_, positions := ?_, exits := ?_, consolidations := ?_
     partials := ?_, builders := ?_, withdrawals := ?_, coreEntry := ?_, scores := ?_
     roots := ?_, summaries := ?_, slashings := ?_, header := ?_, depositChurn := ?_
     exitChurn := ?_, consolidationChurn := ?_, exitQueue := ?_, consolidationQueue := ?_ }
@@ -381,12 +483,13 @@ theorem IzarUpgradeCarried.of_ok {pre : BeaconState preset .hegota} {post : Beac
   case refine_3 => rw [drawnFrame, finalFields]; exact fewer
   case refine_4 => rw [drawnFrame]; exact queued
   case refine_5 => rw [drawnFrame]; exact ratio
-  case refine_6 => rw [drawnFrame]; exact dates
-  case refine_7 => rw [drawnFrame, finalFields, movedFrame]; rfl
-  case refine_8 => rw [drawnFrame, finalFields]; exact size_le_of_filterM_ok filtered
-  case refine_9 => rw [drawnFrame, finalFields, movedFrame]; exact builderSize
-  case refine_10 => rw [drawnFrame]; exact withdrawalSize
-  case refine_12 => rw [drawnFrame, finalFields, movedFrame]; rfl
+  case refine_6 => rw [drawnFrame]; exact places
+  case refine_7 => rw [drawnFrame]; exact dates
+  case refine_8 => rw [drawnFrame, finalFields, movedFrame]; rfl
+  case refine_9 => rw [drawnFrame, finalFields]; exact size_le_of_filterM_ok filtered
+  case refine_10 => rw [drawnFrame, finalFields, movedFrame]; exact builderSize
+  case refine_11 => rw [drawnFrame]; exact withdrawalSize
+  case refine_13 => rw [drawnFrame, finalFields, movedFrame]; rfl
   all_goals rw [drawnFrame, finalFields, movedFrame]
 
 /-! ## The validators plus the pending deposits -/
