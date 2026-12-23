@@ -924,7 +924,7 @@ Read at the last state of the run:
 - Off the debited validators, a balance falls by at most its slashing and sync penalties.
 - Withdrawals and conversions debit validators, at most the payload limits in each block.
 - Before Izar, off the debited validators, the largest effective balance stays.
-- From Izar, off them, it falls at most to the balance at the first state.
+- From Izar, no stored maximum falls.
 - A balance rises by at most the sync rewards of the blocks and its other credits.
 - The other credits go only to the proposers and the recipients of deposits.
 - From each earlier state of the run, a balance rises by at most the same credits.
@@ -943,8 +943,6 @@ The proposer credit of attestations reads a value for each recent validator.
 It is the larger of its attester rewards at the previous and the current epoch.
 
 Before PQ both are its base reward; from PQ each scales the base reward of an orbit member.
-
-From Izar no step lowers a stored maximum.
 
 From PQ the attesting sets of the first state must be well formed.
 
@@ -1051,11 +1049,7 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
           withdrawalMaxEffectiveBalance preset y.fork later =
             withdrawalMaxEffectiveBalance preset x.fork validator) ∧
       -- From Izar no stored maximum falls.
-      (.izar ≤ x.fork → CapOrder preset →
-        0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
-        ∀ v : ValidatorIndex, v ∉ debitedKeys →
-          capAt x v.toNat ≤ capAt y v.toNat ∨
-            actualBalanceAt x v.toNat ≤ capAt y v.toNat) ∧
+      (.izar ≤ x.fork → ∀ v : ValidatorIndex, capAt x v.toNat ≤ capAt y v.toNat) ∧
       -- The same credits bound the rise from every state on the balance path of the run.
       (∀ m ∈ tail.balancePath, ∀ v : ValidatorIndex, actualBalanceAt y v.toNat ≤
         actualBalanceAt m v.toNat + blocks * sync v.toNat + pc v + deposit v) ∧
@@ -1305,7 +1299,7 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     obtain ⟨later, foundB, -, cap⟩ :=
       tally.kept v validator (fun h => notIn (tally.convSub h)) found
     exact ⟨later, foundB, cap early⟩
-  · exact fun izar _ _ v _ => .inl (tail.capAt_le_of_izar izar v.toNat)
+  · exact fun izar v => tail.capAt_le_of_izar izar v.toNat
   · intro m member v
     have := tally.rises m member v
     rw [syncEq v] at this
