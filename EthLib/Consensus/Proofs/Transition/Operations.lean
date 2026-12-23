@@ -2048,8 +2048,10 @@ theorem processDepositRequest_of_fusaka {electra : .pectra ≤ fork} (fulu : .fu
     processDepositRequest state electra request =
       liftAccessor (addPendingDeposit state electra ⟨request.pubkey,
         request.withdrawalCredentials, request.amount, request.signature, state.slot⟩) := by
-  simp only [processDepositRequest, dite_eq_right (not_switch_of_lt before),
-    recordDepositRequestsStart_of_fusaka fulu]
+  -- Before Izar no request is skipped for its legacy key.
+  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt before
+  simp only [processDepositRequest, notPq, decide_false, Bool.false_and, Bool.false_eq_true,
+    ↓reduceIte, recordDepositRequestsStart_of_fusaka fulu]
 
 /-- From Fulu, a deposit request keeps the start index of the deposit requests.
 
@@ -2061,8 +2063,8 @@ theorem depositRequestsStartIndex_processDepositRequest_of_fusaka {electra : .pe
   by_cases pq : .izar ≤ fork
   · funext during
     exact False.elim (Nat.not_lt_of_ge (Nat.le_trans (by decide : Fork.hegota ≤ .izar) pq) during.2)
-  simp only [processDepositRequest, dite_eq_right pq, recordDepositRequestsStart_of_fusaka fulu,
-    liftAccessor_ok, addPendingDeposit,
+  simp only [processDepositRequest, pq, decide_false, Bool.false_and, Bool.false_eq_true,
+    ↓reduceIte, recordDepositRequestsStart_of_fusaka fulu, liftAccessor_ok, addPendingDeposit,
     bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
   obtain ⟨_, _, rfl⟩ := computed
   rfl
@@ -2131,8 +2133,10 @@ theorem processDepositRequest_ok {electra : .pectra ≤ fork} {request : Deposit
         after = { state with depositRequestsStartIndex := start, pendingDeposits := pending } := by
   obtain ⟨start, recorded⟩ :=
     recordDepositRequestsStart_eq (state := state) (index := request.index)
-  simp only [processDepositRequest, dite_eq_right (not_switch_of_lt beforePq), recorded,
-    liftAccessor_ok, addPendingDeposit, bind_ok_iff,
+  -- Before Izar no request is skipped for its legacy key.
+  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt beforePq
+  simp only [processDepositRequest, notPq, decide_false, Bool.false_and, Bool.false_eq_true,
+    ↓reduceIte, recorded, liftAccessor_ok, addPendingDeposit, bind_ok_iff,
     pure, Except.pure, Except.ok.injEq] at computed
   obtain ⟨pending, appended, rfl⟩ := computed
   exact ⟨appendWithinLimit_data appended, rfl, rfl, start, fun _ => pending, rfl⟩
