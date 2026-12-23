@@ -1743,7 +1743,7 @@ The bookings land by any epoch `H`, which may be after the tail's end.
 
 `Run.windowBookings_le_open` splits it into two disjoint sets and cancels the index-less calls. -/
 private theorem Run.windowExitsPartials_le_open_post {g : ForkedBeaconState preset} {fork : Fork}
-    (genesis : Genesis config checks g) (caps raised : CapOrder preset)
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
@@ -1859,7 +1859,7 @@ theorem Run.windowBookings_le_open {g : ForkedBeaconState preset} {fork : Fork}
 
 It is `Run.windowBookings_le_open` with the window's ends as arguments (pq-orbit-swarm task 490). -/
 theorem Run.windowBookings_le_from {g : ForkedBeaconState preset} {fork : Fork}
-    (genesis : Genesis config checks g) (caps raised : CapOrder preset)
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
@@ -1912,7 +1912,7 @@ Each queue that opens after `c` carries at most its churn and `XE` or `XC`.
 
 It is `Run.windowBookings_le_from` for one set, with each queue's carry as an argument. -/
 theorem Run.windowBookings_le_carry {g : ForkedBeaconState preset} {fork : Fork}
-    (genesis : Genesis config checks g) (caps raised : CapOrder preset)
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
@@ -2029,7 +2029,7 @@ The booked prices fit two maximal balances and what `x`'s queues carry above the
 
 The index-less calls cancel as in `Run.windowBookings_le_open`. -/
 theorem Run.windowBookings_le_upTo {g : ForkedBeaconState preset} {fork : Fork}
-    (genesis : Genesis config checks g) (caps raised : CapOrder preset)
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config)
@@ -5032,8 +5032,7 @@ open Classical in
 One `Run.windowBookings_le_open` call prices both parts.
 
 Each queue opens after the seed lookahead, so it counts at most the window's epochs after it. -/
-theorem leavingBooked_le_caps (window : RingWindow preset) {fork : Fork} (caps raised : CapOrder
-  preset)
+theorem leavingBooked_le_caps (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
@@ -5186,8 +5185,7 @@ open Classical in
 The held bookings of `x`'s next keys and the other window bookings are charged in the window.
 
 They are apart by key, so one `Run.windowBookings_le_open` call prices both. -/
-theorem leavingBooked_le_open (window : RingWindow preset) {fork : Fork} (caps raised : CapOrder
-  preset)
+theorem leavingBooked_le_open (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
@@ -6040,7 +6038,7 @@ None is a leaving key's position whose charge lands by the tail's end, so the th
 The churns are any that bound the extended tail's reads, as in `leavingBooked_le_caps`.
 
 This is `leavingBooked_le_open` with the extra set (pq-orbit-swarm task 490). -/
-theorem leavingBooked_le_open_with (window : RingWindow preset) {fork : Fork} (caps raised :
+theorem leavingBooked_le_open_with (window : RingWindow preset) {fork : Fork} (caps :
   CapOrder preset)
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
