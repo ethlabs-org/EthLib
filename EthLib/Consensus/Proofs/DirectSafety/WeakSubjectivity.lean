@@ -418,8 +418,9 @@ private theorem total_le_count_cap {g x : ForkedBeaconState preset}
     total.toNat ≤ (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).length *
       preset.MAX_EFFECTIVE_BALANCE.toNat := by
   obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok totalOk)
-  have capped := shared.effectiveBalance_capped genesis caps
   have notElectra : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_lt before
+  have notIzar : ¬ Fork.izar ≤ x.fork := fun late => notElectra (Nat.le_trans (by decide) late)
+  have capped := shared.effectiveBalance_capped genesis caps (fun late => (notIzar late).elim)
   -- Each active validator weighs at most the largest effective balance.
   have each : ∀ index : ValidatorIndex,
       balanceAt x.state index.toNat ≤ preset.MAX_EFFECTIVE_BALANCE.toNat := by
@@ -429,8 +430,7 @@ private theorem total_le_count_cap {g x : ForkedBeaconState preset}
     | none => exact Nat.zero_le _
     | some v =>
       have bound := capped v (Array.mem_of_getElem? found)
-      have notPq : ¬ Fork.pq ≤ x.fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
-      simpa [capMaxAt, notPq, notElectra] using
+      simpa [capMaxAt, notIzar, notElectra] using
         UInt64.le_iff_toNat_le.mp bound
   have stakeLe := (Finset.sum_le_card_nsmul _ (fun index => balanceAt x.state index.toNat)
     preset.MAX_EFFECTIVE_BALANCE.toNat fun index _ => each index).trans

@@ -1082,11 +1082,7 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
           · exact .inl old
           · split
             · exact .inl old
-            · split
-              · exact .inr (Nat.le_refl _)
-              · right
-                simp only [UInt64.toNat_min]
-                exact Nat.min_le_right _ _
+            · exact .inr (Nat.le_refl _)
         · exact .inl old)
       ⟨rfl, electra, fun early => advanceSlot_exitFar electra early slotOk,
         fun mIzar => (advanceSlot_exits_izar mIzar slotOk).mono (by rw [← nEpoch]; exact later)⟩
