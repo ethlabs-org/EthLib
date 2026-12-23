@@ -59,10 +59,6 @@ structure RunStart where
   builderWithdrawals : UInt64
   /-- From Gloas, a bound on the builders at the start, beyond those that pending deposits make. -/
   builders : UInt64
-  /-- From PQ, a bound on the preregistrations of validators. -/
-  validatorPreregistrations : UInt64
-  /-- From PQ, a bound on the preregistrations of builders. -/
-  builderPreregistrations : UInt64
 
 /-- The rise of the exit ceiling in one epoch.
 
@@ -156,9 +152,9 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
     (state.pendingConsolidations electra).data.size ≤ preset.PENDING_CONSOLIDATIONS_LIMIT.toNat
   /-- The sum of the slashed balances does not grow. -/
   slashed : slashedBalanceSum state ≤ start.slashed
-  /-- From PQ the core entry budget is at most the largest PQ effective balance. -/
+  /-- From PQ the core entry budget is below three times the largest effective balance, or 0. -/
   coreEntry : CoreEntryWithin state
-  -- From Gloas EIP-7688 makes the five lists below progressive, with no limit in their type.
+  -- From Gloas EIP-7688 makes the three lists below progressive, with no limit in their type.
   --
   -- A block adds at most one builder pending withdrawal and the cap of builder deposit requests.
   --
@@ -187,20 +183,6 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
   partialWithdrawals : ∀ electra : .pectra ≤ fork,
     (state.pendingPartialWithdrawals electra).data.size ≤
       preset.PENDING_PARTIAL_WITHDRAWALS_LIMIT.toNat
-  /-- From Izar, the validator preregistrations are at most their start or `PREREGISTRATIONS_LIMIT`.
-
-  They are at most whichever of the two is larger.
-
-  A request joins them only while their number is below that limit. -/
-  validatorPreregistrations : ∀ pq : .izar ≤ fork,
-    (state.validatorPreregistrations pq).data.size ≤
-      max start.validatorPreregistrations.toNat preset.PREREGISTRATIONS_LIMIT.toNat
-  /-- From Izar, the builder preregistrations are at most their start or `PREREGISTRATIONS_LIMIT`.
-
-  They are at most whichever of the two is larger. -/
-  builderPreregistrations : ∀ pq : .izar ≤ fork,
-    (state.builderPreregistrations pq).data.size ≤
-      max start.builderPreregistrations.toNat preset.PREREGISTRATIONS_LIMIT.toNat
 
 /-- The consolidation churn a run carries fits the budget, when its start and the least churn do.
 
@@ -230,9 +212,7 @@ theorem RunBounded.of_processSlot {config : Config} {start : RunStart} {budget e
     holds.consolidations, holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn,
     holds.consolidationChurn, holds.consolidationQueue, holds.slashed, holds.coreEntry,
     fun gloas => by rw [header]; exact holds.builderWithdrawals gloas,
-    fun gloas => by rw [header]; exact holds.builders gloas, holds.partialWithdrawals,
-    holds.validatorPreregistrations,
-    holds.builderPreregistrations⟩
+    fun gloas => by rw [header]; exact holds.builders gloas, holds.partialWithdrawals⟩
 
 /-- A new slot number keeps the bounds of a run, since none of them reads the slot. -/
 theorem RunBounded.withSlot {config : Config} {start : RunStart} {budget elapsed : Nat}
@@ -241,48 +221,36 @@ theorem RunBounded.withSlot {config : Config} {start : RunStart} {budget elapsed
   exact ⟨holds.supply, holds.effective, holds.load, holds.scores, holds.exits, holds.queue,
     holds.consolidations, holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn,
     holds.consolidationChurn, holds.consolidationQueue, holds.slashed, holds.coreEntry,
-    holds.builderWithdrawals, holds.builders, holds.partialWithdrawals,
-    holds.validatorPreregistrations, holds.builderPreregistrations⟩
+    holds.builderWithdrawals, holds.builders, holds.partialWithdrawals⟩
 
-/-! ## The five lists without a type limit, across an epoch -/
+/-! ## The lists without a type limit, across an epoch -/
 
 /-- A step that keeps the builders, their withdrawals and the pending partial withdrawals.
 
-It may only shrink the two lists of preregistrations. -/
+It also keeps the slot of the latest block header. -/
 structure ListsKept (state after : BeaconState preset fork) : Prop where
   headerSlot : after.latestBlockHeader.slot = state.latestBlockHeader.slot
   builders : after.builders = state.builders
   withdrawals : after.builderPendingWithdrawals = state.builderPendingWithdrawals
   partials : after.pendingPartialWithdrawals = state.pendingPartialWithdrawals
-  validatorPreregistrations : ∀ pq : .izar ≤ fork,
-    (after.validatorPreregistrations pq).data.size ≤ (state.validatorPreregistrations pq).data.size
-  builderPreregistrations : ∀ pq : .izar ≤ fork,
-    (after.builderPreregistrations pq).data.size ≤ (state.builderPreregistrations pq).data.size
 
 theorem ListsKept.refl (state : BeaconState preset fork) : ListsKept state state :=
-  ⟨rfl, rfl, rfl, rfl, fun _ => Nat.le_refl _, fun _ => Nat.le_refl _⟩
+  ⟨rfl, rfl, rfl, rfl⟩
 
 theorem ListsKept.trans {first second third : BeaconState preset fork}
     (one : ListsKept first second) (two : ListsKept second third) : ListsKept first third :=
   ⟨two.headerSlot.trans one.headerSlot, two.builders.trans one.builders,
     two.withdrawals.trans one.withdrawals,
-    two.partials.trans one.partials,
-    fun pq => (two.validatorPreregistrations pq).trans (one.validatorPreregistrations pq),
-    fun pq => (two.builderPreregistrations pq).trans (one.builderPreregistrations pq)⟩
+    two.partials.trans one.partials⟩
 
-/-- A step that keeps the five lists keeps them in the relation. -/
+/-- A step that keeps the three lists and the slot of the header is in the relation. -/
 theorem ListsKept.of_eq {state after : BeaconState preset fork}
     (headerSlot : after.latestBlockHeader.slot = state.latestBlockHeader.slot := by rfl)
     (builders : after.builders = state.builders := by rfl)
     (withdrawals : after.builderPendingWithdrawals = state.builderPendingWithdrawals := by rfl)
-    (partials : after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by rfl)
-    (validatorPreregistrations :
-      after.validatorPreregistrations = state.validatorPreregistrations := by rfl)
-    (builderPreregistrations :
-      after.builderPreregistrations = state.builderPreregistrations := by rfl) :
+    (partials : after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by rfl) :
     ListsKept state after :=
-  ⟨headerSlot, builders, withdrawals, partials, fun _ => by rw [validatorPreregistrations],
-    fun _ => by rw [builderPreregistrations]⟩
+  ⟨headerSlot, builders, withdrawals, partials⟩
 
 private theorem listsKept_setBalance {index : ValidatorIndex} {balance : Gwei}
     (set : state.setBalance index balance = .ok after) : ListsKept state after := by
@@ -298,9 +266,8 @@ private theorem listsKept_initiateValidatorExit {config : Config} {index : Valid
     (computed : initiateValidatorExit config state index = .ok after) : ListsKept state after := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact .refl _
-  have removed : ListsKept state (removeValidatorPqRegistration state index) := .of_eq
-  refine removed.trans (ListsKept.trans ?_
-    (listsKept_setValidatorAt (by rwa [← setValidator_eq_setValidatorAt])))
+  refine ListsKept.trans ?_
+    (listsKept_setValidatorAt (by rwa [← setValidator_eq_setValidatorAt]))
   unfold exitQueue at queue
   split at queue
   · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
@@ -325,9 +292,7 @@ private theorem listsKept_addValidatorToRegistry {pubkey withdrawalCredentials a
     exact .of_eq
   · cases computed
 
-/-- The relation satisfies the laws of the epoch steps.
-
-The expiry of preregistrations only filters them. -/
+/-- The relation satisfies the laws of the epoch steps. -/
 private theorem listsEpochFrameLaws : EpochFrameLaws (@ListsKept preset fork) where
   refl := ListsKept.refl
   trans := ListsKept.trans
@@ -350,9 +315,6 @@ private theorem listsEpochFrameLaws : EpochFrameLaws (@ListsKept preset fork) wh
   syncCommittees _ _ _ := .of_eq
   proposerLookahead _ _ := .of_eq
   ptcWindow _ _ := .of_eq
-  preregistrationExpiry _ _ := ⟨rfl, rfl, rfl, rfl, fun _ => by
-      simp only [processPreregistrationExpiry, Array.size_filter_le],
-    fun _ => by simp only [processPreregistrationExpiry, Array.size_filter_le]⟩
   bookConsolidation _ _ _ _ _ _ _ _ _ := .of_eq
   coreEntryBalance _ _ := .of_eq
   attestingSets _ _ := .of_eq
@@ -366,8 +328,6 @@ private theorem payments_lists {gloas : .glamsterdam ≤ fork}
       (after.builderPendingWithdrawals gloas).data.size ≤
         (state.builderPendingWithdrawals gloas).data.size + preset.SLOTS_PER_EPOCH.toNat ∧
       after.pendingPartialWithdrawals = state.pendingPartialWithdrawals ∧
-      after.validatorPreregistrations = state.validatorPreregistrations ∧
-      after.builderPreregistrations = state.builderPreregistrations ∧
       after.latestBlockHeader = state.latestBlockHeader := by
   unfold processBuilderPendingPayments at computed
   cases quorumOk : getBuilderPaymentQuorumThreshold state with
@@ -375,15 +335,13 @@ private theorem payments_lists {gloas : .glamsterdam ≤ fork}
   | ok quorum =>
     simp only [quorumOk, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
-    refine ⟨rfl, ?_, rfl, rfl, rfl, rfl⟩
+    refine ⟨rfl, ?_, rfl, rfl⟩
     simp only [releasedPayments, Array.size_append, List.size_toArray, List.length_map]
     exact Nat.add_le_add_left ((List.length_filter_le _ _).trans (List.length_take_le _ _)) _
 
 /-- An epoch adds at most `SLOTS_PER_EPOCH` builder pending withdrawals.
 
-It keeps the builders and the pending partial withdrawals.
-
-It may only shrink the preregistrations. -/
+It keeps the builders and the pending partial withdrawals. -/
 theorem processEpoch_lists {config : Config} {checks : SignatureChecks}
     (computed : processEpoch config checks state = .ok after) :
     (∀ gloas : .glamsterdam ≤ fork, after.builders gloas = state.builders gloas ∧
@@ -391,19 +349,13 @@ theorem processEpoch_lists {config : Config} {checks : SignatureChecks}
         (state.builderPendingWithdrawals gloas).data.size + preset.SLOTS_PER_EPOCH.toNat) ∧
     (∀ electra : .pectra ≤ fork,
       after.pendingPartialWithdrawals electra = state.pendingPartialWithdrawals electra) ∧
-    (∀ pq : .izar ≤ fork,
-      (after.validatorPreregistrations pq).data.size ≤
-          (state.validatorPreregistrations pq).data.size ∧
-        (after.builderPreregistrations pq).data.size ≤
-          (state.builderPreregistrations pq).data.size) ∧
     (.altair ≤ fork → after.latestBlockHeader.slot = state.latestBlockHeader.slot) := by
   by_cases altair : .altair ≤ fork
   case neg =>
     have early (stage : Fork) (later : Fork.altair ≤ stage) : ¬ stage ≤ fork :=
       fun h => altair (Nat.le_trans later h)
     exact ⟨fun gloas => absurd gloas (early _ (by decide)),
-      fun electra => absurd electra (early _ (by decide)),
-      fun pq => absurd pq (early _ (by decide)), fun later => absurd later altair⟩
+      fun electra => absurd electra (early _ (by decide)), fun later => absurd later altair⟩
   rw [processEpoch_of_altair altair] at computed
   obtain ⟨pending, paid, rooted, pendingOk, paidOk, middle, tail⟩ :=
     listsEpochFrameLaws.processEpochAltair_paymentSplit computed
@@ -413,7 +365,6 @@ theorem processEpoch_lists {config : Config} {checks : SignatureChecks}
     · exact .refl _
     · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
       exact .of_eq (by rw [← rest]) (by rw [← rest]) (by rw [← rest]) (by rw [← rest])
-        (by rw [← rest]) (by rw [← rest])
   have rotated : ListsKept rooted (processParticipationFlagUpdates rooted altair) := .of_eq
   have before := justifiedKept.trans head
   have after' := middle.trans (rotated.trans tail)
@@ -424,45 +375,27 @@ theorem processEpoch_lists {config : Config} {checks : SignatureChecks}
     · exact .inr ⟨_, liftAccessor_ok.mp paidOk⟩
     · simp only [pure, Except.pure, Except.ok.injEq] at paidOk
       exact .inl (paidOk ▸ .refl _)
-  refine ⟨fun gloas => ?_, fun electra => ?_, fun pq => ?_, fun _ => ?_⟩
-  rotate_left 3
-  · rcases paidKept with kept | ⟨gloas', ok⟩
-    · exact (before.trans (kept.trans after')).headerSlot
-    · rw [after'.headerSlot, (payments_lists (gloas := gloas') ok).2.2.2.2.2, before.headerSlot]
+  refine ⟨fun gloas => ?_, fun electra => ?_, fun _ => ?_⟩
   · rcases paidKept with kept | ⟨gloas', ok⟩
     · have whole := before.trans (kept.trans after')
       rw [whole.builders, whole.withdrawals]
       exact ⟨rfl, Nat.le_add_right _ _⟩
-    · obtain ⟨builders, withdrawals, -, -, -, -⟩ := payments_lists (gloas := gloas') ok
+    · obtain ⟨builders, withdrawals, -, -⟩ := payments_lists (gloas := gloas') ok
       rw [after'.builders, builders, before.builders, after'.withdrawals]
       refine ⟨rfl, withdrawals.trans ?_⟩
       rw [before.withdrawals]
   · rcases paidKept with kept | ⟨gloas', ok⟩
     · rw [(before.trans (kept.trans after')).partials]
     · rw [after'.partials, (payments_lists (gloas := gloas') ok).2.2.1, before.partials]
-  · have paidPre : (paid.validatorPreregistrations pq).data.size ≤
-          (pending.validatorPreregistrations pq).data.size ∧
-        (paid.builderPreregistrations pq).data.size ≤
-          (pending.builderPreregistrations pq).data.size := by
-      rcases paidKept with kept | ⟨gloas', ok⟩
-      · exact ⟨kept.validatorPreregistrations pq, kept.builderPreregistrations pq⟩
-      · obtain ⟨-, -, -, validators, builders, -⟩ := payments_lists (gloas := gloas') ok
-        rw [validators, builders]
-        exact ⟨Nat.le_refl _, Nat.le_refl _⟩
-    exact ⟨((after'.validatorPreregistrations pq).trans paidPre.1).trans
-        (before.validatorPreregistrations pq),
-      ((after'.builderPreregistrations pq).trans paidPre.2).trans
-        (before.builderPreregistrations pq)⟩
+  · rcases paidKept with kept | ⟨gloas', ok⟩
+    · exact (before.trans (kept.trans after')).headerSlot
+    · rw [after'.headerSlot, (payments_lists (gloas := gloas') ok).2.2.2, before.headerSlot]
 
-/-! ## The five lists across a block -/
+/-! ## The lists across a block -/
 
 /-- A step adds at most `w` builder pending withdrawals and `b` builders.
 
-It keeps the pending partial withdrawals and each list of preregistrations within a bound.
-
-Each needs to be within that bound before the step.
-
-For the preregistrations the bound is any one at least `PREREGISTRATIONS_LIMIT`. -/
+It keeps the pending partial withdrawals within their limit, if they are within it before. -/
 structure ListsRise (w b : Nat) (state after : BeaconState preset fork) : Prop where
   withdrawals : ∀ gloas : .glamsterdam ≤ fork,
     (after.builderPendingWithdrawals gloas).data.size ≤
@@ -474,14 +407,6 @@ structure ListsRise (w b : Nat) (state after : BeaconState preset fork) : Prop w
         preset.PENDING_PARTIAL_WITHDRAWALS_LIMIT.toNat →
       (after.pendingPartialWithdrawals electra).data.size ≤
         preset.PENDING_PARTIAL_WITHDRAWALS_LIMIT.toNat
-  validatorPreregistrations : ∀ (pq : .izar ≤ fork) (bound : Nat),
-    preset.PREREGISTRATIONS_LIMIT.toNat ≤ bound →
-    (state.validatorPreregistrations pq).data.size ≤ bound →
-      (after.validatorPreregistrations pq).data.size ≤ bound
-  builderPreregistrations : ∀ (pq : .izar ≤ fork) (bound : Nat),
-    preset.PREREGISTRATIONS_LIMIT.toNat ≤ bound →
-    (state.builderPreregistrations pq).data.size ≤ bound →
-      (after.builderPreregistrations pq).data.size ≤ bound
 
 namespace ListsRise
 
@@ -490,41 +415,29 @@ theorem trans {w b w' b' : Nat} {first second third : BeaconState preset fork}
     ListsRise (w + w') (b + b') first third :=
   ⟨fun g => by have := one.withdrawals g; have := two.withdrawals g; omega,
     fun g => by have := one.builders g; have := two.builders g; omega,
-    fun e within => two.partials e (one.partials e within),
-    fun q n limit within => two.validatorPreregistrations q n limit
-      (one.validatorPreregistrations q n limit within),
-    fun q n limit within => two.builderPreregistrations q n limit
-      (one.builderPreregistrations q n limit within)⟩
+    fun e within => two.partials e (one.partials e within)⟩
 
 theorem mono {w b w' b' : Nat} {state after : BeaconState preset fork}
     (holds : ListsRise w b state after) (hw : w ≤ w') (hb : b ≤ b') :
     ListsRise w' b' state after :=
   ⟨fun g => (holds.withdrawals g).trans (by omega), fun g => (holds.builders g).trans (by omega),
-    holds.partials, holds.validatorPreregistrations, holds.builderPreregistrations⟩
+    holds.partials⟩
 
-/-- A step that keeps the five lists. -/
+/-- A step that keeps the three lists. -/
 theorem of_eq {state after : BeaconState preset fork}
     (builders : after.builders = state.builders := by rfl)
     (withdrawals : after.builderPendingWithdrawals = state.builderPendingWithdrawals := by rfl)
-    (partials : after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by rfl)
-    (validatorPreregistrations :
-      after.validatorPreregistrations = state.validatorPreregistrations := by rfl)
-    (builderPreregistrations :
-      after.builderPreregistrations = state.builderPreregistrations := by rfl) :
+    (partials : after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by rfl) :
     ListsRise 0 0 state after :=
   ⟨fun _ => by rw [withdrawals]; omega, fun _ => by rw [builders]; omega,
-    fun _ within => by rw [partials]; exact within,
-    fun _ _ _ within => by rw [validatorPreregistrations]; exact within,
-    fun _ _ _ within => by rw [builderPreregistrations]; exact within⟩
+    fun _ within => by rw [partials]; exact within⟩
 
 theorem refl (state : BeaconState preset fork) : ListsRise 0 0 state state := of_eq
 
 theorem of_kept {state after : BeaconState preset fork} (kept : ListsKept state after) :
     ListsRise 0 0 state after :=
   ⟨fun g => by rw [kept.withdrawals]; omega, fun g => by rw [kept.builders]; omega,
-    fun _ within => by rw [kept.partials]; exact within,
-    fun q _ _ within => (kept.validatorPreregistrations q).trans within,
-    fun q _ _ within => (kept.builderPreregistrations q).trans within⟩
+    fun _ within => by rw [kept.partials]; exact within⟩
 
 /-- A step that changes only the two registries' sizes as given, and keeps the rest. -/
 theorem of_sizes {w b : Nat} {state after : BeaconState preset fork}
@@ -533,15 +446,9 @@ theorem of_sizes {w b : Nat} {state after : BeaconState preset fork}
         (state.builderPendingWithdrawals gloas).data.size + w)
     (builders : ∀ gloas : .glamsterdam ≤ fork,
       (after.builders gloas).data.size ≤ (state.builders gloas).data.size + b)
-    (partials : after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by rfl)
-    (validatorPreregistrations :
-      after.validatorPreregistrations = state.validatorPreregistrations := by rfl)
-    (builderPreregistrations :
-      after.builderPreregistrations = state.builderPreregistrations := by rfl) :
+    (partials : after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by rfl) :
     ListsRise w b state after :=
-  ⟨withdrawals, builders, fun _ within => by rw [partials]; exact within,
-    fun _ _ _ within => by rw [validatorPreregistrations]; exact within,
-    fun _ _ _ within => by rw [builderPreregistrations]; exact within⟩
+  ⟨withdrawals, builders, fun _ within => by rw [partials]; exact within⟩
 
 /-- A fold whose each step keeps the lists keeps them. -/
 theorem foldlM_zero {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
@@ -626,7 +533,7 @@ private theorem listsKept_processSyncAggregate {config : Config} {checks : Signa
   · obtain ⟨step, rfl⟩ := applySyncReward_ok_of_signed signed ok
     exact (listsKept_increaseBalance step.raisedOk).trans (listsKept_increaseBalance step.paidOk)
 
-/-- From Gloas, the operations of a block keep the five lists and the slot of the latest header. -/
+/-- From Gloas, the operations of a block keep the three lists and the slot of the latest header. -/
 private theorem listsKept_processOperations {config : Config} {checks : SignatureChecks}
     (gloas : .glamsterdam ≤ fork) {body : BeaconBlockBody preset fork} {parentSlot : Slot}
     (computed : processOperations config checks state body parentSlot = .ok after) :
@@ -668,7 +575,7 @@ private theorem listsRise_applyExpectedWithdrawals {capella : .shapella ≤ fork
     refine ListsRise.foldlM_zero (fun _ _ _ ok => ?_) appliedOk
     obtain ⟨_, ⟨_, _, rfl⟩ | ⟨-, lowered⟩⟩ := applyWithdrawal_cases ok
     · exact ⟨fun _ => Nat.le_add_right _ _, fun _ => by simp [BeaconState.putBuilder],
-        fun _ within => within, fun _ _ _ within => within, fun _ _ _ within => within⟩
+        fun _ within => within⟩
     · exact .of_kept (listsKept_decreaseBalance lowered)
   have two : ListsRise 0 0 applied indexed :=
     EpochFrameLaws.updateNextWithdrawalIndex_of ListsRise.refl (fun _ _ => .of_eq) indexedOk
@@ -679,7 +586,7 @@ private theorem listsRise_applyExpectedWithdrawals {capella : .shapella ≤ fork
       obtain ⟨_, written, rfl⟩ := recordedOk
       obtain ⟨_, rfl⟩ := updatePayloadExpectedWithdrawals_ok written
       exact ⟨fun _ => by simp [updateBuilderPendingWithdrawals], fun _ => Nat.le_add_right _ _,
-        fun _ within => within, fun _ _ _ within => within, fun _ _ _ within => within⟩
+        fun _ within => within⟩
     · simp only [pure, Except.pure, Except.ok.injEq] at recordedOk
       exact recordedOk ▸ .refl _
   -- From Electra the queue of partial withdrawals drops the ones read.
@@ -688,8 +595,7 @@ private theorem listsRise_applyExpectedWithdrawals {capella : .shapella ≤ fork
     else recorded) := by
     split
     · exact ⟨fun _ => Nat.le_add_right _ _, fun _ => Nat.le_add_right _ _,
-        fun _ within => by simp only [updatePendingPartialWithdrawals, Array.size_extract]; omega,
-        fun _ _ _ within => within, fun _ _ _ within => within⟩
+        fun _ within => by simp only [updatePendingPartialWithdrawals, Array.size_extract]; omega⟩
     · exact .refl _
   have five : ∀ kept : BeaconState preset fork,
       (if gloas : .glamsterdam ≤ fork then
@@ -742,13 +648,8 @@ private theorem listsRise_settleParentPayment {gloas : .glamsterdam ≤ fork}
         omega
   have builders : after.builders = state.builders := by rw [frame]
   have partials : after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by rw [frame]
-  have validators : after.validatorPreregistrations = state.validatorPreregistrations := by
-    rw [frame]
-  have buildersPre : after.builderPreregistrations = state.builderPreregistrations := by rw [frame]
   exact ⟨fun _ => size, fun _ => by rw [builders]; omega,
-    fun _ within => by rw [partials]; exact within,
-    fun _ _ _ within => by rw [validators]; exact within,
-    fun _ _ _ within => by rw [buildersPre]; exact within⟩
+    fun _ within => by rw [partials]; exact within⟩
 
 theorem listsRise_addBuilderToRegistry {gloas : .glamsterdam ≤ fork}
     {pubkey : Cryptography.Bls.BLSPubkey}
@@ -761,9 +662,8 @@ theorem listsRise_addBuilderToRegistry {gloas : .glamsterdam ≤ fork}
   obtain ⟨_, _, computed⟩ := computed
   split at computed <;> cases computed
   · exact ⟨fun _ => Nat.le_add_right _ _, fun _ => by simp [BeaconState.putBuilder],
-      fun _ within => within, fun _ _ _ within => within, fun _ _ _ within => within⟩
-  · exact ⟨fun _ => Nat.le_add_right _ _, fun _ => by simp, fun _ within => within,
-      fun _ _ _ within => within, fun _ _ _ within => within⟩
+      fun _ within => within⟩
+  · exact ⟨fun _ => Nat.le_add_right _ _, fun _ => by simp, fun _ within => within⟩
 
 /-- A builder exit request keeps the size of the registry of builders. -/
 private theorem listsRise_processBuilderExitRequest {config : Config}
@@ -774,22 +674,7 @@ private theorem listsRise_processBuilderExitRequest {config : Config}
   · exact .refl _
   obtain ⟨_, _, rfl⟩ := initiateBuilderExit_eq_ok_iff.mp exited
   exact ⟨fun _ => Nat.le_add_right _ _, fun _ => by simp [BeaconState.putBuilder],
-    fun _ within => within, fun _ _ _ within => within, fun _ _ _ within => within⟩
-
-/-- Using a builder preregistration only removes it. -/
-private theorem listsRise_useBuilderPreregistration {request : BuilderDepositRequest}
-    {used : BeaconState preset fork}
-    (computed : useBuilderPreregistration state request = some used) :
-    ListsRise 0 0 state used := by
-  unfold useBuilderPreregistration at computed
-  dsimp only at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; exact .refl _)
-    | (cases computed; done)
-    | (cases computed
-       exact ⟨fun _ => Nat.le_add_right _ _, fun _ => Nat.le_add_right _ _, fun _ within => within,
-        fun _ _ _ within => within, fun _ _ _ within => Array.size_filter_le.trans within⟩)
+    fun _ within => within⟩
 
 /-- A builder deposit request adds at most one builder. -/
 private theorem listsRise_applyBuilderDepositRequest {config : Config} {checks : SignatureChecks}
@@ -797,6 +682,7 @@ private theorem listsRise_applyBuilderDepositRequest {config : Config} {checks :
     (computed : applyBuilderDepositRequest config checks state gloas request = .ok after) :
     ListsRise 0 1 state after := by
   unfold applyBuilderDepositRequest at computed
+  dsimp only at computed
   split at computed
   · split at computed
     · obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
@@ -806,7 +692,7 @@ private theorem listsRise_applyBuilderDepositRequest {config : Config} {checks :
       · obtain ⟨_, _, rfl⟩ := initiateBuilderExit_eq_ok_iff.mp (liftAccessor_ok.mp computed)
         refine ListsRise.trans (w' := 0) (b' := 0) first ?_
         exact ⟨fun _ => Nat.le_add_right _ _, fun _ => by simp [BeaconState.putBuilder],
-          fun _ within => within, fun _ _ _ within => within, fun _ _ _ within => within⟩
+          fun _ within => within⟩
       · cases computed
         exact first
     · obtain ⟨valid, _, computed⟩ := bind_ok_iff.mp computed
@@ -819,9 +705,11 @@ private theorem listsRise_applyBuilderDepositRequest {config : Config} {checks :
     repeat' split at computed
     all_goals first
       | (cases computed; done)
+      -- From Izar a legacy top-up that names another address changes nothing.
+      | (cases computed; exact (ListsRise.refl _).mono (le_refl _) (Nat.zero_le _))
       | (cases computed
          exact ⟨fun _ => Nat.le_add_right _ _, fun _ => by simp [BeaconState.putBuilder],
-           fun _ within => within, fun _ _ _ within => within, fun _ _ _ within => within⟩)
+           fun _ within => within⟩)
 
 private theorem listsRise_processBuilderDepositRequest {config : Config}
     {checks : SignatureChecks} {gloas : .glamsterdam ≤ fork} {request : BuilderDepositRequest}
@@ -831,12 +719,7 @@ private theorem listsRise_processBuilderDepositRequest {config : Config}
   split at computed
   · cases computed
     exact (ListsRise.refl _).mono (le_refl _) (Nat.zero_le _)
-  split at computed
-  · rename_i used matched
-    simpa using (listsRise_useBuilderPreregistration matched).trans
-      (listsRise_applyBuilderDepositRequest computed)
-  · cases computed
-    exact (ListsRise.refl _).mono (le_refl _) (Nat.zero_le _)
+  exact listsRise_applyBuilderDepositRequest computed
 
 private theorem size_appendWithinLimit {switch : Base.Fork} {α : Type} {limit : Nat}
     {list after : Serialization.Ssz.ForkList switch fork α limit} {item : α}
@@ -848,7 +731,7 @@ private theorem size_appendWithinLimit {switch : Base.Fork} {α : Type} {limit :
     simp
   · cases computed
 
-/-- A partial withdrawal joins the queue, and changes nothing else of the five lists. -/
+/-- A partial withdrawal joins the queue, and changes nothing else of the three lists. -/
 private theorem requestPartialWithdrawal_lists {config : Config} {electra : .pectra ≤ fork}
     {index : ValidatorIndex} {validator : Validator} {amount owed : Gwei}
     (computed : requestPartialWithdrawal config state electra index validator amount owed =
@@ -857,9 +740,7 @@ private theorem requestPartialWithdrawal_lists {config : Config} {electra : .pec
       ((after.pendingPartialWithdrawals electra).data.size =
           (state.pendingPartialWithdrawals electra).data.size + 1 ∧
         after.builders = state.builders ∧
-        after.builderPendingWithdrawals = state.builderPendingWithdrawals ∧
-        after.validatorPreregistrations = state.validatorPreregistrations ∧
-        after.builderPreregistrations = state.builderPreregistrations) := by
+        after.builderPendingWithdrawals = state.builderPendingWithdrawals) := by
   simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure]
     at computed
   obtain ⟨_, _, _, _, computed⟩ := computed
@@ -867,7 +748,7 @@ private theorem requestPartialWithdrawal_lists {config : Config} {electra : .pec
   · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at computed
     obtain ⟨⟨_, _⟩, churned, _, _, pending, appended, rfl⟩ := computed
     obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
-    exact .inr ⟨size_appendWithinLimit appended, rfl, rfl, rfl, rfl⟩
+    exact .inr ⟨size_appendWithinLimit appended, rfl, rfl⟩
   · cases computed
     exact .inl (.refl _)
 
@@ -884,10 +765,9 @@ private theorem listsRise_processWithdrawalRequest {config : Config} {electra : 
   all_goals first
     | (cases computed; exact .refl _)
     | exact .of_kept (listsKept_initiateValidatorExit (liftAccessor_ok.mp computed))
-    | (rcases requestPartialWithdrawal_lists computed with kept | ⟨size, b, w, v, p⟩
+    | (rcases requestPartialWithdrawal_lists computed with kept | ⟨size, b, w⟩
        · exact kept
-       refine ⟨fun _ => by rw [w]; omega, fun _ => by rw [b]; omega, fun e within => ?_,
-         fun _ _ _ within => by rw [v]; exact within, fun _ _ _ within => by rw [p]; exact within⟩
+       refine ⟨fun _ => by rw [w]; omega, fun _ => by rw [b]; omega, fun e within => ?_⟩
        rw [size]
        simp_all
        omega)
@@ -904,33 +784,17 @@ private theorem listsRise_processDepositRequest {electra : .pectra ≤ fork}
     split
     · split <;> exact .of_eq
     · exact .refl _
-  have appended : ∀ s : BeaconState preset fork, ListsRise 0 0 state s →
-      (∃ pending, appendWithinLimit ((recordDepositRequestsStart s request.index).pendingDeposits
-          electra) ⟨request.pubkey, request.withdrawalCredentials, request.amount,
-            request.signature, state.slot⟩ = .ok pending ∧
-        { recordDepositRequestsStart s request.index with pendingDeposits := fun _ => pending } =
-          after) → ListsRise 0 0 state after := by
-    rintro s first ⟨_, _, rfl⟩
-    exact first.trans ((recorded s).trans .of_eq)
-  have run := (processDepositRequest_success_iff electra request).mp computed
-  dsimp only at run
-  split at run
-  · split at run
-    · -- From PQ a request that names a legacy key changes nothing.
-      subst run
-      exact .refl _
-    split at run
-    · exact appended state (.refl _) run
-    · split at run
-      · refine appended _ ?_ run
-        exact ⟨fun _ => Nat.le_add_right _ _, fun _ => Nat.le_add_right _ _,
-          fun _ within => within, fun _ _ _ within => Array.size_filter_le.trans within,
-          fun _ _ _ within => within⟩
-      · subst run
-        exact .refl _
-  · exact appended state (.refl _) run
+  unfold processDepositRequest at computed
+  split at computed
+  · -- From Izar a request that names a legacy key changes nothing.
+    cases computed
+    exact .refl _
+  · simp only [liftAccessor_ok, addPendingDeposit, bind_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at computed
+    obtain ⟨_, _, rfl⟩ := computed
+    exact (recorded state).trans .of_eq
 
-private theorem listsKept_queueConsolidation {config : Config} {electra : .pectra ≤ fork}
+private theorem listsRise_queueConsolidation {config : Config} {electra : .pectra ≤ fork}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
     (computed : queueConsolidation config state electra sourceIndex source targetIndex =
       .ok after) : ListsRise 0 0 state after := by
@@ -942,47 +806,37 @@ private theorem listsRise_processConsolidationRequest {config : Config}
     {electra : .pectra ≤ fork} {request : ConsolidationRequest}
     (computed : processConsolidationRequest config state electra request = .ok after) :
     ListsRise 0 0 state after := by
-  rcases consolidationRequest_cases computed with
-    rfl | ⟨_, _, _, switched⟩ | ⟨_, _, _, _, _, queued⟩
-  · exact .refl _
-  · obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switched
+  have switched {s t : BeaconState preset fork} {index : ValidatorIndex}
+      (ok : switchToCompoundingValidator s electra index = .ok t) : ListsRise 0 0 s t := by
+    obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps ok
     obtain ⟨_, written⟩ := queueExcessActiveBalance_writes run.queuedOk
     rw [show run.result = run.queued from rfl, written]
     exact (ListsRise.of_kept (listsKept_setValidator run.switchedOk)).trans .of_eq
-  · exact listsKept_queueConsolidation queued
+  -- Each branch keeps the state, switches the validator, queues the source or fails.
+  --
+  -- The checks are taken one at a time, since the splits of the whole request at once time out.
+  unfold processConsolidationRequest at computed
+  repeat' first
+    | (rw [bind_ok_iff] at computed; obtain ⟨_, _, computed⟩ := computed)
+    | split at computed
+    | (dsimp only at computed; split at computed)
+  all_goals first
+    | exact switched (liftAccessor_ok.mp computed)
+    | exact listsRise_queueConsolidation computed
+    | (cases computed; exact .refl _)
 
-/-- A validator preregistration joins only while there are fewer than `PREREGISTRATIONS_LIMIT`. -/
-private theorem listsRise_processValidatorPreregistrationRequest {izar : .izar ≤ fork}
-    {request : ValidatorPreregistrationRequest}
-    (computed : processValidatorPreregistrationRequest state izar request = .ok after) :
-    ListsRise 0 0 state after := by
-  unfold processValidatorPreregistrationRequest at computed
+/-- A request that sets the sweep threshold of a validator writes only the registry. -/
+private theorem listsKept_processSetSweepThresholdRequest {izar : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
+    ListsKept state after := by
+  unfold processSetSweepThresholdRequest at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
   repeat' split at computed
   all_goals first
-    | (cases computed; exact .refl _)
     | (cases computed; done)
-    | (cases computed
-       refine ⟨fun _ => Nat.le_add_right _ _, fun _ => Nat.le_add_right _ _, fun _ within => within,
-         fun _ n limit _ => ?_, fun _ _ _ within => within⟩
-       simp_all
-       omega)
-
-private theorem listsRise_processBuilderPreregistrationRequest {izar : .izar ≤ fork}
-    {request : BuilderPreregistrationRequest}
-    (computed : processBuilderPreregistrationRequest state izar request = .ok after) :
-    ListsRise 0 0 state after := by
-  unfold processBuilderPreregistrationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
     | (cases computed; exact .refl _)
-    | (cases computed; done)
-    | (cases computed
-       refine ⟨fun _ => Nat.le_add_right _ _, fun _ => Nat.le_add_right _ _, fun _ within => within,
-         fun _ _ _ within => within, fun _ n limit _ => ?_⟩
-       simp_all
-       omega)
+    | exact listsKept_setValidator (liftAccessor_ok.mp computed)
 
 /-- The requests of a full parent up to the builder exits add at most its builder deposits.
 
@@ -1028,28 +882,25 @@ private theorem listsRise_processParentExecutionPayload {config : Config}
     ListsRise 1 preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat state after := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
     ⟨-, -, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
+      buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, izar, applied⟩
   · exact (ListsRise.refl _).mono (Nat.zero_le _) (Nat.zero_le _)
   · have tail := listsRise_parentRequests depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk
     exact ((listsRise_settleParentPayment settledOk).trans
       (tail.trans (ListsRise.of_eq (state := _)))).mono (by omega) (by omega)
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq applied
+  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
+      applyParentExecutionPayload_ok_of_pq izar applied
     have tail := listsRise_parentRequests depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk
-    have preregistered := ListsRise.foldlM_zero
-      (fun _ _ _ ok => listsRise_processValidatorPreregistrationRequest ok) preregisteredOk
-    have builderPreregistered := ListsRise.foldlM_zero
-      (fun _ _ _ ok => listsRise_processBuilderPreregistrationRequest ok) builderPreregisteredOk
-    have requested := ListsRise.foldlM_zero (fun _ _ _ ok => by
+    have voluntary := ListsRise.foldlM_zero (fun _ _ _ ok => by
       rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, initiated⟩
       · exact .refl _
-      · exact .of_kept (listsKept_initiateValidatorExit initiated)) requestedOk
-    exact ((listsRise_settleParentPayment settledOk).trans (tail.trans (preregistered.trans
-      (builderPreregistered.trans (requested.trans (ListsRise.of_eq (state := _))))))).mono
-      (by omega) (by omega)
+      · exact .of_kept (listsKept_initiateValidatorExit initiated)) voluntaryOk
+    have thresholds := ListsRise.foldlM_zero
+      (fun _ _ _ ok => .of_kept (listsKept_processSetSweepThresholdRequest ok)) thresholdsOk
+    exact ((listsRise_settleParentPayment settledOk).trans (tail.trans (voluntary.trans
+      (thresholds.trans (ListsRise.of_eq (state := _)))))).mono (by omega) (by omega)
 
 /-- From Gloas, a block adds at most one builder pending withdrawal and its parent's deposits.
 
@@ -1118,6 +969,10 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     --
     -- The largest effective balances of the preset must be whole numbers of increments.
     (invariant : Invariant state) (aligned : MaxEffectiveBalancesAligned preset)
+    -- From Izar, Izar's largest effective balance must be a whole number of increments too.
+    --
+    -- The increment must be below `2^48`.
+    (params : IzarAlignment preset fork)
     (within : state.RegistryWithinLimit)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     (perIncrement :
@@ -1169,7 +1024,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     (computed : processEpoch config checks state = .ok after) :
     RunBounded config { start with supply := start.supply + extra } budget (elapsed + 1) after := by
   have loadLe := processEpoch_registryLoad_le computed
-  have effectiveLe := processEpoch_effectiveBalanceSum_le invariant aligned computed
+  have effectiveLe := processEpoch_effectiveBalanceSum_le invariant aligned params computed
   have supplyLe : balanceSum after + pendingDepositSum after ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
         extra := by
@@ -1239,12 +1094,10 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     .of_processEpoch caps computed capped holds.coreEntry, fun gloas => ?_,
     fun gloas => by
       rw [((processEpoch_lists computed).1 gloas).1,
-        (processEpoch_lists computed).2.2.2 (Nat.le_trans (by decide) gloas)]
+        (processEpoch_lists computed).2.2 (Nat.le_trans (by decide) gloas)]
       exact holds.builders gloas,
     fun electra => by
-      rw [(processEpoch_lists computed).2.1 electra]; exact holds.partialWithdrawals electra,
-    fun pq => ((processEpoch_lists computed).2.2.1 pq).1.trans (holds.validatorPreregistrations pq),
-    fun pq => ((processEpoch_lists computed).2.2.1 pq).2.trans (holds.builderPreregistrations pq)⟩
+      rw [(processEpoch_lists computed).2.1 electra]; exact holds.partialWithdrawals electra⟩
   · exact supplyAfter
   · -- The effective balances follow the balances, which the bound on the supply covers.
     exact .inr (effectiveLe.trans (Nat.mul_le_mul_right _
@@ -1288,7 +1141,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
   · -- An epoch end adds at most `SLOTS_PER_EPOCH` builder pending withdrawals.
     have := ((processEpoch_lists computed).1 gloas).2
     have := holds.builderWithdrawals gloas
-    have header := (processEpoch_lists computed).2.2.2 (Nat.le_trans (by decide) gloas)
+    have header := (processEpoch_lists computed).2.2 (Nat.le_trans (by decide) gloas)
     dsimp only
     rw [header, Nat.add_mul, Nat.one_mul]
     omega
