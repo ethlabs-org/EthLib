@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.StakeFall.Attribution
+import EthLib.Consensus.Proofs.Transition.IzarCapChange
 import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock
 import Batteries.Data.UInt
 
@@ -103,11 +104,11 @@ theorem replayRewards_level {fork : Fork} (i : Nat) {pre post : BalanceReplay pr
 
 /-- From PQ, the payload of the parent books every move of a balance in its events.
 
-Only its consolidation requests move balances, and each records an event.
+Each consolidation request records an event.
 
 The payment of the builder, the deposit, withdrawal and builder requests keep the balances.
 
-So do the preregistrations, the exit requests and the record of the payload. -/
+So do the voluntary exits, the sweep threshold requests and the record of the payload. -/
 theorem parent_level {fork : Fork} {gloas : .glamsterdam ≤ fork} (pq : .pq ≤ fork) (i : Nat)
     {body : BeaconBlockBody preset fork} {pre post : BalanceReplay preset fork}
     (ok : parentBalanceReplay (config := config) (checks := checks) gloas body pre = .ok post) :
@@ -138,26 +139,21 @@ theorem parent_level {fork : Fork} {gloas : .glamsterdam ≤ fork} (pq : .pq ≤
   have three := carry_level i p3ok fun u acted => by
     simp only [bind_ok_iff, show Fork.izar ≤ fork from Nat.le_trans (by decide) pq, ↓reduceDIte,
       pure, Except.pure, Except.ok.injEq] at acted
-    obtain ⟨deposited, depositedOk, exited, exitedOk, preregistered, preregisteredOk,
-      builderPreregistered, builderPreregisteredOk, requested, exitsOk, -, -, rfl⟩ := acted
-    rw [← Array.foldlM_toList] at preregisteredOk builderPreregisteredOk exitsOk
+    obtain ⟨deposited, depositedOk, exited, exitedOk, afterExits, exitsOk, requested, sweepOk,
+      -, -, rfl⟩ := acted
+    rw [← Array.foldlM_toList] at exitsOk sweepOk
     show requested.balances = p2.1.balances
-    rw [foldlM_balances (fun _ _ _ computed => by
+    rw [IzarCapChange.balances_of_requests sweepOk,
+      foldlM_balances (fun _ _ _ computed => by
         rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
         · rfl
         · exact (initiateValidatorExit_balances_eq_and_pendingConsolidations_eq exited).1)
         exitsOk,
       foldlM_balances (fun _ _ _ computed => by
-        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq computed
-        rfl) builderPreregisteredOk,
-      foldlM_balances (fun _ _ _ computed => by
-        obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq computed
-        rfl) preregisteredOk,
-      foldlM_balances (fun _ _ _ computed => by
-        obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders computed
+        obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders computed
         rfl) exitedOk,
       foldlM_balances (fun _ _ _ computed => by
-        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders computed
+        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders computed
         rfl) depositedOk]
   rw [three, two, one]
 
