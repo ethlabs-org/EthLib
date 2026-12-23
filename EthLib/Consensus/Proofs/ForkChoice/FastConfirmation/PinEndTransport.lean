@@ -439,6 +439,16 @@ Its falls are at most the call's (`pinCallParts`), and so is its kept rise from 
 
 Before the call's epoch its kept rise without the due stake, `dueFreeRise`, is at most the call's.
 
+One branch can break this premise, and it then says nothing about the run.
+
+A branch end reads more kept rise than the call when one more validator is past its upward band.
+
+A single proposer reward on that branch can do it, and no adversary or fork is needed.
+
+The counted state can be an epoch after the call, so an ordinary chain can break it too.
+
+At Izar a branch can also include an honest validator's threshold raise that the other lacks.
+
 Route (J) of pq-orbit-swarm task 349 proves `PinBalanceDriftWithin` from it at depth 4 or less. -/
 def PinEndsTransport (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)

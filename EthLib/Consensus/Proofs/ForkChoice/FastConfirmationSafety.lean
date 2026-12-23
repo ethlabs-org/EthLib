@@ -221,6 +221,12 @@ The pin of each call's justification follows within depth 4 from one more assump
 
 It is that each branch end's rise and falls are at most the call's, `PinEndsTransport`.
 
+One branch can break that assumption, and the theorem then says nothing about the run.
+
+A single proposer reward on one branch can do it, even on an ordinary chain without forks.
+
+At Izar so can an honest validator's threshold raise that only one branch includes.
+
 The rise is `dueFreeRise` before the call's epoch and the full kept rise from then on.
 
 Past depth 4, up to `pinDeepLimit` (40), the pin reads the deep balance drift.
@@ -467,6 +473,12 @@ The anchor is past the PQ fork epoch, and the run gives the quorum drift bound.
 The pin of each call's justification follows within depth 4 from one more assumption.
 
 It is that each branch end's rise and falls are at most the call's, `PinEndsTransport`.
+
+One branch can break that assumption, and the theorem then says nothing about the run.
+
+A single proposer reward on one branch can do it, even on an ordinary chain without forks.
+
+At Izar so can an honest validator's threshold raise that only one branch includes.
 
 The rise is `dueFreeRise` before the call's epoch and the full kept rise from then on.
 
