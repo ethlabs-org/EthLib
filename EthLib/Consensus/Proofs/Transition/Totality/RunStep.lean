@@ -618,18 +618,16 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           conditions.caps (loadLe.trans load.2.2) ptcFits draws.proposers
       have beforePq : fork < .pq := Nat.lt_of_not_le pq
       have early := lt_izar pq
-      have notIzar : ¬ Fork.izar ≤ fork := Nat.not_le_of_lt early
       exact processEpoch_total_of_electra electra early conditions.positive
         conditions.configPositive
         conditions.roots conditions.bands (fitted early) fitFork.2
         (fun validator => UInt64.le_iff_toNat_le.mp
-          (withdrawalMaxEffectiveBalance_le_capMaxAt conditions.caps fork validator
-            (early := early)))
+          (withdrawalMaxEffectiveBalance_le_capMaxAt conditions.caps early validator))
         conditions.lookahead conditions.members last room (by omega) (by omega) (fun _ => by omega)
         (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
         shaped.inactivityScoresMatch
-        (fun validator member => by
-          simpa only [capBoundAt, notIzar, ↓reduceIte] using shaped.capped validator member)
+        (fun validator member =>
+          capBoundAt_of_lt_izar early validator ▸ shaped.capped validator member)
         summedLe tripled funded (holds.scores _)
         scoreRoom active (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
         (fun flagIndex => (signers beforePq total active).2 altair flagIndex _ _ (listed flagIndex)
@@ -783,8 +781,11 @@ The upgrade must be due, so the fork has a next fork. -/
 theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
     {forked : ForkedBeaconState preset}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
-    -- The upgrade from Heze draws at Izar's cap, which must be at least Electra's.
-    (electra : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- Only the upgrade from Heze draws at Izar's cap, which must be at least Electra's.
+    --
+    -- A run that ends before Izar never takes that upgrade, so it proves nothing here.
+    (electra : forked.fork = .hegota →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (holds : RunBounded config start budget elapsed forked.state)
     -- The state keeps the shape and, before Altair, the pending attestations resolve.
     (shaped : Shaped forked.state) (resolved : PendingResolved forked.state)
@@ -908,7 +909,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
         have heze : Fork.pectra ≤ Fork.hegota := by decide
         have notIzar : ¬ Fork.izar ≤ Fork.hegota := by decide
         simp only [drawCap, heze, notIzar, ↓reduceIte]
-        exact UInt64.le_iff_toNat_le.mp electra
+        exact UInt64.le_iff_toNat_le.mp (electra rfl)
       omega
     have few : out.size ≤ 2 ^ 40 := by rw [size]; exact sizeLe.trans load.2.2
     exact ⟨validators ▸ few, drawn delay out outOk offset within (live offset within) capped few
