@@ -67,7 +67,7 @@ theorem Run.balanceChargesMin_le_boundary {g x u : ForkedBeaconState preset}
           partialsOf u (recentRefKeys u.state \ C) events +
           (recentRefKeys u.state \ C).card * StakeFall.windowTerm preset +
           headroomOf x u (recentRefKeys u.state \ C) + deficitOf x u (recentRefKeys u.state \ C) +
-          ∑ k ∈ C, creditRiseAt tail (keyPosition u.state k) events) +
+          ∑ k ∈ C, creditRiseAt x (keyPosition u.state k) events) +
         2 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) events := by
   classical
   have tailEv : tailEvents tail high = events := by
@@ -90,7 +90,7 @@ theorem Run.balanceChargesMin_le_boundary {g x u : ForkedBeaconState preset}
     simp only [fallChargesAt, partialsOf, Finset.sum_add_distrib]
   have split := Finset.sum_sdiff sub (f := fun k => riseMinAt tail (keyPosition u.state k) events)
   have credited : ∑ k ∈ C, riseMinAt tail (keyPosition u.state k) events ≤
-      ∑ k ∈ C, creditRiseAt tail (keyPosition u.state k) events :=
+      ∑ k ∈ C, creditRiseAt x (keyPosition u.state k) events :=
     Finset.sum_le_sum fun _ _ => Nat.min_le_right _ _
   have each : ∀ k ∈ (recentRefKeys u.state \ C), riseMinAt tail (keyPosition u.state k) events ≤
       (if keyPosition u.state k < x.state.validators.data.size then
@@ -154,14 +154,13 @@ theorem Run.recentCreditRises_le_depositChurn {g x u : ForkedBeaconState preset}
     {high : Nat} (within : (getCurrentEpoch u.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
     (C : Finset BLSPubkey) (sub : C ⊆ recentRefKeys u.state) :
-    ∑ k ∈ C, creditRiseAt tail (keyPosition u.state k) events ≤
+    ∑ k ∈ C, creditRiseAt x (keyPosition u.state k) events ≤
       ∑ j ∈ C.image (keyPosition u.state), (events.map (rewardCredit j)).sum +
         (x.state.depositBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
         (epochAt u - epochAt x) * depositChurnCap config .pq +
         sourceCredits .slashings events + sourceCredits .consolidations events +
         C.card * StakeFall.windowTerm preset +
-        ∑ k ∈ C, openingSurplusAt x (keyPosition u.state k) +
-        ∑ k ∈ C, conversionExcess (keyPosition u.state k) tail := by
+        ∑ k ∈ C, openingSurplusAt x (keyPosition u.state k) := by
   classical
   have sources := Run.creditRises_le_sources genesis history tail pq replayed C sub
   have uniqueU :=
@@ -189,7 +188,7 @@ All recent keys are allowed both the penalty price and the reward price, conserv
 
 Deposits pay the activation churn once; `D` retains the other observed charges.
 
-Those include deposit carry, block rewards, consolidation and slashing credits, and conversion.
+Those include deposit carry, block rewards, and consolidation and slashing credits.
 
 Partials, opening deficits and surpluses, and any nonzero present headroom also remain in `D`.
 

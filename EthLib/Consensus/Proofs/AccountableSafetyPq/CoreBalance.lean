@@ -141,7 +141,7 @@ theorem active_late_of_held {fork : Fork} {s : BeaconState preset fork} (pq : .p
 
 Its current and next cores are active past that epoch.
 
-A PQ state is at the PQ fork epoch or later, and that epoch is at least the Izar one.
+A PQ state is at the Izar fork epoch or later.
 
 The previous core can hold it only in the fork epoch, where the upgrade left that core empty. -/
 theorem not_held_of_exit_fork {g m : ForkedBeaconState preset}
@@ -152,7 +152,6 @@ theorem not_held_of_exit_fork {g m : ForkedBeaconState preset}
     (atFork : v.exitEpoch = config.IZAR_FORK_EPOCH) : False := by
   classical
   have late := UInt64.le_iff_toNat_le.mp (run.pqForkEpoch_le genesis pq)
-  have order := UInt64.le_iff_toNat_le.mp (run.izarForkEpoch_le_pq genesis pq)
   have exitOf : ∀ e, isActiveValidator v e = true → e.toNat < config.IZAR_FORK_EPOCH.toNat :=
     fun e h => by
       simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at h

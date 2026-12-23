@@ -101,7 +101,7 @@ open DirectSafety.Apriori.Internal in
 
 The rises' partials and the headroom of keys absent at `x` take no term: the credit form has none.
 
-The tail's consolidation credit pool, conversion excess and block rewards stay observed. -/
+The tail's consolidation credit pool and block rewards stay observed. -/
 theorem Run.balanceChargesMinNoPartials_le_refill {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
@@ -133,7 +133,6 @@ theorem Run.balanceChargesMinNoPartials_le_refill {g x u : ForkedBeaconState pre
         sourceCredits .consolidations events +
         (recentRefKeys u.state).card * StakeFall.windowTerm preset +
         ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k) +
-        ∑ k ∈ recentRefKeys u.state, conversionExcess (keyPosition u.state k) tail +
         2 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) events := by
   classical
   have tailEv : tailEvents tail high = events := by
@@ -153,7 +152,7 @@ theorem Run.balanceChargesMinNoPartials_le_refill {g x u : ForkedBeaconState pre
   rw [noSlashing, Nat.zero_mul, Nat.add_zero] at fallPen
   -- Every recent key takes its credit form, which bounds its per-key minimum.
   have credited : riseChargesMin tail (recentRefKeys u.state) events ≤
-      ∑ k ∈ recentRefKeys u.state, creditRiseAt tail (keyPosition u.state k) events :=
+      ∑ k ∈ recentRefKeys u.state, creditRiseAt x (keyPosition u.state k) events :=
     Finset.sum_le_sum fun _ _ => Nat.min_le_right _ _
   have credits := Run.recentCreditRises_le_depositChurn genesis history tail pq caps lookahead
     unique delay within replayed (recentRefKeys u.state) (Finset.Subset.refl _)

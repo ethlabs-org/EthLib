@@ -108,7 +108,7 @@ Its rise charge and consolidation credits are within its credits, window term an
 
 They also take `consolidationMinAt`.
 
-The cap stays (`capAt_eq_of_max`), so the headroom form charges no credits and no conversion. -/
+The cap stays (`capAt_eq_of_max`), so the headroom form charges no credits. -/
 theorem riseMinAt_add_consolidations_le {x u : ForkedBeaconState preset}
     (tail : Run config checks x u) (caps : CapOrder preset) (electra : .pectra ≤ x.fork) {i : Nat}
     (inside : i < x.state.validators.data.size)
@@ -118,13 +118,12 @@ theorem riseMinAt_add_consolidations_le {x u : ForkedBeaconState preset}
       StakeFall.credits i events + StakeFall.windowTerm preset + openingSurplusAt x i +
         consolidationMinAt x i events := by
   have stays := capAt_eq_of_max tail caps electra inside atMax
-  have converted := conversionExcess_eq_zero_of_max caps electra inside atMax tail
   have split := credits_eq_consolidations i events
   have byHeadroom : riseMinAt tail i events ≤ headroomRiseAt tail i events :=
     (Nat.min_le_left _ _).trans (Nat.min_le_right _ _)
-  have byCredits : riseMinAt tail i events ≤ creditRiseAt tail i events := Nat.min_le_right _ _
+  have byCredits : riseMinAt tail i events ≤ creditRiseAt x i events := Nat.min_le_right _ _
   simp only [headroomRiseAt, inside, stays, ↓reduceIte] at byHeadroom
-  simp only [creditRiseAt, converted] at byCredits
+  simp only [creditRiseAt] at byCredits
   unfold consolidationMinAt
   omega
 
@@ -141,8 +140,6 @@ open DirectSafety.Apriori.Internal in
 A capped key pays `consolidationMinAt` in place of its consolidation credits.
 
 Every other recent key pays its consolidation credits at its own position.
-
-It also pays its conversion excess.
 
 It is `Run.recentCreditRises_le_depositChurn` without the whole tail's consolidation pool. -/
 theorem Run.recentCreditRises_le_targets {g x u : ForkedBeaconState preset}
@@ -163,9 +160,7 @@ theorem Run.recentCreditRises_le_targets {g x u : ForkedBeaconState preset}
           consolidationCreditsAt (keyPosition u.state k) events +
         ∑ k ∈ cappedRecentKeys x u, consolidationMinAt x (keyPosition u.state k) events +
         (recentRefKeys u.state).card * StakeFall.windowTerm preset +
-        ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k) +
-        ∑ k ∈ recentRefKeys u.state \ cappedRecentKeys x u,
-          conversionExcess (keyPosition u.state k) tail := by
+        ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k) := by
   classical
   have sub : cappedRecentKeys x u ⊆ recentRefKeys u.state := Finset.filter_subset _ _
   -- The recent keys sit at distinct positions at `u`.
@@ -188,7 +183,7 @@ theorem Run.recentCreditRises_le_targets {g x u : ForkedBeaconState preset}
   have others : ∑ k ∈ recentRefKeys u.state \ cappedRecentKeys x u,
         riseMinAt tail (keyPosition u.state k) events ≤
       ∑ k ∈ recentRefKeys u.state \ cappedRecentKeys x u,
-        creditRiseAt tail (keyPosition u.state k) events :=
+        creditRiseAt x (keyPosition u.state k) events :=
     Finset.sum_le_sum fun _ _ => Nat.min_le_right _ _
   simp only [creditRiseAt, Finset.sum_add_distrib] at capped others
   -- The credits split by source, with the consolidations at the recent positions.
@@ -236,9 +231,7 @@ It is `Run.balanceChargesMinNoPartials_le_refill` with `Run.recentCreditRises_le
 
 The whole tail's consolidation pool becomes the consolidation credits into the uncapped recent keys.
 
-The capped keys pay their consolidation minimum.
-
-Only the uncapped keys pay a conversion excess. -/
+The capped keys pay their consolidation minimum. -/
 theorem Run.balanceChargesMinNoPartials_le_targets {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
@@ -272,8 +265,6 @@ theorem Run.balanceChargesMinNoPartials_le_targets {g x u : ForkedBeaconState pr
         ∑ k ∈ cappedRecentKeys x u, consolidationMinAt x (keyPosition u.state k) events +
         (recentRefKeys u.state).card * StakeFall.windowTerm preset +
         ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k) +
-        ∑ k ∈ recentRefKeys u.state \ cappedRecentKeys x u,
-          conversionExcess (keyPosition u.state k) tail +
         2 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) events := by
   classical
   have tailEv : tailEvents tail high = events := by
@@ -556,8 +547,7 @@ private theorem balanceChargesMinNoPartials_le_refillPrice {g x u : ForkedBeacon
         (Run.blockRewardCredits ((recentRefKeys u.state).image (keyPosition u.state)) tail +
           (x.state.depositBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
           sourceCredits .consolidations events +
-          ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k) +
-          ∑ k ∈ recentRefKeys u.state, conversionExcess (keyPosition u.state k) tail) := by
+          ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k)) := by
   have main := Run.balanceChargesMinNoPartials_le_refill genesis history tail pq caps raised
     lookahead
     unique delay short within replayed positive floor uplift noSlashing
@@ -590,7 +580,7 @@ It takes at most 7,168 / 14,336 keys, at most `n` epochs and at most `L` leak ep
 
 `D` is the recent keys' block reward credits, the deposit carry at `x` and the consolidation pool.
 
-It also holds the opening surplus and the conversion excess, each observed. -/
+It also holds the opening surplus, observed. -/
 theorem Run.balanceChargesMinNoPartials_le_refillRow {checks : SignatureChecks}
     {g x u : ForkedBeaconState Preset.mainnet}
     (genesis : Genesis Config.mainnet checks g) (history : Run Config.mainnet checks g x)
@@ -618,8 +608,7 @@ theorem Run.balanceChargesMinNoPartials_le_refillRow {checks : SignatureChecks}
         (Run.blockRewardCredits ((recentRefKeys u.state).image (keyPosition u.state)) tail +
           (x.state.depositBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
           sourceCredits .consolidations events +
-          ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k) +
-          ∑ k ∈ recentRefKeys u.state, conversionExcess (keyPosition u.state k) tail) :=
+          ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k)) :=
   balanceChargesMinNoPartials_le_refillPrice genesis history tail pq CapOrder.mainnet
     (fun _ => by decide) (by decide)
     unique (by decide) (by decide) RingWindow.mainnet short within replayed scored (by decide)
@@ -672,9 +661,7 @@ private theorem balanceChargesMinNoPartials_le_narrowPrice {g x u : ForkedBeacon
             ∑ k ∈ recentRefKeys u.state \ cappedRecentKeys x u,
               consolidationCreditsAt (keyPosition u.state k) events +
             ∑ k ∈ cappedRecentKeys x u, consolidationMinAt x (keyPosition u.state k) events +
-            ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k) +
-            ∑ k ∈ recentRefKeys u.state \ cappedRecentKeys x u,
-              conversionExcess (keyPosition u.state k) tail)) := by
+            ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k))) := by
   have floorHere : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m u), tail = pre.append rest →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat :=
@@ -743,9 +730,7 @@ Two premises are stronger forms of that theorem's, with the same values.
 
 `D` is the deposit carry at `x` and the consolidation credits into the uncapped recent keys.
 
-It also holds the capped keys' consolidation minimum and the opening surplus.
-
-Its last term is the uncapped keys' conversion excess. -/
+It also holds the capped keys' consolidation minimum and the opening surplus. -/
 theorem Run.balanceChargesMinNoPartials_le_narrowRow {checks : SignatureChecks}
     {g x u : ForkedBeaconState Preset.mainnet}
     (genesis : Genesis Config.mainnet checks g) (history : Run Config.mainnet checks g x)
@@ -776,9 +761,7 @@ theorem Run.balanceChargesMinNoPartials_le_narrowRow {checks : SignatureChecks}
           ∑ k ∈ recentRefKeys u.state \ cappedRecentKeys x u,
             consolidationCreditsAt (keyPosition u.state k) events +
           ∑ k ∈ cappedRecentKeys x u, consolidationMinAt x (keyPosition u.state k) events +
-          ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k) +
-          ∑ k ∈ recentRefKeys u.state \ cappedRecentKeys x u,
-            conversionExcess (keyPosition u.state k) tail) :=
+          ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k)) :=
   balanceChargesMinNoPartials_le_narrowPrice genesis history tail pq CapOrder.mainnet
     (fun _ => by decide) (by decide)
     unique (by decide) (by decide) RingWindow.mainnet short within replayed scored (by decide)
