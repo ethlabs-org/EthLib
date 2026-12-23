@@ -2,7 +2,13 @@
 >
 > **The executable model builds and passes four upgrade tests.** Four direct Heze-to-Izar upgrades matched all 42 fields and the native state root. These checks do not establish transition equivalence.
 >
-> **The model fixes five differences identified in one source review:** obsolete preregistration fields, request layout and sweep dispatch, builder deposit credentials, legacy builder exits, and reward and penalty scaling for slashed orbit members. Earlier proof checks do not carry over. Some proofs still refer to the removed state fields or assume unconditional scaling even for slashed members.
+> **The first comparison covered the state transition. It did not cover fork choice or peer-to-peer gossip.** Independent reviews confirmed five fixes: removal of obsolete preregistration fields, request layout and sweep dispatch, builder deposit credentials, legacy builder exits, and reward and penalty scaling for slashed orbit members. A broader source review found three remaining differences from the Izar specification.
+>
+> 1. **Fork choice cannot import a new Izar block.** `addBlock` calls `recordBlockPtcVotes`, which returns `forkNotYetSpecified` from `.pq` (Izar) onward. Even if the state transition succeeds, the handler cannot grow the store beyond its anchor. Already-known blocks can still take the no-op path. Do not rely on fork choice, fast confirmation or safety results about these stores to describe a growing Izar chain.
+> 2. **An attester slashing can name a validator outside the registry.** The specification rejects the invalid index. `isValidIndexedAttestation` instead passes an all-zero XMSS key to the signature checker. With `SignatureChecks.acceptAll` the model can accept a block the specification rejects. Agreement here would require that no signature verifies under the zero key. This has not been proved.
+> 3. **Attester-slashing gossip lacks the Izar clock check.** With an Izar store and a clock before `IZAR_FORK_EPOCH`, the specification says to ignore the message. `validateAttesterSlashing` takes no clock argument and can accept it.
+>
+> **Earlier proof checks do not carry over.** Some proofs still refer to removed preregistration fields. In `Transition/OrbitScale.lean`, the statements of `scaleOrbitDeltas_ok`, `scaleOrbitDeltas_eq_of_ok` and `scaleOrbitDeltas_ok_iff` are false for mixed orbits. With five candidates and two seats they predict a penalty of 7 for a slashed member whose penalty stays at 3. This also affects `Transition/Totality/Rewards.lean`.
 >
 > **The full `Proofs` library does not build.** `EthLib/Consensus/Proofs/Transition/Totality/Bound.lean:183` contains a false statement, `withdrawalMaxEffectiveBalance_le_capMaxAt`. Its tactic script is not a checked proof. It contains no `sorry` and does not declare the result as an axiom.
 >
