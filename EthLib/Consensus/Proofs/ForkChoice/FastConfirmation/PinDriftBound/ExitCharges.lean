@@ -812,10 +812,10 @@ private theorem cfloor_endpoint_of (h : Setting config checks g split fin pulled
     obtain ⟨r1, r2, -⟩ := pathEndpoint member
     obtain ⟨w, found, mono⟩ := r1.validatorCap_mono h.caps
       i.toNat val initial
-    -- Before PQ the bound is the cap.
-    have pEarly : p.fork < .pq :=
-      Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforePq
-    rw [capBoundAt_of_lt_pq h.beforePq, capBoundAt_of_lt_pq pEarly] at mono
+    -- Before Izar the bound is the cap.
+    have pEarly : p.fork < .izar :=
+      Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforeIzar
+    rw [capBoundAt_of_lt_izar h.beforeIzar, capBoundAt_of_lt_izar pEarly] at mono
     simpa [PinTerms.capAt, found] using UInt64.le_iff_toNat_le.mp mono
 
 open DirectSafety.Apriori DirectSafety.Apriori.Internal in
