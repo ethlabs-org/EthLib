@@ -2286,7 +2286,8 @@ theorem consolidationsX_aligned
   apply Nat.mod_eq_zero_of_dvd
   refine List.dvd_sum fun x hx => ?_
   obtain ⟨v, -, rfl⟩ := List.mem_map.mp hx
-  have := congrArg UInt64.toNat (withdrawalMaxEffectiveBalance_aligned (fork := fork) h.aligned v)
+  have := congrArg UInt64.toNat (withdrawalMaxEffectiveBalance_aligned (fork := fork) h.aligned v
+    fun late => absurd late (Nat.not_le_of_lt h.beforeIzar))
   exact Nat.dvd_of_mod_eq_zero (by simpa [UInt64.toNat_mod] using this)
 
 open DirectSafety.Apriori DirectSafety.Apriori.Internal in
@@ -2997,8 +2998,8 @@ theorem slash_floor_across (h : Setting config checks g split fin pulled anc cou
           (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat := by
       simp [Internal.slashW, rb, Internal.slashPenalty_eq, PinTerms.slashPenaltyAt, electra]
     rw [hW]
-    exact Nat.div_le_div_right ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps electra
-      v.toNat).trans (Internal.capMaxAt_le_electra h.caps))
+    exact Nat.div_le_div_right (Internal.capAt_le_electra (z := ⟨fork, pulled⟩) h.caps
+      h.beforeIzar v.toNat)
   -- the floor of a slashed key from a state to R
   have slashedTail : ∀ {a : BeaconState preset fork}
       (runA : Run config checks ⟨fork, c⟩ ⟨fork, a⟩)
