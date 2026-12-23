@@ -1207,24 +1207,6 @@ private theorem exitsFall_processWithdrawalRequest {electra : .pectra ≤ fork}
   · exact .of_lifecycle (registryLifecycle_initiateValidatorExit exited)
   · exact .of_lifecycle (.of_data (congrArg (·.data) (requestPartialWithdrawal_kept withdrawn).1))
 
-/-- From Izar, an exit request keeps the state or starts an exit. -/
-private theorem exitsFall_processVoluntaryExitRequest {pq : .izar ≤ fork}
-    {request : VoluntaryExitRequest}
-    (ok : processVoluntaryExitRequest config state pq request = .ok after) :
-    ExitsFall state after := by
-  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-  · exact .refl _
-  · exact .of_lifecycle (registryLifecycle_initiateValidatorExit exited)
-
-/-- From Izar, a sweep threshold request changes at most one stored maximum. -/
-private theorem exitsFall_processSetSweepThresholdRequest {pq : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest state pq request = .ok after) :
-    ExitsFall state after := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-  · exact .refl _
-  · exact .of_lifecycle (.putValidator position.isLt ⟨fun _ => rfl, fun _ => rfl⟩)
-
 /-- A block lets no assigned exit rise or become unassigned. -/
 private theorem processBlock_exitsFall {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
@@ -1238,9 +1220,7 @@ private theorem processBlock_exitsFall {block : BeaconBlock preset fork}
             ExitsFall.refl (fun one two => one.trans two)
             (fun _ same => .of_lifecycle (.of_data (by rw [same])))
             (fun ok => exitsFall_processWithdrawalRequest ok)
-            (fun ok => .of_lifecycle (registryLifecycle_processConsolidationRequest ok))
-            (fun ok => exitsFall_processVoluntaryExitRequest ok)
-            (fun ok => exitsFall_processSetSweepThresholdRequest ok) ok
+            (fun ok => .of_lifecycle (registryLifecycle_processConsolidationRequest ok)) ok
           header := fun ok => .of_lifecycle (registryLifecycle_processBlockHeader ok)
           execution := fun ok => .of_lifecycle
             (.of_data (congrArg (·.data) (processBlockExecution_validators ok)))

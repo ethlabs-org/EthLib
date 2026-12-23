@@ -315,45 +315,6 @@ private theorem funding_withdrawal_request {fork : Fork} {a b : BeaconState pres
     (sameSizes_processWithdrawalRequest ok).1 (effectiveKept_withdrawalRequest ok)
     (SamePendingQueue.withdrawalRequest ok) (coverage_withdrawal_request ok)⟩
 
-/-- From PQ an exit request by registered key keeps the balances and does not raise the potential.
--/
-private theorem funding_exit_request {fork : Fork} {a b : BeaconState preset fork}
-    {pq : .izar ≤ fork} {request : VoluntaryExitRequest} (matched : BalancesMatch a)
-    (ok : processVoluntaryExitRequest config a pq request = .ok b) :
-    BalancesMatch b ∧ fundingPotential b (fundingSources b ++ extra) ≤
-      fundingPotential a (fundingSources a ++ extra) := by
-  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-  · exact ⟨matched, Nat.le_refl _⟩
-  · have frame := frame_initiateValidatorExit exited
-    have kept := initiateValidatorExit_balances_eq_and_pendingConsolidations_eq exited
-    have matchedB := frame.balancesMatch matched
-    exact ⟨matchedB, funding_block_same_support matchedB
-      (.of_life (registryLifecycle_initiateValidatorExit exited) frame.slot)
-      (sameSizes_initiateValidatorExit exited).1 (effectiveKept_exit exited)
-      kept.2 kept.1⟩
-
-/-- From Izar a sweep threshold request keeps the balances and does not raise the potential.
-
-It writes at most the stored maximum effective balance of one validator. -/
-private theorem funding_threshold_request {fork : Fork} {a b : BeaconState preset fork}
-    {pq : .izar ≤ fork} {request : SetSweepThresholdRequest} (matched : BalancesMatch a)
-    (ok : processSetSweepThresholdRequest a pq request = .ok b) :
-    BalancesMatch b ∧ fundingPotential b (fundingSources b ++ extra) ≤
-      fundingPotential a (fundingSources a ++ extra) := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-  · exact ⟨matched, Nat.le_refl _⟩
-  have found : getValidatorAt a position.val = .ok a.validators.data[position] := by
-    simp [getValidatorAt]
-  have set : a.setValidatorAt position.val { a.validators.data[position] with
-      maxEffectiveBalance := request.threshold } = .ok (a.putValidator position.val position.isLt
-        { a.validators.data[position] with maxEffectiveBalance := request.threshold }) := by
-    simp [BeaconState.setValidatorAt]
-  have sizes := sameSizes_setValidatorAt set
-  have matchedB := balancesMatch_of_sameSizes sizes matched
-  exact ⟨matchedB, funding_block_same_support matchedB
-    (.of_life (.setValidatorAt found set ⟨fun _ => rfl, fun _ => rfl⟩) rfl)
-    sizes.1 (effectiveKept_setValidatorAt found set rfl) rfl rfl⟩
-
 private def FundingReplay (extra : List PendingConsolidation) {fork : Fork}
     (s : BeaconState preset fork)
     (post : BalanceReplay preset fork) : Prop :=
@@ -740,31 +701,14 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
   have exitsBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) buildersBound.1 exitsOk
-  split at step
-  · -- From Izar the exit requests only start exits, and the sweep thresholds move no balance.
-    obtain ⟨voluntarilyExited, voluntaryOk, step⟩ := bind_ok_iff.mp step
-    obtain ⟨registered, thresholdsOk, step⟩ := bind_ok_iff.mp step
-    obtain ⟨bits, -, step⟩ := bind_ok_iff.mp step
-    simp only [pure, Except.pure, Except.ok.injEq] at step
-    subst step
-    have voluntaryBound := funding_block_fold (extra := extra)
-      (fun _ _ _ h ok => funding_exit_request h ok) exitsBound.1
-      (by simpa only [← Array.foldlM_toList] using voluntaryOk)
-    have thresholdsBound := funding_block_fold (extra := extra)
-      (fun _ _ _ h ok => funding_threshold_request h ok) voluntaryBound.1
-      (by simpa only [← Array.foldlM_toList] using thresholdsOk)
-    -- The record of the payload writes only its bit and the latest block hash.
-    exact ⟨thresholdsBound.1, (fundingPotential_same rfl rfl rfl rfl).le.trans
-      (thresholdsBound.2.trans (voluntaryBound.2.trans
-        (exitsBound.2.trans buildersBound.2)))⟩
-  · -- Before PQ the registration requests touch no balance or funding queue.
-    obtain ⟨registered, registeredOk, step⟩ := bind_ok_iff.mp step
-    obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk
-    obtain ⟨bits, -, step⟩ := bind_ok_iff.mp step
-    simp only [pure, Except.pure, Except.ok.injEq] at step
-    subst step
-    exact ⟨exitsBound.1, (fundingPotential_same rfl rfl rfl rfl).le.trans
-      (exitsBound.2.trans buildersBound.2)⟩
+  -- The registration step touches no balance or funding queue.
+  obtain ⟨registered, registeredOk, step⟩ := bind_ok_iff.mp step
+  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk
+  obtain ⟨bits, -, step⟩ := bind_ok_iff.mp step
+  simp only [pure, Except.pure, Except.ok.injEq] at step
+  subst step
+  exact ⟨exitsBound.1, (fundingPotential_same rfl rfl rfl rfl).le.trans
+    (exitsBound.2.trans buildersBound.2)⟩
 
 /-- From Gloas, the funding replay of a block, stage by stage. -/
 private theorem funding_block_replay_gloas {fork : Fork} {s : BeaconState preset fork}
