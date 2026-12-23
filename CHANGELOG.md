@@ -13,6 +13,18 @@ Not yet released.
   They are `sends_finishCall` and `callStep_target_ne` in `Execution/Proofs/Evm/Call/StepRules.lean`, and in the same folder `keeps_finishCall` (`MemoryPaid.lean`), `shortCaller_finishCall` (`NoninterferenceRun.lean`) and `sameMoves_callStep` (`LoggedMoves.lean`).
   No existing statement changes.
 
+- In Lean, the conversion of an RFC 8259 value to a document is characterized for numbers, arrays, and objects ([#7126](https://github.com/ethereum/EthLib/pull/7126)).
+  `Number.toJsonNumber_eq_none_iff` (new, `Base/Proofs/Json/Document.lean`) proves that a number has no Lean JSON number exactly when its power of ten exceeds 100000, the limit EthLib sets under RFC 8259 §9.
+  `Value.toJson_arr` (new, same file) proves that an array converts item by item, in order, or stops at the first refused item.
+  `Value.toJson_obj_eq_ok_iff` (new, same file) proves that an object converts to a given table exactly when its names are distinct and its values convert, inserted in order.
+  `Value.getElem?_eq_some_iff_of_toJson_obj` (new, same file) characterizes name lookup in a converted object.
+
+- In Lean, the ERC-2335 keystore UUID reader accepts exactly the strings that lowercase to the canonical text of the UUID ([#7125](https://github.com/ethereum/EthLib/pull/7125)).
+  `Keystore.readUuid_eq_ok_iff` (new, `Cryptography/Proofs/Keystore.lean`) characterizes `Keystore.readUuid` over JSON values.
+  `Keystore.uuidDigits` (new, `Cryptography/Keystore.lean`) names the 32 digit positions that `Keystore.readUuid` decodes; the reader's behaviour is unchanged.
+  `Base.hexValue?_toLower` and `Base.hexBytesFrom?_map_toLower` (new, `Base/Proofs/Hex.lean`) prove that lowercasing preserves hex digit and pair decoding, the first one for both settings of the uppercase flag.
+  `Char.eq_or_eq_toUpper_of_toLower_eq` (new, same file, formerly private in `Networking/Proofs/Encoding/Multibase.lean`) shows that a character that lowers to `d` is `d` or `d` raised.
+
 - In Lean, the runs of the CREATE2 factory of EIP-7997 on call data of at least 32 bytes are proved, from Constantinople and under every lawful gas meter ([#7121](https://github.com/ethereum/EthLib/pull/7121)).
   `DeterministicFactory.runtimeCode` (new, `Execution/Proofs/Evm/Eip7997Factory.lean`) is its 69-byte runtime code.
   `DeterministicFactory.reaches_create2` (new, same file) proves that the run reaches CREATE2 or halts.
@@ -56,7 +68,6 @@ Not yet released.
 - In Lean, a run of a message from a given meter does not read the reservoir of that message ([#7106](https://github.com/ethereum/EthLib/pull/7106)).
   `processMessage_message_reservoir` and `processCreateMessage_message_reservoir` (new, `Execution/Proofs/Evm/Call/MessageReservoir.lean`) state that the run of the message with another reservoir is the run of the message, with that reservoir in the message of its end.
   `step_withMessageReservoir` (new) states the same of one step, through `Evm.withMessageReservoir` and `StepResult.withMessageReservoir` (new), which put a reservoir in the message of a frame, and of each frame of a step result and each frame a caller resumes into.
-  `prepareFirstFrame_rebase` and `buyGas_prepareFirstFrame_rebase` of #7104 now run the fresh message from its own meter, and the #7104 entry describes their new form.
 
 - In Lean, the transactions that `eth_simulateV1` fills from the calls of a block run in order as a body, each from its filled sender, under the hash guard of the filling pass ([#7101](https://github.com/ethereum/EthLib/pull/7101)).
   The gas budget falls by exactly the cumulative gas used of that replay.
@@ -6476,6 +6487,56 @@ Not yet released.
   `traceOn` (new, `Execution/Exports/Transactions.lean`) is the run step of the EIP-3155 export, and `logsHashOf` (new, same file) is the logs step of `runOf`; the state test runner shares both.
 
 ### Changes that break callers
+
+- In Lean, rounding an amount down to an increment fails with a division by zero on a zero increment, as the consensus specification does.
+  `roundToIncrement` (`Consensus/Churn.lean`) and `getValidatorFromDeposit` (`Consensus/Transition/Operations.lean`) return an `Except ArithError`, and give `.error .divisionByZero`.
+  The churn limits `getBalanceChurnLimit`, `getActivationExitChurnLimit`, `getExitChurnLimit`, `getActivationChurnLimit` and `getConsolidationChurnLimit` (`Consensus/Churn.lean`) give `.error (.arith .divisionByZero)`, an `AccessorError`.
+  The churn of consolidations fails on a zero increment from Electra.
+  Before Gloas it takes that failure from the whole churn, and from Gloas it rounds its own share.
+  `addValidatorToRegistry` and `addValidatorToRegistryAltair` (`Consensus/Transition/Operations.lean`) and `activateAtGenesis` (`Consensus/Transition/Genesis.lean`) give `.error (.accessor (.arith .divisionByZero))`, a `TransitionError`.
+  Before, Lean gave the remainder by 0 the value of the amount.
+  So a churn limit, the effective balance of a new validator and an effective balance at genesis became 0.
+  `updatedEffectiveBalance` (`Consensus/Transition/EpochUpdates.lean`) rounds with the same function, with the same results as before.
+  With the `mainnet` and `minimal` presets, which are the only ones that the Python and C bindings take, each result is the same as before.
+  `validatorOfRounded` (new, `Consensus/Transition/Operations.lean`) builds the record of a new validator from an amount that is already rounded.
+  `modChecked` (new, `Base/Uint64.lean`) is the remainder that fails on a zero divisor, and `modChecked_ok_iff_mod_eq` and `modChecked_error_iff` (new, `Base/Proofs/Uint64.lean`) state its results.
+  `roundToIncrement_ok_iff`, `roundToIncrement_error_iff` and `getConsolidationChurnLimit_ok_iff_of_gloas` (new, `Consensus/Proofs/Churn.lean`) state when the rounding and the consolidation churn compute.
+  `validatorOfDeposit` (new, `Consensus/Proofs/Transition/Operations.lean`) is the validator that a deposit creates when the increment is not zero.
+  `getValidatorFromDeposit_ok_iff`, `getValidatorFromDeposit_error_iff` and `addValidatorToRegistry_eq_divisionByZero_iff` (new, same file) state the results of the creation and the zero divisor of a new validator.
+  `activateAtGenesis_ok_iff` (new, `Consensus/Proofs/Transition/Genesis.lean`) states when the activation of a validator at genesis succeeds.
+  `activateAtGenesis_eq_divisionByZero_iff` (new, same file) states that it divides by zero exactly when the validator and its balance are present and the increment is zero.
+  `getBalanceChurnLimit_ok_iff`, `getExitChurnLimit_ok_iff` (`Consensus/Proofs/Churn.lean`) and `getActivationExitChurnLimit_ok_iff` (`Consensus/Proofs/EpochAccounting.lean`) give the churn by an equation of `roundToIncrement`.
+  `getBalanceChurnLimit_eq_error_iff`, `getExitChurnLimit_eq_error_iff` and `getConsolidationChurnLimit_eq_error_iff` (`Consensus/Proofs/Churn.lean`) also name the zero increment.
+  They no longer take the total active balance as a premise, and state instead that it computes.
+  `increment_ne_zero_of_depositChurnLimitAtFork` (new, same file) states that a churn of deposits that computes has an increment that is not zero.
+  `increment_ne_zero_of_getConsolidationChurnLimit` (new, same file) states the same of a churn of consolidations.
+  So `processEpoch_exits_of_electra` (`Consensus/Proofs/Transition/Totality/EpochExits.lean`) no longer takes the premise that the increment is positive.
+  `toNat_roundToIncrement` and `roundToIncrement_share_bounds` (`Consensus/Proofs/Churn.lean`) take an equation of `roundToIncrement`, and the second needs no positive increment.
+  Their former explicit arguments are now implicit, and `getActivationExitChurnLimit_ok_iff` also names the whole churn.
+  The theorems that wrote the validator of a deposit as `getValidatorFromDeposit` write it as `validatorOfDeposit`.
+  `isActiveValidator_validatorOfDeposit` (`Consensus/Proofs/Transition/Committees.lean`) replaces `isActiveValidator_getValidatorFromDeposit`.
+  `validatorOfDeposit_effectiveBalance_le` (`Consensus/Proofs/Transition/Operations.lean`) replaces `getValidatorFromDeposit_effectiveBalance_le`, which was in `Consensus/Proofs/Transition/Totality/PendingDeposits.lean`.
+  `validatorOfDeposit_effectiveBalance_le_maxEffectiveBalanceAtFork` (new, same file as the first) bounds that balance by the largest one of the validator.
+  `AddValidatorRun` (`Consensus/Proofs/Transition/Operations.lean`) has one more field at its end, `increment`, which states that the increment is not zero.
+  `coverage/characterizes.txt` claims the main contracts of `roundToIncrement`, `getValidatorFromDeposit` and `activateAtGenesis`, and that of `getConsolidationChurnLimit` from Gloas.
+  Migration: bind the results of `roundToIncrement` and `getValidatorFromDeposit`, or rewrite them with their `_ok_iff` theorems.
+  Seven theorems take a premise `increment` that the increment is not zero: `addValidatorToRegistry_exists_ok`, `applyPendingDeposit_exists_ok`, `depositChurnLimitAtFork_exists_ok`, `processPendingDeposits_total`, `processDeposit_exists_ok`, `foldlM_processDeposit_exists_ok` and `upgradeToElectra_exists_ok`.
+  Give each a proof of it, for example `positive.increment` from `positive : preset.DivisorsPositive`.
+  Two more take that premise only at some forks: `processPendingBalances_total` from Electra, and `upgradeNext_exists_ok` for the upgrade to Electra.
+  Give each `fun _ => positive.increment`.
+  Drop the total from a use of the three churn error theorems, and the increment from a use of `processEpoch_exits_of_electra`.
+
+- In Lean, the cold or warm access of EIP-2929 is the type `AccessKind` (`.cold` or `.warm`) instead of a `Bool` ([#7130](https://github.com/ethereum/EthLib/pull/7130)).
+  `AccessKind` and `AccessKind.of` (new, `Execution/Evm/Gas/Prices.lean`) give the kind of an access: warm when the item is among the accessed ones, cold otherwise.
+  `AccessKind.of_congr` (new, `Execution/Proofs/Evm/Gas/Prices.lean`) states that two accesses have the same kind when their items are accessed in the same cases.
+  `accessAddress` and `accessStorageKey` return an `AccessKind` with the frame, and `.warm` before Berlin.
+  `sloadCost`, `accountAccessCost`, `balanceCost`, `externalBaseCost`, `extcodehashCost`, `callBaseCost`, `sstoreCost`, `selfdestructCost` and `callExtraGas` take an `AccessKind` where they took the `Bool` `cold`.
+  So do `sstoreTotalCost` (`Execution/Proofs/Evm/Instructions/Storage.lean`), `Logic.callCost` and `Logic.callGas` (`Execution/Proofs/Evm/Logic/Effect.lean`), and the continuation of `bindDelegation`.
+  To migrate these, pass `.cold` for `true` and `.warm` for `false`.
+  The field `cold` of `CallAccessCharge` is now `kind : AccessKind`, with the same mapping.
+  The field `warm : Bool` of `Logic.SlotFact` is now `access : AccessKind`, with the opposite mapping: `warm := true` becomes `access := .warm`.
+  Theorem statements that said `if cold then x else y` say `if access = .cold then x else y`, and a hypothesis `decide (a ∉ s) = cold` is now `AccessKind.of a s = access`.
+  `lake exe rule-history` reads a rule of any enumeration argument, not only `Bool`, so the lines of these prices in `tests/execution/history/rules.tsv` name `cold` and `warm`.
 
 - In Lean, the reward and penalty formulas of an epoch fail with a division by zero on a zero divisor that they reach, as the consensus specification does ([#7110](https://github.com/ethereum/EthLib/pull/7110)).
   `proposerReward` (`Consensus/Transition/EpochRewards.lean`) fails on a zero `PROPOSER_REWARD_QUOTIENT`, so it returns `Except ArithError Gwei`.
