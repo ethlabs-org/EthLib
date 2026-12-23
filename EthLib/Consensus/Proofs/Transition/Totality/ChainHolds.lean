@@ -510,13 +510,22 @@ It is the bound on the weight of its flags over 448, rounded up. -/
 def Preset.departureReward (preset : Preset) (fork : Fork) : Nat :=
   (preset.departureWeight fork + 447) / 448
 
-/-- PQ raises the sum of the flag weights from 54 to 56 (`cf229747e`). -/
+/-- The departure allowance keeps the larger cap and the flag weights never decrease. -/
 private theorem departureReward_mono {first last : Fork} (le : first ≤ last) :
     preset.departureReward first ≤ preset.departureReward last := by
   unfold Preset.departureReward Preset.departureWeight
   apply Nat.div_le_div_right
   apply Nat.add_le_add_right
-  apply Nat.mul_le_mul_left
+  apply Nat.mul_le_mul
+  · apply Nat.mul_le_mul_right
+    apply Nat.div_le_div_right
+    apply Nat.sub_le_sub_right
+    apply Nat.add_le_add_right
+    by_cases izar : Fork.izar ≤ first
+    · rw [preset.largestCapAt_of_izar izar, preset.largestCapAt_of_izar (Nat.le_trans izar le)]
+      exact Nat.le_refl _
+    · rw [preset.largestCapAt_of_lt_izar (Nat.lt_of_not_le izar), Nat.max_self]
+      exact Nat.le_max_left _ _
   unfold flagWeightTotal
   by_cases pq : Fork.pq ≤ first
   · have late : Fork.pq ≤ last := Nat.le_trans pq le
@@ -1666,7 +1675,7 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     by rw [slotEq]; exact holds.counted, ?_, ⟨whistled, raised, fresh.charge⟩,
     (Internal.CapStep.processUpgrades run.caps computed).slashed_exit_assigned run.withdrawable
       holds.exiting,
-    holds.queued.processUpgrades (fun before _ heze => holds.registrations heze.1 before)
+    holds.queued.processUpgrades
       (fun _ pq => ⟨(delays pq).delay, Nat.lt_of_lt_of_le run.withdrawable (delays pq).delay⟩)
       computed,
     holds.flagged.of_processUpgrades holds.wellFormed (fun _ _ => quiet first) computed,
