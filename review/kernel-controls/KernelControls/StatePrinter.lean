@@ -112,8 +112,6 @@ def stateEq {preset : Preset} {fork : Fork} (a b : BeaconState preset fork) : Bo
     decide (a.ptcWindow = b.ptcWindow) &&
     decide (a.validatorPqRegistrations = b.validatorPqRegistrations) &&
     decide (a.builderPqRegistrations = b.builderPqRegistrations) &&
-    decide (a.validatorPreregistrations = b.validatorPreregistrations) &&
-    decide (a.builderPreregistrations = b.builderPreregistrations) &&
     decide (a.attestingSets = b.attestingSets) && decide (a.coreEntryBalance = b.coreEntryBalance)
 
 /-- States that agree on every field but the state roots, and on those, are equal. -/
@@ -203,9 +201,6 @@ def unhandled {preset : Preset} (a b : BeaconState preset .pq) : List String :=
       decide (a.builderPendingWithdrawals = b.builderPendingWithdrawals)),
     ("payloadExpectedWithdrawals",
       decide (a.payloadExpectedWithdrawals = b.payloadExpectedWithdrawals)),
-    ("validatorPreregistrations",
-      decide (a.validatorPreregistrations = b.validatorPreregistrations)),
-    ("builderPreregistrations", decide (a.builderPreregistrations = b.builderPreregistrations)),
     ("coreEntryBalance", decide (a.coreEntryBalance = b.coreEntryBalance))] :
       List (String × Bool)).filterMap fun (name, same) => if same then none else some name
 

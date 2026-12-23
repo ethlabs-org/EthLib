@@ -219,7 +219,9 @@ theorem ChainHolds.of_advanceSlotsAcross_pq {checks : SignatureChecks} {start : 
       (fun _ _ _ early => absurd pq (Nat.not_le_of_lt early))
       (fun boundary cached cachedOk pq' =>
         supply 0 (Nat.succ_pos _) forked rfl boundary cached cachedOk pq')
-      (fun _ _ => izarAligned (by decide)) (fun _ => delays) nextOk
+      (fun _ _ => izarAligned (by decide)) (fun _ => delays)
+      -- A slot from PQ starts past the upgrade that crosses Izar.
+      (fun early => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt early)) nextOk
     refine ChainHolds.of_advanceSlotsAcross_pq conditions fits delays izarAligned count nextPq
       nextHolds (by rw [nextSlot, Nat.add_assoc, Nat.add_comm 1 count]; exact within) ?_ reached
       rest

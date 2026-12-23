@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.StakeFall.Floor
+public import EthLib.Consensus.Proofs.StakeFall.Opening
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Contracts.Ledger
 public import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 public import EthLib.Consensus.Proofs.Transition.ChainRoots
@@ -145,11 +146,6 @@ theorem next_of_boundary {slot next : Slot} (sum : next.toNat = slot.toNat + 1)
     omega
   · rw [sum] at modulo ⊢
     exact Nat.succ_div_of_dvd (Nat.dvd_of_mod_eq_zero modulo)
-
-/-- The largest effective balance of the validator at position `i`, or zero past the registry. -/
-def capAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
-  ((s.state.validators.data[i]?).map
-    fun v => (withdrawalMaxEffectiveBalance preset s.fork v).toNat).getD 0
 
 /-- `run_floor` for a validator that cannot withdraw in full at `y`, exited or not.
 
@@ -531,6 +527,7 @@ A leaver is active at the PQ state `R`.
 So the upgrade lowered none of its charged exits (`Run.chargesExact_of_active`).
 
 A validator with a finalized self-registration can keep a future exit at the upgrade.
+
 The charge for that booking still ends at its original exit epoch. -/
 theorem bookedPrice_spec_of_leaver {x m R y : ForkedBeaconState preset}
     (tail : Run config checks x m)

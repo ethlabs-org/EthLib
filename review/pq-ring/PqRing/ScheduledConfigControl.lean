@@ -52,9 +52,9 @@ theorem member_keeps_minimal :
       member.SLOT_DURATION_MS = Config.minimal.SLOT_DURATION_MS :=
   ⟨rfl, rfl, rfl, rfl⟩
 
-/-- The constructed PQ state at epoch 11 is past the member's PQ fork epoch. -/
+/-- The constructed PQ state at epoch 11 is past the member's Izar fork epoch. -/
 theorem anchor_upgraded :
-    member.PQ_FORK_EPOCH < getCurrentEpoch OrbitRedrawControl.source := by
+    member.IZAR_FORK_EPOCH < getCurrentEpoch OrbitRedrawControl.source := by
   decide +kernel
 
 end EthLib.Consensus.ScheduledConfigControl

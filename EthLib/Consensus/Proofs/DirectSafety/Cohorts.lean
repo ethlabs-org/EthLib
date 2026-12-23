@@ -132,7 +132,7 @@ private theorem cohorts_exit {i : ValidatorIndex}
     initiateValidatorExit_ok ok
   · rw [unchanged.2]
     exact fun _ _ => rfl
-  · have same := (exitQueue_validators_removed queue).1
+  · have same := (exitQueue_validators queue).1
     intro e _
     rw [validatorCohort_setValidatorAt_eq
       (field := Validator.activationEpoch) (old := v) (i := i.toNat)
@@ -655,8 +655,6 @@ private theorem upgradeNext_validators {s : ForkedBeaconState preset}
   · obtain ⟨_, _, rfl⟩ := ok
     exact False.elim ((by decide : ¬Fork.hegota < Fork.pectra) early)
   · obtain ⟨_, _, rfl⟩ := ok
-    exact False.elim ((by decide : ¬Fork.izar < Fork.pectra) early)
-  · obtain ⟨_, _, rfl⟩ := ok
     exact False.elim ((by decide : ¬Fork.pq < Fork.pectra) early)
 
 /-- The upgrades before Electra keep the registry. -/
@@ -1155,7 +1153,8 @@ theorem effectiveWeight_le_cap {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) (early : x.fork < .pectra) (key : Cryptography.Bls.BLSPubkey) :
     effectiveWeight x.state key ≤ preset.MAX_EFFECTIVE_BALANCE.toNat := by
-  have capped := run.effectiveBalance_capped genesis caps
+  have beforeIzar : ¬ Fork.izar ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+  have capped := run.effectiveBalance_capped genesis caps fun late => absurd late beforeIzar
   unfold effectiveWeight
   cases found : x.state.validators.data.toList.find? (fun v => v.pubkey == key) with
   | none => simp
@@ -1163,8 +1162,7 @@ theorem effectiveWeight_le_cap {g x : ForkedBeaconState preset}
     have member := List.mem_of_find?_eq_some found
     have bound := capped v (by simpa using member)
     have noElectra : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_lt early
-    have noPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
-    simpa [capMaxAt, noElectra, noPq] using (UInt64.le_iff_toNat_le.mp bound)
+    simpa [capMaxAt, noElectra, beforeIzar] using (UInt64.le_iff_toNat_le.mp bound)
 
 private theorem count_epoch_window (vs : List Validator) (field : Validator → Epoch)
     (lo hi cap : Nat)

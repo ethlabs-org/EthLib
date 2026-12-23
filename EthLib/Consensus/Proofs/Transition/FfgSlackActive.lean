@@ -815,12 +815,12 @@ Before `e + 1` reaches the first epoch of PQ, both states are before PQ.
 
 From `e` at that epoch on, both are PQ states, and the intervening update preserves the set.
 
-At `e + 1 = PQ_FORK_EPOCH` one step can be Heze and the other PQ, which read different sets. -/
+At `e + 1 = IZAR_FORK_EPOCH` one step can be Heze and the other PQ, which read different sets. -/
 theorem JustifyingSetsAgreeOnAt.of_ne_upgrade {block : Root → β}
     {first last : ForkedBeaconState preset} (ordered : config.ForkEpochsOrdered)
     (onSchedule : OnSchedule config first)
     (tail : Run config checks first last) {e : ℕ}
-    (away : e + 1 ≠ config.PQ_FORK_EPOCH.toNat) : JustifyingSetsAgreeOnAt block tail e := by
+    (away : e + 1 ≠ config.IZAR_FORK_EPOCH.toNat) : JustifyingSetsAgreeOnAt block tail e := by
   -- A state of the run is at Izar or later exactly from the Izar fork epoch.
   have izarOf : ∀ {u v} (step : Step config checks u v), tail.Contains step →
       (.izar ≤ u.fork ↔ config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch u.state).toNat) := by
@@ -831,7 +831,7 @@ theorem JustifyingSetsAgreeOnAt.of_ne_upgrade {block : Root → β}
     rw [← UInt64.le_iff_toNat_le, ← Config.izar_le_forkAtEpoch_iff ordered, ← on]
   -- The fork of a state of the run follows its epoch.
   have forkOf : ∀ {u v} (step : Step config checks u v), tail.Contains step →
-      (u.fork = .pq ↔ config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch u.state).toNat) := by
+      (u.fork = .pq ↔ config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch u.state).toNat) := by
     intro u v step member
     obtain ⟨pre, -, -⟩ := tail.contains_split step member
     have on : u.fork = config.forkAtEpoch (getCurrentEpoch u.state) :=
@@ -853,7 +853,7 @@ theorem JustifyingSetsAgreeOnAt.of_ne_upgrade {block : Root → β}
     obtain ⟨-, highTwo⟩ := atTwo.epoch_bounds
     obtain ⟨_, stepOne, _, memberOne, -⟩ := id atOne
     obtain ⟨_, stepTwo, _, memberTwo, -⟩ := id atTwo
-    by_cases early : e + 1 < config.PQ_FORK_EPOCH.toNat
+    by_cases early : e + 1 < config.IZAR_FORK_EPOCH.toNat
     · refine justifyingAtOn_agree_of_beforePq atOne atTwo ordered (below _ fun pq => ?_) ?_
       · have := (forkOf stepTwo memberTwo).mp pq
         omega
@@ -1101,9 +1101,30 @@ theorem SlackStepHypotheses.of_justifyingSetOn {block : Root → β}
 
 /-! ## The epoch before PQ
 
-The upgrade writes the attesting set of the epoch before it empty (`upgradeToPq_previousSet`).
+The upgrade writes the attesting set of the epoch before it empty.
+
+`upgradeAttestingSets_previousSet` states it.
 
 So from PQ the test of that epoch weighs a target balance of one increment, and fails. -/
+
+/-- After the direct upgrade to Izar, a read of the epoch before it is its empty set.
+
+The lookaheads that the upgrade draws last write no set. -/
+private theorem upgradeToIzar1880_previousSet {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post)
+    {attestingSet : AttestingSet preset}
+    (read : getAttestingSet post (by decide) (getCurrentEpoch post - 1) = .ok attestingSet) :
+    attestingSet = .empty (getCurrentEpoch post - 1) := by
+  obtain ⟨p, q, setsOk, fresh, eq⟩ := upgradeToIzar1880_attestingSets ok
+  have versions : post.forkVersions = q.forkVersions := by rw [eq]
+  have sets : post.attestingSets = q.attestingSets := by rw [eq]
+  have epoch : getCurrentEpoch post = getCurrentEpoch q := by
+    rw [eq]
+    rfl
+  rw [SetsKept.getAttestingSet_eq
+    (SetsKept.of_eq (state := q) (after := post) versions sets)] at read
+  rw [epoch] at read ⊢
+  exact upgradeAttestingSets_previousSet setsOk (fun _ => fresh) read
 
 /-- Upgrades that reach PQ from a fork before it leave the epoch before the current one empty.
 
@@ -1124,7 +1145,7 @@ private theorem processUpgrades_previousSet {forked after : ForkedBeaconState pr
       obtain ⟨_, upgraded, -, postEq, upgradedOk⟩ :=
         upgradeNext_toPq stepOk (Nat.le_of_not_lt below)
       rw [postEq]
-      exact .inr ⟨Nat.le_refl _, fun readOk => upgradeToPq_previousSet upgradedOk readOk⟩)
+      exact .inr ⟨Nat.le_refl _, fun readOk => upgradeToIzar1880_previousSet upgradedOk readOk⟩)
     (.inl early) computed
   rcases held with below | ⟨_, empty⟩
   · exact absurd pq (Nat.not_le_of_lt below)
@@ -1145,25 +1166,25 @@ The step that crosses into PQ writes it, and a later step of that epoch keeps ea
 private theorem Run.previousSet_empty (ordered : config.ForkEpochsOrdered)
     {first last : ForkedBeaconState preset} (onSchedule : OnSchedule config first)
     (early : first.fork < .pq) (run : Run config checks first last) (pq : .pq ≤ last.fork)
-    (within : (getCurrentEpoch last.state).toNat ≤ config.PQ_FORK_EPOCH.toNat)
+    (within : (getCurrentEpoch last.state).toNat ≤ config.IZAR_FORK_EPOCH.toNat)
     {attestingSet : AttestingSet preset}
-    (read : getAttestingSet last.state pq (config.PQ_FORK_EPOCH - 1) = .ok attestingSet) :
-    attestingSet = .empty (config.PQ_FORK_EPOCH - 1) := by
+    (read : getAttestingSet last.state pq (config.IZAR_FORK_EPOCH - 1) = .ok attestingSet) :
+    attestingSet = .empty (config.IZAR_FORK_EPOCH - 1) := by
   -- The first state is before the PQ fork epoch, so that epoch is at least one.
-  have positive : 0 < config.PQ_FORK_EPOCH.toNat := by
-    have notLe : ¬ config.PQ_FORK_EPOCH ≤ getCurrentEpoch first.state := fun le => by
+  have positive : 0 < config.IZAR_FORK_EPOCH.toNat := by
+    have notLe : ¬ config.IZAR_FORK_EPOCH ≤ getCurrentEpoch first.state := fun le => by
       have atPq := (Config.forkAtEpoch_eq_pq_iff _).mpr le
       have firstPq : first.fork = .pq := onSchedule.trans atPq
       rw [firstPq] at early
       exact absurd early (by decide)
     have := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp notLe)
     omega
-  have beforeNat : (config.PQ_FORK_EPOCH - 1).toNat = config.PQ_FORK_EPOCH.toNat - 1 := by
+  have beforeNat : (config.IZAR_FORK_EPOCH - 1).toNat = config.IZAR_FORK_EPOCH.toNat - 1 := by
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]
     simp
   -- A PQ state of the run is at the PQ fork epoch or later.
   have atPq : ∀ {x : ForkedBeaconState preset}, Run config checks first x → .pq ≤ x.fork →
-      config.PQ_FORK_EPOCH ≤ getCurrentEpoch x.state := fun prefixRun late =>
+      config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state := fun prefixRun late =>
     (Config.forkAtEpoch_eq_pq_iff _).mp
       ((prefixRun.onSchedule ordered onSchedule).symm.trans (fork_eq_pq late))
   induction run with
@@ -1185,7 +1206,7 @@ private theorem Run.previousSet_empty (ordered : config.ForkEpochsOrdered)
       cases step with
       | slot ok =>
         obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp ok
-        have curEq : getCurrentEpoch x.state = config.PQ_FORK_EPOCH :=
+        have curEq : getCurrentEpoch x.state = config.IZAR_FORK_EPOCH :=
           UInt64.toNat_inj.mp (by omega)
         have empty := processUpgrades_previousSet upgraded (Nat.lt_of_not_le uPq) pq
           (by rw [curEq]; exact read)
@@ -1197,19 +1218,19 @@ private theorem Run.previousSet_empty (ordered : config.ForkEpochsOrdered)
 A PQ state reached from genesis is at the PQ fork epoch or later (`Run.pqForkEpoch_le`). -/
 theorem Run.previousSet_empty_of_genesis {first last : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) first)
-    (positive : 0 < config.PQ_FORK_EPOCH.toNat) (run : Run config checks first last)
+    (positive : 0 < config.IZAR_FORK_EPOCH.toNat) (run : Run config checks first last)
     (pq : .pq ≤ last.fork)
-    (within : (getCurrentEpoch last.state).toNat ≤ config.PQ_FORK_EPOCH.toNat)
+    (within : (getCurrentEpoch last.state).toNat ≤ config.IZAR_FORK_EPOCH.toNat)
     {attestingSet : AttestingSet preset}
-    (read : getAttestingSet last.state pq (config.PQ_FORK_EPOCH - 1) = .ok attestingSet) :
-    attestingSet = .empty (config.PQ_FORK_EPOCH - 1) := by
+    (read : getAttestingSet last.state pq (config.IZAR_FORK_EPOCH - 1) = .ok attestingSet) :
+    attestingSet = .empty (config.IZAR_FORK_EPOCH - 1) := by
   have early : first.fork < .pq := by rw [genesis.phase0]; decide
-  have beforeNat : (config.PQ_FORK_EPOCH - 1).toNat = config.PQ_FORK_EPOCH.toNat - 1 := by
+  have beforeNat : (config.IZAR_FORK_EPOCH - 1).toNat = config.IZAR_FORK_EPOCH.toNat - 1 := by
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]
     simp
   -- A PQ state of the run is at the PQ fork epoch or later.
   have atPq : ∀ {x : ForkedBeaconState preset}, Run config checks first x → .pq ≤ x.fork →
-      config.PQ_FORK_EPOCH ≤ getCurrentEpoch x.state := fun prefixRun late =>
+      config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state := fun prefixRun late =>
     prefixRun.pqForkEpoch_le genesis late
   induction run with
   | nil => exact absurd pq (Nat.not_le_of_lt early)
@@ -1230,7 +1251,7 @@ theorem Run.previousSet_empty_of_genesis {first last : ForkedBeaconState preset}
       cases step with
       | slot ok =>
         obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp ok
-        have curEq : getCurrentEpoch x.state = config.PQ_FORK_EPOCH :=
+        have curEq : getCurrentEpoch x.state = config.IZAR_FORK_EPOCH :=
           UInt64.toNat_inj.mp (by omega)
         have empty := processUpgrades_previousSet upgraded (Nat.lt_of_not_le uPq) pq
           (by rw [curEq]; exact read)
@@ -1298,7 +1319,7 @@ theorem not_stepJustifies_beforePq {block : Root → β} {fork : Fork}
     (moved : v.state.slot ≠ u.state.slot) (ends : (u.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0)
     (current : Bool)
     (before : (if current then getCurrentEpoch u.state else getPreviousEpoch u.state).toNat + 1 =
-      config.PQ_FORK_EPOCH.toNat) :
+      config.IZAR_FORK_EPOCH.toNat) :
     ¬ StepJustifies u.state current := by
   have zero : state.slot = 0 := (initializeBeaconStateFromEth1_checkpoints computed).1
   have on : OnSchedule config ⟨fork, state⟩ :=
@@ -1310,15 +1331,15 @@ theorem not_stepJustifies_beforePq {block : Root → β} {fork : Fork}
     decide
   obtain ⟨pre, -, -⟩ := tail.contains_split step contained
   -- A PQ state is at the PQ fork epoch or later.
-  have atPq : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch u.state).toNat :=
+  have atPq : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch u.state).toNat :=
     UInt64.le_iff_toNat_le.mp ((Config.forkAtEpoch_eq_pq_iff _).mp
       ((pre.onSchedule separated.1 on).symm.trans (fork_eq_pq pq)))
   have previous := getPreviousEpoch_toNat u.state
   cases current
   · -- The epoch before PQ is the previous one only at the end of the PQ fork epoch.
     simp only [Bool.false_eq_true, ↓reduceIte] at before
-    have positive : 0 < config.PQ_FORK_EPOCH.toNat := by omega
-    have previousEq : getPreviousEpoch u.state = config.PQ_FORK_EPOCH - 1 := by
+    have positive : 0 < config.IZAR_FORK_EPOCH.toNat := by omega
+    have previousEq : getPreviousEpoch u.state = config.IZAR_FORK_EPOCH - 1 := by
       apply UInt64.toNat_inj.mp
       rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]
       simp only [UInt64.toNat_one]
@@ -1356,7 +1377,7 @@ theorem JustifyingSetsCoverOn.of_genesis {block : Root → β} {fork : Fork}
   have on : OnSchedule config ⟨fork, state⟩ :=
     (onSchedule_iff_of_phase0 separated.1 (forked := ⟨fork, state⟩) phase0 zero).mpr
       separated.2.2
-  by_cases edge : c.epoch + 1 = config.PQ_FORK_EPOCH.toNat
+  by_cases edge : c.epoch + 1 = config.IZAR_FORK_EPOCH.toNat
   swap
   · exact (JustifyingSetsAgreeOnAt.of_ne_upgrade separated.1 on tail edge c two current₂ one
       current₁ rfl atTwo atOne).subset
@@ -1377,17 +1398,17 @@ theorem JustifyingSetsCoverOn.of_genesis {block : Root → β} {fork : Fork}
   · -- The PQ step reads the empty set that the upgrade writes.
     obtain ⟨preTwo, -, -⟩ := tail.contains_split stepTwo memberTwo
     obtain ⟨-, highTwo⟩ := atTwo.epoch_bounds
-    have positive : 0 < config.PQ_FORK_EPOCH.toNat := by omega
+    have positive : 0 < config.IZAR_FORK_EPOCH.toNat := by omega
     have recentEq : (if current₂ then getCurrentEpoch two.state else getPreviousEpoch two.state) =
-        config.PQ_FORK_EPOCH - 1 := by
+        config.IZAR_FORK_EPOCH - 1 := by
       apply UInt64.toNat_inj.mp
       rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]
       simp only [UInt64.toNat_one]
       omega
-    have voters : justificationVoters two.state (config.PQ_FORK_EPOCH - 1) = [] := by
+    have voters : justificationVoters two.state (config.IZAR_FORK_EPOCH - 1) = [] := by
       unfold justificationVoters
       simp only [pqTwo, ↓reduceDIte]
-      cases readOk : getAttestingSet two.state pqTwo (config.PQ_FORK_EPOCH - 1) with
+      cases readOk : getAttestingSet two.state pqTwo (config.IZAR_FORK_EPOCH - 1) with
       | error => rfl
       | ok set =>
         rw [Run.previousSet_empty separated.1 on early preTwo pqTwo (by omega) readOk]

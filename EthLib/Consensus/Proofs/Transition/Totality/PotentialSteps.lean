@@ -129,8 +129,10 @@ theorem supplyPotential_putBalance (s : BeaconState preset fork) {i : Nat}
 structure PotentialShape (epoch : Nat) (s : BeaconState preset fork) : Prop where
   /-- Each validator has a balance. -/
   matched : BalancesMatch s
-  /-- Each effective balance is at most the cap of its validator. -/
-  capped : EffectiveBalancesCapped s
+  /-- Before Izar, each effective balance is at most the cap of its validator.
+
+  Only a switch to compounding credentials reads this, and no request makes one from Izar. -/
+  capped : fork < .izar → EffectiveBalancesCapped s
   /-- Each slashed validator has an exit. -/
   exiting : SlashedExitAssigned s
   /-- The state is at the epoch. -/
@@ -268,7 +270,8 @@ theorem PotentialShape.of_capStep {epoch : Nat} {a b : BeaconState preset fork}
     (frame : Frame a b) (cap : CapStep config a b)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (shape : PotentialShape epoch a) : PotentialShape epoch b := by
-  refine ⟨frame.balancesMatch shape.matched, cap.capped shape.capped,
+  refine ⟨frame.balancesMatch shape.matched, fun early => cap.capped
+      (fun izar => absurd izar (Nat.not_le_of_lt early)) (shape.capped early),
     cap.slashed_exit_assigned delay shape.exiting, ?_⟩
   · rw [← shape.current]
     simp only [getCurrentEpoch, frame.slot]
@@ -702,6 +705,35 @@ theorem potentialRise_voluntaryExitRequest {epoch : Nat} {s t : BeaconState pres
   · exact PotentialRiseOn.refl epoch _
   · exact potentialRise_exit delay exited
 
+/-- From Izar a sweep threshold request writes only a stored maximum.
+
+The potential does not read it. -/
+private theorem potentialRise_sweepThreshold {epoch : Nat} {s t : BeaconState preset fork}
+    {izar : .izar ≤ fork} {request : SetSweepThresholdRequest}
+    (ok : processSetSweepThresholdRequest s izar request = .ok t) : PotentialRise epoch 0 s t := by
+  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
+  · exact PotentialRiseOn.refl epoch _
+  -- Each validator after the write reads as one before it, but for the stored maximum.
+  have written : ∀ v ∈ (s.putValidator position.val position.isLt { s.validators.data[position] with
+      maxEffectiveBalance := request.threshold }).validators.data,
+      ∃ w ∈ s.validators.data, v.slashed = w.slashed ∧ v.exitEpoch = w.exitEpoch := by
+    intro v member
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
+    rcases Array.mem_or_eq_of_mem_set member with old | rfl
+    · exact ⟨v, old, rfl, rfl⟩
+    · exact ⟨_, Array.getElem_mem position.isLt, rfl, rfl⟩
+  refine PotentialRiseOn.of_le rfl fun shape => ⟨⟨?_, ?_, ?_, shape.current⟩, ?_⟩
+  · have matched := shape.matched
+    unfold BalancesMatch at matched ⊢
+    simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] using matched
+  · exact fun early => absurd izar (Nat.not_le_of_lt early)
+  · intro i v found flagged
+    obtain ⟨w, inside, flag, exit⟩ := written v (Array.mem_of_getElem? found)
+    obtain ⟨j, bound, rfl⟩ := Array.getElem_of_mem inside
+    rw [exit]
+    exact shape.exiting j _ (Array.getElem?_eq_getElem bound) (flag ▸ flagged)
+  · exact supplyPotential_putValidator _ position.isLt _ epoch fun _ => Nat.le_refl _
+
 /-- A withdrawal request starts an exit, queues a partial withdrawal, or does nothing. -/
 theorem withdrawalRequest_potential {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
@@ -868,7 +900,9 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
   · exact ⟨rfl, Nat.le_refl _⟩
   · have valid := accepted.valid
     simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true, beq_iff_eq] at valid
-    obtain ⟨⟨⟨-, eth1⟩, -⟩, far⟩ := valid
+    obtain ⟨⟨⟨⟨before, -⟩, eth1⟩, -⟩, far⟩ := valid
+    -- From Izar no request switches credentials.
+    have late : ¬ Fork.izar ≤ fork := by simpa using before
     have member := Array.mem_of_getElem? accepted.found
     -- A slashed validator has an exit, so this one is not slashed.
     have unslashed : validator.slashed = false := by
@@ -877,9 +911,9 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
       · exact absurd far (shape.exiting _ validator accepted.found flag)
     -- The request requires `0x01` credentials, which cap the stake at the activation balance.
     have small : validator.effectiveBalance.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat := by
-      have bound := shape.capped validator member
-      rw [capBoundAt_of_not_compounding (not_compounding_of_eth1 eth1)] at bound
-      simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte, getMaxEffectiveBalance,
+      have bound := shape.capped (Nat.lt_of_not_le late) validator member
+      rw [capBoundAt_of_lt_izar (Nat.lt_of_not_le late)] at bound
+      simp only [withdrawalMaxEffectiveBalance, late, electra, ↓reduceIte, getMaxEffectiveBalance,
         not_compounding_of_eth1 eth1, Bool.false_eq_true] at bound
       exact UInt64.le_iff_toNat_le.mp bound
     exact switchToCompounding_potential accepted.found unslashed far small switched epoch
@@ -966,11 +1000,11 @@ theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork
       consolidationsOk
     have builders := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
       (fun _ _ _ ok => by
-        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
         exact PotentialRise.of_same rfl rfl rfl rfl rfl) buildersOk
     have exits := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
       (fun _ _ _ ok => by
-        obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+        obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
         exact PotentialRise.of_same rfl rfl rfl rfl rfl) exitsOk
     exact ((settle.trans deposits).trans <| withdrawals.trans <| consolidations.trans <|
       builders.trans exits).mono (by simp)
@@ -981,23 +1015,17 @@ theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork
   · have whole := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     refine (whole.trans (PotentialRise.of_same (epoch := epoch) ?_ ?_ ?_ ?_ ?_)).mono (by simp)
     all_goals rfl
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
+  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
     have whole := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
-    -- From PQ a preregistration writes its own list, and an exit request raises nothing.
-    have preregistered := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
-      (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
-        exact PotentialRise.of_same rfl rfl rfl rfl rfl) preregisteredOk
-    have builderPreregistered := PotentialRiseOn.foldlM_zero
-      (P := PotentialShape epoch) (epoch := epoch) (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-        exact PotentialRise.of_same rfl rfl rfl rfl rfl) builderPreregisteredOk
-    have requested := PotentialRiseOn.foldlM_zero
-      (fun _ _ _ ok => potentialRise_voluntaryExitRequest (epoch := epoch) delay ok) requestedOk
-    refine (whole.trans (preregistered.trans (builderPreregistered.trans (requested.trans
-      (PotentialRise.of_same (epoch := epoch) ?_ ?_ ?_ ?_ ?_))))).mono (by simp)
+    -- From Izar neither an exit request nor a sweep threshold request raises the potential.
+    have voluntary := PotentialRiseOn.foldlM_zero
+      (fun _ _ _ ok => potentialRise_voluntaryExitRequest (epoch := epoch) delay ok) voluntaryOk
+    have thresholds := PotentialRiseOn.foldlM_zero
+      (fun _ _ _ ok => potentialRise_sweepThreshold (epoch := epoch) ok) thresholdsOk
+    refine (whole.trans (voluntary.trans (thresholds.trans
+      (PotentialRise.of_same (epoch := epoch) ?_ ?_ ?_ ?_ ?_)))).mono (by simp)
     all_goals rfl
 
 /-- The header of a block does not move the potential. -/

@@ -172,13 +172,10 @@ theorem run_slashed_exit_assigned {g x : ForkedBeaconState preset}
     (run : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset)
-    -- A run from genesis reaches Izar only by the crossing, which needs this order.
-    (order : .izar ≤ x.fork →
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (i : Nat) (w : Validator) (found : x.state.validators.data[i]? = some w)
     (slashed : w.slashed = true) : w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
-  have kept := (CapStep.run run caps fun _ late => order late).1
+  have kept := DateStep.run run caps
   obtain ⟨_, _, _, _, initialized⟩ := genesis
   have clean := initializeBeaconStateFromEth1_unslashed initialized
   by_cases inside : i < g.state.validators.data.size
@@ -535,11 +532,9 @@ private theorem Step.newly_activated {a b : ForkedBeaconState preset}
 The withdrawal delay must be positive. -/
 private theorem Step.slashedActivated {a b : ForkedBeaconState preset}
     (step : Step config checks a b) (caps : CapOrder preset)
-    (order : a.fork < .izar → .izar ≤ b.fork →
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (held : SlashedActivated a.state) : SlashedActivated b.state := by
-  have capped := (CapStep.run (Run.nil.snoc step) caps order).1
+  have capped := DateStep.run (Run.nil.snoc step) caps
   intro i w after slashed
   cases flag : (slashedFlagAt a.state i).getD false with
   | false =>
@@ -566,18 +561,11 @@ private theorem Step.slashedActivated {a b : ForkedBeaconState preset}
 The start must have both for each slashed validator. -/
 theorem Run.slashedActivated_of {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (caps : CapOrder preset)
-    -- A run that crosses into Izar needs Izar's cap to be at least Electra's.
-    (order : x.fork < .izar → .izar ≤ y.fork →
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (start : SlashedActivated x.state) : SlashedActivated y.state := by
   induction run with
   | nil => exact start
-  | snoc pre step ih =>
-    have later := step.chainStep.fork_le
-    exact step.slashedActivated caps
-      (fun early late => order (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) early)
-        late) delay (ih fun early reached => order early (Nat.le_trans reached later))
+  | snoc pre step ih => exact step.slashedActivated caps delay ih
 
 /-- Along a run from genesis, every slashed validator has an assigned exit and activation epoch.
 
@@ -586,15 +574,11 @@ theorem Run.slashedActivated {g x : ForkedBeaconState preset}
     (run : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset)
-    -- A run from genesis reaches Izar only by the crossing, which needs this order.
-    (order : .izar ≤ x.fork →
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     SlashedActivated x.state := by
   obtain ⟨_, _, _, _, initialized⟩ := genesis
   have clean := initializeBeaconStateFromEth1_unslashed initialized
-  refine run.slashedActivated_of caps (fun _ late => order late) delay
-    (fun i v found slashed => ?_)
+  refine run.slashedActivated_of caps delay (fun i v found slashed => ?_)
   rw [clean v (Array.mem_of_getElem? found)] at slashed
   cases slashed
 
@@ -625,9 +609,6 @@ It holds on a run from any state, at every fork. -/
 theorem Run.newly_slashed_withdrawableEpoch_of_caps {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
-    -- A run that crosses into Izar needs Izar's cap to be at least Electra's.
-    (order : x.fork < .izar → .izar ≤ y.fork →
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
@@ -636,7 +617,7 @@ theorem Run.newly_slashed_withdrawableEpoch_of_caps {x y : ForkedBeaconState pre
     w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
       (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat ≤
         w.withdrawableEpoch.toNat :=
-  ((CapStep.run run caps order).1.withdrawal i v w before after).2
+  ((DateStep.run run caps).withdrawal i v w before after).2
     delay unslashed slashed
 
 -- The name `start` stays for callers that pass it by name.
@@ -647,8 +628,6 @@ Since pq-orbit dcf80de99 it reads nothing of `start`; task 393 keeps its callers
 theorem Run.newly_slashed_withdrawableEpoch {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
-    (order : x.fork < .izar → .izar ≤ y.fork →
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (start : SlashedActivated x.state)
     (i : Nat) (v w : Validator)
@@ -658,7 +637,7 @@ theorem Run.newly_slashed_withdrawableEpoch {x y : ForkedBeaconState preset}
     w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
       (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat ≤
         w.withdrawableEpoch.toNat :=
-  run.newly_slashed_withdrawableEpoch_of_caps caps order delay i v w before after
+  run.newly_slashed_withdrawableEpoch_of_caps caps delay i v w before after
     unslashed slashed
 
 /-- Before the slashings stage, a slashed validator with an assigned exit keeps that exit.
@@ -710,8 +689,6 @@ theorem Run.slashed_withdrawableEpoch_mono_epoch_of_assigned
     {stages : List EpochStage}
     (run : Run config checks x outer)
     (caps : CapOrder preset)
-    (order : x.fork < .izar → .izar ≤ outer.fork →
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (cached : processSlot outer.state = .ok s)
     (trace : EpochTrace (EpochStage.action config checks) stages s t)
     (i : Nat) (v w : Validator)
@@ -724,8 +701,8 @@ theorem Run.slashed_withdrawableEpoch_mono_epoch_of_assigned
     obtain ⟨_, rfl⟩ := processSlot_ok cached
     exact CapStep.data
   have span :=
-    ((CapStep.run run caps order).1.trans cacheStep).trans
-      (CapStep.epochTrace trace)
+    ((DateStep.run run caps).trans cacheStep.toDate).trans
+      (CapStep.epochTrace trace).toDate
   obtain ⟨flag, exit, same⟩ := (span.withdrawal i v w before after).1 slashed assigned
   exact ⟨flag, exit, by rw [same]; exact UInt64.le_refl _⟩
 
@@ -737,8 +714,6 @@ theorem Run.slashed_withdrawableEpoch_mono_epoch
     {stages : List EpochStage}
     (run : Run config checks x outer)
     (caps : CapOrder preset)
-    (order : x.fork < .izar → .izar ≤ outer.fork →
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (start : SlashedActivated x.state)
     (cached : processSlot outer.state = .ok s)
     (trace : EpochTrace (EpochStage.action config checks) stages s t)
@@ -747,7 +722,7 @@ theorem Run.slashed_withdrawableEpoch_mono_epoch
     (slashed : v.slashed = true) :
     w.slashed = true ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
       v.withdrawableEpoch ≤ w.withdrawableEpoch :=
-  run.slashed_withdrawableEpoch_mono_epoch_of_assigned caps order cached trace i v w
+  run.slashed_withdrawableEpoch_mono_epoch_of_assigned caps cached trace i v w
     before after slashed (start i v before slashed).1
 
 /-- A slashed validator with an assigned exit keeps its withdrawable epoch along a run.
@@ -760,15 +735,13 @@ It holds on a run from any state, at every fork. -/
 theorem Run.slashed_withdrawable_eq_of_assigned {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
-    (order : x.fork < .izar → .izar ≤ y.fork →
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)
     (slashed : v.slashed = true) (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     w.slashed = true ∧ w.withdrawableEpoch = v.withdrawableEpoch := by
   obtain ⟨flag, -, same⟩ :=
-    ((CapStep.run run caps order).1.withdrawal i v w
+    ((DateStep.run run caps).withdrawal i v w
       before after).1 slashed assigned
   exact ⟨flag, same⟩
 
@@ -778,15 +751,13 @@ Kept for compatibility. -/
 theorem Run.slashed_withdrawable_eq {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
-    (order : x.fork < .izar → .izar ≤ y.fork →
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (start : SlashedActivated x.state)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)
     (slashed : v.slashed = true) :
     w.slashed = true ∧ w.withdrawableEpoch = v.withdrawableEpoch :=
-  run.slashed_withdrawable_eq_of_assigned caps order i v w before after slashed
+  run.slashed_withdrawable_eq_of_assigned caps i v w before after slashed
     (start i v before slashed).1
 
 /-- From Electra, a key that a step newly slashes was activated by the epoch of its start.
@@ -805,8 +776,7 @@ theorem Step.slashed_activated {a b : ForkedBeaconState preset} (step : Step con
     ∃ v, a.state.validators.data[i]? = some v ∧ v.activationEpoch ≠ FAR_FUTURE_EPOCH ∧
       v.activationEpoch.toNat ≤ (getCurrentEpoch a.state).toNat := by
   have capped :=
-    (CapStep.run (Run.nil.snoc step) caps
-      fun _ late => absurd (Nat.lt_of_le_of_lt late early) (by decide)).1
+    DateStep.run (Run.nil.snoc step) caps
   have chain := step.chainStep
   obtain ⟨before, after⟩ : (a.state.validators.data[i]?.map (·.slashed)).getD false = false ∧
       (b.state.validators.data[i]?.map (·.slashed)).getD false = true := by
