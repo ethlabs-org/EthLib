@@ -118,7 +118,8 @@ theorem Run.pinCarries_drain {g x y : ForkedBeaconState preset}
       ∀ total, getTotalActiveBalance a.state = .ok total →
         total.toNat ≤ (pinCoreTotal config preset).toNat := by
     obtain ⟨pre, -, -⟩ := tail.contains_split step member
-    exact fun _ ok => pinCoreTotal_bounds genesis caps fits
+    exact fun _ ok => pinCoreTotal_bounds genesis caps
+      (fun _ => izarCap (Nat.le_trans (by decide) pq)) fits
       (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)) (toX.append pre) ok
   obtain ⟨exitsBefore, exitsAfter, consolidations, -, exitCases, consolidationTrace, exitRates,
       consolidationRates⟩ :=

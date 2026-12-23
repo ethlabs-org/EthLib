@@ -151,11 +151,11 @@ private theorem DepartureQueueTrace.cut_le {earliest epoch : Epoch} {available l
         · rw [ite_eq_right opened] at whole
           omega
 
-/-- Before PQ, every departure charge on a run from genesis fits the Electra cap. -/
+/-- Before Izar, every departure charge on a run from genesis fits the Electra cap. -/
 private theorem charge_amount_le {g w x : ForkedBeaconState preset}
     (shared : Run config checks g w) (suffix : Run config checks w x)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (early : x.fork < .pq) :
+    (early : x.fork < .izar) :
     ∀ c ∈ suffix.departureCharges, c.amount ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   induction suffix with
   | nil => simp [Run.departureCharges]
@@ -174,8 +174,9 @@ private theorem charge_amount_le {g w x : ForkedBeaconState preset}
             simpa only [Array.getElem?_toList] using List.mem_zipIdx_iff_getElem?.mp present
           -- The charge is an effective balance of a state reached from genesis.
           have capped := UInt64.le_iff_toNat_le.mp ((shared.append pre).effectiveBalance_capped
-            genesis caps old (Array.mem_of_getElem? found))
-          exact capped.trans (capMaxAt_le_electra caps)
+            genesis caps (fun late => absurd late (Nat.not_le_of_lt before)) old
+            (Array.mem_of_getElem? found))
+          exact capped.trans (capMaxAt_le_electra caps before)
         · cases added
 
 /-- An exit after the epoch of `x` that is scheduled at `x` has a charge in the run from `w`.

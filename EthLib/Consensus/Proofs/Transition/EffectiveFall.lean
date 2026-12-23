@@ -24,6 +24,7 @@ import EthLib.Consensus.Proofs.Transition.Block
 import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 import EthLib.Consensus.Proofs.Transition.Slot
 import EthLib.Consensus.Proofs.Transition.SlashedPersistence
+import EthLib.Consensus.Proofs.Transition.StoredBound
 import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
@@ -1351,13 +1352,7 @@ theorem processParentExecutionPayload_capFloor {f : Fork} {s parented : BeaconSt
     min (actualBalanceAt ⟨f, s⟩ v.toNat) L ≤ actualBalanceAt ⟨f, parented⟩ v.toNat := by
   have electra : .pectra ≤ f := Nat.le_trans (by decide) gloas
   by_cases izar : .izar ≤ f
-  · obtain ⟨m, requests, balances, -, r, folded, -, after⟩ :=
-      BlockLedger.processParentExecutionPayload_before_thresholds izar computed
-    have kept : r.balances = m.balances :=
-      foldlM_ok_rel (fun a b : BeaconState preset f => b.balances = a.balances) (fun _ => rfl)
-        (fun one two => two.trans one) (fun _ _ _ ok => by
-          rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩ <;> rfl) folded
-    have same : parented.balances = s.balances := after.trans (kept.trans balances)
+  · have same := (BlockLedger.processParentExecutionPayload_balances_maxima izar computed).1
     simp only [actualBalanceAt, same]
     exact Nat.min_le_left _ _
   have limit := limit (Nat.lt_of_not_le izar)
@@ -2069,23 +2064,6 @@ private theorem QueueAppend.trans_same {fork : Fork} {s t u : BeaconState preset
   let ⟨added, appended, late⟩ := one electra
   ⟨added, by rw [two electra]; exact appended, late⟩
 
-/-- From Izar, the voluntary exits and the sweep thresholds of a parent keep the queue. -/
-private theorem partialsSame_parentPq {fork : Fork}
-    {exited voluntarilyExited requested : BeaconState preset fork}
-    {izar : .izar ≤ fork} {requests : ExecutionRequests preset fork}
-    (voluntaryOk : (requests.voluntaryExits izar).data.toList.foldlM
-      (processVoluntaryExitRequest config · izar ·) exited = .ok voluntarilyExited)
-    (thresholdsOk : (requests.sweepThresholds izar).data.toList.foldlM
-      (processSetSweepThresholdRequest · izar ·) voluntarilyExited = .ok requested) :
-    PartialsSame exited requested := by
-  refine (PartialsSame.foldlM (fun _ _ _ called => ?_) voluntaryOk).trans
-    (PartialsSame.foldlM (fun _ _ _ called => ?_) thresholdsOk)
-  · rcases processVoluntaryExitRequest_cases called with rfl | ⟨_, exit⟩
-    · exact PartialsSame.refl _
-    · exact partialsSame_initiateValidatorExit exit
-  · rcases processSetSweepThresholdRequest_frame called with rfl | ⟨_, -, rfl⟩ <;>
-      exact fun _ => rfl
-
 /-- The requests of a full parent through its builder exits keep the slot.
 
 They append only entries not yet withdrawable. -/
@@ -2137,30 +2115,17 @@ private theorem parent_queueAppend_requests {fork : Fork}
 
 /-- From Gloas, the payload of the parent appends to the queue only entries not yet withdrawable.
 
-Its withdrawal requests append them, and its other steps keep the queue.
-
-From Izar these include the voluntary exits and the sweep thresholds.
-
-Those exit a validator, change its stored maximum or keep the state. -/
+Its withdrawal requests append them, and its other steps keep the queue. -/
 private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
     QueueAppend s t := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, -, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩ |
-    ⟨-, pq, applied⟩
+    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
   · exact .of_same (PartialsSame.refl _)
   · exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
       buildersOk exitsOk).trans_same fun _ => rfl
-  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, requested,
-      bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-      voluntaryOk, thresholdsOk, -, rfl⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq applied
-    exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
-      buildersOk exitsOk).trans_same
-      ((partialsSame_parentPq voluntaryOk thresholdsOk).trans
-        fun _ => rfl)
 
 /-- From Electra, the queue of a block over the state that its withdrawals start from.
 
@@ -2608,18 +2573,16 @@ private theorem owed_card {x y : ForkedBeaconState preset} (run : Run config che
 
 /-! ## The floor of a balance over the blocks of one epoch -/
 
-/-- From Izar a block keeps the stored maximum of a position, or sets it to the balance or above. -/
+/-- From Izar a block lowers no stored maximum. -/
 private theorem block_stored {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f} (izar : .izar ≤ f)
     (computed : processBlock config checks engine s block = .ok t) (i : ℕ) :
-    capAt ⟨f, s⟩ i ≤ capAt ⟨f, t⟩ i ∨ actualBalanceAt ⟨f, s⟩ i ≤ capAt ⟨f, t⟩ i := by
+    capAt ⟨f, s⟩ i ≤ capAt ⟨f, t⟩ i := by
   cases found : s.validators.data[i]? with
-  | none => exact .inl (by simp [capAt, found])
+  | none => simp [capAt, found]
   | some v =>
-    obtain ⟨w, read, rises | ⟨-, above⟩⟩ := processBlock_maximum_or_balance izar computed found
-    · exact .inl (by simpa [capAt, found, read, withdrawalMaxEffectiveBalance, izar,
-        ← UInt64.le_iff_toNat_le] using rises)
-    · exact .inr (by simpa [capAt, read, withdrawalMaxEffectiveBalance, izar] using above)
+    obtain ⟨w, read, same⟩ := maxEffectiveBalance_eq_processBlock computed found
+    simp [capAt, found, read, withdrawalMaxEffectiveBalance, izar, same]
 
 /-- Take a run inside one epoch, to a registry within its limit.
 
@@ -2700,11 +2663,9 @@ private theorem run_floor {x y : ForkedBeaconState preset} (tail : Run config ch
         omega
       simp only [runQueuePaid, stepQueuePaid, zero, Nat.zero_add, extraZero]
       exact Nat.le_refl _
-    · -- A request that lowers the maximum sets it to the balance before the block or above.
-      intro izar
+    · intro izar
       have prior := stored izar
-      have moved : capAt ⟨f, s⟩ v.toNat ≤ capAt ⟨f, blockRun.result⟩ v.toNat ∨
-          actualBalanceAt ⟨f, s⟩ v.toNat ≤ capAt ⟨f, blockRun.result⟩ v.toNat :=
+      have moved : capAt ⟨f, s⟩ v.toNat ≤ capAt ⟨f, blockRun.result⟩ v.toNat :=
         block_stored izar processed v.toNat
       simp only [Run.blockCount, Nat.add_mul, Nat.one_mul]
       omega
@@ -3734,13 +3695,13 @@ theorem effectiveFall_le_of_scales_risers
 
 That fall is read at the last state `z` of the epoch.
 
-It is its balance less any penalty `pen` at least its own there.
+It reads the smaller of its largest effective balance there and its balance less a penalty.
 
-It also falls by its gap to its largest effective balance at `z`, if that is below.
+The penalty `pen` is at least its own at `z`.
 
-It is `effectiveFall_le_of_scales_risers`'s bound with the call's state at `z`.
+So a largest effective balance below the effective balance lowers it only as far as itself.
 
-So no queue enters. -/
+It reads the epoch's last state, so no queue enters. -/
 theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g z)
     (ok : advanceSlotAcross config checks z = .ok z') (pq : .pq ≤ z.fork)
@@ -3750,6 +3711,9 @@ theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (delays : config.UpgradeDelayFits)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- Both balances are whole numbers of increments, and the downward band is less than one.
+    (small : preset.downwardBand < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset z.fork)
     -- `max 1 (scale i)` bounds the orbit scaling of member `i`'s penalty at the epoch end.
     {scale : ValidatorIndex → ℕ}
     (orbit : ∀ set, getAttestingSet z.state pq (getPreviousEpoch z.state) = .ok set →
@@ -3767,14 +3731,11 @@ theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
     let inactivity := effective * (score + config.INACTIVITY_SCORE_BIAS.toNat) /
       (config.INACTIVITY_SCORE_BIAS.toNat *
         (parameters preset z.fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
-    let low := actualBalanceAt z v.toNat - pen
+    -- Its largest effective balance can be below its effective one.
+    let low := min (actualBalanceAt z v.toNat - pen) (capAt z v.toNat)
     base * max 1 (scale (UInt64.ofNat v.toNat)) + inactivity ≤ pen →
     effective ≤ effectiveAt z' v.toNat +
-      (if effective ≤ low + preset.downwardBand then 0 else effective - (low - low % inc)) +
-      -- Its largest effective balance can be below its effective one.
-      (if effective ≤ actualBalanceAt z v.toNat + preset.downwardBand then
-        effective - capAt z v.toNat
-      else actualBalanceAt z v.toNat - capAt z v.toNat) := by
+      (if effective ≤ low + preset.downwardBand then 0 else effective - (low - low % inc)) := by
   intro state inc effective total base score inactivity low penLe
   have altairZ : .altair ≤ z.fork := Nat.le_trans (by decide) pq
   have delayPos : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := withdrawDelay
@@ -3875,11 +3836,18 @@ theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
   have rewardedLow : low ≤ actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat := by
     simp only [low, inactivity, actualBalanceAt] at bound penLe ⊢
     omega
+  have izar : .izar ≤ z.fork := Nat.le_trans (by decide) pq
   have capZ : capAt z v.toNat = (withdrawalMaxEffectiveBalance preset z.fork old).toNat := by
     simp [capAt, found]
-  have fall := fallZ low (actualBalanceAt z v.toNat) (capAt z v.toNat) rewardedLow
-    (Nat.sub_le _ _) (.inl (Nat.le_of_eq capZ))
-  rw [mergeZero, Nat.add_zero, ← Nat.add_assoc] at fall
+  have whole := inv.aligned aligned params
+  have wholeE := congrArg UInt64.toNat (whole.1 old (Array.mem_of_getElem? found))
+  have wholeC := congrArg UInt64.toNat (whole.2 izar old (Array.mem_of_getElem? found))
+  rw [UInt64.toNat_mod] at wholeE wholeC
+  have fall := fallZ low low effective rewardedLow (Nat.le_refl _)
+    (.inr ⟨capZ ▸ Nat.min_le_right _ _, small, wholeE,
+      by simpa only [withdrawalMaxEffectiveBalance, izar, ↓reduceIte, UInt64.toNat_zero]
+        using wholeC⟩)
+  rw [mergeZero, Nat.add_zero, capGap_self, Nat.add_zero] at fall
   exact fall
 
 /-- The fall of the effective balance of a voter that is never slashed, over the end of an epoch.

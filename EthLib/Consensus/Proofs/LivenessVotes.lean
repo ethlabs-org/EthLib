@@ -670,11 +670,7 @@ private theorem of_processBlock {fork : Fork} {state after : BeaconState preset 
   have first : FlagsBack state input := by
     refine started.step_of (fun s t => FlagsBack s t) refl (fun one two => one.trans two)
       (fun _ ok => processParentExecutionPayload_step_of _ refl (fun one two => one.trans two)
-        keep (laws.processWithdrawalRequest keep) (laws.processConsolidationRequest keep)
-        (fun ok => by
-          rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, initiated⟩
-          · exact refl _
-          · exact laws.initiateValidatorExit initiated) ok)
+        keep (laws.processWithdrawalRequest keep) (laws.processConsolidationRequest keep) ok)
       (fun ok => ?_)
       (fun _ ok => processBlockExecution_step_of _ refl (fun one two => one.trans two) keep
         (fun ok => laws.processWithdrawals keep ok) ok)

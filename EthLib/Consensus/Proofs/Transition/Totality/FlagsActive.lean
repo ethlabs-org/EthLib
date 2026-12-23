@@ -465,15 +465,6 @@ theorem processEpoch_flags (altair : .altair ≤ fork)
 
 /-! ## Blocks -/
 
-/-- From PQ an exit request by an XMSS key is a frame of the flags. -/
-private theorem flagsFrame_processVoluntaryExitRequest {pq : .izar ≤ fork}
-    {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    FlagsFrame state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exit⟩
-  · exact .refl _
-  · exact .of_sizes (frame_initiateValidatorExit exit).flags (sameSizes_initiateValidatorExit exit)
-
 /-- A block frame that keeps the registry keeps the slot and activity. -/
 private theorem activeStep_keep {state after : BeaconState preset fork}
     (frame : BlockFrame state after) (validators : after.validators = state.validators) :
@@ -488,9 +479,7 @@ private theorem flagsFrame_operationsInput {block : BeaconBlock preset fork}
   started.step_of FlagsFrame FlagsFrame.refl FlagsFrame.trans
     (fun _ ok => processParentExecutionPayload_step_of FlagsFrame FlagsFrame.refl
       FlagsFrame.trans FlagsFrame.keep (flagsFrameLaws.processWithdrawalRequest FlagsFrame.keep)
-      (flagsFrameLaws.processConsolidationRequest FlagsFrame.keep)
-      flagsFrame_processVoluntaryExitRequest
-      (fun ok => flagsFrameLaws.toEpochCoreLaws.processSetSweepThresholdRequest ok) ok)
+      (flagsFrameLaws.processConsolidationRequest FlagsFrame.keep) ok)
     (fun ok => .of_sizes (frame_processBlockHeader ok).flags (sameSizes_processBlockHeader ok))
     (fun _ ok => processBlockExecution_step_of FlagsFrame FlagsFrame.refl FlagsFrame.trans
       FlagsFrame.keep (flagsFrameLaws.processWithdrawals FlagsFrame.keep) ok)
@@ -505,8 +494,7 @@ theorem activeStep_operationsInput {block : BeaconBlock preset fork}
   started.step_of ActiveStep ActiveStep.refl ActiveStep.trans
     (fun _ ok => processParentExecutionPayload_step_of ActiveStep ActiveStep.refl
       ActiveStep.trans activeStep_keep activeStep_processWithdrawalRequest
-      activeStep_processConsolidationRequest activeStep_processVoluntaryExitRequest
-      activeStep_processSetSweepThresholdRequest ok)
+      activeStep_processConsolidationRequest ok)
     activeStep_processBlockHeader (fun _ ok => activeStep_processBlockExecution ok)
     activeStep_processRandao (fun _ ok => activeStep_processEth1Data ok)
 

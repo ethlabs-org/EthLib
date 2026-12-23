@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.ValidatorStep
 -- Reuse the queue frames of the block operations.
 import all EthLib.Consensus.Proofs.Transition.EffectiveFall
--- Reuse the registry lifecycle of a partial withdrawal and of an exit request.
+-- Reuse the registry lifecycle of a partial withdrawal.
 import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 -- Reuse the departure-queue frames of the Electra upgrade's two folds.
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
@@ -255,48 +255,26 @@ private theorem keeps_parentRequests {fork : Fork}
       (registryLifecycle_processConsolidationRequest called)
       (frame_processConsolidationRequest called).slot) consolidationsOk
   have builders := Keeps.foldlM (fun _ _ _ called => by
-    obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders called
+    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders called
     exact .of_fields rfl (fun _ => rfl) rfl) buildersOk
   have exits := Keeps.foldlM (fun _ _ _ called => by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders called
+    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders called
     exact .of_fields rfl (fun _ => rfl) rfl) exitsOk
   exact first.trans (deposits.trans (withdrawals.trans (consolidations.trans
     (builders.trans exits))))
 
 /-- **From Gloas, the parent's payload keeps the invariant.**
 
-Its withdrawal requests are the only ones that can append an entry.
-
-From PQ its preregistrations and exit requests keep the queue. -/
+Its withdrawal requests are the only ones that can append an entry. -/
 private theorem keeps_parentPayload {fork : Fork} {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) : Keeps s t := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, -, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩ |
-    ⟨-, pq, applied⟩
+    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
   · exact .refl _
   · exact (keeps_parentRequests settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk).trans (.of_fields rfl (fun _ => rfl) rfl)
-  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
-      builderPreregistered, requested, bits, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk,
-      requestedOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
-    have validators := Keeps.foldlM (fun _ _ _ called => by
-      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq called
-      exact .of_fields rfl (fun _ => rfl) rfl) preregisteredOk
-    have builders := Keeps.foldlM (fun _ _ _ called => by
-      obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq called
-      exact .of_fields rfl (fun _ => rfl) rfl) builderPreregisteredOk
-    have exits := Keeps.foldlM (fun _ _ _ called => by
-      rcases processVoluntaryExitRequest_cases called with rfl | ⟨_, exited⟩
-      · exact .refl _
-      · exact .of_same (partialsSame_initiateValidatorExit exited)
-          (registryLifecycle_initiateValidatorExit exited)
-          (frame_initiateValidatorExit exited).slot) requestedOk
-    exact (keeps_parentRequests settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
-      exitsOk).trans (validators.trans (builders.trans (exits.trans
-        (.of_fields rfl (fun _ => rfl) rfl))))
 
 /-- The withdrawals pass drops a prefix of the queue and keeps the registry. -/
 private theorem keeps_processBlockExecution {fork : Fork} {s t : BeaconState preset fork}
@@ -423,6 +401,25 @@ private theorem upgradeToIzarMerged_partials {pre : BeaconState preset .hegota}
   subst ok
   rfl
 
+/-- The upgrade to Izar only removes entries from the queue of partial withdrawals. -/
+private theorem upgradeToIzar1880_partials {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post)
+    {entry : PendingPartialWithdrawal}
+    (member : entry ∈ (post.pendingPartialWithdrawals (by decide)).data.toList) :
+    entry ∈ (pre.pendingPartialWithdrawals (by decide)).data.toList := by
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at ok
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, _, -, _, -, _, -, partials, filtered, _, -, updated, updatedOk,
+    sets, setsOk, _, -, _, -, rfl⟩ := ok
+  have queue : (sets.pendingPartialWithdrawals (by decide)).data = partials := by
+    rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
+  change entry ∈ (sets.pendingPartialWithdrawals (by decide)).data.toList at member
+  rw [queue] at member
+  rw [← Array.toArray_toList (xs := (pre.pendingPartialWithdrawals (by decide)).data),
+    List.filterM_toArray] at filtered
+  obtain ⟨_, kept, rfl⟩ := map_ok_iff.mp filtered
+  exact mem_of_filterM_ok kept member
+
 /-- **Each upgrade carries the queue, or starts an empty one at Electra.**
 
 So no upgrade appends to the queue. -/
@@ -466,21 +463,8 @@ private theorem carried_upgradeNext {pre : ForkedBeaconState preset}
     have carried := (upgradeHezeFields_lists (config := config) state).2.2.2.2.2.2.1
     simpa [carried] using member
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    obtain ⟨merged, mid, merge, mergedOk, rfl⟩ := upgradeToIzar_merged upgraded
-    subst merge
     intro et entry member
-    refine ⟨(by decide : Fork.pectra ≤ .hegota), ?_⟩
-    have carried := upgradeToIzarMerged_partials mergedOk
-    rw [← Array.toList_inj] at carried
-    rw [carried] at member
-    exact member
-  · obtain ⟨_, upgraded, rfl⟩ := ok
-    intro et entry member
-    refine ⟨(by decide : Fork.pectra ≤ .izar), ?_⟩
-    have carried := (upgradeToPq_carry upgraded).2.2.2.2.2.2.1
-    rw [← Array.toList_inj] at carried
-    rw [carried] at member
-    exact member
+    exact ⟨(by decide : Fork.pectra ≤ .hegota), upgradeToIzar1880_partials upgraded member⟩
 
 /-- **A slot keeps the invariant, across any upgrade due at it.** -/
 private theorem advanceSlotAcross_partialsActivated {x y : ForkedBeaconState preset}

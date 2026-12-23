@@ -886,20 +886,6 @@ private theorem Calm.trans {a b c : BeaconState preset fork} (one : Calm a b) (t
 private theorem Fixed.calm {a b : BeaconState preset fork} (fixed : Fixed a b) : Calm a b :=
   ⟨fixed.rise, fixed.2.2.2⟩
 
-/-- From PQ, a voluntary exit request exits a validator or does nothing. -/
-private theorem fixed_voluntaryExitRequest {s t : BeaconState preset fork} {pq : .izar ≤ fork}
-    {request : VoluntaryExitRequest}
-    (ok : processVoluntaryExitRequest config s pq request = .ok t) : Fixed s t := by
-  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-  · exact Fixed.refl _
-  · exact fixed_exit exited
-
-/-- From Izar, a sweep threshold request writes at most the stored maximum of one validator. -/
-private theorem fixed_thresholdRequest {s t : BeaconState preset fork} {pq : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest s pq request = .ok t) : Fixed s t := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩ <;> exact Fixed.refl _
-
 /-- The payload of the parent queues its deposit requests between steps that raise no supply.
 
 The other requests and writes keep the supply and the flags, or lower the supply. -/
@@ -932,18 +918,9 @@ private theorem parentPayload_split {s t : BeaconState preset fork}
   have exits := foldlM_ok_rel Calm Calm.refl Calm.trans (fun _ _ _ ok => by
     obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
     exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩) exitsOk
-  -- From Izar the voluntary exits and the sweep thresholds run.
-  --
-  -- Before PQ the registrations of PQ data run.
   have tail : Calm builderExited requested := by
-    split at last
-    · obtain ⟨_, exitsPq, thresholds⟩ := bind_ok_iff.mp last
-      exact (foldlM_ok_rel Calm Calm.refl Calm.trans
-        (fun _ _ _ ok => (fixed_voluntaryExitRequest ok).calm) exitsPq).trans
-        (foldlM_ok_rel Calm Calm.refl Calm.trans
-          (fun _ _ _ ok => (fixed_thresholdRequest ok).calm) thresholds)
-    · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
-      exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
+    exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩
   exact withdrawals.trans <| consolidations.trans <| builders.trans <| exits.trans <|
     tail.trans (Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩)
 
@@ -2410,8 +2387,7 @@ private theorem attestationsStart_same {engine : ExecutionEngine preset fork}
         ActiveStep.trans
         (fun frame validators => ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
         activeStep_processWithdrawalRequest
-        activeStep_processConsolidationRequest activeStep_processVoluntaryExitRequest
-        activeStep_processSetSweepThresholdRequest ok)
+        activeStep_processConsolidationRequest ok)
       activeStep_processBlockHeader (fun _ ok => activeStep_processBlockExecution ok)
       activeStep_processRandao (fun _ ok => activeStep_processEth1Data ok)).trans
       (foldlM_ok_rel ActiveStep ActiveStep.refl ActiveStep.trans

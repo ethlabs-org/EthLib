@@ -1455,7 +1455,7 @@ theorem capAt_of_found {z : ForkedBeaconState preset} {i : ℕ} {v : Validator}
   rw [found]
   have after : ¬ Fork.izar ≤ z.fork := Nat.not_le_of_lt early
   by_cases compounds : hasCompoundingWithdrawalCredential v = true <;>
-    simp [withdrawalMaxEffectiveBalance, electra, getMaxEffectiveBalance, compounds]
+    simp [withdrawalMaxEffectiveBalance, after, electra, getMaxEffectiveBalance, compounds]
 
 /-- The activation balance and the largest balance are whole numbers of increments. -/
 theorem cap_values_aligned (aligned : MaxEffectiveBalancesAligned preset) :
@@ -1891,11 +1891,12 @@ theorem passRate_le_leakAt (h : Setting config checks g split fin pulled anc cou
   obtain ⟨shared⟩ := h.toFin
   have altair : .altair ≤ fork := Nat.le_trans (by decide) h.electra
   have electra : .pectra ≤ fork := h.electra
+  have early : fork < .izar := Nat.lt_trans h.early (by decide)
   have aligned : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∣
       effectiveAt (⟨fork, m⟩ : ForkedBeaconState preset) v :=
     Nat.dvd_of_mod_eq_zero
       (((shared.append toM).invariant h.genesis.invariant).effective_aligned
-        h.aligned v)
+        h.aligned (fun late => (Nat.not_le_of_lt early late).elim) v)
   have bandTotal := (total_band_of_setting h toM h.early inside totalOk pulledOk).1
   have band : 2 * T.toNat ≤ 3 * activeBalanceTotal m := by
     rw [← getTotalActiveBalance_toNat totalOk]

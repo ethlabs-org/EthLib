@@ -105,7 +105,7 @@ noncomputable def wsChargesPq (x : ForkedBeaconState preset) (high churn : Nat)
     {a b : ForkedBeaconState preset} (left : Run config checks x a)
     (right : Run config checks x b) : Nat :=
   windowEpochs x high * churnShortfall config preset churn +
-    2 * coreEntryBankAt x + 8 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    2 * coreEntryBankAt x + 8 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * windowQueuedCoreExitStake x high + 2 * coreBalanceBudget x high +
     2 * openingRotation x + 4 * pinCarryExcess (config := config) x.state +
     2 * max (derivedBalanceCharges high left) (derivedBalanceCharges high right) +
@@ -121,7 +121,10 @@ Then the decayed share of the core total is at most the accountable stake and `w
 theorem accountable_safety_of_wsPeriodPq {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -149,12 +152,13 @@ theorem accountable_safety_of_wsPeriodPq {g x a b : ForkedBeaconState preset}
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountableDriftBoundPq (config := config) (checks := checks) shared left right
-    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    parameters genesis possessed
+      caps raised window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
       -- The core total is the reference stake, the slashed core stake and at most one increment.
-      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
       have totalLe := totalCore_le_refKeys upgraded unique core
       -- The period's churn epochs pay at most a twentieth of the total, at the churn read at `x`.
       obtain ⟨total', churn', balanceOk, rateOk, periodOk⟩ :=
@@ -223,6 +227,21 @@ theorem gloasWeightedChurn_orbit32 {fork : Fork} (pq : .pq ≤ fork)
   simp only [active, pq, gloas, ↓reduceIte]
   rfl
 
+/-- At a ring where every member holds 8,192 ETH the weighted churn is 3,157.333333332 ETH.
+
+No such ring is expected on mainnet.
+
+The exit and core entry churn is 2,048 ETH, activation 256 ETH and consolidation 1,024 ETH. -/
+theorem gloasWeightedChurn_maxRing {fork : Fork} (pq : .pq ≤ fork)
+    {s : BeaconState Preset.mainnet fork}
+    (active : getTotalActiveBalance s = .ok (67108864 * 10 ^ 9)) :
+    gloasWeightedChurn Config.mainnet s = .ok 3157333333332 := by
+  unfold gloasWeightedChurn getExitChurnLimit getActivationChurnLimit getConsolidationChurnLimit
+    getCoreEntryChurnLimit getExitChurnLimit
+  have gloas : Fork.glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  simp only [active, pq, gloas, ↓reduceIte]
+  rfl
+
 /-- At a core total of 14,680,064 ETH the period is 1,116 epochs, or 1,223 with a 32 ETH orbit.
 
 That is 860 and 967 epochs of churn. -/
@@ -233,23 +252,35 @@ theorem balanceChurnPeriod_mainnet :
         758333333332 = .ok 1223 :=
   ⟨rfl, rfl⟩
 
-/-- On mainnet the churn-variation term vanishes exactly from a churn of 682.666666667 ETH.
+/-- On mainnet the churn-variation term vanishes exactly from a churn of 2,730.666666667 ETH.
 
-There six times the churn reaches 4,096 ETH. -/
+There six times the churn reaches 16,384 ETH. -/
 theorem churnShortfall_mainnet_eq_zero (c : Nat) :
-    churnShortfall Config.mainnet Preset.mainnet c = 0 ↔ 682666666667 ≤ c := by
+    churnShortfall Config.mainnet Preset.mainnet c = 0 ↔ 2730666666667 ≤ c := by
   unfold churnShortfall
   rw [pinExitChurn_mainnet, pinConsolidationChurn_mainnet]
   omega
 
-/-- At both reference states the churn-variation term is zero.
+/-- **At both reference states the churn-variation term is not zero from Izar on.**
 
-Six times the churn is 5,120 ETH and 4,549.999999992 ETH, against 4,096 ETH. -/
+The period theorem `accountable_safety_of_wsPeriodPq` therefore no longer gets it for free there.
+
+The general bound allows 2,048 ETH of exits and 1,024 ETH of consolidations in each epoch.
+
+That charges 16,384 ETH an epoch, against 5,120 ETH and 4,550 ETH that the period pays.
+
+The term is about 11,264 ETH an epoch with a full orbit, and 11,834 ETH with a 32 ETH orbit.
+
+It is zero at a ring where every member holds 8,192 ETH, which is not expected on mainnet.
+
+`churnShortfallAt_reference` gives the term at the churn of the actual stake. -/
 theorem churnShortfall_mainnet_reference :
-    churnShortfall Config.mainnet Preset.mainnet 853333333332 = 0 ∧
-      churnShortfall Config.mainnet Preset.mainnet 758333333332 = 0 :=
-  ⟨(churnShortfall_mainnet_eq_zero _).mpr (by decide),
-    (churnShortfall_mainnet_eq_zero _).mpr (by decide)⟩
+    churnShortfall Config.mainnet Preset.mainnet 853333333332 = 11264000000008 ∧
+      churnShortfall Config.mainnet Preset.mainnet 758333333332 = 11834000000008 ∧
+      churnShortfall Config.mainnet Preset.mainnet 3157333333332 = 0 := by
+  unfold churnShortfall
+  rw [pinExitChurn_mainnet, pinConsolidationChurn_mainnet]
+  decide
 
 /-! ## The direct reading of the drift bound over a window -/
 
@@ -262,13 +293,13 @@ They add the window term of a full core, counted four times, and one increment.
 `accountable_share_direct` proves the reading; the mainnet shares evaluate it. -/
 def directChargesPq (config : Config) (preset : Preset) (W : Nat) : Nat :=
   W * (6 * pinExitChurn config preset + 4 * pinConsolidationChurn config preset) +
-    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    14 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
 /-- The observed terms of the direct reading, at their weights.
 
-Four times: the queued core exits, the carried excess and the opening deficit.
+Four times: the queued core exits, the carried excess, the opening deficit and the sweep excess.
 
 Twice: the opening rotation and the larger tail balance charges. Once: the slashed core stake. -/
 noncomputable def directObservedPq (x : ForkedBeaconState preset) (high : Nat)
@@ -276,6 +307,7 @@ noncomputable def directObservedPq (x : ForkedBeaconState preset) (high : Nat)
     (right : Run config checks x b) : Nat :=
   4 * windowQueuedCoreExitStake x high + 2 * openingRotation x +
     4 * pinCarryExcess (config := config) x.state + 4 * openingDeficit x +
+    4 * openingSweepExcess x +
     2 * max (derivedBalanceCharges high left) (derivedBalanceCharges high right) +
     slashedRefStake x.state
 
@@ -288,7 +320,7 @@ def directChargesPqNet (config : Config) (x : ForkedBeaconState preset) (high : 
   windowEpochs x high * (2 * pinExitChurn config preset) +
     (high + 2 - openExitEpoch x) * (4 * pinExitChurn config preset) +
     (high + 2 - openConsolidationEpoch x) * (4 * pinConsolidationChurn config preset) +
-    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    14 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
@@ -323,7 +355,10 @@ The core total meets the reference stake by `totalCore_le_refKeys`. -/
 theorem accountable_share_direct_net {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -347,19 +382,20 @@ theorem accountable_share_direct_net {g x a b : ForkedBeaconState preset}
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountableDriftBoundPqNet (config := config) (checks := checks) shared left right
-    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    parameters genesis possessed
+      caps raised window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
-      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]
-        exact (shared.coreEntryWithin caps genesis).le upgraded
+        exact (shared.coreEntryWithin caps genesis raised).le upgraded
       -- The core holds at most `CORE_SIZE` reference keys.
       have card := card_refKeys_le (config := config) upgraded
         (shared.attestingSetsSized_of_lt early)
@@ -383,11 +419,34 @@ theorem accountable_share_direct_net {g x a b : ForkedBeaconState preset}
 
 This is `accountableDriftBoundPq` over any window of `W` epochs, read directly.
 
-It is `accountable_share_direct_net` with `directChargesPqNet_le`. -/
+It is `accountable_share_direct_net` with `directChargesPqNet_le`.
+
+The accountable stake is weighed by the effective balances at `x`.
+
+It is not the stake that a slashing can still take later.
+
+`openingSweepExcess x` pays for a core key whose effective balance at `x` exceeds its maximum.
+
+For example, a validator has a maximum of 4,009 ETH and an effective balance of 8,007 ETH at `x`.
+
+Its balance is 8,007.16 ETH, so its sweep excess is 3,998.16 ETH.
+
+A reward past 8,008.25 ETH updates its effective balance to 4,009 ETH.
+
+It then falls by 3,998 ETH with no penalty and no partial withdrawal.
+
+Each core key pays this excess once, at `x`, and later epochs add none.
+
+An accepted sweep threshold covers the balance at that time.
+
+So an excess that builds up after `x` needs debits, and the tail balance charges hold them. -/
 theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -409,7 +468,8 @@ theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     LegacyKeyCollision shared.legacyKeys := by
   have le := directChargesPqNet_le (config := config) x b.state.finalizedCheckpoint.epoch.toNat
-  rcases accountable_share_direct_net shared left right parameters genesis caps window order fits
+  rcases accountable_share_direct_net shared left right parameters genesis possessed
+    caps raised window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
     with bound | collision
   · rcases bound with drift | hashes
@@ -420,7 +480,7 @@ theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
 /-- The fixed charges of the direct reading over `W` epochs, with the churns at a ceiling `A`. -/
 def directChargesPqAt (config : Config) (preset : Preset) (W : Nat) (A : Gwei) : Nat :=
   W * (6 * exitCapAt config preset A + 4 * consolidationCapAt config preset A) +
-    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    14 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
@@ -436,6 +496,7 @@ noncomputable def directObservedPqAt (x : ForkedBeaconState preset) (high : Nat)
   4 * windowQueuedCoreExitStake x high + 2 * openingRotation x +
     4 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
       x.state + 4 * openingDeficit x +
+    4 * openingSweepExcess x +
     2 * max (derivedBalanceCharges high left) (derivedBalanceCharges high right) +
     slashedRefStake x.state
 
@@ -454,7 +515,10 @@ It is `accountable_share_direct` with the departure churns and the carry read at
 theorem accountable_share_directAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -481,19 +545,20 @@ theorem accountable_share_directAt {g x a b : ForkedBeaconState preset}
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountableDriftBoundPqAt (config := config) (checks := checks) shared left right
-    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    parameters genesis possessed
+      caps raised window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict A ceilingLeft ceilingRight with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
-      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]
-        exact (shared.coreEntryWithin caps genesis).le upgraded
+        exact (shared.coreEntryWithin caps genesis raised).le upgraded
       -- The core holds at most `CORE_SIZE` reference keys.
       have card := card_refKeys_le (config := config) upgraded
         (shared.attestingSetsSized_of_lt early)
@@ -516,7 +581,7 @@ def directChargesPqNetAt (config : Config) (x : ForkedBeaconState preset) (high 
   windowEpochs x high * (2 * exitCapAt config preset A) +
     (high + 2 - openExitEpoch x) * (4 * exitCapAt config preset A) +
     (high + 2 - openConsolidationEpoch x) * (4 * consolidationCapAt config preset A) +
-    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    14 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
@@ -533,7 +598,10 @@ It is `accountable_share_direct_net` with the churns and the carry read at `A`.
 theorem accountable_share_direct_netAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -559,19 +627,20 @@ theorem accountable_share_direct_netAt {g x a b : ForkedBeaconState preset}
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountableDriftBoundPqNetAt (config := config) (checks := checks) shared left right
-    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    parameters genesis possessed
+      caps raised window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict A ceilingLeft ceilingRight with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
-      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]
-        exact (shared.coreEntryWithin caps genesis).le upgraded
+        exact (shared.coreEntryWithin caps genesis raised).le upgraded
       -- The core holds at most `CORE_SIZE` reference keys.
       have card := card_refKeys_le (config := config) upgraded
         (shared.attestingSetsSized_of_lt early)
@@ -600,72 +669,116 @@ Each is built from `Config.mainnet` and `Preset.mainnet`, with `W` the period le
 def capCoreMainnet : Nat :=
   Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
 
+/-- The core of a ring where every member holds the maximum of Izar, 58,720,256 ETH on mainnet.
+
+No such ring is expected on mainnet.
+
+The example rows read their room from it, so price, core and churn describe one state. -/
+def maxRingCore : Nat :=
+  Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+
 /-- The churn epochs of the two reference periods, 860 and 967. -/
 def wsWindowsMainnet : Nat × Nat :=
   (1116 - Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat,
     1223 - Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
 
-/-- **The direct reading over the churn epochs, before the observed terms.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At a capped ring, 860 epochs leave at least 25.17% of the core's 14,680,064 ETH accountable.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-With a 32 ETH orbit, 967 epochs leave at least 24.17%.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-Both exceed the 23.33% that a 10% decay asks. -/
+**The direct reading over the churn epochs, before the observed terms.**
+
+860 epochs leave at least 25.24% of the ring's core of 58,720,256 ETH accountable.
+
+967 epochs leave at least 24.25%.
+
+Both exceed the 23.33% that a 10% decay asks.
+
+**A core of 14,680,064 ETH keeps 23.33% only up to 259 epochs with these churns.**
+
+Those are the largest churns of any Izar ring, not the churns of that core.
+
+A proved ceiling on its stake (`StakeCeiling`) is meant to bring that to 641 to 720 epochs. -/
 theorem directShare_mainnet :
-    2517 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
+    2524 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet
           wsWindowsMainnet.1) ∧
-      10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.1) < 2518 * (3 * capCoreMainnet) ∧
-      2417 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
+      10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.1) < 2525 * (3 * maxRingCore) ∧
+      2425 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet
           wsWindowsMainnet.2) ∧
-      10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.2) < 2418 * (3 * capCoreMainnet) := by
+      10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.2) < 2426 * (3 * maxRingCore) := by
   decide
 
-/-- **Over the full period the direct reading falls below 23.33%.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At a capped ring, 1,116 epochs leave 22.79%; with a 32 ETH orbit, 1,223 epochs leave 21.79%.
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**Over the full period the direct reading falls below 23.33%.**
+
+1,116 epochs leave 22.86%, and 1,223 epochs leave 21.86%.
 
 The drift bound charges a key when it leaves the core, not when it becomes withdrawable.
 
-So these are gaps in what is proved, not shown failures. -/
+So these are gaps in what is proved, not shown failures.
+
+**A core of 14,680,064 ETH keeps 23.33% only up to 259 epochs with these churns.**
+
+Those are the largest churns of any Izar ring, not the churns of that core.
+
+A proved ceiling on its stake (`StakeCeiling`) is meant to bring that to 641 to 720 epochs. -/
 theorem directShare_fullPeriod_mainnet :
-    2279 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1116) ∧
-      10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1116) <
-        2280 * (3 * capCoreMainnet) ∧
-      2179 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1223) ∧
-      10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1223) <
-        2180 * (3 * capCoreMainnet) ∧
-      3 * (10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1116)) <
-        7 * 10000 * capCoreMainnet := by
+    2286 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet 1116) ∧
+      10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet 1116) <
+        2287 * (3 * maxRingCore) ∧
+      2186 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet 1223) ∧
+      10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet 1223) <
+        2187 * (3 * maxRingCore) ∧
+      3 * (10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet 1116)) <
+        7 * 10000 * maxRingCore := by
   decide
 
-/-- **The period theorem's own reading: about 23.17% at a capped ring, below 23.33%.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The period theorem's own reading: about 23.24%, below 23.33%.**
 
 With the churn-variation term at zero, `wsChargesPq` keeps only its fixed charges.
 
-They are those of `directChargesPq` at zero epochs: 71,681 ETH.
+They are those of `directChargesPq` at zero epochs: 157,697 ETH.
 
-`(70 · C − 100 · charges) / (300 · C)` is then 23.17%.
+`(70 · C − 100 · charges) / (300 · C)` is then 23.24%.
 
-The fixed charges keep it below 7/30. -/
+The fixed charges keep it below 7/30.
+
+For the direct reading, a core of 14,680,064 ETH keeps 23.33% only up to 259 epochs.
+
+A proved ceiling on its stake (`StakeCeiling`) is meant to bring that to 641 to 720 epochs. -/
 theorem periodShare_mainnet :
-    2317 * (300 * capCoreMainnet) ≤
-        10000 * (70 * capCoreMainnet - 100 * directChargesPq Config.mainnet Preset.mainnet 0) ∧
-      10000 * (70 * capCoreMainnet - 100 * directChargesPq Config.mainnet Preset.mainnet 0) <
-        2318 * (300 * capCoreMainnet) ∧
-      30 * (70 * capCoreMainnet - 100 * directChargesPq Config.mainnet Preset.mainnet 0) <
-        7 * (300 * capCoreMainnet) := by
+    2324 * (300 * maxRingCore) ≤
+        10000 * (70 * maxRingCore - 100 * directChargesPq Config.mainnet Preset.mainnet 0) ∧
+      10000 * (70 * maxRingCore - 100 * directChargesPq Config.mainnet Preset.mainnet 0) <
+        2325 * (300 * maxRingCore) ∧
+      30 * (70 * maxRingCore - 100 * directChargesPq Config.mainnet Preset.mainnet 0) <
+        7 * (300 * maxRingCore) := by
   decide
 
-/-- **The heavy-orbit control, at a capped ring with zero turnover.**
+/-- **The heavy-orbit control, at a ring where every member holds 8,192 ETH, with zero turnover.**
 
-The orbit's 2,097,152 ETH is over 7.5% of the 14,680,064 ETH core: the first conjunct.
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+The orbit's 8,388,608 ETH is over 7.5% of the 58,720,256 ETH core: the first conjunct.
 
 So the old `change` premise fails there (`weakSubjectivityChange_not_of_heavyOrbit`).
 
@@ -673,10 +786,10 @@ The new charge reads the orbit only through the churn, and its churn term is zer
 
 Its other terms read core keys at `x` or the tails; at zero turnover only the budgets remain. -/
 theorem wsHeavyOrbit_control :
-    3 * (Config.mainnet.CORE_SIZE.toNat * 2048) <
-        40 * (Config.mainnet.ORBIT_SIZE.toNat * 2048) ∧
-      churnShortfall Config.mainnet Preset.mainnet 853333333332 = 0 :=
-  ⟨by decide, churnShortfall_mainnet_reference.1⟩
+    3 * (Config.mainnet.CORE_SIZE.toNat * 8192) <
+        40 * (Config.mainnet.ORBIT_SIZE.toNat * 8192) ∧
+      churnShortfall Config.mainnet Preset.mainnet 3157333333332 = 0 :=
+  ⟨by decide, churnShortfall_mainnet_reference.2.2⟩
 
 /-! ## The churn at a ceiling on the attesting stake (pq-orbit-swarm task 484)
 
@@ -692,5 +805,38 @@ def churnShortfallAt (config : Config) (preset : Preset) (A : Gwei) (churn : Nat
 theorem churnShortfallAt_pinCoreTotal (churn : Nat) :
     churnShortfallAt config preset (pinCoreTotal config preset) churn =
       churnShortfall config preset churn := rfl
+
+/-- **A ceiling on the actual stake shrinks the churn-variation term but does not remove it.**
+
+At 24,510,464 ETH of attesting stake the exit churn is 748 ETH an epoch, about what is expected.
+
+The term is then about 864 ETH an epoch with a full orbit, and 1,434 ETH with a 32 ETH orbit.
+
+This is what `StakeCeiling` should restore, from 11,264 ETH and 11,834 ETH.
+
+The term is zero only below a ceiling of 20,971,520 ETH at the first state.
+
+At the second state that ceiling is 18,644,992 ETH.
+
+The core and an orbit that a draw fills at 8,192 ETH a member already hold 23,068,672 ETH.
+
+As arithmetic, with the observed terms at zero, the period theorem's share of the core is then:
+
+- 21.28% over 860 epochs at the first state;
+- 19.82% over 967 epochs at the second.
+
+With maxima of 2,048 ETH, before Izar, it gave 23.17% at both, because the term was zero.
+
+The target of a 10% decay is 23.33%. -/
+theorem churnShortfallAt_reference :
+    churnShortfallAt Config.mainnet Preset.mainnet (24510464 * 10 ^ 9) 853333333332 =
+        864000000008 ∧
+      churnShortfallAt Config.mainnet Preset.mainnet (24510464 * 10 ^ 9) 758333333332 =
+        1434000000008 ∧
+      churnShortfallAt Config.mainnet Preset.mainnet (20971519 * 10 ^ 9) 853333333332 = 0 ∧
+      churnShortfallAt Config.mainnet Preset.mainnet (20971520 * 10 ^ 9) 853333333332 ≠ 0 ∧
+      churnShortfallAt Config.mainnet Preset.mainnet (18644991 * 10 ^ 9) 758333333332 = 0 ∧
+      churnShortfallAt Config.mainnet Preset.mainnet (18644992 * 10 ^ 9) 758333333332 ≠ 0 := by
+  decide
 
 end EthLib.Consensus.DirectSafety

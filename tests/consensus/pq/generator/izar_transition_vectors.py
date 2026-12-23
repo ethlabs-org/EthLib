@@ -688,54 +688,6 @@ def write_builder_exit_requests(state):
     variants("builder_exit_request", state, request, rows)
 
 
-def write_voluntary_exit_requests(state):
-    index = 6
-    request = izar.VoluntaryExitRequest(pubkey=state.validators[index].pubkey)
-
-    def pending(pre):
-        pre.pending_partial_withdrawals.append(partial_withdrawal(index))
-
-    rows = [
-        ("valid", "applied", {}, None),
-        ("unknown_key", "ignored", {"pubkey": b"\x77" * 40}, None),
-        ("not_active", "ignored", {}, set_validator(index, activation_epoch=6)),
-        ("exit_initiated", "ignored", {}, set_validator(index, exit_epoch=9)),
-        ("young_validator", "ignored", {}, set_validator(index, activation_epoch=2)),
-        ("old_enough_validator", "applied", {}, set_validator(index, activation_epoch=1)),
-        ("pending_withdrawal", "ignored", {}, pending),
-    ]
-    variants("voluntary_exit_request", state, request, rows)
-
-
-def write_sweep_threshold_requests(state):
-    index = 6
-    request = izar.SetSweepThresholdRequest(
-        source_address=ADDRESS, validator_pubkey=state.validators[index].pubkey, threshold=500 * ETH
-    )
-
-    def balance(amount):
-        def mutate(pre):
-            pre.balances[index] = amount
-
-        return mutate
-
-    rows = [
-        ("valid", "applied", {}, None),
-        ("unknown_key", "ignored", {"validator_pubkey": b"\x77" * 40}, None),
-        ("wrong_address", "ignored", {"source_address": OTHER_ADDRESS}, None),
-        ("exit_initiated", "ignored", {}, set_validator(index, exit_epoch=9)),
-        ("same_threshold", "ignored", {"threshold": 1000 * ETH}, None),
-        ("at_balance", "applied", {}, balance(500 * ETH)),
-        ("below_balance", "ignored", {}, balance(500 * ETH + 1)),
-        ("not_a_whole_increment", "ignored", {"threshold": 500 * ETH + 1}, None),
-        ("lowest", "applied", {"threshold": 32 * ETH}, balance(32 * ETH)),
-        ("below_lowest", "ignored", {"threshold": 31 * ETH}, balance(31 * ETH)),
-        ("highest", "applied", {"threshold": 8192 * ETH}, None),
-        ("above_highest", "ignored", {"threshold": 8193 * ETH}, None),
-    ]
-    variants("set_sweep_threshold_request", state, request, rows)
-
-
 # Attestations and slashings
 
 
@@ -922,8 +874,6 @@ def write_operations():
     write_consolidation_requests(state)
     write_builder_deposit_requests(state)
     write_builder_exit_requests(state)
-    write_voluntary_exit_requests(state)
-    write_sweep_threshold_requests(state)
     write_attestations(state)
     write_slashings(state)
     write_withdrawals(state)
@@ -1338,7 +1288,7 @@ def every_request(state):
     credentials = b"\x01" + b"\x00" * 11 + ADDRESS
     builder_credentials = bytes(izar.BUILDER_WITHDRAWAL_PREFIX) + b"\x00" * 11 + ADDRESS
     index = state.balances.index(max(state.balances))
-    source, target, leaver, swept = [who for who in (3, 9, 12, 15, 18) if who != index][:4]
+    source, target = [who for who in (3, 9, 12, 15, 18) if who != index][:2]
     ignored = key48(b"\x66" * 40)
 
     def deposit(pubkey, number):
@@ -1373,13 +1323,6 @@ def every_request(state):
     def exit_of_builder(address):
         return izar.BuilderExitRequest(source_address=address, pubkey=key48(builder.pubkey))
 
-    def threshold(address):
-        return izar.SetSweepThresholdRequest(
-            source_address=address,
-            validator_pubkey=validators[swept].pubkey,
-            threshold=500 * ETH,
-        )
-
     lists = izar.ExecutionRequests
     return lists(
         deposits=izar.DepositRequests(
@@ -1396,15 +1339,6 @@ def every_request(state):
         ),
         builder_exits=izar.BuilderExitRequests(
             data=[exit_of_builder(OTHER_ADDRESS), exit_of_builder(builder.execution_address)]
-        ),
-        voluntary_exits=izar.VoluntaryExitRequests(
-            data=[
-                izar.VoluntaryExitRequest(pubkey=b"\x66" * 40),
-                izar.VoluntaryExitRequest(pubkey=validators[leaver].pubkey),
-            ]
-        ),
-        sweep_thresholds=izar.SweepThresholdRequests(
-            data=[threshold(OTHER_ADDRESS), threshold(ADDRESS)]
         ),
     )
 
@@ -1426,12 +1360,11 @@ def write_request_blocks(state):
     assert len(post.builders) == len(pre.builders) + 1
     assert post.builders[len(pre.builders) - 1].withdrawable_epoch != FAR
     exits = [validator.exit_epoch != FAR for validator in post.validators]
-    assert sum(exits) == 2
-    assert sum(validator.max_effective_balance == 500 * ETH for validator in post.validators) == 1
+    assert sum(exits) == 1, sum(exits)
 
     # The parent's bid commits to each list, so a block with one request less of a type is rejected.
-    lists = "deposits withdrawals consolidations builder_deposits builder_exits voluntary_exits"
-    for name in [*lists.split(), "sweep_thresholds"]:
+    lists = "deposits withdrawals consolidations builder_deposits builder_exits"
+    for name in lists.split():
         short = requests.copy()
         setattr(short, name, type(getattr(short, name))(data=list(getattr(short, name))[1:]))
         with configured(OPERATION_CONFIG):
@@ -1468,27 +1401,20 @@ def write_request_blocks(state):
         block = sign_block(committed, build_block(committed, second, registrations))
     write_blocks("registration_requests_have_no_effect", committed, [block])
 
-    # A parent before the fork commits to the Heze type, without the two new lists.
+    # A parent before the fork commits to the same root, since the type did not change.
     def before_fork(value):
         pre = held.copy()
         bid = pre.latest_execution_payload_bid
         bid.slot = FORK_SLOT - 1
-        bid.execution_requests_root = izar.compute_pre_fork_execution_requests_root(value)
+        bid.execution_requests_root = izar.hash_tree_root(value)
         with configured(OPERATION_CONFIG):
             return pre, sign_block(pre, build_block(pre, second, value))
 
     old = requests.copy()
-    old.voluntary_exits = izar.VoluntaryExitRequests()
-    old.sweep_thresholds = izar.SweepThresholdRequests()
     old.validator_pq_registrations = registrations.validator_pq_registrations
     old.builder_pq_registrations = registrations.builder_pq_registrations
     pre, block = before_fork(old)
     write_blocks("requests_of_parent_before_fork", pre, [block])
-    for name in ("voluntary_exits", "sweep_thresholds"):
-        value = old.copy()
-        setattr(value, name, getattr(requests, name))
-        pre, block = before_fork(value)
-        write_blocks(f"invalid_{name}_of_parent_before_fork", pre, [block], "rejected")
     return held, second
 
 

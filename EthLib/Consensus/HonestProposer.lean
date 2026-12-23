@@ -444,18 +444,15 @@ def processSyncCommitteeContributions (contributions : List (SyncCommitteeContri
 
 /-! ## Execution requests -/
 
-/-- The request types in order: three at Electra, five at Gloas, seven at Heze and ten at Izar. -/
+/-- The request types in order: three at Electra, five at Gloas and seven from Heze. -/
 def requestTypes (fork : Fork) : List UInt8 :=
   -- The deposit, withdrawal and consolidation types, then from Gloas the two builder types.
   [DEPOSIT_REQUEST_TYPE[0], WITHDRAWAL_REQUEST_TYPE[0], CONSOLIDATION_REQUEST_TYPE[0]] ++
     (if .glamsterdam ≤ fork then [BUILDER_DEPOSIT_REQUEST_TYPE[0], BUILDER_EXIT_REQUEST_TYPE[0]]
     else []) ++
     -- From Heze the two types of PQ registrations follow.
-    (if .hegota ≤ fork then
+    if .hegota ≤ fork then
       [VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE[0], BUILDER_PQ_REGISTRATION_REQUEST_TYPE[0]]
-    else []) ++
-    if .izar ≤ fork then
-      [VOLUNTARY_EXIT_REQUEST_TYPE[0], SWEEP_THRESHOLD_REQUEST_TYPE[0]]
     else []
 
 /-- From Electra: the requests with the list of one type decoded from its SSZ bytes.
@@ -486,14 +483,6 @@ def setRequestList (requests : ExecutionRequests preset fork) (type : UInt8) (da
       else if type = BUILDER_PQ_REGISTRATION_REQUEST_TYPE[0] then
         let registrations ← (SszType.deserialize _ data).mapError .ssz
         return { requests with builderPqRegistrations := fun _ => registrations }
-      else if izar : .izar ≤ fork then
-        if type = VOLUNTARY_EXIT_REQUEST_TYPE[0] then
-          let exits ← (SszType.deserialize _ data).mapError .ssz
-          return { requests with voluntaryExits := fun _ => exits }
-        else if type = SWEEP_THRESHOLD_REQUEST_TYPE[0] then
-          let changes ← (SszType.deserialize _ data).mapError .ssz
-          return { requests with sweepThresholds := fun _ => changes }
-        else return requests
       else return requests
     else return requests
   else return requests

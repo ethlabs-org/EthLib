@@ -25,7 +25,6 @@ import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 import EthLib.Consensus.Proofs.Transition.DepositCarryCore
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.IzarCapAtDeposit
-import EthLib.Consensus.Proofs.Transition.IzarCapAtSweep
 import EthLib.Consensus.Proofs.Transition.IzarCapAtUpgrade
 import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
 import EthLib.Consensus.Proofs.Transition.SlotCap
@@ -3917,33 +3916,6 @@ private theorem CapStep.execution {f : Fork} {s t : BeaconState preset f}
   exact ⟨whole.1, whole.2.1, whole.2.2.2.2.1, whole.2.2.1, whole.2.2.2.1,
     whole.2.2.2.2.2⟩
 
-/-- A sweep threshold request is a cap step.
-
-It writes one stored maximum, at most `MAX_EFFECTIVE_BALANCE_IZAR`.
-
-From Izar the stored maximum may fall while the cap bound stays fixed. -/
-private theorem CapStepR.sweepThreshold {f : Fork} {s t : BeaconState preset f}
-    {izar : .izar ≤ f} {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest s izar request = .ok t) : CapStepR config s t := by
-  rcases IzarCapAtSweep.eq_or_accepted_of_request ok with rfl | ⟨position, -, -, -, -, high, rfl⟩
-  · exact CapStepR.refl _
-  · have set : s.setValidatorAt position.val
-        { s.validators.data[position] with maxEffectiveBalance := request.threshold } =
-          .ok (s.putValidator position.val position.isLt
-            { s.validators.data[position] with maxEffectiveBalance := request.threshold }) := by
-      unfold BeaconState.setValidatorAt
-      split
-      · rfl
-      · exact absurd position.isLt ‹_›
-    exact CapStep.setValidatorAt
-      (getValidatorAt_eq_ok_iff.mpr (Array.getElem?_eq_getElem position.isLt))
-      (fun early => absurd izar (Nat.not_le_of_lt early))
-      (by
-        intro _ bound
-        rw [capBoundAt_of_izar izar] at bound ⊢
-        exact bound)
-      set (storedKept := fun _ => high)
-
 private theorem CapStepR.block {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
     (caps : CapOrder preset)
@@ -4084,12 +4056,7 @@ private theorem CapStepR.block {f : Fork} {s t : BeaconState preset f}
           (fun early => (Nat.not_le_of_lt early gloas).elim)
           (fun early => (Nat.not_le_of_lt early gloas).elim))
         (fun ok => (CapStepR.withdrawalRequest ok).1)
-        (fun ok => (CapStepR.consolidationRequest caps ok).1)
-        (fun {_ _ pq _} ok => by
-          rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-          · exact CapStepR.refl _
-          · exact (CapStepR.exit exited).1)
-        (fun ok => CapStepR.sweepThreshold ok) paid,
+        (fun ok => (CapStepR.consolidationRequest caps ok).1) paid,
         fun early => (Nat.not_le_of_lt early gloas).elim⟩
     header := fun headed => by
       obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
@@ -6812,9 +6779,7 @@ theorem CapStep.processBlock {f : Fork} {s t : BeaconState preset f}
 
 A conversion moves a validator from the activation balance to at least that.
 
-From Izar a sweep threshold request can lower the stored maximum.
-
-`maxEffectiveBalance_le_izar_processParentExecutionPayload` bounds it instead. -/
+From Izar, `maxEffectiveBalance_eq_processBlock` keeps the stored maximum. -/
 theorem withdrawalMaxEffectiveBalance_processBlock {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f} (caps : CapOrder preset)
     (early : f < .izar)
@@ -6824,9 +6789,7 @@ theorem withdrawalMaxEffectiveBalance_processBlock {f : Fork} {s t : BeaconState
       withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
   (CapStepR.block caps ok).1.capRises (Nat.le_refl _) early i v found
 
-/-- From Gloas and before Izar, the payload of the parent lowers no validator's own cap.
-
-From Izar a sweep threshold request can lower a stored maximum. -/
+/-- From Gloas and before Izar, the payload of the parent lowers no validator's own cap. -/
 theorem withdrawalMaxEffectiveBalance_processParentExecutionPayload {f : Fork}
     {s t : BeaconState preset f} {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f}
     (caps : CapOrder preset) (early : f < .izar)
@@ -6846,15 +6809,9 @@ theorem withdrawalMaxEffectiveBalance_processParentExecutionPayload {f : Fork}
     (fun _ validators _ v found => ⟨v, by rw [validators]; exact found, UInt64.le_refl _⟩)
     (fun ok => (CapStepR.withdrawalRequest ok).1.capRises (Nat.le_refl _) early)
     (fun ok => (CapStepR.consolidationRequest caps ok).1.capRises (Nat.le_refl _) early)
-    (fun ok => by
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-      · exact fun _ v found => ⟨v, found, UInt64.le_refl _⟩
-      · exact (CapStepR.exit exited).1.capRises (Nat.le_refl _) early)
-    (fun {_ _ izar _} _ => absurd izar (Nat.not_le_of_lt early)) ok i v found
+    ok i v found
 
-/-- From Izar the parent payload keeps stored maxima within `MAX_EFFECTIVE_BALANCE_IZAR`.
-
-A stored maximum can fall: a sweep threshold request writes one. -/
+/-- From Izar the parent payload keeps stored maxima within `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 theorem maxEffectiveBalance_le_izar_processParentExecutionPayload {f : Fork}
     {s t : BeaconState preset f} {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f}
     (caps : CapOrder preset) (izar : .izar ≤ f)
@@ -6870,12 +6827,7 @@ theorem maxEffectiveBalance_le_izar_processParentExecutionPayload {f : Fork}
     (fun _ => id) (fun one two => two ∘ one)
     (fun _ validators held v member => held v (by rw [← validators]; exact member))
     (fun ok => kept (CapStepR.withdrawalRequest ok).1)
-    (fun ok => kept (CapStepR.consolidationRequest caps ok).1)
-    (fun ok => by
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-      · exact id
-      · exact kept (CapStepR.exit exited).1)
-    (fun ok => kept (CapStepR.sweepThreshold ok)) ok stored
+    (fun ok => kept (CapStepR.consolidationRequest caps ok).1) ok stored
 
 /-- A slot, with its epoch transition when it ends an epoch, lowers no validator's own cap.
 

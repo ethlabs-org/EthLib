@@ -1013,7 +1013,15 @@ theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.within {checks : Sig
 
 This is `quorum_of_x` at a PQ state `x` that a run from genesis reaches.
 
-Each weight is at most `MAX_EFFECTIVE_BALANCE_ELECTRA` there.
+Each weight is at most `MAX_EFFECTIVE_BALANCE_IZAR` there.
+
+This is the simple form: it charges the last slot's committees at that maximum.
+
+On mainnet, take a core whose members all hold 2,048 ETH, with no rise, fall or entry carry.
+
+The margin then holds with about 19% of the core's stake outside the honest set.
+
+For a real core use `quorum_of_genesis_top`, which charges the stake that the core holds.
 
 A slot's committees hold at most `⌈(CORE_SIZE + ORBIT_SIZE) / SLOTS_PER_EPOCH⌉` members.
 
@@ -1022,7 +1030,10 @@ The core entry churn is at most `coreEntryChurnCap`.
 The core's rise `R` and the honest fall `F` stay open premises.
 
 They are read between states reached from `x`, up to `e + 2`. -/
-theorem quorum_of_genesis (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+theorem quorum_of_genesis (caps : CapOrder preset)
+    -- Balances at `x` are within Izar's maximum only if that is at least Electra's.
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
     {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
@@ -1050,7 +1061,7 @@ theorem quorum_of_genesis (caps : CapOrder preset) (lookahead : preset.MIN_SEED_
           Models.Network.coreEntryChurnCap config preset) + (2 * R + 3 * F) +
         (2 * R + 3 * F + 3 * ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
           (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat *
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) ≤
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)) ≤
       3 * stake (fun v => balanceAt x v.toNat)
         (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
     ∀ (t : BeaconState preset .pq) (_ : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
@@ -1070,11 +1081,11 @@ theorem quorum_of_genesis (caps : CapOrder preset) (lookahead : preset.MIN_SEED_
   exact quorum_of_x lookahead three sized (shared.attestingSetsNodup_of_lt early) honest rises
     falls
     (fun t ⟨run⟩ v => Models.Network.balanceAt_le_pq caps (Nat.le_refl _)
-      ((shared.append run).effectiveBalance_le_capBoundAt genesis caps) v.toNat)
+      ((shared.append run).effectiveBalance_le_capBoundAt genesis caps (fun _ => raised)) v.toNat)
     (count_of_run sized)
     (fun t run mid update input updateEpoch limit computed =>
-      Models.Network.runCoreChurnWithin_of_run caps (Nat.le_refl _) genesis shared update
-        (input.within (Nat.le_refl _) updateEpoch) limit computed)
+      Models.Network.runCoreChurnWithin_of_run caps (Nat.le_refl _) genesis (fun _ => raised)
+        shared update (input.within (Nat.le_refl _) updateEpoch) limit computed)
     seedLookahead active margin
 
 end EthLib.Consensus

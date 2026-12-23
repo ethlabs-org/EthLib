@@ -924,26 +924,6 @@ private theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request :
       (frame_requestPartialWithdrawal inside ok).finalized
       (frame_requestPartialWithdrawal inside ok).slot
 
-/-- From Izar, an exit request by the XMSS key of a validator. -/
-private theorem processVoluntaryExitRequest {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
-    (ok : Consensus.processVoluntaryExitRequest config state pq request = .ok after) :
-    Kept config state after := by
-  rcases processVoluntaryExitRequest_exits ok with rfl | ⟨_, _, read, canOk, exited⟩
-  · exact refl _
-  -- An exit of a validator that may request it.
-  · exact initiateValidatorExit read (activationLe_of_canRequest canOk) exited
-
-/-- A new sweep threshold changes the stored maximum of one validator, and no date. -/
-private theorem processSetSweepThresholdRequest {izar : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (ok : Consensus.processSetSweepThresholdRequest state izar request = .ok after) :
-    Kept config state after := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-  · exact refl _
-  · exact setValidatorAt_same (i := position.val) (old := state.validators.data[position])
-      (v := { state.validators.data[position] with maxEffectiveBalance := request.threshold })
-      (by simp [getValidatorAt]) (by simp [BeaconState.setValidatorAt]) ⟨rfl, rfl, rfl, rfl, rfl⟩
-
 private theorem queueConsolidation {electra : .pectra ≤ fork}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
     (found : state.validators.data[sourceIndex.toNat]? = some source)
@@ -1698,8 +1678,7 @@ private theorem processBlock {block : BeaconBlock preset fork}
     OperationsInput.step_of (Kept config) refl (fun one two => one.trans two)
       (fun _ paid => processParentExecutionPayload_step_of (Kept config) refl
         (fun one two => one.trans two)
-        keep processWithdrawalRequest processConsolidationRequest processVoluntaryExitRequest
-        processSetSweepThresholdRequest paid)
+        keep processWithdrawalRequest processConsolidationRequest paid)
       blockHeader
       (fun _ executed => of_data (congrArg (·.data) (processBlockExecution_validators executed))
         (frame_processBlockExecution executed).finalized

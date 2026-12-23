@@ -4,7 +4,9 @@ public import EthLib.Consensus.Transition.UpgradeIzar
 public import EthLib.Consensus.Proofs.Transition.IzarThresholds
 import EthLib.Consensus.Proofs.Transition.IzarConsolidations
 import EthLib.Consensus.Proofs.Transition.IzarEffectiveBalance
+import EthLib.Consensus.Proofs.Transition.IzarValidators
 import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
+import EthLib.Consensus.Proofs.Transition.UpgradeSweepThreshold
 
 /-!
 # Stored balance caps at the Heze to Izar upgrade
@@ -291,11 +293,37 @@ theorem upgradeToIzar1880_capsBounded {pre : BeaconState preset .hegota}
       obtain ⟨w, hw, rfl⟩ := Array.mem_map.mp member
       exact upgradeValidatorsToIzar_thresholdsBounded ordered electra bounded upgraded w hw
 
+/-- **After the direct upgrade, every effective balance is at most its validator's stored maximum.**
+
+A registered threshold is raised to the effective balance.
+
+Any other validator stores its Heze maximum, which `within` puts at or above that balance.
+
+The effective balance update then keeps the balance or sets one at most the stored maximum. -/
+theorem upgradeToIzar1880_effectiveBalance_le {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} {config : Config}
+    (within : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ getMaxEffectiveBalance preset v)
+    (ok : upgradeToIzar1880 config pre = .ok post) :
+    ∀ v ∈ post.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance :=
+  upgradeToIzar1880_of_records (fun v => v.effectiveBalance ≤ v.maxEffectiveBalance)
+    (fun _ _ _ effective cap held => effective ▸ cap ▸ held)
+    (fun _ _ choice held => choice.elim (fun same => same ▸ held) id) ok
+    fun vs upgraded v member => by
+      obtain ⟨w, hw, rfl⟩ := Array.mem_map.mp member
+      obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem hw
+      have after := Array.getElem?_eq_getElem inside
+      obtain ⟨old, before, cap⟩ := upgradeValidatorsToIzar_maxEffectiveBalance upgraded after
+      obtain ⟨-, -, effective, -⟩ := upgradeValidatorsToIzar_fields upgraded before after
+      change vs[i].effectiveBalance ≤ vs[i].maxEffectiveBalance
+      rw [effective]
+      rcases cap with same | ⟨_, -, -, -, same⟩ <;> rw [same]
+      · exact within old (Array.mem_of_getElem? before)
+      · exact effective_le_upgradeSweepThreshold
+
 /-- **After the direct upgrade, every validator has zero withdrawal credentials**, and an
 effective balance at most `MAX_EFFECTIVE_BALANCE_IZAR` when the Heze effective balances are.
 
-The effective balance needs the stored maxima bounded too, which `capsBounded` gives. It is not
-claimed to be at most the stored maximum. -/
+The effective balance needs the stored maxima bounded too, which `capsBounded` gives. -/
 theorem upgradeToIzar1880_credentials_effective {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} {config : Config}
     (ok : upgradeToIzar1880 config pre = .ok post) :

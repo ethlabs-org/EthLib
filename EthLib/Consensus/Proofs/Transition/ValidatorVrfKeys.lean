@@ -215,20 +215,6 @@ private theorem processConsolidationRequest {electra : .pectra ≤ fork}
     | (apply bound; intro _ _)
     | split
 
-/-- A sweep threshold request writes only the largest effective balance of one validator. -/
-private theorem processSetSweepThresholdRequest {izar : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
-    Kept state after := by
-  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
-  · exact refl _
-  · refine setValidatorAt (position := position.val) (old := state.validators.data[position])
-      (validator := { state.validators.data[position] with
-        maxEffectiveBalance := request.threshold })
-      (getValidatorAt_eq_ok_iff.mpr (by simp)) ?_ rfl
-    unfold BeaconState.setValidatorAt
-    rw [dite_eq_left position.isLt]
-
 /-- From Gloas, the payload of the parent keeps the key fields, request by request. -/
 private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -236,12 +222,7 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     Kept state after :=
   processParentExecutionPayload_step_of Kept refl trans
     (fun _ same => of_data (congrArg (·.data) same)) processWithdrawalRequest
-    processConsolidationRequest
-    (fun ok => by
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-      · exact refl _
-      · exact initiateValidatorExit exited)
-    processSetSweepThresholdRequest computed
+    processConsolidationRequest computed
 
 /-- From Electra to Fulu, the requests of a block keep the key fields. -/
 private theorem processExecutionRequests {body : BeaconBlockBody preset fork}

@@ -217,26 +217,6 @@ private theorem builderFrame_requestPartialWithdrawal {electra : .pectra ≤ for
   · cases computed
     exact BuilderFrame.refl _
 
-/-- From Izar, a sweep threshold request keeps the builder fields and the two slots.
-
-It writes at most the stored maximum effective balance of one validator. -/
-theorem builderFrame_processSetSweepThresholdRequest {pq : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (computed : processSetSweepThresholdRequest state pq request = .ok after) :
-    BuilderFrame state after := by
-  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨_, -, rfl⟩
-  · exact BuilderFrame.refl _
-  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-/-- From Izar, a voluntary exit request keeps the builder fields and the two slots. -/
-theorem builderFrame_processVoluntaryExitRequest {pq : .izar ≤ fork}
-    {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    BuilderFrame state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-  · exact BuilderFrame.refl _
-  · exact builderFrame_initiateValidatorExit exited
-
 /-- A withdrawal request keeps the builder fields and the two slots. -/
 theorem builderFrame_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
@@ -559,8 +539,8 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     BuilderDebtSettled after gloas := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, -, settled, _, _, _, _, requested, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
+    ⟨-, settled, _, _, _, _, requested, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
   · -- An empty parent leaves the state as it is.
     --
     -- Its payload never pays.
@@ -580,26 +560,6 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
     have exited := foldlM_ok_invariant (fun s => BuilderDebtSettled s gloas)
       (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
     exact BuilderDebtSettled.of_eq (state := requested) rfl rfl rfl rfl exited
-  -- From Izar the voluntary exits and the sweep thresholds follow; they keep the builder fields.
-  obtain ⟨settled, _, _, _, _, exitedState, _, requested, _, settledOk, depositsOk,
-    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
-    applyParentExecutionPayload_ok_of_pq pq applied
-  have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
-  have paid := holds.settleParentPayment newer settledOk
-  have validators := BuilderDebtSettled.of_eq (state := settled) frame.slot frame.builders
-    frame.payments frame.withdrawals paid
-  have deposited := foldlM_ok_invariant (fun s => BuilderDebtSettled s gloas)
-    (fun _ _ _ before ok => before.processBuilderDepositRequest ok) validators buildersOk
-  have exited := foldlM_ok_invariant (fun s => BuilderDebtSettled s gloas)
-    (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
-  have pqFrame : BuilderFrame exitedState requested :=
-    (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processVoluntaryExitRequest ok)
-      voluntaryOk).trans
-    (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processSetSweepThresholdRequest ok)
-      thresholdsOk)
-  have requestedHolds := BuilderDebtSettled.of_eq pqFrame.slot pqFrame.builders pqFrame.payments
-    pqFrame.withdrawals exited
-  exact BuilderDebtSettled.of_eq (state := requested) rfl rfl rfl rfl requestedHolds
 
 /-! ## The header -/
 

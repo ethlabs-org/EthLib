@@ -77,7 +77,7 @@ structure Ledger {fork : Fork} (s t : BeaconState preset fork)
   --
   -- Before Izar the largest effective balance stays too, off them.
   --
-  -- From Izar the validator stores it, and a sweep threshold request changes it.
+  -- From Izar the validator stores it.
   kept : ∀ (v : ValidatorIndex) validator, v ∉ conv → s.validators.data[v.toNat]? = some validator →
     ∃ later, t.validators.data[v.toNat]? = some later ∧
       hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator ∧
@@ -673,13 +673,7 @@ theorem lives_processExecutionRequests {body : BeaconBlockBody preset fork}
 
 From Gloas the registry also keeps its lifecycle.
 
-A new validator is not activated.
-
-From PQ the exit requests of the payload start ordinary exits.
-
-Those exits set an exit only from `FAR_FUTURE_EPOCH`.
-
-The sweep threshold requests after them change only stored maximum effective balances. -/
+A new validator is not activated. -/
 theorem livesLifecycle_processParentExecutionPayload
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
@@ -694,19 +688,8 @@ theorem livesLifecycle_processParentExecutionPayload
     (fun ok => ⟨lives_processWithdrawalRequest ok, registryLifecycle_withdrawalRequest ok,
       .of_frame (frame_processWithdrawalRequest ok).toFrame⟩)
     (fun ok => ⟨lives_processConsolidationRequest ok,
-      registryLifecycle_processConsolidationRequest ok, .of_frame (frame_processConsolidationRequest ok).toFrame⟩)
-    (fun ok => by
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-      · exact ⟨Lives.refl _, .refl _, .refl _⟩
-      · exact ⟨lives_initiateValidatorExit exited, registryLifecycle_initiateValidatorExit exited,
-          .of_frame (frame_initiateValidatorExit exited).toFrame⟩)
-    (fun ok => by
-      have slashed := SlashedPersistence.of_frame (frame_processSetSweepThresholdRequest ok).toFrame
-      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-      · exact ⟨Lives.refl _, .refl _, .refl _⟩
-      · exact ⟨Lives.putValidator position.isLt ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩,
-          .putValidator position.isLt ⟨fun _ => rfl, fun _ => rfl⟩, slashed⟩)
-    computed
+      registryLifecycle_processConsolidationRequest ok,
+      .of_frame (frame_processConsolidationRequest ok).toFrame⟩) computed
   exact ⟨held.1, held.2.1⟩
 
 /-- From Gloas, an old validator read at both ends of the parent payload is later.
@@ -1439,22 +1422,6 @@ private theorem Ledger.exit {i : ValidatorIndex}
       (by rw [getValidator_of_validators_eq same.1]; exact found) (by rfl) (fun _ => by rfl) set
     simpa only [Finset.empty_union, add_zero] using one.trans two
 
-/-- A sweep threshold request writes only the largest effective balance of one validator. -/
-private theorem Ledger.sweepThreshold {izar : .izar ≤ fork} {request : SetSweepThresholdRequest}
-    (computed : processSetSweepThresholdRequest s izar request = .ok t) :
-    Ledger s t ∅ ∅ 0 0 0 := by
-  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, _, rfl⟩
-  · exact Ledger.refl _
-  · refine Ledger.of_kept rfl fun v validator located => ?_
-    by_cases eq : v.toNat = position.val
-    · rw [eq, Array.getElem?_eq_getElem position.isLt, Option.some.injEq] at located
-      subst located
-      exact ⟨{ s.validators.data[position.val] with maxEffectiveBalance := request.threshold },
-        by simp [BeaconState.putValidator, eq], rfl,
-        fun early => absurd izar (Nat.not_le.mpr early)⟩
-    · exact ⟨validator, by simpa [BeaconState.putValidator, Ne.symm eq] using located, rfl,
-        fun _ => rfl⟩
-
 theorem ledger_processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : processVoluntaryExit config checks s signed = .ok t) : Ledger s t ∅ ∅ 0 0 0 :=
   Ledger.exit (processVoluntaryExit_initiates computed)
@@ -1679,58 +1646,24 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     ∃ conv : Finset ValidatorIndex, Ledger s t ∅ conv 0 0 0 ∧
       conv.card ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat := by
   have bound := (processParentExecutionPayload_counts computed).2.1
-  -- Settling the payment and the requests of builders keep the balances and the validators.
-  have common
-      {settled deposited withdrawn consolidated builderDeposited exited : BeaconState preset fork}
-      (settledOk : settleParentPayment s gloas = .ok settled)
-      (depositsOk : (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
-        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
-      (withdrawalsOk : (body.parentExecutionRequests gloas).withdrawals.data.toList.foldlM
-        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
-          .ok withdrawn)
-      (consolidationsOk : (body.parentExecutionRequests gloas).consolidations.data.toList.foldlM
-        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
-          .ok consolidated)
-      (buildersOk : ((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.foldlM
-        (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
-      (exitsOk : ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
-        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
-      ∃ conv : Finset ValidatorIndex, Ledger s exited ∅ conv 0 0 0 ∧
-        conv.card ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat := by
-    have settledEq := settleParentPayment_eq settledOk
-    have settle := Ledger.of_eq (s := s) (t := settled) (by rw [settledEq]) (by rw [settledEq])
-    have builders := Ledger.foldlM (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-      exact Ledger.of_eq rfl rfl) buildersOk
-    have exits := Ledger.foldlM (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
-      exact Ledger.of_eq rfl rfl) exitsOk
-    obtain ⟨conv, requests, card⟩ := ledger_requests depositsOk withdrawalsOk consolidationsOk
-    refine ⟨conv, ((settle.zero_left requests).zero_right builders).zero_right exits, ?_⟩
-    simp only [Array.length_toList] at card
-    omega
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, -, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
+    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
   · exact ⟨∅, Ledger.refl _, Nat.zero_le _⟩
-  · obtain ⟨conv, ledger, card⟩ :=
-      common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
-    exact ⟨conv, ledger.zero_right (Ledger.of_eq rfl rfl), card⟩
-  -- From Izar neither a voluntary exit request nor a sweep threshold request moves a balance.
-  obtain ⟨_, _, _, _, _, exited, voluntarilyExited, requested, _, settledOk, depositsOk,
-    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
-    applyParentExecutionPayload_ok_of_pq pq applied
-  obtain ⟨conv, ledger, card⟩ :=
-    common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
-  have voluntaryLedger : Ledger exited voluntarilyExited ∅ ∅ 0 0 0 :=
-    Ledger.foldlM (fun _ _ _ ok => by
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-      · exact Ledger.refl _
-      · exact Ledger.exit exited) voluntaryOk
-  have thresholdsLedger : Ledger voluntarilyExited requested ∅ ∅ 0 0 0 :=
-    Ledger.foldlM (fun _ _ _ ok => Ledger.sweepThreshold ok) thresholdsOk
-  exact ⟨conv, ((ledger.zero_right voluntaryLedger).zero_right thresholdsLedger).zero_right
-    (Ledger.of_eq rfl rfl), card⟩
+  -- Settling the payment and the requests of builders keep the balances and the validators.
+  have settledEq := settleParentPayment_eq settledOk
+  have settle := Ledger.of_eq (s := s) (t := settled) (by rw [settledEq]) (by rw [settledEq])
+  have builders := Ledger.foldlM (fun _ _ _ ok => by
+    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+    exact Ledger.of_eq rfl rfl) buildersOk
+  have exits := Ledger.foldlM (fun _ _ _ ok => by
+    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+    exact Ledger.of_eq rfl rfl) exitsOk
+  obtain ⟨conv, requests, card⟩ := ledger_requests depositsOk withdrawalsOk consolidationsOk
+  refine ⟨conv, (((settle.zero_left requests).zero_right builders).zero_right exits).zero_right
+    (Ledger.of_eq rfl rfl), ?_⟩
+  simp only [Array.length_toList] at card
+  omega
 
 /-- Each validator keeps its place and its stored largest effective balance. -/
 private def MaximaKept (s t : BeaconState preset fork) : Prop :=
@@ -1844,60 +1777,45 @@ private theorem BalancesMaximaKept.consolidationRequest (izar : .izar ≤ fork)
     rw [same]
     rfl
 
-/-- From Izar, the parent payload step reaches some state `m` and then runs threshold requests.
+/-- From Izar, the parent payload step moves no balance and writes no stored maximum.
 
-At `m` each balance is the one before the step.
-
-Each validator of the first state still has its stored largest effective balance at `m`.
-
-The requests are the empty list when the parent is empty.
-
-There are at most as many as a payload can carry. -/
-theorem processParentExecutionPayload_before_thresholds (izar : .izar ≤ fork)
+Each validator of the first state keeps its place. -/
+theorem processParentExecutionPayload_balances_maxima (izar : .izar ≤ fork)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
-    ∃ (m : BeaconState preset fork) (requests : List SetSweepThresholdRequest),
-      m.balances = s.balances ∧
-      (∀ (i : ℕ) (v : Validator), s.validators.data[i]? = some v →
-        ∃ w, m.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance) ∧
-      ∃ r, requests.foldlM (processSetSweepThresholdRequest · izar ·) m = .ok r ∧
-        t.validators = r.validators ∧ t.balances = r.balances ∧
-        requests.length ≤ preset.MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD.toNat := by
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ | ⟨-, early, -⟩ |
-    ⟨-, -, applied⟩
-  · exact ⟨_, [], rfl, fun _ v found => ⟨v, found, rfl⟩, _, rfl, rfl, rfl, Nat.zero_le _⟩
-  · exact absurd izar (Nat.not_le.mpr early)
-  obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, last, requested, _,
-    settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, voluntaryOk,
-    thresholdsOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq izar applied
-  have kept : BalancesMaximaKept s last := by
-    have settledEq := settleParentPayment_eq settledOk
-    refine foldlM_ok_invariant (BalancesMaximaKept s) (fun _ _ _ held ok => ?_)
-      (foldlM_ok_invariant (BalancesMaximaKept s) (fun _ _ _ held ok => ?_)
-        (foldlM_ok_invariant (BalancesMaximaKept s) (fun _ _ _ held ok => ?_)
-          (foldlM_ok_invariant (BalancesMaximaKept s) (fun _ _ _ held ok => ?_)
-            (foldlM_ok_invariant (BalancesMaximaKept s) (fun _ _ _ held ok => ?_)
-              (foldlM_ok_invariant (BalancesMaximaKept s) (fun _ _ _ held ok => ?_)
-                (.of_eq (by rw [settledEq]) (by rw [settledEq])) depositsOk)
-              withdrawalsOk) consolidationsOk) buildersOk) exitsOk) voluntaryOk
-    -- The voluntary exits come first here, and the deposits last.
-    · rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, left⟩
-      · exact held
-      · exact held.trans (.exit left)
-    · obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
-      exact held.trans (.of_eq rfl rfl)
-    · obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-      exact held.trans (.of_eq rfl rfl)
-    · exact held.trans (.consolidationRequest izar ok)
-    · rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, left⟩ | ⟨_, _, _, _, partly⟩
-      · exact held
-      · exact held.trans (.exit left)
+    t.balances = s.balances ∧
+      ∀ (i : ℕ) (v : Validator), s.validators.data[i]? = some v →
+        ∃ w, t.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance := by
+  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
+    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
+  · exact BalancesMaximaKept.of_eq rfl rfl
+  have settledEq := settleParentPayment_eq settledOk
+  have settle := BalancesMaximaKept.of_eq (s := s) (t := settled) (by rw [settledEq])
+    (by rw [settledEq])
+  have deposited := foldlM_ok_rel BalancesMaximaKept (fun _ => .of_eq rfl rfl) .trans
+    (fun _ _ _ ok => by
+      have same := processDepositRequest_registry_balances ok
+      exact .of_eq same.1 same.2) depositsOk
+  have withdrawn := foldlM_ok_rel BalancesMaximaKept (fun _ => .of_eq rfl rfl) .trans
+    (fun _ _ _ ok => by
+      rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, left⟩ | ⟨_, _, _, _, partly⟩
+      · exact .of_eq rfl rfl
+      · exact .exit left
       · have same := requestPartialWithdrawal_kept partly
-        exact held.trans (.of_eq same.1 same.2.1)
-    · have same := processDepositRequest_registry_balances ok
-      exact held.trans (.of_eq same.1 same.2)
-  exact ⟨last, _, kept.1, kept.2, requested, thresholdsOk, rfl, rfl,
-    ((body.parentExecutionRequests gloas).sweepThresholds izar).bound⟩
+        exact .of_eq same.1 same.2.1) withdrawalsOk
+  have consolidated := foldlM_ok_rel BalancesMaximaKept (fun _ => .of_eq rfl rfl) .trans
+    (fun _ _ _ ok => .consolidationRequest izar ok) consolidationsOk
+  have builders := foldlM_ok_rel BalancesMaximaKept (fun _ => .of_eq rfl rfl) .trans
+    (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      exact .of_eq rfl rfl) buildersOk
+  have exits := foldlM_ok_rel BalancesMaximaKept (fun _ => .of_eq rfl rfl) .trans
+    (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+      exact .of_eq rfl rfl) exitsOk
+  exact ((((settle.trans deposited).trans withdrawn).trans consolidated).trans builders).trans
+    (exits.trans (.of_eq rfl rfl))
 
 /-- The sync aggregate step keeps the registry and the current sync committee. -/
 theorem processSyncAggregate_kept {altair : .altair ≤ fork ∧ fork < .izar}

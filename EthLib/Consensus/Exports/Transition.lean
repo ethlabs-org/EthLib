@@ -168,11 +168,6 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
       toResult none (processBuilderPqRegistrationRequest state heze
         (← decodeInput BuilderPQRegistrationRequest operation))
     else rejectArgument none s!"no operation builder_pq_registration_request at {fork.name}"
-  | "set_sweep_threshold_request" =>
-    if izar : .izar ≤ fork then do
-      toResult none (processSetSweepThresholdRequest state izar
-        (← decodeInput SetSweepThresholdRequest operation))
-    else rejectArgument none s!"no operation set_sweep_threshold_request at {fork.name}"
   | "parent_execution_payload" =>
     if gloas : .glamsterdam ≤ fork then do
       let block ← decodeInput (BeaconBlock preset fork) operation
@@ -262,7 +257,8 @@ def processOperationOf
     Result ByteArray := do
   let (name, fork, handler, pre, operation, replacements, verify, executionValid) := args
   let preset ← presetOf name
-  let fork ← if (handler = "withdrawals" ∨ handler = "attestation") ∧ fork = Fork.pq.name then
+  let fork ← if handler ∈ ["withdrawals", "attestation", "deposit_request"] ∧
+      fork = Fork.pq.name then
     pure .pq else forkOf fork.toUTF8
   let config ← configWithValue name replacements
   let checks := if verify then SignatureChecks.bls else SignatureChecks.acceptAll
@@ -288,8 +284,8 @@ def processEpochOf
     (args : String × String × String × ByteArray × Option PyValue) :
     Result ByteArray := do
   let (name, fork, handler, pre, replacements) := args
-  -- PQ exposes the rewards, the attesting set update and the whole transition.
-  let (preset, fork) ← if handler ∈ ["attesting_set_update", "rewards_and_penalties", "epoch"] ∧
+  let (preset, fork) ← if handler ∈
+      ["attesting_set_update", "rewards_and_penalties", "epoch", "pending_deposits"] ∧
       fork = Fork.pq.name then
     pure (← presetOf (← nameOf name.toUTF8), .pq)
   else transitionPresetAndFork name.toUTF8 fork.toUTF8

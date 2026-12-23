@@ -45,12 +45,16 @@ theorem votingDrift_le_prefix {g : ForkedBeaconState preset} {fork : Fork} (pq :
     (shared : Run config checks g ⟨fork, x⟩) (pre : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
     (post : Run config checks ⟨fork, u⟩ ⟨fork, y⟩)
     (high : Nat) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
     (room : AnchorRegistryRoom preset x horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (within : (getCurrentEpoch u).toNat ≤ high + 1) (acc V : Finset BLSPubkey)
     (extra : Finset ValidatorIndex)
@@ -68,12 +72,12 @@ theorem votingDrift_le_prefix {g : ForkedBeaconState preset} {fork : Fork} (pq :
           derivedBalanceCharges high (pre.append post) := by
   have split := votingDrift_le_membership_add acc V pre
   have balanced := coreBalanceLaw shared pre high genesis caps window bands delays withdrawDelay
-    twoSlots horizon room inHorizon keys pq within
+    twoSlots horizon room inHorizon possessed keys pq within
   have charged := balanceChargesAt_le_derived high pre within
   have mono := derivedBalanceCharges_le_append high pre post
   have clear := noLegacyKeyCollision_append_of_pq shared pre (Nat.le_trans (by decide) pq) keys
-  obtain ⟨booked, okE, law⟩ := votingMembershipDrift_le_with window caps order fits twoSlots
-    genesis pq shared pre post clear high within acc V extra chargedExtra apartExtra
+  obtain ⟨booked, okE, law⟩ := votingMembershipDrift_le_with window caps raised order fits twoSlots
+    genesis pq shared pre post possessed clear high within acc V extra chargedExtra apartExtra
   exact ⟨booked, okE, by omega⟩
 
 /-! ## When an exited key is a boundary key at the left quorum state -/
@@ -135,7 +139,7 @@ theorem recent_active_later (window : RingWindow preset)
 
 It pays the exited keys whose bookings the left quorum state's boundary charge spends. -/
 def boundaryExitPq (config : Config) (preset : Preset) : Nat :=
-  2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + pinExitChurn config preset +
+  2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat + pinExitChurn config preset +
     pinConsolidationChurn config preset
 
 open Classical in
@@ -149,7 +153,10 @@ Those the state's boundary charge spends land in one epoch, and take twice `boun
 theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -161,6 +168,7 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys) :
     (Models.stake (effectiveWeight x.state) (refKeys x.state) +
         2 * ∑ k ∈ exitedAccountableKeys shared left right b.state.finalizedCheckpoint.epoch.toNat,
@@ -190,7 +198,7 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
       (b.state.finalizedCheckpoint.epoch + 1).toNat := by
     rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
   rcases accountable_safety_voting shared left right parameters genesis (fun _ => upgraded)
-    enoughA enoughB ordered conflict with
+    possessed enoughA enoughB ordered conflict with
     (⟨uL, preL, postL, VL, uR, preR, postR, VR, splitL, splitR, epochL, epochR, pair⟩ | hashes) |
       collision
   rotate_left
@@ -229,16 +237,16 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
   have chargesR : derivedBalanceCharges E right = derivedBalanceCharges E (preR.append postR) :=
     rfl
   -- Keys are distinct at `x`, at the left quorum state and at `a`.
-  have uniqueX := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+  have uniqueX := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
   have uniqueU := Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append preL) genesis
+    (registrationsPossessed_append_of_izar shared preL (Nat.le_trans (by decide) pq) possessed)
     (noLegacyKeyCollision_append_of_pq shared preL (Nat.le_trans (by decide) pq) keys)
   have uniqueA := Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append left) genesis
+    (registrationsPossessed_append_of_izar shared left (Nat.le_trans (by decide) pq) possessed)
     (noLegacyKeyCollision_append_of_pq shared left (Nat.le_trans (by decide) pq) keys)
   have sets := (Run.attestingSetsWellFormed window.seedRoom shared
     (.of_lt (by rw [genesis.phase0]; decide) _)).active
   have nodup := departureCharges_run_indices left
-  have pqEpoch := UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
-  change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at pqEpoch
   have izarEpoch := UInt64.le_iff_toNat_le.mp
     (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
   change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at izarEpoch
@@ -250,11 +258,13 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
     left sets uniqueX uniqueA below (reference k member) (Finset.mem_filter.mp member).2
   by_cases empty : X = ∅
   · -- With no exited key, this is the pair bound with an empty extra set on each tail.
-    obtain ⟨bookedL, -, leftLe⟩ := votingDrift_le_prefix pq shared preL postL E genesis caps window
-      order fits bands delays withdrawDelay twoSlots room inHorizon keys epochL acc VL ∅
+    obtain ⟨bookedL, -, leftLe⟩ := votingDrift_le_prefix pq shared preL postL E genesis caps raised
+      window order fits bands delays withdrawDelay twoSlots room inHorizon possessed keys epochL acc
+      VL ∅
       (by simp) (by simp)
-    obtain ⟨bookedR, -, rightLe⟩ := votingDrift_le_prefix pq shared preR postR E genesis caps
-      window order fits bands delays withdrawDelay twoSlots room inHorizon keys epochR acc VR ∅
+    obtain ⟨bookedR, -, rightLe⟩ := votingDrift_le_prefix pq shared preR postR E genesis caps raised
+      window order fits bands delays withdrawDelay twoSlots room inHorizon
+        possessed keys epochR acc VR ∅
       (by simp) (by simp)
     refine .inl ?_
     rw [empty, Finset.sum_empty]
@@ -298,7 +308,8 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
   have subF0 : F0 ⊆ B := Finset.filter_subset _ _
   -- The left drift with the free bookings as its extra set.
   obtain ⟨bookedL, pricedL, leftLe⟩ := votingDrift_le_prefix pq shared preL postL E genesis caps
-    window order fits bands delays withdrawDelay twoSlots room inHorizon keys epochL acc VL
+    raised window order fits bands delays withdrawDelay twoSlots room inHorizon
+      possessed keys epochL acc VL
     (F.image pos)
     (fun v mem => by
       obtain ⟨k, inF, rfl⟩ := Finset.mem_image.mp mem
@@ -323,8 +334,9 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
       have same : c = chg k := List.inj_on_of_nodup_map nodup inFull (chgMember k inB)
         (index.trans (chgIndex k inB).symm)
       exact (Finset.mem_filter.mp inF).2 ⟨keyEq ▸ inLeaving, same ▸ due⟩)
-  obtain ⟨bookedR, -, rightLe⟩ := votingDrift_le_prefix pq shared preR postR E genesis caps
-    window order fits bands delays withdrawDelay twoSlots room inHorizon keys epochR acc VR ∅
+  obtain ⟨bookedR, -, rightLe⟩ := votingDrift_le_prefix pq shared preR postR E genesis caps raised
+    window order fits bands delays withdrawDelay twoSlots room inHorizon
+      possessed keys epochR acc VR ∅
     (by simp) (by simp)
   have freeEq := priceOf F subF bookedL pricedL
   -- The spent ones land in the left quorum state's epoch: they were active the epoch before.
@@ -376,10 +388,10 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
       · have := UInt64.lt_iff_toNat_lt.mp before.1
         omega
   obtain ⟨booked0, priced0, -, sum0, bound0⟩ :=
-    Run.windowBookings_le_from genesis caps pq shared left (pinExitChurn config preset)
+    Run.windowBookings_le_from genesis caps raised pq shared left (pinExitChurn config preset)
       (pinConsolidationChurn config preset)
-      (Run.pinChurnRates genesis caps order fits pq shared left).1
-      (Run.pinChurnRates genesis caps order fits pq shared left).2 c' (le_max_left _ _)
+      (Run.pinChurnRates genesis caps raised order fits pq shared left).1
+      (Run.pinChurnRates genesis caps raised order fits pq shared left).2 c' (le_max_left _ _)
       (getCurrentEpoch uL).toNat (F0.image pos) ∅ (Finset.disjoint_empty_right _)
       (fun v mem => by
         rw [Finset.union_empty] at mem
@@ -441,7 +453,11 @@ The charges are those of `accountable_share_direct_net`. -/
 theorem accountable_unwithdrawn_share_one_net {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -473,9 +489,9 @@ theorem accountable_unwithdrawn_share_one_net {g x a b : ForkedBeaconState prese
   classical
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
-  rcases refStake_add_exited_le shared left right parameters genesis caps window order fits bands
-    delays withdrawDelay twoSlots room upgraded enoughA enoughB ordered conflict keys with
-    bound | hashes
+  rcases refStake_add_exited_le shared left right parameters genesis caps raised window order fits
+    bands delays withdrawDelay twoSlots room upgraded enoughA enoughB ordered conflict possessed
+    keys with bound | hashes
   rotate_left
   · exact .inl (.inr hashes)
   refine .inl (.inl ?_)
@@ -489,8 +505,8 @@ theorem accountable_unwithdrawn_share_one_net {g x a b : ForkedBeaconState prese
     have := getCurrentEpoch_succ_lt_farFuture twoSlots b.state
     have := UInt64.le_iff_toNat_le.mp finalized
     omega
-  have exits := exitedAccountable_le shared left right genesis caps window order fits delays
-    twoSlots upgraded keys E below
+  have exits := exitedAccountable_le shared left right genesis caps raised window order fits delays
+    twoSlots upgraded possessed keys E below
   -- At `x` the accountable keys weigh at most the unwithdrawn ones, the exit prices and the fall.
   have covered := (Models.stake_mono (w := effectiveWeight x.state)
     (accountableKeys_subset shared left right upgraded E)).trans (Models.stake_union_le _ _)
@@ -501,14 +517,16 @@ theorem accountable_unwithdrawn_share_one_net {g x a b : ForkedBeaconState prese
     rw [← Finset.sum_add_distrib]
     exact Finset.sum_le_sum fun k _ => by omega
   -- The total, the entry bank and the reference keys, as in `accountable_share_direct_net`.
-  have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+  have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
   have totalLe := totalCore_le_refKeys upgraded unique core
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
-  have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+  -- The shared run is past Izar, so Electra's maximum is at most Izar's.
+  have maxima := UInt64.le_iff_toNat_le.mp (raised (Nat.le_trans (by decide) upgraded))
+  have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
     have pq : .pq ≤ x.fork := upgraded
     unfold coreEntryBankAt
     simp only [pq, ↓reduceDIte]
-    exact (shared.coreEntryWithin caps genesis).le upgraded
+    exact (shared.coreEntryWithin caps genesis raised).le upgraded
   have card := card_refKeys_le (config := config) upgraded
     (shared.attestingSetsSized_of_lt early)
   have cards := Nat.mul_le_mul_left (StakeFall.windowTerm preset) card
@@ -533,7 +551,11 @@ It is `accountable_unwithdrawn_share_one_net` with `directChargesPqNet_le`, over
 theorem accountable_unwithdrawn_share_one {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -563,7 +585,8 @@ theorem accountable_unwithdrawn_share_one {g x a b : ForkedBeaconState preset}
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     LegacyKeyCollision shared.legacyKeys := by
   have le := directChargesPqNet_le (config := config) x b.state.finalizedCheckpoint.epoch.toNat
-  rcases accountable_unwithdrawn_share_one_net shared left right parameters genesis caps window
+  rcases accountable_unwithdrawn_share_one_net shared left right parameters genesis possessed
+    caps raised window
     order fits bands delays withdrawDelay twoSlots room upgraded enoughA enoughB ordered
     conflict core with bound | collision
   · rcases bound with net | hashes
@@ -584,54 +607,62 @@ def unwithdrawnOneChargesPq (config : Config) (preset : Preset) (W : Nat) : Nat 
 /-- The same charges with every churn read at the cap of a ceiling `A`. -/
 def unwithdrawnOneChargesPqAt (config : Config) (preset : Preset) (W : Nat) (A : Gwei) : Nat :=
   directChargesPqAt config preset W A +
-    (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
       (W - 1 - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat -
           preset.MAX_SEED_LOOKAHEAD.toNat) *
         (exitCapAt config preset A + consolidationCapAt config preset A)) +
-    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + exitCapAt config preset A +
+    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat + exitCapAt config preset A +
       consolidationCapAt config preset A)
 
-/-- The ceiling of a core of maximal members with a 32 ETH orbit. -/
+/-- The ceiling of a core of 8,192 ETH members with a 32 ETH orbit. -/
 def orbit32CeilingMainnet : Gwei :=
-  UInt64.ofNat (capCoreMainnet + Config.mainnet.ORBIT_SIZE.toNat * (32 * 10 ^ 9))
+  UInt64.ofNat (maxRingCore + Config.mainnet.ORBIT_SIZE.toNat * (32 * 10 ^ 9))
 
-/-- **With the exits at weight 1, the capped ring keeps 24.09% and the 32 ETH orbit 22.91%.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**With the exits at weight 1, that ring keeps 24.16% at 860 epochs and 22.98% at 967.**
 
 The rows evaluate the bound's expression, not the accountable stake of any run.
 
-The capped ring's bound is above 23.33%. The 32 ETH orbit's is below it at the PQ churns.
+The bound at 860 epochs is above 23.33%. The one at 967 epochs is below it at the PQ churns.
 
 So 23.33% at 967 epochs is a property that this bound does not give at the PQ churns.
 
-At the orbit's ceiling of 14,712,832 ETH the churns are 449 and 224 ETH, and the bound is 24.17%.
+With a 32 ETH orbit the ceiling is 58,753,024 ETH and the churns are 1,793 and 896 ETH.
+
+The bound at 967 epochs is then 24.26%.
 
 That row needs a `WindowCeiling` premise on both tails, which this module's theorem does not take.
 
-The one-epoch term is 9,728 ETH at the PQ churns and 9,538 ETH at the ceiling. -/
+The one-epoch term is 38,912 ETH at the PQ churns and 38,146 ETH at the ceiling. -/
 theorem unwithdrawnOneShare_mainnet :
-    2409 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
+    2416 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
           wsWindowsMainnet.1) ∧
-      10000 * (capCoreMainnet - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.1) < 2410 * (3 * capCoreMainnet) ∧
-      7 * (3 * capCoreMainnet) < 30 * (capCoreMainnet - unwithdrawnOneChargesPq Config.mainnet
+      10000 * (maxRingCore - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.1) < 2417 * (3 * maxRingCore) ∧
+      7 * (3 * maxRingCore) < 30 * (maxRingCore - unwithdrawnOneChargesPq Config.mainnet
           Preset.mainnet wsWindowsMainnet.1) ∧
-      2291 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
+      2298 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
           wsWindowsMainnet.2) ∧
-      10000 * (capCoreMainnet - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.2) < 2292 * (3 * capCoreMainnet) ∧
-      30 * (capCoreMainnet - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.2) < 7 * (3 * capCoreMainnet) ∧
-      2417 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - unwithdrawnOneChargesPqAt Config.mainnet Preset.mainnet
+      10000 * (maxRingCore - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.2) < 2299 * (3 * maxRingCore) ∧
+      30 * (maxRingCore - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.2) < 7 * (3 * maxRingCore) ∧
+      2426 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - unwithdrawnOneChargesPqAt Config.mainnet Preset.mainnet
           wsWindowsMainnet.2 orbit32CeilingMainnet) ∧
-      10000 * (capCoreMainnet - unwithdrawnOneChargesPqAt Config.mainnet Preset.mainnet
-          wsWindowsMainnet.2 orbit32CeilingMainnet) < 2418 * (3 * capCoreMainnet) ∧
-      orbit32CeilingMainnet.toNat = 14712832 * 10 ^ 9 ∧
-      exitCapAt Config.mainnet Preset.mainnet orbit32CeilingMainnet = 449 * 10 ^ 9 ∧
-      consolidationCapAt Config.mainnet Preset.mainnet orbit32CeilingMainnet = 224 * 10 ^ 9 ∧
-      2 * boundaryExitPq Config.mainnet Preset.mainnet = 9728 * 10 ^ 9 := by
+      10000 * (maxRingCore - unwithdrawnOneChargesPqAt Config.mainnet Preset.mainnet
+          wsWindowsMainnet.2 orbit32CeilingMainnet) < 2427 * (3 * maxRingCore) ∧
+      orbit32CeilingMainnet.toNat = 58753024 * 10 ^ 9 ∧
+      exitCapAt Config.mainnet Preset.mainnet orbit32CeilingMainnet = 1793 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet orbit32CeilingMainnet = 896 * 10 ^ 9 ∧
+      2 * boundaryExitPq Config.mainnet Preset.mainnet = 38912 * 10 ^ 9 := by
   decide
 
 /-- **The rejoin control: with the drift read as its largest state, 3 is forced.**

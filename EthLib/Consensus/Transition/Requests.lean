@@ -224,38 +224,6 @@ def processConsolidationRequest (config : Config) (state : BeaconState preset fo
     -- The source exits to consolidate into the target.
     queueConsolidation config state electra sourceIndex source targetIndex
 
-/-- Izar `process_set_sweep_threshold_request` (izar/beacon-chain.md:4350–4375 at 1880af939).
-
-A request from the validator's execution address sets its largest effective balance.
-
-The validator must not have started to exit, and the new value must differ from the old one.
-
-It must be at least the balance, a whole number of increments, and within
-`[MIN_ACTIVATION_BALANCE, MAX_EFFECTIVE_BALANCE_IZAR]`.
-
-A request that fails a condition changes nothing. -/
-def processSetSweepThresholdRequest (state : BeaconState preset fork) (_izar : .izar ≤ fork)
-    (request : SetSweepThresholdRequest) : Except TransitionError (BeaconState preset fork) := do
-  -- The key is the XMSS key of a validator.
-  let some position := findValidatorByPubkey state (requestPubkey request.validatorPubkey)
-    | return state
-  let index ← liftAccessor (liftArith (ofNatChecked position.val))
-  let validator := state.validators.data[position]
-  -- The request comes from the validator's execution address.
-  unless isAuthorizedRequestSource fork validator request.sourceAddress do return state
-  -- The validator has not started to exit.
-  unless validator.exitEpoch == FAR_FUTURE_EPOCH do return state
-  -- The value changes.
-  if validator.maxEffectiveBalance == request.threshold then return state
-  -- It is at least the balance, so no excess becomes withdrawable at once.
-  if request.threshold < (← liftAccessor (getBalance state index)) then return state
-  -- `threshold % EFFECTIVE_BALANCE_INCREMENT` fails for a zero increment, as in the specification.
-  if preset.EFFECTIVE_BALANCE_INCREMENT = 0 then throw (.accessor (.arith .divisionByZero))
-  unless request.threshold % preset.EFFECTIVE_BALANCE_INCREMENT == 0 do return state
-  if request.threshold < preset.MIN_ACTIVATION_BALANCE then return state
-  if preset.MAX_EFFECTIVE_BALANCE_IZAR < request.threshold then return state
-  liftAccessor (state.setValidator index { validator with maxEffectiveBalance := request.threshold })
-
 /-- From Electra: one pass over the pending consolidations from the front, and the number it read.
 -/
 def passPendingConsolidations (nextEpoch : Epoch) (state : BeaconState preset fork) :

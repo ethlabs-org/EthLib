@@ -261,27 +261,6 @@ abbrev ConsolidationRequests (preset : Preset) (fork : Fork) :=
   LimitedForkList .glamsterdam fork ConsolidationRequest
     preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat
 
-/-- A PQ exit requested with the signing key of the validator. -/
-structure VoluntaryExitRequest where
-  pubkey : XMSSPubkey
-  deriving DecidableEq, Repr
-
-instance : SszType VoluntaryExitRequest :=
-  .container ["pubkey"] (fun r => r.pubkey) (fun key => ⟨key⟩)
-
-/-- From Izar: a request to set a validator's largest effective balance, which names the validator
-by its XMSS key (izar/beacon-chain.md:1250–1253 at ethlabs-org/consensus-specs 1880af939). -/
-structure SetSweepThresholdRequest where
-  sourceAddress : ExecutionAddress
-  validatorPubkey : XMSSPubkey
-  threshold : Gwei
-  deriving DecidableEq, Repr
-
-instance : SszType SetSweepThresholdRequest :=
-  .container ["source_address", "validator_pubkey", "threshold"]
-    (fun r => (r.sourceAddress, r.validatorPubkey, r.threshold))
-    (fun (sourceAddress, validatorPubkey, threshold) => ⟨sourceAddress, validatorPubkey, threshold⟩)
-
 /-- The requests of one execution block, one list for each type. -/
 structure ExecutionRequests (preset : Preset) (fork : Fork) where
   /-- The deposit requests. -/
@@ -298,12 +277,6 @@ structure ExecutionRequests (preset : Preset) (fork : Fork) where
   validatorPqRegistrations : Since .hegota fork (ValidatorPQRegistrationRequests preset)
   /-- From Heze: the PQ registration requests of builders. -/
   builderPqRegistrations : Since .hegota fork (BuilderPQRegistrationRequests preset)
-  /-- From Izar: voluntary exits requested with a validator's XMSS key. -/
-  voluntaryExits : Since .izar fork (LimitedProgressiveList VoluntaryExitRequest
-    preset.MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD.toNat)
-  /-- From Izar: changes to validators' sweep thresholds, applied after voluntary exits. -/
-  sweepThresholds : Since .izar fork (LimitedProgressiveList SetSweepThresholdRequest
-    preset.MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD.toNat)
 
 namespace ExecutionRequests
 
@@ -316,33 +289,27 @@ def empty (preset : Preset) (fork : Fork) : ExecutionRequests preset fork where
   builderExits := fun _ => ⟨#[], Nat.zero_le _⟩
   validatorPqRegistrations := fun _ => ⟨#[], Nat.zero_le _⟩
   builderPqRegistrations := fun _ => ⟨#[], Nat.zero_le _⟩
-  voluntaryExits := fun _ => ⟨#[], Nat.zero_le _⟩
-  sweepThresholds := fun _ => ⟨#[], Nat.zero_le _⟩
 
 /-- The names of the fields of the requests at a fork, in their order. -/
 def names (fork : Fork) : List String :=
   ["deposits", "withdrawals", "consolidations"] ++
   sinceNames .glamsterdam fork ["builder_deposits", "builder_exits"] ++
-  sinceNames .hegota fork ["validator_pq_registrations", "builder_pq_registrations"] ++
-  sinceNames .izar fork ["voluntary_exits", "sweep_thresholds"]
+  sinceNames .hegota fork ["validator_pq_registrations", "builder_pq_registrations"]
 
 /-- From Gloas: the layout of the requests, their five fields in their order.
 
-From Heze the two lists of PQ registrations follow them.
-
-Izar adds voluntary exits and sweep thresholds at 7 and 8 (1880af939, beacon-chain.md:911–924). -/
+From Heze the two lists of PQ registrations follow them, and Izar keeps that layout. -/
 def activeFields (fork : Fork) : List Bool :=
-  if .izar ≤ fork then List.replicate 9 true
-  else if .hegota ≤ fork then List.replicate 7 true else List.replicate 5 true
+  if .hegota ≤ fork then List.replicate 7 true else List.replicate 5 true
 
 instance {preset : Preset} {fork : Fork} : SszType (ExecutionRequests preset fork) :=
   .forkContainer .glamsterdam fork (activeFields fork) (names fork)
     (fun r => (r.deposits, r.withdrawals, r.consolidations, r.builderDeposits, r.builderExits,
-      r.validatorPqRegistrations, r.builderPqRegistrations, r.voluntaryExits, r.sweepThresholds))
+      r.validatorPqRegistrations, r.builderPqRegistrations))
     (fun (deposits, withdrawals, consolidations, builderDeposits, builderExits,
-        validatorPqRegistrations, builderPqRegistrations, voluntaryExits, sweepThresholds) =>
+        validatorPqRegistrations, builderPqRegistrations) =>
       ⟨deposits, withdrawals, consolidations, builderDeposits, builderExits,
-        validatorPqRegistrations, builderPqRegistrations, voluntaryExits, sweepThresholds⟩)
+        validatorPqRegistrations, builderPqRegistrations⟩)
 
 /-- One list of requests: its type, the number of its requests, and its SSZ bytes. -/
 structure TypedList where
@@ -367,17 +334,11 @@ def typedLists {preset : Preset} {fork : Fork} (requests : ExecutionRequests pre
       ⟨BUILDER_EXIT_REQUEST_TYPE, (requests.builderExits gloas).data.size,
         SszType.serialize (requests.builderExits gloas)⟩]
   else []) ++
-  (if heze : .hegota ≤ fork then
+  if heze : .hegota ≤ fork then
     [⟨VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, (requests.validatorPqRegistrations heze).data.size,
         SszType.serialize (requests.validatorPqRegistrations heze)⟩,
       ⟨BUILDER_PQ_REGISTRATION_REQUEST_TYPE, (requests.builderPqRegistrations heze).data.size,
         SszType.serialize (requests.builderPqRegistrations heze)⟩]
-  else []) ++
-  if izar : .izar ≤ fork then
-    [⟨VOLUNTARY_EXIT_REQUEST_TYPE, (requests.voluntaryExits izar).data.size,
-      SszType.serialize (requests.voluntaryExits izar)⟩,
-     ⟨SWEEP_THRESHOLD_REQUEST_TYPE, (requests.sweepThresholds izar).data.size,
-      SszType.serialize (requests.sweepThresholds izar)⟩]
   else []
 
 end ExecutionRequests

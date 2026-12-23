@@ -9,7 +9,6 @@ import EthLib.Consensus.Proofs.Transition.ActiveTotal
 import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.BlockRoots
 import EthLib.Consensus.Proofs.Transition.BuilderDebtBlock
-import EthLib.Consensus.Proofs.Transition.PqExitRequests
 
 /-!
 # Proofs: the bounds of a run of slots, with parameters that grow per epoch
@@ -825,19 +824,6 @@ private theorem listsRise_processConsolidationRequest {config : Config}
     | exact listsRise_queueConsolidation computed
     | (cases computed; exact .refl _)
 
-/-- A request that sets the sweep threshold of a validator writes only the registry. -/
-private theorem listsKept_processSetSweepThresholdRequest {izar : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
-    ListsKept state after := by
-  unfold processSetSweepThresholdRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact .refl _)
-    | exact listsKept_setValidator (liftAccessor_ok.mp computed)
-
 /-- The requests of a full parent up to the builder exits add at most its builder deposits.
 
 They keep the other lists within their bounds. -/
@@ -881,26 +867,13 @@ private theorem listsRise_processParentExecutionPayload {config : Config}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     ListsRise 1 preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat state after := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, -, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, izar, applied⟩
+    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
   · exact (ListsRise.refl _).mono (Nat.zero_le _) (Nat.zero_le _)
   · have tail := listsRise_parentRequests depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk
     exact ((listsRise_settleParentPayment settledOk).trans
       (tail.trans (ListsRise.of_eq (state := _)))).mono (by omega) (by omega)
-  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
-      applyParentExecutionPayload_ok_of_pq izar applied
-    have tail := listsRise_parentRequests depositsOk withdrawalsOk consolidationsOk buildersOk
-      exitsOk
-    have voluntary := ListsRise.foldlM_zero (fun _ _ _ ok => by
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, initiated⟩
-      · exact .refl _
-      · exact .of_kept (listsKept_initiateValidatorExit initiated)) voluntaryOk
-    have thresholds := ListsRise.foldlM_zero
-      (fun _ _ _ ok => .of_kept (listsKept_processSetSweepThresholdRequest ok)) thresholdsOk
-    exact ((listsRise_settleParentPayment settledOk).trans (tail.trans (voluntary.trans
-      (thresholds.trans (ListsRise.of_eq (state := _)))))).mono (by omega) (by omega)
 
 /-- From Gloas, a block adds at most one builder pending withdrawal and its parent's deposits.
 

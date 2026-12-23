@@ -15,6 +15,10 @@ A change to an execution address writes `0x01` credentials over `0x00` ones.
 
 Neither is compounding, so the cap stays.
 
+From Izar the cap is the stored maximum, and only a sweep threshold request changes it.
+
+Such a request is refused once the validator has an exit.
+
 `pinConsolidationInflow` charges a queued source at its cap (pq-orbit-swarm task 349).
 -/
 
@@ -51,13 +55,15 @@ theorem ExitedCapSame.of_far {old new : Validator} (far : old.exitEpoch = FAR_FU
     (flag : old.slashed = true → new.slashed = true) : ExitedCapSame preset fork old new :=
   ⟨flag, fun exited => absurd far exited⟩
 
-/-- A write that keeps the exit, the effective balance and the credentials. -/
+/-- A write that keeps the exit, the effective balance, the credentials and the stored maximum. -/
 theorem ExitedCapSame.of_fields {old new : Validator}
     (flag : old.slashed = true → new.slashed = true) (exit : new.exitEpoch = old.exitEpoch)
     (effective : new.effectiveBalance = old.effectiveBalance)
-    (credentials : new.withdrawalCredentials = old.withdrawalCredentials) :
+    (credentials : new.withdrawalCredentials = old.withdrawalCredentials)
+    (stored : new.maxEffectiveBalance = old.maxEffectiveBalance) :
     ExitedCapSame preset fork old new :=
-  ⟨flag, fun _ => ⟨exit, effective, withdrawalMaxEffectiveBalance_of_credentials credentials⟩⟩
+  ⟨flag, fun _ => ⟨exit, effective,
+    withdrawalMaxEffectiveBalance_of_credentials credentials fun _ => stored⟩⟩
 
 /-- Each validator of a state stays at its index, and its later record relates to it.
 
@@ -144,7 +150,7 @@ private theorem exitedCapKept_initiateValidatorExit {index : ValidatorIndex}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨far, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact .refl _
-  · have same := (exitQueue_validators_removed queue).1
+  · have same := (exitQueue_validators queue).1
     exact (ExitedCapKept.of_data (by rw [same])).trans <|
       .setValidator ((getValidator_of_validators_eq same index).trans found) set (.of_far far id)
 
@@ -157,7 +163,7 @@ private theorem exitedCapKept_slashValidator {slashedIndex : ValidatorIndex}
     rw [done, run.validators_result]
   exact (exitedCapKept_initiateValidatorExit run.exitedOk).trans <|
     ((ExitedCapKept.setValidator run.validatorOk run.markedOk
-      (.of_fields (fun _ => rfl) rfl rfl rfl)).trans (by exact .of_data rfl)).trans <|
+      (.of_fields (fun _ => rfl) rfl rfl rfl rfl)).trans (by exact .of_data rfl)).trans <|
     (ExitedCapKept.decreaseBalance run.loweredOk).trans <|
     (ExitedCapKept.increaseBalance run.raisedOk).trans <|
     (ExitedCapKept.increaseBalance run.lastOk).trans (.of_data (by rw [cancelled]))
@@ -303,6 +309,22 @@ private theorem exitedCapKept_processConsolidationRequest {electra : .pectra ≤
       (by exact getValidator_eq_ok_iff.mpr accepted.sourceAt) run.writtenOk
       (.of_far accepted.sourceStays id)).trans (.of_data rfl)
 
+/-- A sweep threshold request sets the maximum of a validator with no exit only. -/
+private theorem exitedCapKept_processSetSweepThresholdRequest {izar : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
+    ExitedCapKept state after := by
+  unfold processSetSweepThresholdRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' first | split at computed | contradiction | (cases computed; exact .refl _)
+  rename_i position _ _ index converted _ unexited _ _ _ _ _ _ _ _ _
+  simp only [liftAccessor, liftArith, mapError_ok_iff, ofNatChecked_ok_iff] at converted
+  rw [liftAccessor, mapError_ok_iff] at computed
+  refine .setValidator (old := state.validators.data[position])
+    (getValidator_eq_ok_iff.mpr ?_) computed (.of_far (by simpa using unexited) id)
+  rw [converted.2]
+  exact Array.getElem?_eq_getElem position.isLt
+
 private theorem exitedCapKept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
@@ -314,7 +336,8 @@ private theorem exitedCapKept_processParentExecutionPayload {gloas : .glamsterda
     (fun ok => by
       rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
       · exact .refl _
-      · exact exitedCapKept_initiateValidatorExit exited) computed
+      · exact exitedCapKept_initiateValidatorExit exited)
+    (fun ok => exitedCapKept_processSetSweepThresholdRequest ok) computed
 
 private theorem exitedCapKept_processExecutionRequests {body : BeaconBlockBody preset fork}
     {electra : .pectra ≤ fork ∧ fork < .glamsterdam}

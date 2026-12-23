@@ -1673,9 +1673,7 @@ private theorem validators_size_processParentExecutionPayload {gloas : .glamster
     (fun s t => t.validators.data.size = s.validators.data.size) (fun _ => rfl)
     (fun one two => two.trans one) (fun _ same => by rw [same])
     (fun ok => (sameSizes_processWithdrawalRequest ok).1)
-    (fun ok => (sameSizes_processConsolidationRequest ok).1)
-    (fun ok => (sameSizes_processVoluntaryExitRequest ok).1)
-    (fun ok => (sameSizes_processSetSweepThresholdRequest ok).1) computed
+    (fun ok => (sameSizes_processConsolidationRequest ok).1) computed
 
 /-- From Gloas, the proposer of a block whose steps pass names a validator of the state.
 

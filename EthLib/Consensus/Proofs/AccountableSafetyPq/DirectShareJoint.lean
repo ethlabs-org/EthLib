@@ -150,11 +150,14 @@ The bookings and the partials book one exit counter (`Run.bookingsPartials_le_jo
 
 So the partials need no term of their own beyond the queue entries at `x` due by `y`. -/
 theorem leavingBookedPartials_le (window : RingWindow preset) (caps : CapOrder preset)
+    {fork : Fork} (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
     (leaving : Finset BLSPubkey) {high : ℕ} {events : List (BalanceEvent preset)}
@@ -186,7 +189,7 @@ theorem leavingBookedPartials_le (window : RingWindow preset) (caps : CapOrder p
       (((x.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList.filter
           fun entry => entry.withdrawableEpoch.toNat ≤ (getCurrentEpoch y).toNat).map
             (·.amount.toNat)).sum +
-        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         ((getCurrentEpoch y).toNat + 1 -
           ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)) *
           pinExitChurn config preset +
@@ -219,7 +222,7 @@ theorem leavingBookedPartials_le (window : RingWindow preset) (caps : CapOrder p
                 wy.pubkey ∈ heldRefKeys ms) with hB
   -- The held bookings: positions charged in the window, keyed into `HB`.
   obtain ⟨post1, charged1, keys1, bound1⟩ := bookedHeld_charged window twoSlots genesis pq
-    shared tail clear HB fun k mem => (Finset.mem_filter.mp mem).2
+    shared tail possessed clear HB fun k mem => (Finset.mem_filter.mp mem).2
   -- The window bookings: one admitted position for each key of `B`.
   let keyOf : ValidatorIndex → BLSPubkey := fun v =>
     ((y.validators.data[v.toNat]?).map (·.pubkey)).getD default
@@ -251,7 +254,8 @@ theorem leavingBookedPartials_le (window : RingWindow preset) (caps : CapOrder p
     obtain ⟨c, inC, index, -⟩ := charge k inB
     exact ⟨iOf k, hiOf k inB, entered k inB, wy k inB, read k inB,
       (key k inB).trans (keyOfV k inB).symm, ⟨c, inC, index⟩, held k inB⟩
-  have bound2 := admittedBooked_sum_le window genesis pq shared tail clear ledgerTail post2
+  have bound2 := admittedBooked_sum_le window genesis pq shared tail
+    possessed clear ledgerTail post2
     keyOf each2
   rw [imageEq] at bound2
   -- The two sets are apart: their keys are in `x`'s next core or not.
@@ -282,8 +286,8 @@ theorem leavingBookedPartials_le (window : RingWindow preset) (caps : CapOrder p
     obtain ⟨k, inK, rfl⟩ := Finset.mem_image.mp member
     exact Nat.lt_of_lt_of_le (keyPosition_lt (present k inK)) indexable
   obtain ⟨booked, okUnion, ineq⟩ :=
-    Run.bookingsPartials_le_jointFrom genesis caps order fits pq shared tail (post1 ∪ post2)
-      charged replayed ((refKeys x).image (keyPosition x)) small
+    Run.bookingsPartials_le_jointFrom genesis caps raised order fits pq shared tail
+      (post1 ∪ post2) charged replayed ((refKeys x).image (keyPosition x)) small
   have le1 := bound1 booked fun v member => okUnion v (Finset.mem_union_left _ member)
   have le2 := bound2 booked fun v member => okUnion v (Finset.mem_union_right _ member)
   have sumEq : Models.stake booked (post1 ∪ post2) =
@@ -301,11 +305,14 @@ The departure term of `coreMembershipBudgetPq` pays both, with the queue entries
 
 Twice: the fall partials weigh 2 in the balance charges, the departures 2 in the drift. -/
 theorem coreMembershipDrift_le_of_later_joint (window : RingWindow preset) (caps : CapOrder preset)
+    {fork : Fork} (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
     (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1)
@@ -317,12 +324,13 @@ theorem coreMembershipDrift_le_of_later_joint (window : RingWindow preset) (caps
   classical
   set leaving := ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) ∪
     (recentRefKeys y \ refKeys y) with hl
-  have opening := coreMembershipDrift_le_opening window caps twoSlots genesis pq shared tail
-    clear ledgerTail leaving hl
-  have next := nextLeaving_sum_le window caps twoSlots genesis pq shared tail later ledgerTail
-    leaving hl
-  have popped := leavingPopped_le window genesis pq shared tail clear ledgerTail leaving hl
-  have entries := Run.CoreLedger.entries_le_budget genesis caps order fits shared ledgerTail
+  have opening := coreMembershipDrift_le_opening window caps raised twoSlots genesis pq shared tail
+    possessed clear ledgerTail leaving hl
+  have next := nextLeaving_sum_le window caps raised twoSlots genesis pq shared tail later
+    ledgerTail leaving hl
+  have popped := leavingPopped_le window genesis pq shared tail
+    possessed clear ledgerTail leaving hl
+  have entries := Run.CoreLedger.entries_le_budget genesis caps raised order fits shared ledgerTail
     high within
   have queued := queued_sum_le tail high ((leaving.filter (· ∈ nextRefKeys x)).filter
       (fun k => ∃ old ∈ x.validators.data.toList, old.pubkey = k ∧
@@ -376,7 +384,7 @@ theorem coreMembershipDrift_le_of_later_joint (window : RingWindow preset) (caps
               (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
                 wy.pubkey ∈ heldRefKeys ms), (minWeight tail k).getD 0 +
         partialsOf ⟨fork, x⟩ (refKeys x) (tailEvents tail high) ≤
-      dueQueuedPartials ⟨fork, x⟩ high + 2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      dueQueuedPartials ⟨fork, x⟩ high + 2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         windowEpochs ⟨fork, x⟩ high * pinExitChurn config preset +
         windowEpochs ⟨fork, x⟩ high * pinConsolidationChurn config preset +
         pinCarryExcess (config := config) x := by
@@ -385,8 +393,8 @@ theorem coreMembershipDrift_le_of_later_joint (window : RingWindow preset) (caps
       -- With no replay the tail pays no partials, and the bookings fit alone.
       have none : partialsOf ⟨fork, x⟩ (refKeys x) (tailEvents tail high) = 0 := by
         simp [partialsOf, tailEvents, replay, StakeFall.partials, Except.toOption]
-      have alone := leavingBooked_le_open window caps order fits twoSlots genesis pq shared tail
-        clear ledgerTail leaving
+      have alone := leavingBooked_le_open window caps raised order fits twoSlots genesis pq shared
+        tail possessed clear ledgerTail leaving
       have exitOpen := Nat.mul_le_mul_right (pinExitChurn config preset)
         (show (getCurrentEpoch y).toNat + 1 - max (x.earliestExitEpoch electra).toNat
             ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat + 1) ≤
@@ -406,8 +414,8 @@ theorem coreMembershipDrift_le_of_later_joint (window : RingWindow preset) (caps
     | ok events =>
       have same : tailEvents tail high = events := by simp [tailEvents, replay, Except.toOption]
       rw [same]
-      have joint := leavingBookedPartials_le window caps order fits twoSlots genesis pq shared tail
-        clear ledgerTail leaving replay
+      have joint := leavingBookedPartials_le window caps raised order fits twoSlots genesis pq
+        shared tail possessed clear ledgerTail leaving replay
       omega
   have distrib : windowEpochs ⟨fork, x⟩ high *
       (pinExitChurn config preset + pinConsolidationChurn config preset) =
@@ -420,11 +428,15 @@ theorem coreMembershipDrift_le_of_later_joint (window : RingWindow preset) (caps
 
 No booking lands in `x`'s epoch, so the partials paid are the queue entries due there. -/
 theorem coreMembershipDrift_le_of_sameEpoch_joint (window : RingWindow preset)
-    (caps : CapOrder preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    (caps : CapOrder preset)
+    {fork : Fork} (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
     (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1)
@@ -434,14 +446,14 @@ theorem coreMembershipDrift_le_of_sameEpoch_joint (window : RingWindow preset)
         2 * dueQueuedPartials ⟨fork, x⟩ high + openingRotation ⟨fork, x⟩ +
         2 * pinCarryExcess (config := config) x := by
   have drift := coreMembershipDrift_le_of_sameEpoch window twoSlots genesis pq shared tail
-    clear ledgerTail same
-  have entries := Run.CoreLedger.entries_le_budget genesis caps order fits shared ledgerTail
+    possessed clear ledgerTail same
+  have entries := Run.CoreLedger.entries_le_budget genesis caps raised order fits shared ledgerTail
     high within
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
   have seed := window.seedRoom
   have epochs : (getCurrentEpoch y).toNat = (getCurrentEpoch x).toNat := by rw [same]
   have partialsLe : partialsOf ⟨fork, x⟩ (refKeys x) (tailEvents tail high) ≤
-      dueQueuedPartials ⟨fork, x⟩ high + preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      dueQueuedPartials ⟨fork, x⟩ high + preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         pinCarryExcess (config := config) x := by
     cases replay : tail.balanceEvents high with
     | error => simp [partialsOf, tailEvents, replay, StakeFall.partials, Except.toOption]
@@ -458,7 +470,7 @@ theorem coreMembershipDrift_le_of_sameEpoch_joint (window : RingWindow preset)
         exact Nat.lt_of_lt_of_le (keyPosition_lt (present k inK)) indexable
       -- With no post set, the joint bound prices the partials alone, in no window epoch.
       obtain ⟨booked, -, ineq⟩ :=
-        Run.bookingsPartials_le_jointFrom genesis caps order fits pq shared tail ∅
+        Run.bookingsPartials_le_jointFrom genesis caps raised order fits pq shared tail ∅
           (fun v member => absurd member (Finset.notMem_empty v)) replay
           ((refKeys x).image (keyPosition x)) small
       have keyed : partialsOf ⟨fork, x⟩ (refKeys x) events =
@@ -487,9 +499,12 @@ It is `CoreMembershipLawPq` with twice the partials paid to `x`'s reference keys
 It adds twice the queue entries at `x` due in the window. -/
 def CoreMembershipLawPqJoint : Prop := ∀ {g x u : ForkedBeaconState preset}
   (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
-  Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
+  Genesis (config := config) (checks := checks) g → CapOrder preset →
+  (.izar ≤ x.fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
+  RingWindow preset →
   ExitChurnOrder config → RingStakeFits config preset → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
-  ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
+  shared.RegistrationsPossessed → ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
   (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreMembershipDrift tail + 2 * partialsOf x (refKeys x.state) (tailEvents tail high) ≤
       coreMembershipBudgetPq (config := config) x high + 2 * dueQueuedPartials x high +
@@ -498,7 +513,8 @@ def CoreMembershipLawPqJoint : Prop := ∀ {g x u : ForkedBeaconState preset}
 /-- **The per-tail core membership law holds with the fall partials inside its departure term.** -/
 theorem coreMembershipLawPqJoint :
     CoreMembershipLawPqJoint (preset := preset) (config := config) (checks := checks) := by
-  intro g x u shared tail high genesis caps window order fits twoSlots clearShared upgraded within
+  intro g x u shared tail high genesis caps raised window order fits twoSlots
+    possessed clearShared upgraded within
   obtain ⟨fork, x⟩ := x
   obtain ⟨uf, u⟩ := u
   have pq : .pq ≤ fork := upgraded
@@ -508,15 +524,15 @@ theorem coreMembershipLawPqJoint :
   have clear := noLegacyKeyCollision_append_of_pq shared tail (Nat.le_trans (by decide) pq)
     clearShared
   obtain ⟨long, ledgerTail, -⟩ :=
-    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared tail
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis raised shared tail
   change (getCurrentEpoch u).toNat ≤ high + 1 at within
   have order' := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
   change (getCurrentEpoch x).toNat ≤ (getCurrentEpoch u).toNat at order'
   by_cases same : (getCurrentEpoch u).toNat = (getCurrentEpoch x).toNat
-  · exact coreMembershipDrift_le_of_sameEpoch_joint window caps order fits twoSlots genesis pq
-      shared tail clear ledgerTail high within (UInt64.toNat_inj.mp same)
-  · exact coreMembershipDrift_le_of_later_joint window caps order fits twoSlots genesis pq shared
-      tail clear ledgerTail high within (by omega)
+  · exact coreMembershipDrift_le_of_sameEpoch_joint window caps raised order fits twoSlots genesis
+      pq shared tail possessed clear ledgerTail high within (UInt64.toNat_inj.mp same)
+  · exact coreMembershipDrift_le_of_later_joint window caps raised order fits twoSlots genesis pq
+      shared tail possessed clear ledgerTail high within (by omega)
 
 /-! ## The drift bound and the direct share with the fall partials inside the departure term -/
 
@@ -528,11 +544,14 @@ theorem derivedDrift_le_coreDriftJoint {balance : ForkedBeaconState preset → N
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
     (tail : Run config checks x y) (high : Nat)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
     derivedDrift high tail ≤
@@ -548,10 +567,10 @@ theorem derivedDrift_le_coreDriftJoint {balance : ForkedBeaconState preset → N
     (fun pre _ within => ?_) tail
   -- The fall partials leave the balance charges and ride in the membership law's departure term.
   have split := stateDrift_le_coreMembershipDrift_add pre
-  have member := coreMembershipLawPqJoint (config := config) shared pre high genesis caps ring
-    order fits twoSlots keys upgraded within
+  have member := coreMembershipLawPqJoint (config := config) shared pre high genesis caps raised
+    ring order fits twoSlots possessed keys upgraded within
   have balanced := balances shared pre high genesis caps ring bands delays withdrawDelay twoSlots
-    horizon room inHorizon keys upgraded within
+    horizon room inHorizon possessed keys upgraded within
   have weights := balanceChargesAt_eq_noPartials pre high
   have charged := balanceChargesAtNoPartials_le_derived high pre within
   omega
@@ -564,7 +583,11 @@ Those partials ride in the departure term, with twice the entries at `x` due by 
 theorem accountableDriftBoundPqJoint {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -591,8 +614,8 @@ theorem accountableDriftBoundPqJoint {g x a b : ForkedBeaconState preset}
   -- A collision of the prefix's legacy keys is the bound's last alternative.
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
-  rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) enoughA
-    enoughB ordered conflict with evidence | collision
+  rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) possessed
+    enoughA enoughB ordered conflict with evidence | collision
   · rcases evidence with bound | hashes
     · -- The horizon `fin(b) + 1` does not overflow: `fin(b)` is at most `b`'s current epoch.
       have finLe := UInt64.le_iff_toNat_le.mp
@@ -602,10 +625,12 @@ theorem accountableDriftBoundPqJoint {g x a b : ForkedBeaconState preset}
       have inHorizon : b.state.finalizedCheckpoint.epoch.toNat + 1 ≤
           (b.state.finalizedCheckpoint.epoch + 1).toNat := by
         rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
-      have onLeft := derivedDrift_le_coreDriftJoint coreBalanceLaw shared left _ genesis caps
-        window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded start
+      have onLeft := derivedDrift_le_coreDriftJoint coreBalanceLaw shared left _ genesis caps raised
+        window order fits bands delays withdrawDelay twoSlots room inHorizon
+          possessed keys upgraded start
       have onRight := derivedDrift_le_coreDriftJoint coreBalanceLaw shared right _ genesis caps
-        window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded start
+        raised window order fits bands delays withdrawDelay twoSlots room inHorizon
+          possessed keys upgraded start
       have chargesLe := le_max_left
         (derivedBalanceChargesNoPartials b.state.finalizedCheckpoint.epoch.toNat left)
         (derivedBalanceChargesNoPartials b.state.finalizedCheckpoint.epoch.toNat right)
@@ -626,6 +651,7 @@ noncomputable def directObservedPqJoint (x : ForkedBeaconState preset) (high : N
     (right : Run config checks x b) : Nat :=
   4 * windowQueuedCoreExitStake x high + 2 * openingRotation x +
     4 * pinCarryExcess (config := config) x.state + 4 * openingDeficit x +
+    4 * openingSweepExcess x +
     4 * dueQueuedPartials x high +
     2 * max (derivedBalanceChargesNoPartials high left)
       (derivedBalanceChargesNoPartials high right) +
@@ -639,7 +665,11 @@ The partials weigh 2 · 2 = 4 there and 2 · 2 = 4 as fall charges, so they take
 theorem accountable_share_direct_joint {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -663,19 +693,22 @@ theorem accountable_share_direct_joint {g x a b : ForkedBeaconState preset}
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountableDriftBoundPqJoint (config := config) (checks := checks) shared left right
-    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    parameters genesis possessed
+      caps raised window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
-      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
+      -- The shared run is past Izar, so Electra's maximum is at most Izar's.
+      have maxima := UInt64.le_iff_toNat_le.mp (raised (Nat.le_trans (by decide) upgraded))
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]
-        exact (shared.coreEntryWithin caps genesis).le upgraded
+        exact (shared.coreEntryWithin caps genesis raised).le upgraded
       -- The core holds at most `CORE_SIZE` reference keys.
       have card := card_refKeys_le (config := config) upgraded
         (shared.attestingSetsSized_of_lt early)
@@ -767,6 +800,8 @@ private theorem balanceChargesCapNoPartials_le_row
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -791,16 +826,16 @@ private theorem balanceChargesCapNoPartials_le_row
     {n L : Nat} (epochs : epochAt u - epochAt x ≤ n) (leaks : tail.leakEpochs ≤ L)
     (F : Nat → Nat)
     (flagValue : ∀ K, F K =
-      flagPenaltyPrice preset (K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T +
+      flagPenaltyPrice preset (K * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T +
         (U - 1) * flagPenaltyPrice preset
-          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T) :
+          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T) :
     balanceChargesCapNoPartials tail high ≤
       2 * leakPenaltySum preset config (F R)
-        (R * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+        (R * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
       3 * (leakPenaltySum preset config (F S)
-        (S * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+        (S * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
         S * StakeFall.windowTerm preset) := by
-  have main := Run.balanceChargesCap_le_priced genesis history tail pq caps lookahead delay
+  have main := Run.balanceChargesCap_le_priced genesis history tail pq caps raised lookahead delay
     recovers short replayed scored positive floor uplift
   -- The fall partials leave the charge: they are the split's second term.
   have split := balanceChargesCap_eq_noPartials tail high
@@ -809,19 +844,19 @@ private theorem balanceChargesCapNoPartials_le_row
   have priced : ∀ K M : Nat, K ≤ M →
       keysPenaltyPrice tail K T U 0 ≤
         leakPenaltySum preset config (F M)
-          (M * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L := by
+          (M * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L := by
     intro K M few
-    have weight := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat few
+    have weight := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat few
     have mono := tail.leakPenaltyPrice_mono 0
       (Nat.add_le_add_right (flagPenaltyPrice_mono (preset := preset) T weight)
         ((U - 1) * flagPenaltyPrice preset
-          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T)) weight
+          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T)) weight
     have bounded := tail.leakPenaltyPrice_le (F M)
-      (M * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 leaks
+      (M * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 leaks
     have longer : leakPenaltySum preset config (F M)
-        (M * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 (epochAt u - epochAt x) L ≤
+        (M * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 (epochAt u - epochAt x) L ≤
       leakPenaltySum preset config (F M)
-        (M * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L :=
+        (M * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L :=
       Finset.sum_le_sum_of_subset (Finset.range_mono epochs)
     rw [flagValue M] at bounded longer ⊢
     exact mono.trans (bounded.trans longer)
@@ -837,7 +872,9 @@ private theorem balanceChargesCapNoPartials_le_row
 
 It is `Run.balanceChargesCap_le_mainnet` with no hypothesis on the fall partials.
 
-They ride in the direct share's departure term instead (`coreMembershipLawPqJoint`). -/
+They ride in the direct share's departure term instead (`coreMembershipLawPqJoint`).
+
+`noDeficit` includes the sweep excess at `x` from Izar (`deficitOf`). -/
 theorem Run.balanceChargesCapNoPartials_le_mainnet
     {g x u : ForkedBeaconState Preset.mainnet}
     (genesis : Genesis Config.mainnet checks g) (history : Run Config.mainnet checks g x)
@@ -864,7 +901,7 @@ theorem Run.balanceChargesCapNoPartials_le_mainnet
     (noDeficit : deficitOf x u (recentRefKeys u.state) = 0)
     {n L : Nat} (epochs : epochAt u - epochAt x ≤ n) (leaks : tail.leakEpochs ≤ L) :
     balanceChargesCapNoPartials tail high ≤ tailChargesRowMainnet 10 n L :=
-  balanceChargesCapNoPartials_le_row genesis history tail pq CapOrder.mainnet
+  balanceChargesCapNoPartials_le_row genesis history tail pq CapOrder.mainnet (fun _ => by decide)
     (by decide) (by decide) (by decide) short replayed scored (by decide) floor uplift
     referenceKeys recentKeys noSlashing noRecentPartials noHeadroom noDeficit
     epochs leaks (flagRowMainnet 10) (fun _ => rfl)
@@ -881,11 +918,14 @@ theorem derivedDrift_le_coreDriftJointCap {balance : ForkedBeaconState preset �
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
     (tail : Run config checks x y) (high : Nat)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
     derivedDrift high tail ≤
@@ -901,10 +941,10 @@ theorem derivedDrift_le_coreDriftJointCap {balance : ForkedBeaconState preset �
     (fun pre _ within => ?_) tail
   -- The fall partials leave the balance charges and ride in the membership law's departure term.
   have split := stateDrift_le_coreMembershipDrift_add pre
-  have member := coreMembershipLawPqJoint (config := config) shared pre high genesis caps ring
-    order fits twoSlots keys upgraded within
+  have member := coreMembershipLawPqJoint (config := config) shared pre high genesis caps raised
+    ring order fits twoSlots possessed keys upgraded within
   have balanced := balances shared pre high genesis caps ring bands delays withdrawDelay twoSlots
-    horizon room inHorizon keys upgraded within
+    horizon room inHorizon possessed keys upgraded within
   have weights := balanceChargesCap_eq_noPartials pre high
   have charged := balanceChargesCapNoPartials_le_derived high pre within
   omega
@@ -917,7 +957,11 @@ Those partials ride in the departure term, with twice the entries at `x` due by 
 theorem accountableDriftBoundPqJointCap {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -944,8 +988,8 @@ theorem accountableDriftBoundPqJointCap {g x a b : ForkedBeaconState preset}
   -- A collision of the prefix's legacy keys is the bound's last alternative.
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
-  rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) enoughA
-    enoughB ordered conflict with evidence | collision
+  rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) possessed
+    enoughA enoughB ordered conflict with evidence | collision
   · rcases evidence with bound | hashes
     · -- The horizon `fin(b) + 1` does not overflow: `fin(b)` is at most `b`'s current epoch.
       have finLe := UInt64.le_iff_toNat_le.mp
@@ -956,10 +1000,12 @@ theorem accountableDriftBoundPqJointCap {g x a b : ForkedBeaconState preset}
           (b.state.finalizedCheckpoint.epoch + 1).toNat := by
         rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
       have onLeft := derivedDrift_le_coreDriftJointCap coreBalanceLawCap shared left _ genesis
-        caps window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded
+        caps raised window order fits bands delays withdrawDelay twoSlots room inHorizon
+          possessed keys upgraded
         start
       have onRight := derivedDrift_le_coreDriftJointCap coreBalanceLawCap shared right _ genesis
-        caps window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded
+        caps raised window order fits bands delays withdrawDelay twoSlots room inHorizon
+          possessed keys upgraded
         start
       have chargesLe := le_max_left
         (derivedBalanceChargesCapNoPartials b.state.finalizedCheckpoint.epoch.toNat left)
@@ -981,6 +1027,7 @@ noncomputable def directObservedPqJointCap (x : ForkedBeaconState preset) (high 
     (right : Run config checks x b) : Nat :=
   4 * windowQueuedCoreExitStake x high + 2 * openingRotation x +
     4 * pinCarryExcess (config := config) x.state + 4 * openingDeficit x +
+    4 * openingSweepExcess x +
     4 * dueQueuedPartials x high +
     2 * max (derivedBalanceChargesCapNoPartials high left)
       (derivedBalanceChargesCapNoPartials high right) +
@@ -994,7 +1041,11 @@ The W = 860 row bounds only its tail charge; its six opening observations at `x`
 theorem accountable_share_direct_jointCap {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -1018,19 +1069,22 @@ theorem accountable_share_direct_jointCap {g x a b : ForkedBeaconState preset}
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountableDriftBoundPqJointCap (config := config) (checks := checks) shared left right
-    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    parameters genesis possessed
+      caps raised window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
-      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
+      -- The shared run is past Izar, so Electra's maximum is at most Izar's.
+      have maxima := UInt64.le_iff_toNat_le.mp (raised (Nat.le_trans (by decide) upgraded))
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]
-        exact (shared.coreEntryWithin caps genesis).le upgraded
+        exact (shared.coreEntryWithin caps genesis raised).le upgraded
       -- The core holds at most `CORE_SIZE` reference keys.
       have card := card_refKeys_le (config := config) upgraded
         (shared.attestingSetsSized_of_lt early)
@@ -1054,7 +1108,9 @@ theorem accountable_share_direct_jointCap {g x a b : ForkedBeaconState preset}
 
 They are `Run.balanceChargesCapNoPartials_le_mainnet`'s hypotheses with `L = 0`.
 
-Observed at 0 at the end: the rises' partials, headroom and deficit, absent keys' headroom too. -/
+Observed at 0 at the end: the rises' partials, headroom and deficit, absent keys' headroom too.
+
+From Izar the deficit includes the sweep excess at `x` (`deficitOf`), so that is 0 as well. -/
 def TailRowLabelsMainnet {g x u : ForkedBeaconState Preset.mainnet}
     (_history : Run Config.mainnet checks g x) (tail : Run Config.mainnet checks x u)
     (high n : Nat) : Prop :=
@@ -1096,18 +1152,24 @@ theorem derivedBalanceChargesCapNoPartials_le_mainnet {g x y : ForkedBeaconState
     floor uplift referenceKeys recentKeys noSlashing noRecentPartials noHeadroom noDeficit epochs
     (Nat.le_of_eq noLeak)
 
-/-- **The capped W = 860 row with the fall partials priced: twice the row fits the room.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-Twice `tailChargesRowMainnet 10 860 0` is 210,031.294546120 ETH, within the room at W = 860.
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The W = 860 row with the fall partials priced: twice the row fits the room.**
+
+Twice `tailChargesRowMainnet 10 860 0` is 453,053.178261880 ETH, within the room at W = 860.
 
 `tailChargesRow_mainnet` and `fullPeriodRoom_mainnet` decide both sides. -/
 theorem directShareJointCapRow_mainnet :
-    2 * tailChargesRowMainnet 10 860 0 = 210031294546120 ∧
+    2 * tailChargesRowMainnet 10 860 0 = 453053178261880 ∧
       10 * (2 * tailChargesRowMainnet 10 860 0) ≤
-        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet
+        3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet
           wsWindowsMainnet.1 := by
   obtain ⟨-, exact, -, -, -, -⟩ := tailChargesRow_mainnet
-  obtain ⟨room, -, -, -⟩ := fullPeriodRoom_mainnet
+  obtain ⟨room, -⟩ := fullPeriodRoom_mainnet
   refine ⟨exact, ?_⟩
   rw [exact]
   exact Nat.le_trans (by decide) room
@@ -1131,6 +1193,7 @@ theorem directObservedPqJointCap_le_row {g x a b : ForkedBeaconState Preset.main
     directObservedPqJointCap (config := Config.mainnet) x high left right ≤
       4 * windowQueuedCoreExitStake x high + 2 * openingRotation x +
         4 * pinCarryExcess (config := Config.mainnet) x.state + 4 * openingDeficit x +
+    4 * openingSweepExcess x +
         4 * dueQueuedPartials x high + 2 * tailChargesRowMainnet 10 n 0 +
         slashedRefStake x.state := by
   have l := derivedBalanceChargesCapNoPartials_le_mainnet genesis history pq left high n start

@@ -57,7 +57,7 @@ HEZE_PRESET: dict[str, JsonValue] = {
 # From configs/{name}.yaml of pq-fast/gloas-min-ring at bc90a2e25.
 def pq_config(name: str) -> dict[str, JsonValue]:
     return {
-        # From configs/{name}.yaml at 1880af939.
+        # From configs/{name}.yaml at 0a523c914.
         "IZAR_FORK_VERSION": {"mainnet": "0x09000000", "minimal": "0x09000001"}[name],
         "IZAR_FORK_EPOCH": "18446744073709551615",
         "UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY": "16384",
@@ -84,13 +84,7 @@ def pq_preset(name: str) -> dict[str, JsonValue]:
         # From presets/{name}/pq.yaml of pq-orbit at eda0e51e7.
         "MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "128", "minimal": "16"}[name],
         "MAX_ATTESTER_SLASHINGS_PQ": {"mainnet": "64", "minimal": "32"}[name],
-        "MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD": "16",
-        "MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD": "64",
-        "MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD": "4",
-        "PREREGISTRATIONS_LIMIT": {"mainnet": "524288", "minimal": "64"}[name],
-        "PREREGISTRATION_EXPIRY_EPOCHS": {"mainnet": "8192", "minimal": "8"}[name],
         "MAX_EFFECTIVE_BALANCE_IZAR": "8192000000000",
-        "MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD": "16",
     }
 
 

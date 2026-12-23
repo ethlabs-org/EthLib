@@ -8,7 +8,6 @@ public import EthLib.Consensus.Proofs.Transition.EpochRewards
 public import EthLib.Consensus.Proofs.Transition.EpochUpdates
 public import EthLib.Consensus.Proofs.Transition.Operations
 public import EthLib.Consensus.Proofs.Transition.ParentPayload
-public import EthLib.Consensus.Proofs.Transition.PqExitRequests
 public import EthLib.Consensus.Proofs.Transition.Payload
 public import EthLib.Consensus.Proofs.Transition.Requests
 public import EthLib.Consensus.Proofs.Transition.StateTransition
@@ -17,7 +16,6 @@ public import EthLib.Consensus.Proofs.Transition.MarksKept
 import EthLib.Base.Proofs.FilterM
 import EthLib.Consensus.Proofs.AttestingSetUpdate
 import EthLib.Consensus.Proofs.Transition.IzarCapAtDeposit
-import EthLib.Consensus.Proofs.Transition.IzarCapAtSweep
 
 /-!
 # Proofs: invariants of the state transition
@@ -1908,63 +1906,9 @@ theorem frame_settleParentPayment {gloas : .glamsterdam ≤ fork}
   rw [settleParentPayment_eq computed]
   exact BlockFrame.of_validators ⟨rfl, rfl⟩
 
-/-- From Izar, a voluntary exit request forms a block frame.
-
-It keeps the state or starts an exit. -/
-theorem frame_processVoluntaryExitRequest {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    BlockFrame state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-  · exact BlockFrame.refl _
-  · exact (frame_initiateValidatorExit exited).toBlockFrame
-
-/-- From Izar, a voluntary exit request keeps the sizes of the registry and the balances. -/
-theorem sameSizes_processVoluntaryExitRequest {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    SameSizes state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-  · exact SameSizes.refl _
-  · exact sameSizes_initiateValidatorExit exited
-
-/-- A sweep threshold request changes at most one stored maximum. -/
-theorem EpochCoreLaws.processSetSweepThresholdRequest
-    {R : BeaconState preset fork → BeaconState preset fork → Prop} (laws : EpochCoreLaws R)
-    {izar : .izar ≤ fork} {request : SetSweepThresholdRequest}
-    (computed : Consensus.processSetSweepThresholdRequest state izar request = .ok after) :
-    R state after := by
-  rcases IzarCapAtSweep.eq_or_accepted_of_request computed with
-    rfl | ⟨position, -, -, aligned, -, -, rfl⟩
-  · exact laws.refl _
-  · exact laws.setValidatorAt (position := position.val)
-      (old := state.validators.data[position])
-      (validator := { state.validators.data[position] with
-        maxEffectiveBalance := request.threshold })
-      (by simp [BeaconState.setValidatorAt]) (by simp [getValidatorAt]) rfl rfl
-      (fun ordered => ordered state.validators.data[position] (Array.getElem_mem position.isLt))
-      (fun _ holds => ⟨holds.1 state.validators.data[position] (Array.getElem_mem position.isLt),
-        fun _ => aligned⟩)
-
-/-- From Izar, a sweep threshold request forms a block frame. -/
-theorem frame_processSetSweepThresholdRequest {izar : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
-    BlockFrame state after :=
-  blockEpochFrameLaws.processSetSweepThresholdRequest computed
-
-/-- A sweep threshold request keeps the sizes of the registry and the balances. -/
-theorem sameSizes_processSetSweepThresholdRequest {izar : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
-    SameSizes state after := by
-  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
-  · exact SameSizes.refl _
-  · exact sameSizes_putValidator state position.isLt _
-
 /-- A relation holds across the payload of the parent when it holds across each validator request.
 
-The validator requests are the withdrawal requests and the consolidation requests.
-
-From Izar they also include voluntary exits followed by sweep threshold requests. -/
+The validator requests are the withdrawal requests and the consolidation requests. -/
 theorem processParentExecutionPayload_step_of
     (step : BeaconState preset fork → BeaconState preset fork → Prop)
     -- The relation must hold of each state to itself, and chain.
@@ -1983,33 +1927,14 @@ theorem processParentExecutionPayload_step_of
       processWithdrawalRequest config state electra request = .ok after → step state after)
     (consolidation : ∀ {state after} {electra : .pectra ≤ fork} {request : ConsolidationRequest},
       processConsolidationRequest config state electra request = .ok after → step state after)
-    (exit : ∀ {state after} {pq : .izar ≤ fork} {request : VoluntaryExitRequest},
-      processVoluntaryExitRequest config state pq request = .ok after → step state after)
-    (sweep : ∀ {state after} {izar : .izar ≤ fork} {request : SetSweepThresholdRequest},
-      processSetSweepThresholdRequest state izar request = .ok after → step state after)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     step state after := by
-  -- The steps up to the builder exits, which a full parent runs at every fork.
-  have upToBuilders : ∀ {requests : ExecutionRequests preset fork}
-      {settled deposited withdrawn consolidated builderDeposited exited},
-      settleParentPayment state gloas = .ok settled →
-      requests.deposits.data.toList.foldlM
-        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited →
-      requests.withdrawals.data.toList.foldlM
-        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
-        .ok withdrawn →
-      requests.consolidations.data.toList.foldlM
-        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
-        .ok consolidated →
-      (requests.builderDeposits gloas).data.toList.foldlM
-        (processBuilderDepositRequest config checks · gloas ·) consolidated =
-        .ok builderDeposited →
-      (requests.builderExits gloas).data.toList.foldlM
-        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited →
-      step state exited := fun settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
-        exitsOk =>
-    trans (keep (frame_settleParentPayment settledOk)
+  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
+    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
+  · exact refl _
+  · exact trans (keep (frame_settleParentPayment settledOk)
         (by rw [settleParentPayment_eq settledOk])) <|
       trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
         (frame_processDepositRequest ok) (processDepositRequest_registry_balances ok).1)
@@ -2020,25 +1945,10 @@ theorem processParentExecutionPayload_step_of
       trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
         (frame_processBuilderDepositRequest ok)
         (by obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok; rfl)) buildersOk) <|
-      foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
+      trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
         (frame_processBuilderExitRequest ok)
-        (by obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) exitsOk
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, -, _, _, _, _, _, _, _, _, _,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
-      exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
-  · exact refl _
-  · exact trans (upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
-      exitsOk) (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
-  -- An exit in this payload can prevent a later threshold change.
-  obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-    buildersOk, exitsOk, voluntaryOk, sweepsOk, -, rfl⟩ :=
-    applyParentExecutionPayload_ok_of_pq pq applied
-  exact trans (upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
-      exitsOk) <|
-    trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => exit ok) voluntaryOk) <|
-    trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => sweep ok) sweepsOk)
-      (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
+        (by obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) exitsOk) <|
+      keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl
 
 theorem frame_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -2046,7 +1956,7 @@ theorem frame_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     BlockFrame state after :=
   processParentExecutionPayload_step_of BlockFrame BlockFrame.refl BlockFrame.trans
     (fun frame _ => frame) frame_processWithdrawalRequest frame_processConsolidationRequest
-    frame_processVoluntaryExitRequest frame_processSetSweepThresholdRequest computed
+    computed
 
 theorem frame_processExecutionPayloadBid {gloas : .glamsterdam ≤ fork}
     {signed : SignedExecutionPayloadBid preset fork}
@@ -2475,9 +2385,7 @@ theorem OperationsInput.validators_size_eq {engine : ExecutionEngine preset fork
       (fun a b => b.validators.data.size = a.validators.data.size) (fun _ => rfl)
       (fun one two => two.trans one) (fun _ same => by rw [same])
       (fun ok => (sameSizes_processWithdrawalRequest ok).1)
-      (fun ok => (sameSizes_processConsolidationRequest ok).1)
-      (fun ok => (sameSizes_processVoluntaryExitRequest ok).1)
-      (fun ok => (sameSizes_processSetSweepThresholdRequest ok).1) paid)
+      (fun ok => (sameSizes_processConsolidationRequest ok).1) paid)
     (fun ok => (sameSizes_processBlockHeader ok).1)
     (fun _ ok => processBlockExecution_step_of
       (fun a b => b.validators.data.size = a.validators.data.size) (fun _ => rfl)

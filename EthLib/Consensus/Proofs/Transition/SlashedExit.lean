@@ -342,20 +342,6 @@ private theorem flagsLaws {f : Fork} :
   coreEntryBalance _ _ := FlagsKept.of_validators
   attestingSets _ _ := FlagsKept.of_validators
 
-/-- From Izar, a sweep threshold request writes one validator's maximum and no flag. -/
-private theorem FlagsKept.setSweepThreshold {f : Fork} {state after : BeaconState preset f}
-    {izar : .izar ≤ f} {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest state izar request = .ok after) :
-    FlagsKept state after := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-  · exact fun _ => rfl
-  · intro i
-    simp only [slashedFlagAt, BeaconState.putValidator]
-    by_cases same : position.val = i
-    · subst same
-      simp
-    · simp [same]
-
 private theorem FlagsKept.keep {f : Fork} {s t : BeaconState preset f} (_ : BlockFrame s t)
     (same : t.validators = s.validators) : FlagsKept s t :=
   FlagsKept.of_validators (congrArg (·.data) same)
@@ -368,17 +354,12 @@ private theorem FlagsKept.operationsInput {f : Fork} {s input : BeaconState pres
     (fun _ paid => processParentExecutionPayload_step_of FlagsKept (fun _ _ => rfl)
       (fun one two => one.trans two) FlagsKept.keep
       (flagsLaws.processWithdrawalRequest FlagsKept.keep)
-      (flagsLaws.processConsolidationRequest FlagsKept.keep) (fun exited => ?_)
-      (fun ok => FlagsKept.setSweepThreshold ok) paid)
+      (flagsLaws.processConsolidationRequest FlagsKept.keep) paid)
     (fun headed => ?_)
     (fun _ executed => processBlockExecution_step_of FlagsKept (fun _ _ => rfl)
       (fun one two => one.trans two) FlagsKept.keep
       (flagsLaws.processWithdrawals FlagsKept.keep) executed)
     (fun revealed => ?_) (fun _ voted => ?_)
-  · -- From PQ, an exit request keeps the state or starts an ordinary exit.
-    rcases processVoluntaryExitRequest_cases exited with rfl | ⟨_, exiting⟩
-    · exact fun _ => rfl
-    · exact fun i => by rw [slashedFlagAt_initiateValidatorExit exiting]
   · obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
     exact FlagsKept.of_validators
   · obtain ⟨_, rfl⟩ := processRandao_eq revealed

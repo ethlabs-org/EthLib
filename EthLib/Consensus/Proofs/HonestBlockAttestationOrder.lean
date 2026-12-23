@@ -315,7 +315,17 @@ Each eligible single of it with a matching target root has its flag; the count i
 
 The gap before the block may be of any length; only the source-timely singles are covered.
 
-The other premises are those of `processBlock_honestBlock_collected`, read on the singles. -/
+The other premises are those of `processBlock_honestBlock_collected`, read on the singles.
+
+On mainnet, with 1,024 signatures, the room holds for an orbit scale of at most 16,939.
+
+That is with no budget; at a budget of `2^57` it is 16,806 (`signerRoom_mainnet`).
+
+At 32 ETH per candidate and a budget of `2^57` Gwei, funding binds before signer room does.
+
+The first pool that fails has about 17.2 million candidates outside the core.
+
+That is about 551M ETH at 32 ETH each, and the `2^57` budget already fails at that stake. -/
 theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody preset .pq)]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] {config : Config} {budget scoreBound scale : Nat}
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -343,6 +353,9 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     (incrementLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.largestEffectiveBalance)
     (holds : WithinBudget budget scoreBound state)
     (participation : ParticipationMatches state)
+    -- Each stored maximum is at most the largest one that a request can set.
+    (storedBound : ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (paymentRoom : ∀ payment ∈ (state.builderPendingPayments (by decide)).elements.toList,
       payment.weight.toNat + budget < 2 ^ 64)
     (pqRoom : BaseRewardRoom state)
@@ -354,15 +367,15 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     (previousHeld : AttestingSetHeld state (getPreviousEpoch state))
     (fitPrevious : OrbitScaleFitAt state (by decide) (getPreviousEpoch state) scale)
     (fitCurrent : OrbitScaleFitAt state (by decide) (getCurrentEpoch state) scale)
-    (wide : preset.baseRewardCeiling * 2 ^ 26 < 2 ^ 64)
+    (wide : preset.baseRewardCeilingAt .pq * 2 ^ 26 < 2 ^ 64)
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_PQ.toNat)
     -- The budget has room for the rewards of a block of the most signatures.
     (room : budget + preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
-      (64 * (preset.baseRewardCeiling * max 1 scale)) / 448 +
+      (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) / 448 +
         preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
-          (64 * (preset.baseRewardCeiling * max 1 scale)) < 2 ^ 64)
+          (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) < 2 ^ 64)
     {singles : List SingleAttestationPq}
     -- The block carries the collector's attestations of the singles, given in the guide's order.
     --
@@ -411,12 +424,13 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     obtain ⟨mInput, mData, -⟩ := members m mIn
     exact ⟨m, mInput, mData⟩
   -- The groups hold at most the signature cap of members.
-  have signers := Nat.mul_le_mul_right (64 * (preset.baseRewardCeiling * max 1 scale))
+  have signers := Nat.mul_le_mul_right (64 * (preset.baseRewardCeilingAt .pq * max 1 scale))
     (Nat.le_of_add_right_le collected.2.1)
   have shares := Nat.div_le_div_right (c := 448) signers
   obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_collected apart honestBlock
     owned fresh inTree periodFits scores sized withdraws roots gloasRoots slotRoom increment
-    scaled incrementLe holds participation paymentRoom pqRoom positions signatureBudget collected
+    scaled incrementLe holds participation storedBound paymentRoom pqRoom positions signatureBudget
+    collected
     sets held previousHeld fitPrevious fitCurrent wide (by omega)
     (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact recent m mIn)
     (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact slotEpoch m mIn)
@@ -433,5 +447,66 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
   have flag := flagged g gIn (by rw [gData]; exact target) m mIn
   rw [mIndex, gData] at flag
   exact flag
+
+/-! ## The reward ceiling at PQ on the presets -/
+
+/-- The square root of the increment, `⌊√10^9⌋ = 31622`, on both presets. -/
+private theorem sqrt_increment_mainnet :
+    Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt = 31622 :=
+  (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+
+private theorem sqrt_increment_minimal :
+    Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt = 31622 :=
+  (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+
+/-- On mainnet the base reward ceiling at PQ is 16,579,846,144 Gwei.
+
+It counts the 8,192 increments of `MAX_EFFECTIVE_BALANCE_IZAR`, at 2,023,907 Gwei each. -/
+theorem baseRewardCeilingAt_pq_mainnet :
+    Preset.mainnet.baseRewardCeilingAt .pq = 16579846144 := by
+  rw [Preset.baseRewardCeilingAt, Preset.baseRewardCeiling, sqrt_increment_mainnet]
+  decide
+
+/-- Before Izar the mainnet ceiling is 4,144,961,536 Gwei, for the 2,048 increments of Electra. -/
+theorem baseRewardCeiling_mainnet : Preset.mainnet.baseRewardCeiling = 4144961536 := by
+  rw [Preset.baseRewardCeiling, sqrt_increment_mainnet]
+  decide
+
+/-- The `wide` premise holds on mainnet: `16,579,846,144 × 2^26 < 2^64`. -/
+theorem wide_mainnet : Preset.mainnet.baseRewardCeilingAt .pq * 2 ^ 26 < 2 ^ 64 := by
+  rw [baseRewardCeilingAt_pq_mainnet]
+  decide
+
+/-- The `wide` premise holds on the minimal preset, whose increments and caps are mainnet's. -/
+theorem wide_minimal : Preset.minimal.baseRewardCeilingAt .pq * 2 ^ 26 < 2 ^ 64 := by
+  rw [Preset.baseRewardCeilingAt, Preset.baseRewardCeiling, sqrt_increment_minimal]
+  decide
+
+/-- On mainnet the signer room of a full block holds at the PQ ceiling.
+
+Take a budget of `2^57` Gwei and an orbit scale `C / K` of 516, today's ratio.
+
+A block has `MAX_ATTESTATION_SIGNATURES_PER_BLOCK = 1,024` signatures.
+
+Each earns at most `B * 516` for `B = 16,579,846,144`.
+
+The undivided term is `1,024 × 64 × B × 516 = 560,673,627,196,882,944`.
+
+Its share over 448 is `1,251,503,632,135,899`.
+
+With the budget the sum is `706,040,318,904,874,715`, about 3.8% of `2^64`.
+
+At this budget the room holds for every scale up to 16,806.
+
+This is the `signerRoom` of `exists_honestBlock_gathersVotesPq`.
+
+It is also the `room` of `processBlock_honestBlock_gathersTimely`. -/
+theorem signerRoom_mainnet :
+    2 ^ 57 + Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+      (64 * (Preset.mainnet.baseRewardCeilingAt .pq * max 1 516)) / 448 +
+        Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+          (64 * (Preset.mainnet.baseRewardCeilingAt .pq * max 1 516)) < 2 ^ 64 := by
+  rw [baseRewardCeilingAt_pq_mainnet]
+  decide
 
 end EthLib.Consensus

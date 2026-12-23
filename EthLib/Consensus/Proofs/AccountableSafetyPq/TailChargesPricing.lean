@@ -135,7 +135,10 @@ theorem slot_slashingFalls_zero {checks : SignatureChecks} {x m n : ForkedBeacon
   have cacheStep : CapStep config m.state cached := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     exact CapStep.data
-  have span := ((CapStep.run pre caps).1.trans cacheStep).trans (CapStep.epochTrace fixed)
+  -- The run starts at PQ, so it does not cross into Izar.
+  have uncrossed := CapStep.run pre caps fun early _ =>
+    absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt early)
+  have span := (uncrossed.1.trans cacheStep).trans (CapStep.epochTrace fixed)
   have notDue : ∀ w, epoch.registered.validators.data[j]? = some w →
       ¬ SlashingPenaltyDue preset (getCurrentEpoch epoch.registered) w := by
     intro w found
@@ -256,12 +259,14 @@ The tail runs from `x`, on a run from genesis, and ends short of half a slashing
 
 Position `j` is unslashed at `x`.
 
-The charge is `MAX_EFFECTIVE_BALANCE_ELECTRA / MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA`.
+The charge is `MAX_EFFECTIVE_BALANCE_IZAR / MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA`.
 
 The count is that of `j`'s new slashings over the replay. -/
 theorem Run.slashingFalls_le_countP {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (short : (getCurrentEpoch y.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
       (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
@@ -270,7 +275,7 @@ theorem Run.slashingFalls_le_countP {checks : SignatureChecks} {g x y : ForkedBe
     {j : Nat} {v : Validator} (atX : x.state.validators.data[j]? = some v)
     (unslashed : v.slashed = false) (fits : j < 2 ^ 64) :
     slashingFalls j events ≤ events.countP (newlySlashedBy j) *
-      (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+      (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
         preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) := by
   induction tail generalizing events with
   | nil =>
@@ -302,7 +307,8 @@ theorem Run.slashingFalls_le_countP {checks : SignatureChecks} {g x y : ForkedBe
         cases found : s.validators.data[j]? with
         | none => simp
         | some w =>
-          have le := reach.effectiveBalance_capped genesis caps w (Array.mem_of_getElem? found)
+          have le := reach.effectiveBalance_capped genesis caps
+            (fun _ => raised (Nat.le_trans (by decide) pq)) w (Array.mem_of_getElem? found)
           rw [capMaxAt_of_pq pqM] at le
           simpa using UInt64.le_iff_toNat_le.mp le
       | slot ok =>
@@ -340,10 +346,12 @@ The tail ends short of half a slashings vector after `x`.
 
 The penalties are task 459's `n` epoch prices plus one slashing charge per position newly slashed.
 
-The charge is `MAX_EFFECTIVE_BALANCE_ELECTRA / MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA`. -/
+The charge is `MAX_EFFECTIVE_BALANCE_IZAR / MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA`. -/
 theorem Run.penalties_sum_le_slashed {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (short : (getCurrentEpoch y.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
@@ -372,12 +380,12 @@ theorem Run.penalties_sum_le_slashed {checks : SignatureChecks} {g x y : ForkedB
       (epochAt y - epochAt x) *
           epochPenaltyPrice preset config E O T U bound (epochAt y - epochAt x) +
         (S.image UInt64.toNat ∩ newlySlashed x y).card *
-          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) := by
   have indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest → m.state.RegistryIndexable :=
     fun pre _ _ => ((history.append pre).invariant genesis.invariant).registryIndexable
-  set c := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+  set c := preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
     preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat
   have wellFormed : AttestingSetsWellFormed x.state :=
     history.attestingSetsWellFormed lookahead
@@ -394,7 +402,7 @@ theorem Run.penalties_sum_le_slashed {checks : SignatureChecks} {g x y : ForkedB
       rw [← sum_toNat_image S (eligibleWeight m.state)]
       exact weight toM rest same
   · rw [sum_toNat_image S (fun j => slashingFalls j events)]
-    obtain ⟨-, once⟩ := history.whistleblower_sites genesis tail pq caps replayed
+    obtain ⟨-, once⟩ := history.whistleblower_sites genesis tail pq caps raised replayed
     -- Each position pays at most one charge, and only if the tail newly slashes it.
     have each : ∀ j ∈ S.image UInt64.toNat,
         slashingFalls j events ≤ if j ∈ newlySlashed x y then c else 0 := by
@@ -406,7 +414,8 @@ theorem Run.penalties_sum_le_slashed {checks : SignatureChecks} {g x y : ForkedB
         have := unslashed v chosen
         simp only [slashedFlagAt, found, Option.map_some, ne_eq, Option.some.injEq] at this
         simpa using this
-      have falls := Run.slashingFalls_le_countP genesis history tail pq caps delay short replayed
+      have falls := Run.slashingFalls_le_countP genesis history tail pq caps raised delay short
+        replayed
         found open' v.toNat_lt
       have counted : events.countP (newlySlashedBy v.toNat) ≤
           if v.toNat ∈ newlySlashed x y then 1 else 0 := by
@@ -1020,7 +1029,11 @@ theorem slot_depositCredits_le {checks : SignatureChecks} {g m n u : ForkedBeaco
       rw [far] at laterLe
       omega
     obtain ⟨v, atU, exitU⟩ := live j member
-    rcases ((CapStep.run rest caps).1.frozen j later v laterFound atU laterAssigned).1 with
+    -- The rest of the run starts at PQ, so it does not cross into Izar.
+    have uncrossed := CapStep.run rest caps fun early _ =>
+      absurd (Nat.le_trans (by decide) (Nat.le_trans pq (Step.slot ok).chainStep.fork_le))
+        (Nat.not_le_of_lt early)
+    rcases (uncrossed.1.frozen j later v laterFound atU laterAssigned).1 with
       same | ⟨-, lowered⟩
     · rcases exitU with far | late
       · exact laterAssigned (same ▸ far)
@@ -1350,7 +1363,7 @@ A key present at `x` rises from its least price by at most its headroom and its 
 
 Its headroom is its cap at the end less its effective balance at `x`.
 
-A key absent at `x` rises by at most its cap at the end.
+A key absent at `x` rises by at most its effective balance at the end.
 
 So a deposit raises a key by at most its own headroom, whatever the churn. -/
 
@@ -1360,15 +1373,23 @@ open DirectSafety Cryptography.Bls
 
 /-- The rise charge of position `i` by headroom, for a key held at `u`.
 
-It is the smaller of the term of `riseChargesAt` and the headroom form. -/
+It is the smaller of the term of `riseChargesAt` and the headroom form.
+
+The headroom form also pays the sweep excess at `x`.
+
+From Izar an effective balance can lie above its cap.
+
+So a fall can start there, and a position absent at `x` pays its effective balance at `u`. -/
 noncomputable def riseCapAt (x u : ForkedBeaconState preset) (i : Nat)
     (events : List (BalanceEvent preset)) : Nat :=
   min (StakeFall.credits i events + StakeFall.windowTerm preset + openingSurplusAt x i +
-      min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i))
+      (if .izar ≤ x.fork then 0 else
+        min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i)))
     (if i < x.state.validators.data.size then
       (StakeFall.capAt u i - effectiveAt x i) + StakeFall.penalties i events +
-        StakeFall.partials i events + StakeFall.windowTerm preset + openingDeficitAt x i
-    else StakeFall.capAt u i)
+        StakeFall.partials i events + StakeFall.windowTerm preset + openingDeficitAt x i +
+        StakeFall.openingSweepExcessAt x i
+    else effectiveAt u i)
 
 /-- The rise charges by headroom of the keys `S` held at `u`, each at its first position at `u`. -/
 noncomputable def riseChargesCap (x u : ForkedBeaconState preset) (S : Finset BLSPubkey)
@@ -1385,11 +1406,41 @@ theorem riseChargesCap_le (x u : ForkedBeaconState preset) (S : Finset BLSPubkey
 
 The credit form is `key_rise`.
 
-Its effective balance at `u` is at most its cap there (`effectiveAt_le_capAt`).
+From Izar the effective balance at `u` can lie above the cap at `u`.
 
-A key present at `x` falls from there to its least price by at most its charged fall.
+The headroom form still covers a key present at `x`.
 
-That is `key_fall_of_run`. -/
+A request lowers a cap only to the balance or above it.
+
+So the balance first dips below the effective balance, by at least as much as the cap ends below it.
+
+A dip after `x` is a penalty, which includes slashings, or a queued partial withdrawal.
+
+`penalties` and `partials` charge it, since `events` replays the whole tail from `x`.
+
+An earlier dip shows at `x`, as the opening deficit or as the sweep excess.
+
+No other debit lowers the smaller of the balance and the cap.
+
+The sweep stops at the cap.
+
+A full withdrawal or a consolidation out needs a validator that can withdraw.
+
+A key held at `u` cannot (`unwithdrawn_of_held`).
+
+Say a key has 32 ETH at `x` and 8,000 ETH later, and withdraws 7,900 ETH.
+
+Its cap is lowered to 100 ETH, and a deposit refills its balance to 8,000 ETH.
+
+It rose by 7,968 ETH: 68 ETH of headroom and 7,900 ETH of partials.
+
+The proof splits the tail at the state `m` that holds the least price.
+
+From `x` to `m` the key falls by at most its charges there (`key_fall_of_run`).
+
+From `m` to `u` it rises to at most its cap at `u` and its charges after `m`.
+
+So the penalties and partials of the tail count once. -/
 theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g)
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
@@ -1407,20 +1458,20 @@ theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState prese
       riseCapAt x u (keyPosition u.state k) events := by
   have wide := key_rise genesis history tail pq caps bands unique held cover replayed
   unfold riseCapAt
-  refine le_min wide ?_
+  refine le_min (by omega) ?_
   set j := keyPosition u.state k
-  -- The key sits at its position at `u`, with its effective balance there at most its cap.
+  have izar : Fork.izar ≤ Fork.pq := by decide
+  -- The key sits at its position at `u`.
   have uniqueU :=
     (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le (Nat.le_trans
-      (by decide) pq))).2 unique
+      izar pq))).2 unique
   obtain ⟨i', v', found', key'⟩ := present_of_held held
   obtain ⟨vk, readK, keyK⟩ := keyPosition_spec (s := u.state) (k := k)
     ⟨v', by simpa using Array.mem_of_getElem? found', key'⟩
-  have atU := effectiveWeight_eq_effectiveAt_of_run
-    (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)) (Run.nil : Run config checks u u)
+  have pqU := Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)
+  have atU := effectiveWeight_eq_effectiveAt_of_run pqU (Run.nil : Run config checks u u)
     uniqueU readK
   rw [keyK] at atU
-  have capU := StakeFall.effectiveAt_le_capAt genesis (history.append tail) caps j
   have etaU : effectiveAt (⟨u.fork, u.state⟩ : ForkedBeaconState preset) j = effectiveAt u j := rfl
   rw [etaU] at atU
   split
@@ -1431,22 +1482,71 @@ theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState prese
   obtain ⟨vx, foundX⟩ : ∃ vx, x.state.validators.data[j]? = some vx :=
     ⟨_, Array.getElem?_eq_getElem inside⟩
   obtain ⟨kept, -⟩ := validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le
-    (Nat.le_trans (by decide) pq))
+    (Nat.le_trans izar pq))
   obtain ⟨vu, foundU, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix kept foundX
   have keyX : vx.pubkey = k := by
     rw [foundU, Option.some.injEq] at readK
     rw [← sameKey, readK, keyK]
+  -- The least price is held at `m`, where the key has the same position.
   obtain ⟨w, least⟩ := minWeight_isSome_of_held_end tail held
-  have fall := key_fall_of_run genesis history tail pq caps bands fits withdrawDelay twoSlots
-    lookahead unique room inHorizon foundX (keyX ▸ least) cover replayed
+  obtain ⟨m, pre, rest, split, heldM, price⟩ := minWeight_attained tail least
+  have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  obtain ⟨keptM, distinctM⟩ := validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps
+    (.of_izar_le (Nat.le_trans izar pq))
+  obtain ⟨vm, foundM, sameM⟩ := validators_getElem?_of_validatorKeys_prefix keptM foundX
+  have atM := effectiveWeight_eq_effectiveAt_of_run pqM (Run.nil : Run config checks m m)
+    (distinctM unique) foundM
+  rw [sameM, keyX] at atM
+  have etaM : effectiveAt (⟨m.fork, m.state⟩ : ForkedBeaconState preset) j = effectiveAt m j := rfl
+  rw [etaM] at atM
+  -- The events before `m` and after it.
+  have mLe := currentEpoch_le_of_chainSteps rest.chainSteps
+  have coverM : (getCurrentEpoch m.state).toNat ≤ high + 1 :=
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp mLe) cover
+  obtain ⟨first, firstOk, -⟩ := history.balanceEvents_bounded pre genesis high
+  obtain ⟨last, lastOk, -⟩ := (history.append pre).balanceEvents_bounded rest genesis high
+  have joined := Apriori.Internal.balanceEvents_append pre rest high firstOk lastOk
+  rw [split, replayed, Except.ok.injEq] at joined
+  subst joined
+  -- From `x` to `m`, the key falls by at most the charges before `m`.
+  obtain ⟨least', leastM⟩ := minWeight_isSome_of_held_end pre heldM
+  have below := minWeight_le_end pre heldM
+  rw [leastM, Option.getD_some] at below
+  have fall := key_fall_of_run genesis history pre pq caps bands fits withdrawDelay twoSlots
+    lookahead unique room (UInt64.le_trans mLe inHorizon) foundX (keyX ▸ leastM) coverM firstOk
     (d := openingDeficitAt x j) (by unfold openingDeficitAt; omega)
   have atX := effectiveWeight_eq_effectiveAt_of_run pq (Run.nil : Run config checks x x) unique
     foundX
   rw [keyX] at fall atX
-  rw [least, Option.getD_some, atU]
   rw [atX] at fall
   have eta : effectiveAt (⟨x.fork, x.state⟩ : ForkedBeaconState preset) j = effectiveAt x j := rfl
   rw [eta] at fall
+  -- From PQ the fork stays, so the registry grows by at most the deposits of each epoch.
+  have forkLe : u.fork ≤ x.fork := by
+    have atEnd := pqU
+    revert atEnd pq
+    cases u.fork <;> cases x.fork <;> decide
+  have size := (run_validators_size_le_of_gloas (Nat.le_trans (by decide) pq) tail forkLe).2
+  have more : preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+      ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat) ≤
+      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+        (horizon.toNat - (getCurrentEpoch x.state).toNat) :=
+    Nat.mul_le_mul_left _ (Nat.sub_le_sub_right (UInt64.le_iff_toNat_le.mp inHorizon) _)
+  have withinU : u.state.RegistryWithinLimit := by
+    unfold AnchorRegistryRoom at room
+    show u.state.validators.data.size ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat
+    omega
+  -- From `m` to `u`, the key keeps its effective balance or ends within its cap and the charges.
+  have unwithdrawnU := unwithdrawn_of_held genesis (history.append tail) .nil pqU rfl fits
+    withdrawDelay twoSlots lookahead uniqueU readK (keyK ▸ held)
+  have level := StakeFall.run_effective_le_level_of_withdrawable genesis (history.append pre) rest
+    .nil pqM caps withinU (Array.getElem?_eq_some_iff.mp foundM).1 unwithdrawnU cover lastOk
+  -- The charges before `m` and after it are those of the whole tail.
+  have whole := StakeFall.charged_eq j (first ++ last)
+  have before := StakeFall.charged_eq j first
+  have parts := StakeFall.charged_append j first last
+  rw [least, Option.getD_some, atU, ← price, atM]
+  rw [atM] at below
   omega
 
 /-- **From PQ, keys held at `u` rise from their least held prices by their headroom charges.**
@@ -1527,7 +1627,7 @@ def CoreBalanceLawCap (checks : SignatureChecks) (balance : ForkedBeaconState pr
   preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
   1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
   ∀ horizon : Epoch, AnchorRegistryRoom preset x.state horizon → high + 1 ≤ horizon.toNat →
-  ¬ LegacyKeyCollision shared.legacyKeys →
+  shared.RegistrationsPossessed → ¬ LegacyKeyCollision shared.legacyKeys →
   PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreBalanceDrift tail ≤ balance x high + balanceChargesCap tail high
 
@@ -1538,10 +1638,10 @@ It is `coreBalanceLaw` with each rise charged by `riseChargesCap`, through `held
 theorem coreBalanceLawCap {checks : SignatureChecks} :
     CoreBalanceLawCap (preset := preset) (config := config) checks coreBalanceBudget := by
   intro g x u shared tail high genesis caps ring bands delays withdrawDelay twoSlots horizon room
-    inHorizon keys upgraded within
+    inHorizon possessed keys upgraded within
   classical
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -1560,11 +1660,12 @@ theorem coreBalanceLawCap {checks : SignatureChecks} :
     Finset.sum_le_sum_of_subset (Finset.filter_subset _ _)
   have fallSplit : ∑ k ∈ refKeys x.state, (StakeFall.penalties (keyPosition x.state k) events +
         StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
-          openingDeficitAt x (keyPosition x.state k)) =
+          openingDeficitAt x (keyPosition x.state k) +
+          StakeFall.openingSweepExcessAt x (keyPosition x.state k)) =
       fallChargesAt x events + StakeFall.windowTerm preset * (refKeys x.state).card +
-        openingDeficit x := by
+        openingDeficit x + openingSweepExcess x := by
     simp only [Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul, fallChargesAt,
-      openingDeficit]
+      openingDeficit, openingSweepExcess]
     ring
   unfold coreBalanceDrift coreBalanceBudget balanceChargesCap
   rw [tailEv]
@@ -2066,6 +2167,8 @@ theorem Run.penalties_sum_le_slashed_leak {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -2095,12 +2198,12 @@ theorem Run.penalties_sum_le_slashed_leak {checks : SignatureChecks}
       tail.leakPenaltyPrice (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T)
           E bound +
         (S.image UInt64.toNat ∩ newlySlashed x y).card *
-          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) := by
   have indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest → m.state.RegistryIndexable :=
     fun pre _ _ => ((history.append pre).invariant genesis.invariant).registryIndexable
-  set c := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+  set c := preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
     preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat
   have wellFormed : AttestingSetsWellFormed x.state :=
     history.attestingSetsWellFormed lookahead
@@ -2117,7 +2220,7 @@ theorem Run.penalties_sum_le_slashed_leak {checks : SignatureChecks}
       rw [← sum_toNat_image S (eligibleWeight m.state)]
       exact weight toM rest same
   · rw [sum_toNat_image S (fun j => slashingFalls j events)]
-    obtain ⟨-, once⟩ := history.whistleblower_sites genesis tail pq caps replayed
+    obtain ⟨-, once⟩ := history.whistleblower_sites genesis tail pq caps raised replayed
     -- Each position pays at most one charge, and only if the tail newly slashes it.
     have each : ∀ j ∈ S.image UInt64.toNat,
         slashingFalls j events ≤ if j ∈ newlySlashed x y then c else 0 := by
@@ -2129,7 +2232,8 @@ theorem Run.penalties_sum_le_slashed_leak {checks : SignatureChecks}
         have := unslashed v chosen
         simp only [slashedFlagAt, found, Option.map_some, ne_eq, Option.some.injEq] at this
         simpa using this
-      have falls := Run.slashingFalls_le_countP genesis history tail pq caps delay short replayed
+      have falls := Run.slashingFalls_le_countP genesis history tail pq caps raised delay short
+        replayed
         found open' v.toNat_lt
       have counted : events.countP (newlySlashedBy v.toNat) ≤
           if v.toNat ∈ newlySlashed x y then 1 else 0 := by
@@ -2171,6 +2275,8 @@ theorem Run.penalties_positions_le_of_orbit {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -2195,11 +2301,11 @@ theorem Run.penalties_positions_le_of_orbit {checks : SignatureChecks}
         ∀ P : Finset Nat, orbitWeight m.state set P ≤ O) :
     ∑ j ∈ P, StakeFall.penalties j events ≤
       tail.leakPenaltyPrice
-          (flagPenaltyPrice preset (P.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T +
+          (flagPenaltyPrice preset (P.card * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T +
             (U - 1) * flagPenaltyPrice preset O T)
-          (P.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) bound +
+          (P.card * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) bound +
         (newlySlashed x y).card *
-          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) := by
   have indexX : x.state.RegistryIndexable := (history.invariant genesis.invariant).registryIndexable
   set S := P.image Nat.toUInt64
@@ -2216,26 +2322,27 @@ theorem Run.penalties_positions_le_of_orbit {checks : SignatureChecks}
     refine le_antisymm Finset.card_image_le ?_
     calc P.card = (S.image UInt64.toNat).card := by rw [back]
       _ ≤ S.card := Finset.card_image_le
-  have main := Run.penalties_sum_le_slashed_leak genesis history tail pq caps lookahead delay
+  have main := Run.penalties_sum_le_slashed_leak genesis history tail pq caps raised lookahead delay
     recovers short replayed S (fun v member => by
       have := inside v.toNat (back ▸ Finset.mem_image_of_mem _ member)
       exact this)
     (fun v member => unslashed v.toNat (back ▸ Finset.mem_image_of_mem _ member)) scored
-    (E := S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (E := S.card * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (O := O) positive
     (fun pre _ _ => by
       have late : Fork.pq ≤ _ := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
       calc ∑ v ∈ S, eligibleWeight _ v.toNat
-          ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+          ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat :=
             Finset.sum_le_sum fun v _ =>
-              eligibleWeight_le_max genesis (history.append pre) caps late v.toNat
-        _ = S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+              eligibleWeight_le_max genesis (history.append pre) caps
+                (fun _ => raised (Nat.le_trans (by decide) pq)) late v.toNat
+        _ = S.card * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
             rw [Finset.sum_const, smul_eq_mul])
     (fun pre rest split late set read => orbitLe pre rest split late set read _) floor uplift
   rw [sum_toNat_image S (fun j => StakeFall.penalties j events), back, card] at main
   have fewer : (P ∩ newlySlashed x y).card ≤ (newlySlashed x y).card :=
     Finset.card_le_card Finset.inter_subset_right
-  have := Nat.mul_le_mul_right (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+  have := Nat.mul_le_mul_right (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
     preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) fewer
   omega
 
@@ -2245,6 +2352,8 @@ It is `Run.penalties_positions_le_of_orbit` with the orbit at `ORBIT_SIZE` caps.
 theorem Run.penalties_positions_le {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -2264,18 +2373,19 @@ theorem Run.penalties_positions_le {checks : SignatureChecks} {g x y : ForkedBea
         set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
     ∑ j ∈ P, StakeFall.penalties j events ≤
       tail.leakPenaltyPrice
-          (flagPenaltyPrice preset (P.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T +
+          (flagPenaltyPrice preset (P.card * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T +
             (U - 1) * flagPenaltyPrice preset
-              (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T)
-          (P.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) bound +
+              (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T)
+          (P.card * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) bound +
         (newlySlashed x y).card *
-          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) := by
-  refine Run.penalties_positions_le_of_orbit genesis history tail pq caps lookahead delay
+  refine Run.penalties_positions_le_of_orbit genesis history tail pq caps raised lookahead delay
     recovers short replayed P inside unslashed scored positive floor uplift
-    (O := config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ?_
+    (O := config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) ?_
   intro m pre rest split late set read P
-  exact orbitWeight_le_orbitSize genesis (history.append pre) caps late read P
+  exact orbitWeight_le_orbitSize genesis (history.append pre) caps
+    (fun _ => raised (Nat.le_trans (by decide) pq)) late read P
 
 end Leak
 
@@ -2308,15 +2418,18 @@ noncomputable def partialsOf (s : ForkedBeaconState preset) (K : Finset BLSPubke
 
 /-- The headroom of the keys `K` held at `u`, each at its first position there.
 
-A key present at `x` has its cap at `u` less its effective balance at `x`; another, its cap. -/
+A key present at `x` has its cap at `u` less its effective balance at `x`.
+
+Another key has its effective balance at `u`. -/
 noncomputable def headroomOf (x u : ForkedBeaconState preset) (K : Finset BLSPubkey) : Nat :=
   ∑ k ∈ K, if keyPosition u.state k < x.state.validators.data.size then
     StakeFall.capAt u (keyPosition u.state k) - effectiveAt x (keyPosition u.state k)
-  else StakeFall.capAt u (keyPosition u.state k)
+  else effectiveAt u (keyPosition u.state k)
 
-/-- The opening deficit at `x` of the keys `K`, each at its first position at `u`. -/
+/-- The opening deficit and the sweep excess at `x` of the keys `K`, at their positions at `u`. -/
 noncomputable def deficitOf (x u : ForkedBeaconState preset) (K : Finset BLSPubkey) : Nat :=
-  ∑ k ∈ K, openingDeficitAt x (keyPosition u.state k)
+  ∑ k ∈ K, (openingDeficitAt x (keyPosition u.state k) +
+    StakeFall.openingSweepExcessAt x (keyPosition u.state k))
 
 /-- The penalty price of `n` keys' positions over a tail, at its leak epochs, before slashings.
 
@@ -2325,15 +2438,15 @@ noncomputable def keysPenaltyPriceOrbit {checks : SignatureChecks}
     {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (n T U bound O : Nat) : Nat :=
   tail.leakPenaltyPrice
-    (flagPenaltyPrice preset (n * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T +
+    (flagPenaltyPrice preset (n * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T +
       (U - 1) * flagPenaltyPrice preset O T)
-    (n * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) bound
+    (n * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) bound
 
 /-- The penalty price at `ORBIT_SIZE` caps of orbit weight. -/
 noncomputable def keysPenaltyPrice {checks : SignatureChecks} {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (n T U bound : Nat) : Nat :=
   keysPenaltyPriceOrbit tail n T U bound
-    (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
 
 open DirectSafety.Apriori.Internal in
 /-- The penalties of keys at positions inside `x`, unslashed there, at an orbit weight `O`. -/
@@ -2341,6 +2454,8 @@ theorem Run.penalties_keys_le_of_orbit {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset} {fork : Fork} {s : BeaconState preset fork}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -2367,10 +2482,11 @@ theorem Run.penalties_keys_le_of_orbit {checks : SignatureChecks}
     ∑ k ∈ K, StakeFall.penalties (keyPosition s k) events ≤
       keysPenaltyPriceOrbit tail n T U bound O +
         (newlySlashed x y).card *
-          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) := by
   rw [sum_keyPosition_eq K present (fun j => StakeFall.penalties j events)]
-  have main := Run.penalties_positions_le_of_orbit genesis history tail pq caps lookahead delay
+  have main := Run.penalties_positions_le_of_orbit genesis history tail pq caps raised lookahead
+    delay
     recovers short replayed (K.image (keyPosition s))
     (fun j member => by
       obtain ⟨k, mem, rfl⟩ := Finset.mem_image.mp member
@@ -2381,9 +2497,9 @@ theorem Run.penalties_keys_le_of_orbit {checks : SignatureChecks}
   have card : (K.image (keyPosition s)).card ≤ n := Finset.card_image_le.trans few
   have mono := tail.leakPenaltyPrice_mono bound
     (Nat.add_le_add (flagPenaltyPrice_mono (preset := preset) T
-      (Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat card))
+      (Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat card))
       (Nat.le_refl ((U - 1) * flagPenaltyPrice preset O T)))
-    (Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat card)
+    (Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat card)
   unfold keysPenaltyPriceOrbit
   omega
 
@@ -2392,6 +2508,8 @@ theorem Run.penalties_keys_le {checks : SignatureChecks} {g x y : ForkedBeaconSt
     {fork : Fork} {s : BeaconState preset fork}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -2413,13 +2531,14 @@ theorem Run.penalties_keys_le {checks : SignatureChecks} {g x y : ForkedBeaconSt
     ∑ k ∈ K, StakeFall.penalties (keyPosition s k) events ≤
       keysPenaltyPrice tail n T U bound +
         (newlySlashed x y).card *
-          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) := by
-  refine Run.penalties_keys_le_of_orbit genesis history tail pq caps lookahead delay recovers
+  refine Run.penalties_keys_le_of_orbit genesis history tail pq caps raised lookahead delay recovers
     short replayed K few present inside unslashed scored positive floor uplift
-    (O := config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ?_
+    (O := config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) ?_
   intro m pre rest split late set read P
-  exact orbitWeight_le_orbitSize genesis (history.append pre) caps late read P
+  exact orbitWeight_le_orbitSize genesis (history.append pre) caps
+    (fun _ => raised (Nat.le_trans (by decide) pq)) late read P
 
 open DirectSafety.Apriori.Internal in
 /-- **The headline, from PQ: a tail's balance charges by headroom, at an orbit weight `O`.**
@@ -2446,6 +2565,8 @@ theorem Run.balanceChargesCap_le_priced_of_orbit {checks : SignatureChecks}
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -2468,11 +2589,11 @@ theorem Run.balanceChargesCap_le_priced_of_orbit {checks : SignatureChecks}
         ∀ P : Finset Nat, orbitWeight m.state set P ≤ O) :
     balanceChargesCap tail high ≤
       2 * (keysPenaltyPriceOrbit tail (refKeys x.state).card T U bound O +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf x (refKeys x.state) events) +
         3 * (keysPenaltyPriceOrbit tail (recentRefKeys u.state).card T U bound O +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf u (recentRefKeys u.state) events +
           (recentRefKeys u.state).card * StakeFall.windowTerm preset +
@@ -2483,7 +2604,7 @@ theorem Run.balanceChargesCap_le_priced_of_orbit {checks : SignatureChecks}
   -- The falls: the penalties of `refKeys x` at their positions there, and their partials.
   have presentX : ∀ k ∈ refKeys x.state, ∃ v ∈ x.state.validators.data.toList, v.pubkey = k :=
     fun k member => present_of_recentRefKeys (refKeys_subset_recentRefKeys _ member)
-  have fallPen := Run.penalties_keys_le_of_orbit genesis history tail pq caps lookahead delay
+  have fallPen := Run.penalties_keys_le_of_orbit genesis history tail pq caps raised lookahead delay
     recovers short replayed (refKeys x.state) (Nat.le_refl _) presentX
     (fun k member => keyPosition_lt (presentX k member))
     (fun k member flagged => by
@@ -2507,8 +2628,9 @@ theorem Run.balanceChargesCap_le_priced_of_orbit {checks : SignatureChecks}
         StakeFall.partials (keyPosition u.state k) events + StakeFall.windowTerm preset +
         (if keyPosition u.state k < x.state.validators.data.size then
             StakeFall.capAt u (keyPosition u.state k) - effectiveAt x (keyPosition u.state k)
-          else StakeFall.capAt u (keyPosition u.state k)) +
-        openingDeficitAt x (keyPosition u.state k) := by
+          else effectiveAt u (keyPosition u.state k)) +
+        (openingDeficitAt x (keyPosition u.state k) +
+          StakeFall.openingSweepExcessAt x (keyPosition u.state k)) := by
     intro k _
     refine (Nat.min_le_right _ _).trans ?_
     by_cases here : keyPosition u.state k < x.state.validators.data.size
@@ -2522,7 +2644,7 @@ theorem Run.balanceChargesCap_le_priced_of_orbit {checks : SignatureChecks}
   have presentU : ∀ k ∈ (recentRefKeys u.state),
       ∃ v ∈ u.state.validators.data.toList, v.pubkey = k :=
     fun k member => present_of_recentRefKeys member
-  have risePen := Run.penalties_keys_le_of_orbit genesis history tail pq caps lookahead delay
+  have risePen := Run.penalties_keys_le_of_orbit genesis history tail pq caps raised lookahead delay
     recovers short replayed ((recentRefKeys u.state).filter
       (fun k => keyPosition u.state k < x.state.validators.data.size))
     ((Finset.card_filter_le _ _).trans (Nat.le_refl (recentRefKeys u.state).card))
@@ -2547,7 +2669,7 @@ theorem Run.balanceChargesCap_le_priced_of_orbit {checks : SignatureChecks}
   unfold balanceChargesCap
   rw [tailEv]
   unfold riseChargesCap at boundary ⊢
-  simp only [partialsOf, headroomOf, deficitOf] at fallEq riseSum ⊢
+  simp only [partialsOf, headroomOf, deficitOf, Finset.sum_add_distrib] at fallEq riseSum ⊢
   omega
 
 /-- **The headline, from PQ: a tail's balance charges by headroom, at its leak epochs.**
@@ -2574,6 +2696,8 @@ theorem Run.balanceChargesCap_le_priced {checks : SignatureChecks}
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -2591,20 +2715,22 @@ theorem Run.balanceChargesCap_le_priced {checks : SignatureChecks}
         set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
     balanceChargesCap tail high ≤
       2 * (keysPenaltyPrice tail (refKeys x.state).card T U bound +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf x (refKeys x.state) events) +
         3 * (keysPenaltyPrice tail (recentRefKeys u.state).card T U bound +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf u (recentRefKeys u.state) events +
           (recentRefKeys u.state).card * StakeFall.windowTerm preset +
           headroomOf x u (recentRefKeys u.state) + deficitOf x u (recentRefKeys u.state)) := by
-  refine Run.balanceChargesCap_le_priced_of_orbit genesis history tail pq caps lookahead delay
+  refine Run.balanceChargesCap_le_priced_of_orbit genesis history tail pq caps raised lookahead
+    delay
     recovers short replayed scored positive floor uplift
-    (O := config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ?_
+    (O := config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) ?_
   intro m pre rest split late set read P
-  exact orbitWeight_le_orbitSize genesis (history.append pre) caps late read P
+  exact orbitWeight_le_orbitSize genesis (history.append pre) caps
+    (fun _ => raised (Nat.le_trans (by decide) pq)) late read P
 
 /-- **The headline under the orbit balance scenario, from PQ.**
 
@@ -2615,6 +2741,8 @@ theorem Run.balanceChargesCap_le_priced_scenario {checks : SignatureChecks}
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -2634,18 +2762,19 @@ theorem Run.balanceChargesCap_le_priced_scenario {checks : SignatureChecks}
     balanceChargesCap tail high ≤
       2 * (keysPenaltyPriceOrbit tail (refKeys x.state).card T U bound
             (config.ORBIT_SIZE.toNat * b) +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf x (refKeys x.state) events) +
         3 * (keysPenaltyPriceOrbit tail (recentRefKeys u.state).card T U bound
             (config.ORBIT_SIZE.toNat * b) +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf u (recentRefKeys u.state) events +
           (recentRefKeys u.state).card * StakeFall.windowTerm preset +
           headroomOf x u (recentRefKeys u.state) + deficitOf x u (recentRefKeys u.state)) := by
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
-  refine Run.balanceChargesCap_le_priced_of_orbit genesis history tail pq caps lookahead delay
+  refine Run.balanceChargesCap_le_priced_of_orbit genesis history tail pq caps raised lookahead
+    delay
     recovers short replayed scored positive floor uplift
     (O := config.ORBIT_SIZE.toNat * b) ?_
   intro m pre rest split late set read P
@@ -2694,7 +2823,9 @@ Those values come from the reference registry, which does not bound later candid
 
 So every row is conditional on them.
 
-The capped ring's no-leak row still fits for U up to 159; its 51-epoch tolerance is at U = 10. -/
+The no-leak row fits for U up to 191; its 62-epoch tolerance is at U = 10.
+
+Every member of that ring holds 8,192 ETH, and no such ring is expected on mainnet. -/
 
 section Rows
 
@@ -2713,10 +2844,10 @@ theorem leakPenaltySum_eq_rec (preset : Preset) (config : Config) (F E bound n L
 
 /-- The flag price of `K` capped keys and a capped orbit at `U` candidates a seat, on mainnet. -/
 def flagRowMainnet (U K : Nat) : Nat :=
-  flagPenaltyPrice Preset.mainnet (K * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+  flagPenaltyPrice Preset.mainnet (K * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
       (34000000 * 10 ^ 9) +
     (U - 1) * flagPenaltyPrice Preset.mainnet
-      (Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+      (Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
       (34000000 * 10 ^ 9)
 
 /-- **The headline's price on mainnet over `n` epochs with at most `L` leak epochs.**
@@ -2726,9 +2857,9 @@ Twice the falls of 7,168 keys and three times the rises of 14,336 keys, with the
 The orbit is priced at the cap with `U` candidates a seat. -/
 def tailChargesRowMainnet (U n L : Nat) : Nat :=
   2 * leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet U 7168)
-      (7168 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+      (7168 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
     3 * (leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet U 14336)
-      (14336 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+      (14336 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
       14336 * StakeFall.windowTerm Preset.mainnet)
 
 open DirectSafety in
@@ -2739,6 +2870,8 @@ private theorem balanceChargesCap_le_row {checks : SignatureChecks}
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -2764,33 +2897,33 @@ private theorem balanceChargesCap_le_row {checks : SignatureChecks}
     {n L : Nat} (epochs : epochAt u - epochAt x ≤ n) (leaks : tail.leakEpochs ≤ L)
     (F : Nat → Nat)
     (flagValue : ∀ K, F K =
-      flagPenaltyPrice preset (K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T +
+      flagPenaltyPrice preset (K * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T +
         (U - 1) * flagPenaltyPrice preset
-          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T) :
+          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T) :
     balanceChargesCap tail high ≤
       2 * leakPenaltySum preset config (F R)
-        (R * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+        (R * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
       3 * (leakPenaltySum preset config (F S)
-        (S * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+        (S * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
         S * StakeFall.windowTerm preset) := by
-  have main := Run.balanceChargesCap_le_priced genesis history tail pq caps lookahead delay
+  have main := Run.balanceChargesCap_le_priced genesis history tail pq caps raised lookahead delay
     recovers short replayed scored positive floor uplift
   have priced : ∀ K M : Nat, K ≤ M →
       keysPenaltyPrice tail K T U 0 ≤
         leakPenaltySum preset config (F M)
-          (M * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L := by
+          (M * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L := by
     intro K M few
-    have weight := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat few
+    have weight := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat few
     have mono := tail.leakPenaltyPrice_mono 0
       (Nat.add_le_add_right (flagPenaltyPrice_mono (preset := preset) T weight)
         ((U - 1) * flagPenaltyPrice preset
-          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T)) weight
+          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T)) weight
     have bounded := tail.leakPenaltyPrice_le (F M)
-      (M * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 leaks
+      (M * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 leaks
     have longer : leakPenaltySum preset config (F M)
-        (M * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 (epochAt u - epochAt x) L ≤
+        (M * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 (epochAt u - epochAt x) L ≤
       leakPenaltySum preset config (F M)
-        (M * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L :=
+        (M * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L :=
       Finset.sum_le_sum_of_subset (Finset.range_mono epochs)
     rw [flagValue M] at bounded longer ⊢
     exact mono.trans (bounded.trans longer)
@@ -2806,6 +2939,10 @@ open DirectSafety in
 /-- The tail's mainnet row at T = 34,000,000 ETH, U = 10 and at most 7,168 / 14,336 keys.
 
 Scores, newly slashed count, partials, headroom and deficit are 0 by hypothesis.
+
+From Izar the deficit includes the sweep excess at `x` (`deficitOf`).
+
+So no recent key has a balance above its cap at `x` while its effective balance is above it too.
 
 The tail crosses at most `n` epochs, at most `L` of them in a leak. -/
 theorem Run.balanceChargesCap_le_mainnet {checks : SignatureChecks}
@@ -2835,14 +2972,14 @@ theorem Run.balanceChargesCap_le_mainnet {checks : SignatureChecks}
     (noDeficit : deficitOf x u (recentRefKeys u.state) = 0)
     {n L : Nat} (epochs : epochAt u - epochAt x ≤ n) (leaks : tail.leakEpochs ≤ L) :
     balanceChargesCap tail high ≤ tailChargesRowMainnet 10 n L := by
-  exact balanceChargesCap_le_row genesis history tail pq CapOrder.mainnet
+  exact balanceChargesCap_le_row genesis history tail pq CapOrder.mainnet (fun _ => by decide)
     (by decide) (by decide) (by decide) short replayed scored (by decide) floor uplift
     referenceKeys recentKeys noSlashing noReferencePartials noRecentPartials noHeadroom noDeficit
     epochs leaks (flagRowMainnet 10) (fun _ => rfl)
 
 /-- The flag price of `K` capped keys and an orbit at `orbitBalance`, on mainnet. -/
 def flagRowMainnetAt (U K orbitBalance : Nat) : Nat :=
-  flagPenaltyPrice Preset.mainnet (K * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+  flagPenaltyPrice Preset.mainnet (K * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
       (34000000 * 10 ^ 9) +
     (U - 1) * flagPenaltyPrice Preset.mainnet
       (Config.mainnet.ORBIT_SIZE.toNat * orbitBalance) (34000000 * 10 ^ 9)
@@ -2852,85 +2989,99 @@ def flagRowMainnetAt (U K orbitBalance : Nat) : Nat :=
 Twice the falls of 7,168 keys and three times the rises of 14,336 keys, with their window term. -/
 def tailChargesRowMainnetAt (U n L orbitBalance : Nat) : Nat :=
   2 * leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnetAt U 7168 orbitBalance)
-      (7168 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+      (7168 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
     3 * (leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnetAt U 14336 orbitBalance)
-      (14336 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+      (14336 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
       14336 * StakeFall.windowTerm Preset.mainnet)
 
 /-- The landed rows are the cap case of the orbit-balance rows. -/
 theorem flagRowMainnet_eq_at (U K : Nat) :
     flagRowMainnet U K =
-      flagRowMainnetAt U K Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := rfl
+      flagRowMainnetAt U K Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat := rfl
 
 theorem tailChargesRowMainnet_eq_at (U n L : Nat) :
     tailChargesRowMainnet U n L =
-      tailChargesRowMainnetAt U n L Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := rfl
+      tailChargesRowMainnetAt U n L Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat := rfl
 
 theorem flagRowMainnetAt_values :
-    flagRowMainnetAt 1036 7168 (32 * 10 ^ 9) = 10805265842 ∧
-      flagRowMainnetAt 1036 14336 (32 * 10 ^ 9) = 14069432674 ∧
-      flagRowMainnetAt 1036 7168 84244610732 = 23117197352 ∧
-      flagRowMainnetAt 1036 14336 84244610732 = 26381364184 ∧
-      flagRowMainnetAt 1036 7168 84244610733 = 23117198387 ∧
-      flagRowMainnetAt 1036 14336 84244610733 = 26381365219 := by
+    flagRowMainnetAt 1036 7168 (32 * 10 ^ 9) = 20597766338 ∧
+      flagRowMainnetAt 1036 14336 (32 * 10 ^ 9) = 33654433666 ∧
+      flagRowMainnetAt 1036 7168 563454255362 = 145839938888 ∧
+      flagRowMainnetAt 1036 14336 563454255362 = 158896606216 ∧
+      flagRowMainnetAt 1036 7168 563454255363 = 145839939923 ∧
+      flagRowMainnetAt 1036 14336 563454255363 = 158896607251 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [flagRowMainnetAt, flagPenaltyPrice, root]
   decide
 
 theorem flagRowMainnet_values :
-    flagRowMainnet 10 7168 = 7460952755 ∧ flagRowMainnet 10 14336 = 10725119587 ∧
-      flagRowMainnet 1036 7168 = 485894547977 ∧ flagRowMainnet 1036 14336 = 489158714809 := by
+    flagRowMainnet 10 7168 = 29843811029 ∧ flagRowMainnet 10 14336 = 42900478357 ∧
+      flagRowMainnet 1036 7168 = 1943578192943 ∧ flagRowMainnet 1036 14336 = 1956634860271 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [flagRowMainnet, flagPenaltyPrice, root]
   decide
 
-/-- **The capped ring's rows with no leak and at the worst leak, on mainnet.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-The capped ring has 10 candidates a seat.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-Its room is the W = 860 room of `fullPeriodRoom_mainnet`.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-With no leak epoch on the tail (`n_leak = 0`), twice the price is 210,031 ETH against 809,778 ETH.
+**The rows with no leak and at the worst leak.**
 
-When every epoch of the window is a leak epoch it is about 5,393,251 ETH, which does not fit.
+The ring has 10 candidates a seat.
 
-That is a gap in what is proved during a window-long leak.
+Its rooms are those of `fullPeriodRoom_mainnet`, at W = 860 and W = 967.
 
-The W = 967 entries are a cross-state comparison: the capped ring's price, the 32 ETH orbit's room.
+With no leak epoch on the tail (`n_leak = 0`), twice the price is 453,053 ETH against 3,368,139 ETH.
 
-They do not cover the 32 ETH orbit row, which `tailChargesRowOrbit_mainnet` prices. -/
+When every epoch of the window is a leak epoch it is about 21,185,933 ETH, which does not fit.
+
+That is a gap in what is proved during a window-long leak. -/
 theorem tailChargesRow_mainnet :
-    2 * tailChargesRowMainnet 10 860 0 ≤ 809778 * 10 ^ 9 ∧
-      2 * tailChargesRowMainnet 10 860 0 = 210031294546120 ∧
-      2 * tailChargesRowMainnet 10 967 0 ≤ 371506 * 10 ^ 9 ∧
-      2 * tailChargesRowMainnet 10 967 0 = 220110109100114 ∧
-      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 860 860 ∧
-      371506 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 967 967 := by
+    2 * tailChargesRowMainnet 10 860 0 ≤ 3368139 * 10 ^ 9 ∧
+      2 * tailChargesRowMainnet 10 860 0 = 453053178261880 ∧
+      2 * tailChargesRowMainnet 10 967 0 ≤ 1615051 * 10 ^ 9 ∧
+      2 * tailChargesRowMainnet 10 967 0 = 493368436487486 ∧
+      3368139 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 860 860 ∧
+      1615051 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 967 967 := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **The 32 ETH orbit row at its own candidates a seat does not fit its room, with no leak.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At 1,036 candidates a seat, with the orbit priced at the cap, the price is far above the room.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-Twice the price at W = 967 is about 4,846,563 ETH against 371,506 ETH.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**At 1,036 candidates a seat the price does not fit its room, with no leak.**
+
+Twice the price at W = 967 is about 18,999,180 ETH against 1,615,051 ETH.
 
 That is a gap in what is proved, from pricing the orbit at the cap with `U` = 1,036. -/
 theorem tailChargesRowOrbit_mainnet :
-    2 * tailChargesRowMainnet 1036 967 0 = 4846562974896854 ∧
-      371506 * 10 ^ 9 < 2 * tailChargesRowMainnet 1036 967 0 := by
+    2 * tailChargesRowMainnet 1036 967 0 = 18999179909595866 ∧
+      1615051 * 10 ^ 9 < 2 * tailChargesRowMainnet 1036 967 0 := by
   obtain ⟨-, -, one, two⟩ := flagRowMainnet_values
   simp only [tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **The 32 ETH orbit row at its own `U`, under the orbit balance scenario.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At 1,036 candidates a seat and an orbit balance of 32 ETH, twice the price is about 252,450 ETH.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-That fits the 371,506 ETH room.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The same row with the orbit at 32 ETH, under the orbit balance scenario.**
+
+At 1,036 candidates a seat and an orbit balance of 32 ETH, twice the price is about 403,959 ETH.
+
+That fits the room of 1,615,051 ETH.
+
+The room reads the churn of a full ring, which is more than the churn with a 32 ETH orbit.
 
 The row takes `floor` (T = 34,000,000 ETH) and `uplift` (U = 1,036) at each split state.
 
@@ -2938,88 +3089,117 @@ The observed terms are 0.
 
 The scenario prices the orbit at 32 ETH; the cap-priced row stays a gap. -/
 theorem tailChargesRowOrbitBalance_mainnet :
-    2 * tailChargesRowMainnetAt 1036 967 0 (32 * 10 ^ 9) = 252449616651404 ∧
-      2 * tailChargesRowMainnetAt 1036 967 0 (32 * 10 ^ 9) ≤ 371506 * 10 ^ 9 := by
+    2 * tailChargesRowMainnetAt 1036 967 0 (32 * 10 ^ 9) = 403959184325516 ∧
+      2 * tailChargesRowMainnetAt 1036 967 0 (32 * 10 ^ 9) ≤ 1615051 * 10 ^ 9 := by
   obtain ⟨one, two, -⟩ := flagRowMainnetAt_values
   simp only [tailChargesRowMainnetAt, one, two, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **The largest orbit balance the 32 ETH row's room holds, at `U = 1,036` and no leak.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At 84,244,610,732 Gwei twice the price is 371,505.99 ETH, inside the 371,506 ETH room.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-One Gwei more is 371,506.00 ETH, outside it. -/
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The largest orbit balance the W = 967 room holds, at `U = 1,036` and no leak.**
+
+At 563,454,255,362 Gwei twice the price is 1,615,050.99 ETH, inside the 1,615,051 ETH room.
+
+One Gwei more is outside it. -/
 theorem tailChargesRowOrbitBalance_bounds_mainnet :
-    2 * tailChargesRowMainnetAt 1036 967 0 84244610732 ≤ 371506 * 10 ^ 9 ∧
-      371506 * 10 ^ 9 < 2 * tailChargesRowMainnetAt 1036 967 0 84244610733 := by
+    2 * tailChargesRowMainnetAt 1036 967 0 563454255362 ≤ 1615051 * 10 ^ 9 ∧
+      1615051 * 10 ^ 9 < 2 * tailChargesRowMainnetAt 1036 967 0 563454255363 := by
   obtain ⟨-, -, one, two, three, four⟩ := flagRowMainnetAt_values
   simp only [tailChargesRowMainnetAt, one, two, three, four, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **The leak the 32 ETH orbit row tolerates under the scalar score bound.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At `U = 1,036` and an orbit balance of 32 ETH, the row fits the room up to 8 leak epochs.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-9 exceed it.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The leak the row with a 32 ETH orbit tolerates under the scalar score bound.**
+
+At `U = 1,036` and an orbit balance of 32 ETH, the row fits the room up to 22 leak epochs.
+
+23 exceed it.
 
 As in task 494, this bounds the budget, not necessarily a run's own price. -/
 theorem leakToleranceOrbitBalance_mainnet :
-    2 * tailChargesRowMainnetAt 1036 967 8 (32 * 10 ^ 9) ≤ 371506 * 10 ^ 9 ∧
-      371506 * 10 ^ 9 < 2 * tailChargesRowMainnetAt 1036 967 9 (32 * 10 ^ 9) := by
+    2 * tailChargesRowMainnetAt 1036 967 22 (32 * 10 ^ 9) ≤ 1615051 * 10 ^ 9 ∧
+      1615051 * 10 ^ 9 < 2 * tailChargesRowMainnetAt 1036 967 23 (32 * 10 ^ 9) := by
   obtain ⟨one, two, -⟩ := flagRowMainnetAt_values
   simp only [tailChargesRowMainnetAt, one, two, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **The leak each capped row tolerates, under the scalar score bound with no recovery.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-Twice the worst-placement price fits the room up to 51 leak epochs at W = 860.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-One more leak epoch exceeds it, which bounds the budget, not necessarily a run's own price.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-The W = 967 entries, 11 and 12, are the cross-state comparison of `tailChargesRow_mainnet`. -/
+**The leak each row tolerates, under the scalar score bound with no recovery.**
+
+Twice the worst-placement price fits the room up to 62 leak epochs at W = 860, and 20 at W = 967.
+
+One more leak epoch exceeds it, which bounds the budget, not necessarily a run's own price. -/
 theorem leakTolerance_mainnet :
-    2 * tailChargesRowMainnet 10 860 51 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 860 52 ∧
-      2 * tailChargesRowMainnet 10 967 11 ≤ 371506 * 10 ^ 9 ∧
-      371506 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 967 12 := by
+    2 * tailChargesRowMainnet 10 860 62 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 860 63 ∧
+      2 * tailChargesRowMainnet 10 967 20 ≤ 1615051 * 10 ^ 9 ∧
+      1615051 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 967 21 := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **How far the capped ring's covered row reaches in candidates a seat, on mainnet.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**How far the row reaches in candidates a seat.**
 
 The rows read `uplift` at each state that splits the tail, so they are conditional on `U`.
 
-With no leak epoch the W = 860 row fits up to `U` = 159, and not at 160.
+With no leak epoch the W = 860 row fits up to `U` = 191, and not at 192.
 
-At `U` = 16 it tolerates 49 leak epochs, and not 50. -/
+At `U` = 16 it tolerates 60 leak epochs, and not 61. -/
 theorem tailChargesRowSeats_mainnet :
-    2 * tailChargesRowMainnet 159 860 0 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 160 860 0 ∧
-      2 * tailChargesRowMainnet 16 860 49 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 16 860 50 := by
+    2 * tailChargesRowMainnet 191 860 0 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * tailChargesRowMainnet 192 860 0 ∧
+      2 * tailChargesRowMainnet 16 860 60 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * tailChargesRowMainnet 16 860 61 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
-  have values : flagRowMainnet 159 7168 = 76941075258 ∧ flagRowMainnet 159 14336 = 80205242090 ∧
-      flagRowMainnet 160 7168 = 77407384805 ∧ flagRowMainnet 160 14336 = 80671551637 ∧
-      flagRowMainnet 16 7168 = 10258810037 ∧ flagRowMainnet 16 14336 = 13522976869 := by
+  have values : flagRowMainnet 191 7168 = 367451923238 ∧
+      flagRowMainnet 191 14336 = 380508590566 ∧
+      flagRowMainnet 192 7168 = 369317161427 ∧ flagRowMainnet 192 14336 = 382373828755 ∧
+      flagRowMainnet 16 7168 = 41035240163 ∧ flagRowMainnet 16 14336 = 54091907491 := by
     simp only [flagRowMainnet, flagPenaltyPrice, root]
     decide
   obtain ⟨a, b, c, d, e, f⟩ := values
   simp only [tailChargesRowMainnet, a, b, c, d, e, f, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **Per key, the inactivity of a window-long leak, summed over its epochs, on mainnet.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-A capped key charged each epoch at the bound through that epoch pays 45.19 ETH at W = 860.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-Task 459's price, every epoch at the final score, is 90.28 ETH. -/
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**Per key, the inactivity of a window-long leak, summed over its epochs.**
+
+A capped key charged each epoch at the bound through that epoch pays 180.78 ETH at W = 860.
+
+Task 459's price, every epoch at the final score, is 361.13 ETH. -/
 theorem leakPerKey_mainnet :
     leakPenaltySum Preset.mainnet Config.mainnet 0
-        Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat 0 860 860 = 45194091393 ∧
-      860 * (Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat *
+        Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat 0 860 860 = 180776366865 ∧
+      860 * (Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat *
           (Config.mainnet.INACTIVITY_SCORE_BIAS.toNat * 860) /
-        inactivityQuotient Preset.mainnet Config.mainnet) = 90283202480 := by
+        inactivityQuotient Preset.mainnet Config.mainnet) = 361132812500 := by
   simp only [leakPenaltySum_eq_rec]
   decide +kernel
 

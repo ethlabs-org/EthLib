@@ -823,8 +823,8 @@ theorem balances_aligned (h : Setting config checks g split fin pulled anc count
   obtain ⟨fromFin⟩ := h.fromFin
   obtain ⟨toPulled⟩ := h.toPulled
   exact ⟨((shared.append (fromFin.append toPulled)).invariant h.genesis.invariant).effective_aligned
-    h.aligned i,
-    (shared.invariant h.genesis.invariant).effective_aligned h.aligned i⟩
+    h.aligned h.izarAlignment i,
+    (shared.invariant h.genesis.invariant).effective_aligned h.aligned h.izarAlignment i⟩
 
 /-- With aligned effective balances, the ceiling is a whole number of increments. -/
 theorem ebUp_aligned (h : Setting config checks g split fin pulled anc counted V) (i : ℕ) :
@@ -1986,7 +1986,7 @@ theorem prefix_envelope (h : Setting config checks g split fin pulled anc counte
           h.beforeIzar
           v.toNat
         have aligned := ((shared.append toC).invariant h.genesis.invariant).effective_aligned
-            h.aligned v.toNat
+          h.aligned h.izarAlignment v.toNat
         have rounded := rounded_mono preset.EFFECTIVE_BALANCE_INCREMENT.toNat
           (show effectiveAt (⟨fork, c⟩ : ForkedBeaconState preset) v.toNat ≤ B by omega)
         omega
@@ -2480,7 +2480,8 @@ private theorem pass_of_leak (h : Setting config checks g split fin pulled anc c
     Internal.quarter_base_ok h.facts perOk ((getTotalActiveBalance pulled).toOption.getD 0)
   have rate := Internal.passRate_le_leakAt h pre startE totalOk pqOk i.toNat
   exact rate.trans (leaky _ (Nat.dvd_of_mod_eq_zero
-    (((shared.append pre).invariant h.genesis.invariant).effective_aligned h.aligned i.toNat)))
+    (((shared.append pre).invariant h.genesis.invariant).effective_aligned h.aligned
+      h.izarAlignment i.toNat)))
 
 /-- The floor of the potential, in naturals.
 
@@ -3275,7 +3276,8 @@ private theorem floorC_stay (h : Setting config checks g split fin pulled anc co
     finEB ≤ effectiveAt z i.toNat := by
   obtain ⟨toFin⟩ := h.toFin
   have incPos := h.bands.1
-  have alignedFin := (toFin.invariant h.genesis.invariant).effective_aligned h.aligned i.toNat
+  have alignedFin := (toFin.invariant h.genesis.invariant).effective_aligned h.aligned
+    h.izarAlignment i.toNat
   have aligned : finEB % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
     rw [hfin]
     exact alignedFin
@@ -3323,7 +3325,7 @@ private theorem floorC_stay (h : Setting config checks g split fin pulled anc co
     by_cases down : effectiveAt (⟨fork, mS⟩ : ForkedBeaconState preset) i.toNat ≤ finEB
     · omega
     have alignedM := ((toFin.append before).invariant h.genesis.invariant).effective_aligned
-        h.aligned i.toNat
+      h.aligned h.izarAlignment i.toNat
     have gap := add_le_of_lt_of_aligned alignedM aligned (by omega)
     rcases before.effective_origin_of_lt (.inl (Nat.le_refl _)) h.beforePq i.toNat inside with
       same | ⟨w, pre, post, hpre, hm, hle⟩

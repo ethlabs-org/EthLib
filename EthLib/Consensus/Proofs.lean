@@ -18,6 +18,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueBound
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueCredit
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RefillRises
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RefillTargets
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.StakeCeiling
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.ConsolidationCap
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.PqPartialQueue
@@ -310,6 +311,7 @@ public import EthLib.Consensus.Proofs.SignatureChecks
 public import EthLib.Consensus.Proofs.Signing
 public import EthLib.Consensus.Proofs.SigningRandomOracle
 public import EthLib.Consensus.Proofs.SlotCommitteeStake
+public import EthLib.Consensus.Proofs.StakeChurn
 public import EthLib.Consensus.Proofs.StakeFall.Attribution
 public import EthLib.Consensus.Proofs.StakeFall.Floor
 public import EthLib.Consensus.Proofs.StakeFall.Ledger
@@ -321,7 +323,11 @@ public import EthLib.Consensus.Proofs.StakeFall.ExitedCap
 public import EthLib.Consensus.Proofs.StakeFall.Rise
 public import EthLib.Consensus.Proofs.StakeFall.RunPath
 public import EthLib.Consensus.Proofs.StakeFall.Window
+public import EthLib.Consensus.Proofs.StakeGrowth
+public import EthLib.Consensus.Proofs.StakeLeak
 public import EthLib.Consensus.Proofs.StakeMovement
+public import EthLib.Consensus.Proofs.StakePenalty
+public import EthLib.Consensus.Proofs.StakeSlashing
 public import EthLib.Consensus.Proofs.Time
 public import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 public import EthLib.Consensus.Proofs.Transition.ActivationReserve
@@ -363,6 +369,7 @@ public import EthLib.Consensus.Proofs.Transition.BoundKeySteps
 public import EthLib.Consensus.Proofs.Transition.DepositBinding
 public import EthLib.Consensus.Proofs.Transition.DepositCarry
 public import EthLib.Consensus.Proofs.Transition.DepositLedger
+public import EthLib.Consensus.Proofs.Transition.DepositTargetKeys
 public import EthLib.Consensus.Proofs.Transition.RefundInactive
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.Transition.PartialsActivated
@@ -412,7 +419,6 @@ public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoterRun
 public import EthLib.Consensus.Proofs.Transition.IncludedTargetVotes
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.IzarCapAtDeposit
-public import EthLib.Consensus.Proofs.Transition.IzarCapAtSweep
 public import EthLib.Consensus.Proofs.Transition.IzarCapAtUpgrade
 public import EthLib.Consensus.Proofs.Transition.IzarCapChange
 public import EthLib.Consensus.Proofs.Transition.IzarConsolidations
@@ -446,7 +452,6 @@ public import EthLib.Consensus.Proofs.Transition.PaymentReleaseWithdrawals
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 public import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
 public import EthLib.Consensus.Proofs.Transition.PendingTail
-public import EthLib.Consensus.Proofs.Transition.PqExitRequests
 public import EthLib.Consensus.Proofs.Transition.PqRanking
 public import EthLib.Consensus.Proofs.Transition.PqRegistrations
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit

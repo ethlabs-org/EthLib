@@ -108,15 +108,6 @@ private theorem same_withdrawalRequest {s t : BeaconState preset fork}
   · exact slashings_initiateValidatorExit exited
   · exact same_partialWithdrawal withdrawn
 
-/-- From Izar, an exit request keeps the state or starts an exit. -/
-private theorem same_voluntaryExitRequest {s t : BeaconState preset fork} {pq : .izar ≤ fork}
-    {request : VoluntaryExitRequest}
-    (ok : processVoluntaryExitRequest config s pq request = .ok t) :
-    t.slashings = s.slashings := by
-  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-  · rfl
-  · exact slashings_initiateValidatorExit exited
-
 private theorem same_depositRequest {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : DepositRequest}
     (ok : processDepositRequest s electra request = .ok t) : t.slashings = s.slashings := by
@@ -185,50 +176,22 @@ private theorem same_parentPayload {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
     t.slashings = s.slashings := by
-  -- The requests from the payment of the builder to the builder exits, common to both forms.
-  have common {settled deposited withdrawn consolidated builderDeposited exited :
-      BeaconState preset fork} {requests : ExecutionRequests preset fork}
-      (settledOk : settleParentPayment s gloas = .ok settled)
-      (depositsOk : requests.deposits.data.toList.foldlM
-        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
-      (withdrawalsOk : requests.withdrawals.data.toList.foldlM
-        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
-        .ok withdrawn)
-      (consolidationsOk : requests.consolidations.data.toList.foldlM
-        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
-        .ok consolidated)
-      (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
-        (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
-      (exitsOk : (requests.builderExits gloas).data.toList.foldlM
-        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
-      exited.slashings = s.slashings := by
-    have settledSame : settled.slashings = s.slashings := by
-      rw [settleParentPayment_eq settledOk]
-    have builders := same_foldlM (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-      rfl) buildersOk
-    have exits := same_foldlM (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
-      rfl) exitsOk
-    exact exits.trans <| builders.trans <|
-      (same_foldlM (fun _ _ _ => same_consolidationRequest) consolidationsOk).trans <|
-      (same_foldlM (fun _ _ _ => same_withdrawalRequest) withdrawalsOk).trans <|
-      (same_foldlM (fun _ _ _ => same_depositRequest) depositsOk).trans settledSame
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, -, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
+    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
   · rfl
-  · have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
-    exact same
-  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq applied
-    have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
-    -- From Izar neither the exit requests nor the sweep thresholds write the slashings.
-    have voluntary := same_foldlM (fun _ _ _ => same_voluntaryExitRequest) voluntaryOk
-    have thresholds := same_foldlM (fun _ _ _ ok => by
-      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩ <;> rfl) thresholdsOk
-    exact thresholds.trans (voluntary.trans same)
+  have settledSame : settled.slashings = s.slashings := by
+    rw [settleParentPayment_eq settledOk]
+  have builders := same_foldlM (fun _ _ _ ok => by
+    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+    rfl) buildersOk
+  have exits := same_foldlM (fun _ _ _ ok => by
+    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+    rfl) exitsOk
+  exact exits.trans <| builders.trans <|
+    (same_foldlM (fun _ _ _ => same_consolidationRequest) consolidationsOk).trans <|
+    (same_foldlM (fun _ _ _ => same_withdrawalRequest) withdrawalsOk).trans <|
+    (same_foldlM (fun _ _ _ => same_depositRequest) depositsOk).trans settledSame
 
 private theorem same_add {s t : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
