@@ -228,8 +228,8 @@ theorem pinExitTurnoverLaw_of_run {g : ForkedBeaconState preset} (genesis : Gene
     (window : RingWindow preset) (seed : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (slots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) :
     PinExitTurnoverLaw (fork := fork) config checks g := by
-  intro pq fin split pulled last ⟨toFin⟩ ⟨toSplit⟩ ⟨toPulled⟩ ⟨toLast⟩ depth lastLe v
-    ⟨-, w, found, -, ended⟩
+  intro pq fin split pulled last ⟨toFin⟩ ⟨toSplit⟩ ⟨toPulled⟩ ⟨toLast⟩ depth lastLe v exited
+  obtain ⟨-, w, found, -, ended⟩ := exited
   have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
   have finLe := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps toSplit.chainSteps)
   change (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch split).toNat at finLe
