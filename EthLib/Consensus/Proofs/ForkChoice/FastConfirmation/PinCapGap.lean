@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPartialQueue
+public import EthLib.Consensus.Proofs.StakeFall.CapDrop
 public import EthLib.Consensus.Proofs.StakeFall.Opening
 -- The payment ledger of a run and the balance floor of one block, which are private there.
 import all EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPartialQueue
@@ -496,5 +497,54 @@ theorem nine_runGap_le {g fin last : ForkedBeaconState preset}
           exact cap
         · rw [capSame] at low
           omega
+
+/-! ## The presets, and drops on mainnet -/
+
+/-- **Mainnet and minimal meet every preset premise of the pin's charge for these drops.**
+
+The withdrawal delay is `256` epochs in both configurations, more than the `3` that depth 4 needs.
+-/
+theorem premises_mainnet_minimal :
+    (Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR ∧
+      4 * Preset.mainnet.downwardBand ≤ Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+      MaxEffectiveBalancesAligned Preset.mainnet ∧ IzarAlignment Preset.mainnet .pq ∧
+      3 ≤ Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) ∧
+    (Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR ∧
+      4 * Preset.minimal.downwardBand ≤ Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+      MaxEffectiveBalancesAligned Preset.minimal ∧ IzarAlignment Preset.minimal .pq ∧
+      3 ≤ Config.minimal.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) := by
+  unfold MaxEffectiveBalancesAligned IzarAlignment
+  decide
+
+/-- The fall read at the maximum is exact where the fall and the gap together count too much.
+
+A validator has 2,048 ETH effective, a balance of 2,040 ETH and a maximum of 1,948 ETH.
+
+After a penalty of 0.01 ETH the update sets it to 1,948 ETH, so it falls by 100 ETH.
+
+The fall read at 2,039.99 ETH is 9 ETH, and the gap from the balance to the maximum is 92 ETH.
+
+Their sum is 101 ETH; the fall read at the maximum is 100 ETH. -/
+theorem fall_at_maximum_mainnet :
+    updatedEffectiveBalance Preset.mainnet (1948 * 10 ^ 9) (203999 * 10 ^ 7) (2048 * 10 ^ 9) =
+        .ok (1948 * 10 ^ 9) ∧
+      StakeFall.bandFall Preset.mainnet (2048 * 10 ^ 9) (203999 * 10 ^ 7) +
+        (2040 * 10 ^ 9 - 1948 * 10 ^ 9) = 101 * 10 ^ 9 ∧
+      StakeFall.bandFall Preset.mainnet (2048 * 10 ^ 9)
+        (min (2040 * 10 ^ 9 - 10 ^ 7) (1948 * 10 ^ 9)) = 100 * 10 ^ 9 :=
+  ⟨rfl, by decide, by decide⟩
+
+/-- The end's falls alone miss a drop to a lowered maximum.
+
+A validator has 8,192 ETH effective, the same balance and a maximum of 100 ETH.
+
+A deposit of 2 ETH at the epoch end leaves the band, so the update sets it to 100 ETH.
+
+It falls by 8,092 ETH, but the fall read at its balance less a penalty of 0.01 ETH is zero. -/
+theorem falls_miss_drop_mainnet :
+    updatedEffectiveBalance Preset.mainnet (100 * 10 ^ 9) (819399 * 10 ^ 7) (8192 * 10 ^ 9) =
+        .ok (100 * 10 ^ 9) ∧
+      StakeFall.bandFall Preset.mainnet (8192 * 10 ^ 9) (8192 * 10 ^ 9 - 10 ^ 7) = 0 :=
+  ⟨rfl, by decide⟩
 
 end EthLib.Consensus.Models.Network.PinCapGap

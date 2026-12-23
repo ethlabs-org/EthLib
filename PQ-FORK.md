@@ -8,6 +8,66 @@ Let F be the first Izar epoch. `EnoughRegistered` covers F and F+1. A booked exi
 
 The [historical floor check](scripts/xmss-review/README.md) and [two-step boundary control](review/pq-ring/README.md) do not cover this model. Their direct replacements are [pending](https://github.com/ethlabs-org/pq-orbit-swarm/issues/582).
 
+## From Izar the pin pays drops to lowered maxima
+
+**Status: approved, subject to the full build and a source review. `pinBalanceDriftWithin_of_transport` has not been built yet.**
+
+From Izar an owner can set a validator's maximum below its effective balance.
+The next epoch end that leaves the band then drops the effective balance to that maximum.
+The fall that the pin read at such an end came only from the balance, so it missed the drop.
+
+`PinCapGap.gapRead` is the part of such a drop that the due partial withdrawals do not pay.
+Along a run from the finalized state `fin`, at most one end reads it for each validator (`nine_runGap_le`).
+A validator's largest fall weights on the two branches sum to at most 9 (`jointKeyWeights_le`), and nine times its part is at most `12 · (excess + deficit)` at `fin`.
+The new term `12 · registrySweepExcess fin` pays the excess, and `pinBridgeBound`, already in the allowance, pays the deficit.
+
+### Statement changes
+
+| Statement | Old | New |
+|---|---|---|
+| `pinBalanceDriftWithin_of_transport` | | adds `MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_IZAR`, `4 · downwardBand ≤ EFFECTIVE_BALANCE_INCREMENT`, `MaxEffectiveBalancesAligned` and `IzarAlignment preset .pq`; same conclusion |
+| `effectiveFall_at_crossing_of_pq` | the fall read at `balance − pen`, plus the gap to the maximum | the fall read at `min (balance − pen) maximum`; adds `downwardBand < EFFECTIVE_BALANCE_INCREMENT` and the two alignment premises |
+| `effectiveRise_le_pq_risers_split`, `effectiveRise_le_pq_risers_inside` | an unmarked validator has `capAt z ≤ capAt R` | or `capAt z ≤ capAt P` and its balance at `z` is at most that at `P`; a weaker premise |
+| `PinJointWithin` | the joint weighted ends | adds `12 · registrySweepExcess fin + pinBridgeBound`, so the bound is weaker |
+| `pinJointWithin_of_run` | withdrawal delay at least 1 | withdrawal delay at least 3, and the four preset premises |
+
+`PinCapGap.premises_mainnet_minimal` proves the four preset premises and the withdrawal delay for mainnet and minimal, where the delay is 256 epochs.
+
+**Example of the new fall** (`PinCapGap.fall_at_maximum_mainnet`).
+A validator has 2,048 ETH effective, a balance of 2,040 ETH, a maximum of 1,948 ETH and a penalty of 0.01 ETH.
+It falls by 100 ETH, to its maximum.
+The old bound gives 9 + 92 = 101 ETH and the new one 100 ETH.
+
+**Size of the charge added to `PinJointWithin`.**
+One mainnet validator with 8,192 ETH effective, the same balance and a maximum of 100 ETH has an excess of 8,092 ETH.
+It adds `12 · 8,092 = 97,104` ETH, and `pinBridgeBound` adds nothing if it has no due partial and no deficit above the band.
+A validator with only a due partial of 100 ETH adds `5 · (100 + 1 ETH − 1 Gwei)`, just under 505 ETH.
+With no lowered maximum, no due partial and no such deficit, the charge is 0.
+
+### Removed: the separate branch-drift route
+
+These theorems of `PinBranchDrift.lean` are gone, with the helpers that only they used: `key_le`, `keys_sum_le`, `drift_le_of_ends` and `runEndPart_le_pinEndReserve`, and the two weight examples `weightA_prev_next` and `weightB_other`.
+A version for runs before Izar would say nothing, because the statements hold only from PQ.
+
+- **`branch_ends`** bounded the falls of any set of validators on a branch by the ends' falls.
+  Take the validator above and a deposit of 2 ETH at the epoch end.
+  It drops from 8,192 to 100 ETH, while the fall read at its balance is 0 (`PinCapGap.falls_miss_drop_mainnet`).
+  With no other fall at that end, the old bound says 8,092 ≤ 0.
+  Replaced by `PinBranchDrift.end_bounds`, which subtracts `gapRead`, and `PinJointRun.jointDrift_le_ends`.
+- **`pinBranchDriftWithin_of_run`** proved `PinBranchDriftWithin`, whose only charges are the ends' reserves and the uplift.
+  Take the Threshold row of `review/pq-ring-fcr-p-allowance/pin_allowance.py` at depth 2, where only the counted branch crosses an end.
+  That end's reserve is `3 · 11,802.036 + 2 · 55.172 = 35,516.454` ETH.
+  Let three validators of the counted core, outside the counted quorum's voters, drop from 8,192 to 100 ETH there.
+  The drift weighs each fall twice, so it is `3 · 2 · 8,092 = 48,552` ETH, above the reserve.
+  This is arithmetic on a model row, not a reached run.
+  Replaced by `PinJointRun.jointDrift_le_inflowEnds`; `PinBranchDriftWithin` stays as a condition that nothing proves.
+- **`pinBalanceDriftWithin_of_bridgeFits_run`** combined that theorem with the premise `BridgeFits`.
+  No example refutes it: its conclusion now has the charge `12 · registrySweepExcess fin`, but its proof used `pinBranchDriftWithin_of_run`.
+  The recorded failure of `BridgeFits` on mainnet rows is not the reason, because it concerns an earlier allowance.
+  Replaced by `PinJointRun.pinBalanceDriftWithin_of_transport`, which does not take `BridgeFits`.
+
+`inflowWeights_le` is now `jointKeyWeights_le`, which also bounds the fall weights.
+
 ## Earlier specifications and proof statements
 
 The entries below record earlier pins. References to a separate `PQ_FORK_EPOCH`, a two-step upgrade or a registration that rules out a booked exit apply only to those versions.
@@ -6681,6 +6741,7 @@ The due summand is slack in the producer's proof.
 `pinBranchDriftWithin_of_run` charges every key's rise, the partial-due keys included, through the kept rises and falls at each branch end.
 From `pinUpliftCharge` it reads only the cohort summand, through `Nat.le_add_right`.
 So the change below adds no proof obligation; it changes only the premise `BridgeFits`, which stays the headline's.
+**Removed at the direct Izar upgrade:** `pinBranchDriftWithin_of_run`. It has no charge for a drop to a lowered maximum; see [the replacement](#from-izar-the-pin-pays-drops-to-lowered-maxima).
 
 **The due part of `BridgeFits` stays nonnegative.**
 Both sides of `BridgeFits` take the due part at the same reach, the call's, read at the call's state.
@@ -6756,6 +6817,7 @@ The tighter per-key room `cap − effective_fin + pinBridgeExposure` waits for t
 `pinBranchDriftWithin_of_run` (task 324's producer) pays every key's rise, the partial-due keys included, through the kept rises and falls at each branch end.
 From the uplift charge it reads only the cohort summand.
 So the branch side's due summand was charged in `BridgeFits` and read by no proof.
+**Removed at the direct Izar upgrade:** `pinBranchDriftWithin_of_run`. It has no charge for a drop to a lowered maximum; see [the replacement](#from-izar-the-pin-pays-drops-to-lowered-maxima).
 
 ```text
 pinUpliftCharge (branch side of BridgeFits and PinBranchDriftWithin)
@@ -6953,7 +7015,7 @@ effectiveFall_at_crossing_of_pq                (EffectiveFall.lean; an addition)
   - The threshold row with one 8,192 ETH key at E+1 moves: G goes from 19,994.036 to 19,995.801 ETH per end. The margin goes from +4,449,753.698 to +4,449,720.162 ETH at d4 / 80%, which is −33.536 ETH, and by −5.295 ETH at d2.
   - No row changes status. Pending risers contribute only through the credit maximum here, at orbit scale 1.
 - **The riser set now holds the keys active in the state's own epoch (accepted by the integrator).** A key active now that exits at the next epoch still rises at this end from deposits, and it is a voter or a counted quorum voter only through its earlier activity. It costs 0 on every priced row, which hold no such key, and `effectiveRise_le_pq` keeps its statement: `effectiveRise_le_pq_risers` takes risers from the current epoch on.
-- **The loss's falls read the same risers.** A key of a later core of the call can be pending at an earlier end, and `key_le` charges its fall at weight 4 there. `effectiveFall_le_of_scales_risers` holds for such a key, and `effectiveFall_le_of_scales` keeps its statement as its instance.
+- **The loss's falls read the same risers.** A key of a later core of the call can be pending at an earlier end, and `key_le` charges its fall at weight 4 there. `effectiveFall_le_of_scales_risers` holds for such a key, and `effectiveFall_le_of_scales` keeps its statement as its instance. `key_le` was removed at the direct Izar upgrade, with the [branch-drift route](#from-izar-the-pin-pays-drops-to-lowered-maxima).
 - **Each end's fall is read at the epoch's last state.** `pinEndFall_le_falls` applies `effectiveFall_at_crossing_of_pq` at the last state `z` of the epoch, where no block of the epoch is left to pay. The reserve's fall at `z` subtracts the partials that `anc` queues, so it only grows, and the bound holds for any `anc`. So the producer needs neither the withdrawal-delay window from `fin` nor task 322's queue lemma at the ends. A pending key earns no penalty that crosses the downward band at the rows' balances, so this costs 0 on every priced row.
 - **R keeps `depositCredit` for good (the integrator's ruling on pq-orbit-swarm task 324).** Dropping it needs "no branch event charges a key that is not yet active", and that fails. Separator, in EthLib PR 80's depth-4 bits:
   - a key with `activationEpoch = S + 1` is pending at the end of S, a candidate for S + 1 and S + 2, and in core(S + 1) and B's core(S + 2);
@@ -6969,6 +7031,10 @@ The producer proves `PinBranchDriftWithin` as revised on this branch (the pin-on
 **`BridgeFits` is a sufficient bridge certificate with no separate branch-drift obligation.** Under the run facts it implies the old premise `PinBalanceDriftWithin`.
 It is not a proved strict weakening: the old premise reads the actual drift, `BridgeFits` pays the reserves that bound it, and nothing proves old ⇒ new.
 **The composed theorem covers depth at most 4.**
+
+**Removed at the direct Izar upgrade:** `branch_ends`, `drift_le_of_ends`, `key_le`, `keys_sum_le`, `runEndPart_le_pinEndReserve`, `pinBranchDriftWithin_of_run` and `pinBalanceDriftWithin_of_bridgeFits_run`.
+The branch bounds have no charge for a drop to a lowered maximum, and the last theorem was proved from them; see [the replacement](#from-izar-the-pin-pays-drops-to-lowered-maxima).
+The entry below records them as they were.
 
 #### Statement changes
 
@@ -7009,6 +7075,8 @@ drift_le_of_ends                               (PinBranchDrift.lean; new)
 ### From PQ the branch side of `BridgeFits` charges the drift's weights only
 
 **Status: pq-orbit-swarm task 349, part 2 of the route note, accepted by the integrator's ruling on task 349; cross-family review pending.**
+
+**Removed at the direct Izar upgrade:** `pinBranchDriftWithin_of_run` and `runEndPart_le_pinEndReserve`, which this entry names. It has no charge for a drop to a lowered maximum; see [the replacement](#from-izar-the-pin-pays-drops-to-lowered-maxima).
 
 **`BridgeFits` charged the bridge's budget on both of its sides.**
 Task 331's extra end weights went into `Step.pinEndReserve`, on the left of `BridgeFits`, and into `pinWeightedEnds`, on the right.
@@ -7205,6 +7273,8 @@ jointDrift_le_keptEnds (PQ, depth ≤ 4, clean cores, the branches' core updates
       + pinCohortCoeff d · pinUplift
 pinJointWithin_of_run: the same for every honest call, as `PinJointWithin`, from the headline's inputs
 ```
+
+**Changed at the direct Izar upgrade:** both bounds add the charge for drops to lowered maxima, and `inflowWeights_le` is now `jointKeyWeights_le`; see [the entry](#from-izar-the-pin-pays-drops-to-lowered-maxima).
 
 - **Three of the four membership facts are proved for reached runs.** Task 331's coefficients assumed all four; now a counted quorum voter outside the voters is in B's counted current or previous core (`quorumVoters_subset_pq`), a key credited at an update is in its read core and in no later written core (`shapeA`, `shapeB`), and a key with an uplift exits before A's next core.
   That a voter is in the call's current core comes from the call's voters, as in `PinBranchDriftWithin`.
