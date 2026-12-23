@@ -655,8 +655,6 @@ private theorem upgradeNext_validators {s : ForkedBeaconState preset}
   · obtain ⟨_, _, rfl⟩ := ok
     exact False.elim ((by decide : ¬Fork.hegota < Fork.pectra) early)
   · obtain ⟨_, _, rfl⟩ := ok
-    exact False.elim ((by decide : ¬Fork.izar < Fork.pectra) early)
-  · obtain ⟨_, _, rfl⟩ := ok
     exact False.elim ((by decide : ¬Fork.pq < Fork.pectra) early)
 
 /-- The upgrades before Electra keep the registry. -/
@@ -1163,8 +1161,8 @@ theorem effectiveWeight_le_cap {g x : ForkedBeaconState preset}
     have member := List.mem_of_find?_eq_some found
     have bound := capped v (by simpa using member)
     have noElectra : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_lt early
-    have noPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
-    simpa [capMaxAt, noElectra, noPq] using (UInt64.le_iff_toNat_le.mp bound)
+    have noIzar : ¬ Fork.izar ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+    simpa [capMaxAt, noElectra, noIzar] using (UInt64.le_iff_toNat_le.mp bound)
 
 private theorem count_epoch_window (vs : List Validator) (field : Validator → Epoch)
     (lo hi cap : Nat)
