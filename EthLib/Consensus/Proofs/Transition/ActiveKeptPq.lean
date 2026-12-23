@@ -118,67 +118,82 @@ theorem ActiveKeptTo.trans {middle post : Base.Fork} {fall bound : Epoch}
 
 /-! ## The upgrade to Izar -/
 
-/-- The upgrade to Izar keeps each validator's activation epoch.
+/-- The earlier of an epoch and a bound is the epoch, or the bound from after it. -/
+private theorem min_lowered_epoch (a bound : Epoch) :
+    min a bound = a ∨ (bound < a ∧ min a bound = bound) := by
+  rw [UInt64.min_def]
+  split
+  · exact .inl rfl
+  · rename_i high
+    exact .inr ⟨UInt64.not_le.mp high, rfl⟩
+
+/-- The upgrade from Heze to Izar keeps each validator's activation epoch.
 
 It keeps its exit epoch, or sets it to the upgrade epoch at or before it. -/
-theorem upgradeToIzar_epochs {pre : BeaconState preset .hegota} {post : BeaconState preset .izar}
-    (ok : upgradeToIzar config pre = .ok post) {i : Nat}
-    {v w : Validator} (before : pre.validators.data[i]? = some v)
-    (later : post.validators.data[i]? = some w) :
+theorem upgradeNext_epochs_of_pq {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) {i : Nat}
+    {v w : Validator} (before : pre.state.validators.data[i]? = some v)
+    (later : post.val.state.validators.data[i]? = some w) :
     w.activationEpoch = v.activationEpoch ∧
       (w.exitEpoch = v.exitEpoch ∨
-        (w.exitEpoch = getCurrentEpoch pre ∧ getCurrentEpoch pre ≤ v.exitEpoch)) := by
-  constructor
-  · -- The filter, the roles and the keys each keep the activation epoch.
-    obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged ok
-    obtain ⟨-, roles⟩ := computeValidators_spec (upgradeToIzar_validators ok merge)
-    obtain ⟨x, xFound, keep⟩ := (removeUnfinalizedPqRegistrations_positions merge).2.2 i v before
-    obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
-    obtain ⟨inPost, rfl⟩ := Array.getElem?_eq_some_iff.mp later
-    obtain ⟨u, role, eq⟩ := roles i inMerged inPost
-    rw [eq, upgradePqKeys_activationEpoch, upgradePqValidator_activationEpoch role]
-    exact keep.2.2.1
-  · by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
-    · -- With no exit, the validator gets none, or exits at the upgrade epoch.
-      rcases upgradeToIzar_exit_of_far ok before later far with none | fell
-      · exact .inl (none.trans far.symm)
-      · refine .inr ⟨fell, ?_⟩
-        rw [far, UInt64.le_iff_toNat_le]
-        have := (getCurrentEpoch pre).toNat_lt
+        (w.exitEpoch = getCurrentEpoch pre.state ∧ getCurrentEpoch pre.state ≤ v.exitEpoch)) := by
+  obtain ⟨state, rfl, -, -, dates⟩ := upgradeNext_validators_of_pq computed pq
+  obtain ⟨-, -, activation, exit, -⟩ := dates i v w before later
+  refine ⟨activation, ?_⟩
+  rw [exit]
+  by_cases legacy : IzarUpgrade.legacy v w = true
+  · simp only [legacy, ↓reduceIte]
+    unfold legacyValidatorExit
+    by_cases slashed : v.slashed = true
+    · simp [slashed]
+    by_cases withdrawn : v.withdrawableEpoch < getCurrentEpoch state
+    · simp [slashed, withdrawn]
+    by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+    · -- With no exit, the validator exits at the upgrade epoch.
+      have reached : getCurrentEpoch state ≤ FAR_FUTURE_EPOCH := by
+        rw [UInt64.le_iff_toNat_le]
+        have := (getCurrentEpoch state).toNat_lt
         change _ ≤ 2 ^ 64 - 1
         omega
-    · -- An assigned exit is kept, or lowered to the upgrade epoch from after it.
-      obtain ⟨u, uFound, life⟩ := (registryLifecycleTo_upgradeToIzar ok).validators i v
-        before
-      obtain rfl := Option.some.inj (uFound.symm.trans later)
-      rcases life.exitEpoch far with same | ⟨late, lowered⟩
+      simp [slashed, withdrawn, far, reached]
+    · -- An assigned exit stays, or comes forward to the upgrade epoch.
+      simp only [slashed, withdrawn, far, Bool.false_eq_true, ↓reduceIte]
+      rcases min_lowered_epoch v.exitEpoch (getCurrentEpoch state) with same | ⟨late, lowered⟩
       · exact .inl same
       · exact .inr ⟨lowered, UInt64.le_of_lt late⟩
+  · simp [legacy]
 
-/-- The upgrade to Izar keeps activity in each epoch, or ends it by an exit at the upgrade epoch. -/
-theorem activeKeptTo_upgradeToIzar {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
+/-- The upgrade from Heze to Izar keeps activity in each epoch.
+
+Or it ends it by an exit at the upgrade epoch. -/
+theorem activeKeptTo_upgradeNext_pq {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork)
     (bound : Epoch) :
-    ActiveKeptTo (getCurrentEpoch pre) bound pre post := by
+    ActiveKeptTo (getCurrentEpoch pre.state) bound pre.state post.val.state := by
+  have epochs := fun {i v w} (before : pre.state.validators.data[i]? = some v)
+    (later : post.val.state.validators.data[i]? = some w) =>
+    upgradeNext_epochs_of_pq computed pq before later
+  obtain ⟨state, rfl, -, size, -⟩ := upgradeNext_validators_of_pq computed pq
   intro epoch _ position
-  have size := upgradeToIzar_validators_size ok
-  cases found : pre.validators.data[position]? with
+  cases found : state.validators.data[position]? with
   | none =>
     -- The registry keeps its size, so the position holds no validator after it either.
-    have none : post.validators.data[position]? = none := by
+    have none : post.val.state.validators.data[position]? = none := by
       rw [Array.getElem?_eq_none_iff] at found ⊢
       omega
     exact .inl (by simp only [isActiveAt, found, none, Option.map_none, Option.getD_none])
   | some v =>
-    have inside : position < post.validators.data.size :=
+    have inside : position < post.val.state.validators.data.size :=
       size ▸ (Array.getElem?_eq_some_iff.mp found).1
     have later := Array.getElem?_eq_getElem inside
-    obtain ⟨activation, exit⟩ := upgradeToIzar_epochs ok found later
+    obtain ⟨activation, exit⟩ := epochs found later
     simp only [isActiveAt, found, later, Option.map_some, Option.getD_some, isActiveValidator,
       activation]
     rcases exit with same | ⟨fell, low⟩
     · exact .inl (by rw [same])
-    · by_cases late : getCurrentEpoch pre ≤ epoch
+    · by_cases late : getCurrentEpoch state ≤ epoch
       · -- From the upgrade epoch on, the validator is inactive after the upgrade.
         by_cases active : (v.activationEpoch ≤ epoch && epoch < v.exitEpoch) = true
         · exact .inr ⟨late, active, _, rfl, fell⟩
@@ -241,11 +256,11 @@ theorem ChainStep.activeKeptTo {first last : ForkedBeaconState preset}
         refine ⟨fun beforeIzar => upTo.trans (epoch ▸ activeKept_upgradeNext stepOk beforeIzar), ?_,
           frame.slot.trans sameSlot⟩
         by_cases late : .izar ≤ post.val.fork
-        · have izar := upgradeNext_eq_izar_of_crossing stepOk (Nat.lt_of_not_le started) late
-          obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toIzar stepOk izar
+        · -- The upgrade from Heze goes straight to PQ, at the Izar fork epoch.
+          have pq := upgradeNext_pq_of_izar_le stepOk late
+          obtain ⟨heze, -, rfl, -, -⟩ := upgradeNext_toPq stepOk pq
           have epochIzar := upgradeDue_izar_epoch due
-          rw [reached]
-          exact upTo.trans_activeKeptTo (epochIzar ▸ activeKeptTo_upgradeToIzar upgradeOk _)
+          exact upTo.trans_activeKeptTo (epochIzar ▸ activeKeptTo_upgradeNext_pq stepOk pq _)
         · exact (upTo.trans (epoch ▸ activeKept_upgradeNext stepOk
             (Nat.lt_of_not_le late))).activeKeptTo _)
       ⟨fun _ => ActiveKept.refl _ _, (ActiveKept.refl _ _).activeKeptTo _, rfl⟩ upgrades

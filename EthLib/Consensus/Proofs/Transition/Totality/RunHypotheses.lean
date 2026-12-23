@@ -51,7 +51,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 Each draw reads the state that the stages before it reach.
 
-From PQ the cap is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+From PQ the cap is `MAX_EFFECTIVE_BALANCE_IZAR`.
 
 So from PQ the draws of proposers and payload committees take their end as the premise. -/
 structure EpochDraws (config : Config) (checks : SignatureChecks)
@@ -85,7 +85,7 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
           validator.effectiveBalance.toNat = drawCap preset fork
   /-- From PQ, the draws of the proposers one epoch past the seed lookahead end.
 
-  The cap of the draw is `MAX_EFFECTIVE_BALANCE_ELECTRA`, which no validator need reach.
+  The cap of the draw is `MAX_EFFECTIVE_BALANCE_IZAR`, which no validator need reach.
 
   So the end of the draws is the premise, as for a draw without a validator at the cap. -/
   proposersPq : .pq ≤ fork → ∀ synced,
@@ -140,7 +140,7 @@ abbrev UpgradeDrawsPq (pre : BeaconState preset .izar) : Prop :=
 
 The upgrades to Izar and to PQ take the end of their draws as the premise.
 
-Their cap is `MAX_EFFECTIVE_BALANCE_ELECTRA`, which any Heze balance can reach. -/
+Izar's cap is `MAX_EFFECTIVE_BALANCE_IZAR`, which no Heze balance need reach. -/
 def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
   match forked with
   -- The upgrade to Altair draws a sync committee.
@@ -173,7 +173,7 @@ def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
   --
   -- It needs `SLOTS_PER_EPOCH` registered validators in each of these epochs (spec 196f71028).
   --
-  -- The cap of the draw is `MAX_EFFECTIVE_BALANCE_ELECTRA`, above any Heze balance.
+  -- The cap of the draw is `MAX_EFFECTIVE_BALANCE_IZAR`, above any Heze balance.
   --
   -- So the end of the draws on the upgraded registry is the premise.
   | ⟨.hegota, pre⟩ => UpgradeDrawsIzar pre
@@ -488,22 +488,22 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
 
 The upgrades to Izar and to PQ take their end as given.
 
-The products of each draw fit in 64 bits. -/
+The products of each draw fit in 64 bits at the fork of the state. -/
 theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
-    (fits : ∀ fork, DrawFits preset fork) (draws : UpgradeDraws forked) :
+    (fits : DrawFits preset forked.fork) (draws : UpgradeDraws forked) :
     UpgradeDrawsEnd forked := by
   obtain ⟨fork, pre⟩ := forked
   cases fork with
   | phase0 =>
     obtain ⟨keys, full⟩ := draws
     -- Before PQ, activity at the fork is plain activity.
-    exact ⟨keys, fun capped few room => SyncDrawEnds.of_atCap (fits _) capped
+    exact ⟨keys, fun capped few room => SyncDrawEnds.of_atCap fits capped
       (AttestingSetsWellFormed.of_lt (by decide) pre).nodup
       (AttestingSetsWellFormed.of_lt (by decide) pre).inRange
       (attestingWitness_of_lt (by decide) few full) few room⟩
   | pectra =>
     -- Before Gloas no candidate is dropped for being slashed.
-    exact fun offset le capped few => ProposersDrawEnd.of_atCap (fits _) capped
+    exact fun offset le capped few => ProposersDrawEnd.of_atCap fits capped
       (by
         obtain ⟨validator, member, active, atCap⟩ := draws offset le
         -- Before PQ, activity at the fork is plain activity.
@@ -514,7 +514,7 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
   | fusaka =>
     exact fun offset le capped few room =>
       -- Before Izar, a payload timeliness committee has `PTC_SIZE` members.
-      PtcDrawsEnd.of_atCap (fits _) capped (draws offset le) few (by
+      PtcDrawsEnd.of_atCap fits capped (draws offset le) few (by
         have early : ¬ Fork.izar ≤ Fork.fusaka := by decide
         simpa [ptcSize, early] using room)
         (AttestingSetsWellFormed.of_lt (by decide) pre).nodup
@@ -530,11 +530,25 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
 
 The products of each draw fit in 64 bits. -/
 theorem DrawsAtCap.drawsEnd {forked : ForkedBeaconState preset} {count : Nat}
-    (fits : ∀ fork, DrawFits preset fork) (draws : DrawsAtCap config checks forked count) :
+    -- The products must fit only at the forks that the run reaches before its end.
+    --
+    -- They are the fork of each state it reaches, and of each state from which an upgrade is due.
+    --
+    -- So a run that ends before Izar proves nothing about Izar's cap.
+    (fits : ∀ steps < count, ∀ reached,
+      advanceSlotsAcross config checks steps forked = .ok reached →
+        DrawFits preset reached.fork ∧
+        ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
+          ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
+            upgradeDue config upgrading = true → DrawFits preset upgrading.fork)
+    (draws : DrawsAtCap config checks forked count) :
     DrawsEnd config checks forked count := fun steps lt reached advanced =>
-  ⟨fun last cached ok => ((draws steps lt reached advanced).1 last cached ok).drawsEnd (fits _),
+  ⟨fun last cached ok =>
+      ((draws steps lt reached advanced).1 last cached ok).drawsEnd
+        (fits steps lt reached advanced).1,
     fun next ok upgrading pass due _ _ =>
-      ((draws steps lt reached advanced).2 next ok upgrading pass due).drawsEnd fits⟩
+      ((draws steps lt reached advanced).2 next ok upgrading pass due).drawsEnd
+        ((fits steps lt reached advanced).2 next ok upgrading pass due)⟩
 
 /-! ## The signers of the first two epochs -/
 

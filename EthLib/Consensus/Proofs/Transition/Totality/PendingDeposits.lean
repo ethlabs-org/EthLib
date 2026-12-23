@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositActive
 public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositCreditFrame
 public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositQueue
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
+import EthLib.Consensus.Proofs.Transition.IzarCapAtDeposit
 import Batteries.Data.UInt
 
 /-!
@@ -560,7 +561,8 @@ private theorem applyPendingDeposit_capped {config : Config} {checks : Signature
     rcases Array.mem_push.mp member with old | rfl
     · exact capped validator old
     · exact UInt64.le_trans (getValidatorFromDeposit_capped _ _ _)
-        (withdrawalMaxEffectiveBalance_le_capBoundAt _)
+        (withdrawalMaxEffectiveBalance_le_capBoundAt fun izar =>
+          getValidatorFromDeposit_maxEffectiveBalance_le_izar izar)
   rcases cases with same | ⟨_, current, _, -, -, read, -, set⟩
   · rw [same]
     exact cappedAdded
@@ -814,8 +816,8 @@ theorem processPendingBalances_total_of_beforePq (config : Config) (checks : Sig
     (loaded : registryLoad state ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     (matched : BalancesMatch state) (sized : ParticipationMatches state)
     (scored : InactivityScoresMatch state)
-    (capped : ∀ validator ∈ state.validators.data,
-      validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator)
+    -- Each effective balance is within the cap law of its validator.
+    (capped : EffectiveBalancesCapped state)
     (funded : balanceSum state + pendingDepositSum state < 2 ^ 64)
     (summed : effectiveBalanceSum state < 2 ^ 64)
     (churned : ∀ electra : .pectra ≤ fork,
@@ -839,18 +841,15 @@ theorem processPendingBalances_total_of_beforePq (config : Config) (checks : Sig
       -- The churn carried to the next epoch is at most the churn carried before plus the cap.
       (∀ electra : .pectra ≤ fork, (after.depositBalanceToConsume electra).toNat ≤
         (state.depositBalanceToConsume electra).toNat + depositChurnCap config fork) ∧
-      -- Each effective balance stays at most the largest one of its validator.
-      ∀ validator ∈ after.validators.data,
-        validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator := by
+      -- Each effective balance stays within the cap law of its validator.
+      EffectiveBalancesCapped after := by
   unfold processPendingBalances
   split
   · rename_i electra
     obtain ⟨deposited, depositedOk, loaded', matched', sums, grown, consolidations, epoch,
       sized', scored', carried, bounded⟩ :=
       processPendingDeposits_total config checks state electra (quotient electra) loaded matched
-        sized scored (fun validator member => by
-          rw [capBoundAt_of_lt_pq beforePq]
-          exact capped validator member) funded summed (churned electra) fits finalized
+        sized scored capped funded summed (churned electra) fits finalized
         (fun _ member => lt_size_of_mem_getActiveValidatorIndices
           (AttestingSetsInRange.of_lt beforePq state) member)
         (AttestingSetHeld.of_lt beforePq state _)
@@ -884,10 +883,9 @@ theorem processPendingBalances_total_of_beforePq (config : Config) (checks : Sig
     · intro _
       rw [churn]
       exact carried
-    · rw [validators]
-      intro validator member
-      rw [← capBoundAt_of_lt_pq beforePq]
-      exact bounded validator member
+    · unfold EffectiveBalancesCapped at bounded ⊢
+      rw [validators]
+      exact bounded
   · rename_i before
     exact ⟨state, rfl, loaded, matched, sized, scored, Nat.le_refl _,
       fun electra => absurd electra before, capped⟩

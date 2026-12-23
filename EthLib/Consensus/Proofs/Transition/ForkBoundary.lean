@@ -445,7 +445,8 @@ private def AttestingSetsCall (config : Config) (after : BeaconState preset .pq)
 private theorem direct_upgrade_fields {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToIzar1880 config pre = .ok after) :
     after.validators.data.size = pre.validators.data.size ∧ UpgradeFrame config pre after ∧
-      AttestingSetsCall config after := by
+      AttestingSetsCall config after ∧ after.forkVersions =
+        ⟨pre.forkVersions.currentVersion, config.IZAR_FORK_VERSION, getCurrentEpoch pre⟩ := by
   unfold upgradeToIzar1880 at computed
   obtain ⟨epoch, -, ok⟩ := bind_ok_iff.mp computed
   obtain ⟨vs, converted, ok⟩ := bind_ok_iff.mp ok
@@ -496,11 +497,15 @@ private theorem direct_upgrade_fields {pre : BeaconState preset .hegota}
     rw [processEffectiveBalanceUpdates_frame balances]
   -- The last steps write the ring, the payments and the two lookaheads.
   have drawnFrame := upgradeAttestingSets_frame (liftAccessor_ok.mp drawn)
-  refine ⟨?_, ?_, _, sets, liftAccessor_ok.mp drawn, (congrFun fresh _).trans ring, rfl⟩
+  have versions : updated.forkVersions = moved.forkVersions := by
+    rw [processEffectiveBalanceUpdates_frame balances]
+  refine ⟨?_, ?_, ⟨_, sets, liftAccessor_ok.mp drawn, (congrFun fresh _).trans ring, rfl⟩, ?_⟩
   · rw [drawnFrame]
     exact final
   · rw [drawnFrame]
     exact frame.trans_blockFrame (BlockFrame.of_validators ⟨rfl, rfl⟩) fun _ => rfl
+  · rw [drawnFrame]
+    exact versions.trans carried.forkVersions
 
 /-- The upgrade starts with an empty ring. Only the two lookaheads change after it fills it. -/
 theorem upgradeToIzar1880_attestingSets {pre : BeaconState preset .hegota}
@@ -509,7 +514,14 @@ theorem upgradeToIzar1880_attestingSets {pre : BeaconState preset .hegota}
       p.attestingSets (by decide) = Vector.replicate _ default ∧
       after = { q with proposerLookahead := after.proposerLookahead,
                        ptcWindow := after.ptcWindow } :=
-  (direct_upgrade_fields computed).2.2
+  (direct_upgrade_fields computed).2.2.1
+
+/-- The fork version moves to Izar at the epoch of the upgrade, and the old one becomes previous. -/
+theorem upgradeToIzar1880_forkVersions {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (computed : upgradeToIzar1880 config pre = .ok after) :
+    after.forkVersions =
+      ⟨pre.forkVersions.currentVersion, config.IZAR_FORK_VERSION, getCurrentEpoch pre⟩ :=
+  (direct_upgrade_fields computed).2.2.2
 
 /-- The complete Izar state has tag `pq`. No intermediate state is exposed. -/
 theorem upgradeFrame_upgradeToIzar1880 {pre : BeaconState preset .hegota}

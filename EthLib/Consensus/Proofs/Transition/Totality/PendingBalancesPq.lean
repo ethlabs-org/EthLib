@@ -238,16 +238,8 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
     · intro _
       rw [churn]
       exact carried
-  · -- Before PQ the cap law is the cap, by `capBoundAt_of_lt_pq`.
-    have before := Nat.lt_of_not_le pq
-    obtain ⟨after, ok, loaded', matched', sized', scored', sums, carried, bounded⟩ :=
-      processPendingBalances_total_of_beforePq config checks state before quotient loaded
-        matched sized scored (fun validator member => by
-          rw [← capBoundAt_of_lt_pq before]
-          exact capped validator member) funded summed churned inside fits finalized izarExitRoom
-    refine ⟨after, ok, loaded', matched', sized', scored', sums, carried,
-      fun validator member => ?_⟩
-    rw [capBoundAt_of_lt_pq before]
-    exact bounded validator member
+  · exact processPendingBalances_total_of_beforePq config checks state (Nat.lt_of_not_le pq)
+      quotient loaded matched sized scored capped funded summed churned inside fits finalized
+      izarExitRoom
 
 end EthLib.Consensus

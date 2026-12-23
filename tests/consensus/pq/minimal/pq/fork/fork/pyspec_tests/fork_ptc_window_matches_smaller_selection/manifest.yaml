@@ -1,6 +1,0 @@
-preset: minimal
-fork: pq
-runner: fork
-handler: fork
-suite: pyspec_tests
-case: fork_ptc_window_matches_smaller_selection

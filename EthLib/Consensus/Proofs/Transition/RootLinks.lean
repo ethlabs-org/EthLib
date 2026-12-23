@@ -4,7 +4,7 @@ public import EthLib.Consensus.Proofs.Containers.Block
 public import EthLib.Consensus.Proofs.Transition.FfgRoots
 public import EthLib.Consensus.Proofs.Transition.PayloadInputs
 public import EthLib.Consensus.Proofs.Transition.Slot
-import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
+import EthLib.Consensus.Proofs.Transition.UpgradePq
 
 /-!
 # Proofs: the roots that a beacon state records follow the blocks applied to it
@@ -56,6 +56,41 @@ private theorem payloadInputs_queueCompoundingExcess {fork : Fork}
   · cases computed
     exact PayloadInputs.refl _
 
+/-- The direct upgrade to Izar copies the header, and no later step writes it. -/
+private theorem latestBlockHeader_upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    post.latestBlockHeader = pre.latestBlockHeader := by
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at ok
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, _, -, updated,
+    updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
+  have firstEq : first.latestBlockHeader = pre.latestBlockHeader := by
+    unfold IzarUpgrade.initial at firstOk
+    dsimp only at firstOk
+    split at firstOk
+    · cases firstOk
+      rfl
+    · cases firstOk
+  -- The consolidations of the upgrade move only balances.
+  have movedEq : moved.latestBlockHeader = first.latestBlockHeader := by
+    simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
+    obtain ⟨_, -, folded⟩ := movedOk
+    refine foldlM_ok_invariant
+      (fun s => s.latestBlockHeader = first.latestBlockHeader) ?_ rfl folded
+    rintro s ⟨source, target⟩ t held step
+    simp only [bind_ok_iff] at step
+    obtain ⟨_, -, _, -, step⟩ := step
+    split at step
+    · simp only [applyConsolidation, bind_ok_iff] at step
+      obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := step
+      exact ((payloadInputs_decreaseBalance lowered).trans
+        (payloadInputs_increaseBalance raised)).latestBlockHeader.trans held
+    · cases step
+      exact held
+  change sets.latestBlockHeader = _
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
+  exact movedEq.trans firstEq
+
 /-- Each upgrade keeps the latest block header. -/
 private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
@@ -91,25 +126,7 @@ private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
     rfl
   case hegota =>
     obtain ⟨after, upgraded, rfl⟩ := computed
-    -- upgrade_to_izar copies the header, and its filter does not write it.
-    obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToIzar_merged upgraded
-    subst midPost
-    obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape mergedOk
-    replace midOk := upgradeToIzarMerged_redraw midOk
-    obtain ⟨_, _, midOk, -, rfl⟩ := midOk
-    unfold upgradeToIzarMergedLookahead at midOk
-    simp only [bind_ok_iff] at midOk
-    obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
-    -- The upgrade fails if a PQ payload committee does not fit.
-    split at midOk
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
-      obtain ⟨_, -, _, -, rfl⟩ := midOk
-      rfl
-    · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
-  case izar =>
-    obtain ⟨after, upgraded, rfl⟩ := computed
-    -- upgrade_to_pq copies the header.
-    exact (upgradeToPq_carry upgraded).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    exact latestBlockHeader_upgradeToIzar1880 upgraded
 
 /-- The upgrades due at a slot keep the latest block header. -/
 theorem latestBlockHeader_processUpgrades {forked after : ForkedBeaconState preset}
