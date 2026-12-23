@@ -294,6 +294,8 @@ theorem Run.balanceChargesCapRise_le_priced
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -311,11 +313,11 @@ theorem Run.balanceChargesCapRise_le_priced
         set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
     balanceChargesCapRise tail high ≤
       2 * (keysPenaltyPrice tail (refKeys x.state).card T U bound +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf x (refKeys x.state) events) +
         3 * (keysPenaltyPrice tail (recentRefKeys u.state).card T U bound +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf u (recentRefKeys u.state) events +
           (recentRefKeys u.state).card * StakeFall.windowTerm preset +
@@ -328,8 +330,8 @@ theorem Run.balanceChargesCapRise_le_priced
   -- The falls: the penalties of `refKeys x` at their positions there, and their partials.
   have presentX : ∀ k ∈ refKeys x.state, ∃ v ∈ x.state.validators.data.toList, v.pubkey = k :=
     fun k member => present_of_recentRefKeys (refKeys_subset_recentRefKeys _ member)
-  have fallPen := Run.penalties_keys_le genesis history tail pq caps lookahead delay recovers short
-    replayed (refKeys x.state) (Nat.le_refl _) presentX
+  have fallPen := Run.penalties_keys_le genesis history tail pq caps raised lookahead delay recovers
+    short replayed (refKeys x.state) (Nat.le_refl _) presentX
     (fun k member => keyPosition_lt (presentX k member))
     (fun k member flagged => by
       obtain ⟨v, read, key⟩ := keyPosition_spec (presentX k member)
@@ -377,8 +379,8 @@ theorem Run.balanceChargesCapRise_le_priced
   have presentU : ∀ k ∈ (recentRefKeys u.state),
       ∃ v ∈ u.state.validators.data.toList, v.pubkey = k :=
     fun k member => present_of_recentRefKeys member
-  have risePen := Run.penalties_keys_le genesis history tail pq caps lookahead delay recovers short
-    replayed ((recentRefKeys u.state).filter
+  have risePen := Run.penalties_keys_le genesis history tail pq caps raised lookahead delay recovers
+    short replayed ((recentRefKeys u.state).filter
       (fun k => keyPosition u.state k < x.state.validators.data.size))
     ((Finset.card_filter_le _ _).trans (Nat.le_refl (recentRefKeys u.state).card))
     (fun k member => presentU k (Finset.mem_filter.mp member).1)

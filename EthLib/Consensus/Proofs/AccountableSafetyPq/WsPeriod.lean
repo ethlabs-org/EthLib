@@ -655,62 +655,96 @@ def wsWindowsMainnet : Nat × Nat :=
   (1116 - Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat,
     1223 - Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
 
-/-- **The direct reading over the churn epochs, before the observed terms.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At a capped ring, 860 epochs leave at least 24.97% of the core's 14,680,064 ETH accountable.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-With a 32 ETH orbit, 967 epochs leave at least 23.98%.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-Both exceed the 23.33% that a 10% decay asks. -/
+**The direct reading over the churn epochs, before the observed terms.**
+
+860 epochs leave at least 25.24% of the ring's core of 58,720,256 ETH accountable.
+
+967 epochs leave at least 24.25%.
+
+Both exceed the 23.33% that a 10% decay asks.
+
+**A core of 14,680,064 ETH keeps 23.33% only up to 259 epochs with these churns.**
+
+Those are the largest churns of any Izar ring, not the churns of that core.
+
+A proved ceiling on its stake (`StakeCeiling`) is meant to bring that to 641 to 720 epochs. -/
 theorem directShare_mainnet :
-    2497 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
+    2524 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet
           wsWindowsMainnet.1) ∧
-      10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.1) < 2498 * (3 * capCoreMainnet) ∧
-      2398 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
+      10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.1) < 2525 * (3 * maxRingCore) ∧
+      2425 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet
           wsWindowsMainnet.2) ∧
-      10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.2) < 2399 * (3 * capCoreMainnet) := by
+      10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.2) < 2426 * (3 * maxRingCore) := by
   decide
 
-/-- **Over the full period the direct reading falls below 23.33%.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At a capped ring, 1,116 epochs leave 22.59%; with a 32 ETH orbit, 1,223 epochs leave 21.60%.
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**Over the full period the direct reading falls below 23.33%.**
+
+1,116 epochs leave 22.86%, and 1,223 epochs leave 21.86%.
 
 The drift bound charges a key when it leaves the core, not when it becomes withdrawable.
 
-So these are gaps in what is proved, not shown failures. -/
+So these are gaps in what is proved, not shown failures.
+
+**A core of 14,680,064 ETH keeps 23.33% only up to 259 epochs with these churns.**
+
+Those are the largest churns of any Izar ring, not the churns of that core.
+
+A proved ceiling on its stake (`StakeCeiling`) is meant to bring that to 641 to 720 epochs. -/
 theorem directShare_fullPeriod_mainnet :
-    2259 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1116) ∧
-      10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1116) <
-        2260 * (3 * capCoreMainnet) ∧
-      2160 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1223) ∧
-      10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1223) <
-        2161 * (3 * capCoreMainnet) ∧
-      3 * (10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1116)) <
-        7 * 10000 * capCoreMainnet := by
+    2286 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet 1116) ∧
+      10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet 1116) <
+        2287 * (3 * maxRingCore) ∧
+      2186 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet 1223) ∧
+      10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet 1223) <
+        2187 * (3 * maxRingCore) ∧
+      3 * (10000 * (maxRingCore - directChargesPq Config.mainnet Preset.mainnet 1116)) <
+        7 * 10000 * maxRingCore := by
   decide
 
-/-- **The period theorem's own reading: about 22.97% at a capped ring, below 23.33%.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The period theorem's own reading: about 23.24%, below 23.33%.**
 
 With the churn-variation term at zero, `wsChargesPq` keeps only its fixed charges.
 
 They are those of `directChargesPq` at zero epochs: 157,697 ETH.
 
-`(70 · C − 100 · charges) / (300 · C)` is then 22.97%.
+`(70 · C − 100 · charges) / (300 · C)` is then 23.24%.
 
-The fixed charges keep it below 7/30. -/
+The fixed charges keep it below 7/30.
+
+For the direct reading, a core of 14,680,064 ETH keeps 23.33% only up to 259 epochs.
+
+A proved ceiling on its stake (`StakeCeiling`) is meant to bring that to 641 to 720 epochs. -/
 theorem periodShare_mainnet :
-    2297 * (300 * capCoreMainnet) ≤
-        10000 * (70 * capCoreMainnet - 100 * directChargesPq Config.mainnet Preset.mainnet 0) ∧
-      10000 * (70 * capCoreMainnet - 100 * directChargesPq Config.mainnet Preset.mainnet 0) <
-        2298 * (300 * capCoreMainnet) ∧
-      30 * (70 * capCoreMainnet - 100 * directChargesPq Config.mainnet Preset.mainnet 0) <
-        7 * (300 * capCoreMainnet) := by
+    2324 * (300 * maxRingCore) ≤
+        10000 * (70 * maxRingCore - 100 * directChargesPq Config.mainnet Preset.mainnet 0) ∧
+      10000 * (70 * maxRingCore - 100 * directChargesPq Config.mainnet Preset.mainnet 0) <
+        2325 * (300 * maxRingCore) ∧
+      30 * (70 * maxRingCore - 100 * directChargesPq Config.mainnet Preset.mainnet 0) <
+        7 * (300 * maxRingCore) := by
   decide
 
 /-- **The heavy-orbit control, at a capped ring with zero turnover.**
