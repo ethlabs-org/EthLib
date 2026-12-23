@@ -1450,6 +1450,7 @@ structure StepCtx {g : ForkedBeaconState preset}
   scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17)
   parameters : DirectSafety.Parameters preset
   genesis : Genesis config checks g
+  possessed : pre.RegistrationsPossessed
   heldEarly : HeldStatesBeforeUpgrade (e := e) limit
   enough : HeldRunStakeFloor (e := e) pre horizon limit
   terminal : HeldTerminalStakeFloor (e := e) horizon limit
@@ -1894,7 +1895,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
     subst readSlot
     exact ⟨v, honest, n, le_rfl, sentMessage, e.view_subset_sent n u inView, attestation.data,
       signed, past, voteDescends⟩
-  rcases (Execution.rootHeld_of_honest_vote pre ctx.sync ctx.slots ctx.fits
+  rcases (Execution.rootHeld_of_honest_vote pre ctx.possessed ctx.sync ctx.slots ctx.fits
       ctx.admitted ctx.prompt ctx.anchored ctx.sound ctx.anchorSlot
       ctx.anchorBoundary ctx.start ctx.bounded ctx.roots ctx.absent ctx.parameters ctx.genesis
       ctx.heldEarly ctx.enough ctx.terminal ctx.caller beginOk timeEq nBound blockFound
@@ -2242,7 +2243,8 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       (fun w hw k le => ctx.roots w hw k (le.trans hT))
       (fun w hw k s le => ctx.unslashed w hw k s (le.trans hT))
       (fun w hw k c s le => ctx.ceiling w hw k c s (le.trans hT)) ctx.scoreFits
-      ctx.parameters ctx.genesis pre (fun w hw k le => ctx.heldEarly w hw k (le.trans hT))
+      ctx.parameters ctx.genesis pre ctx.possessed
+      (fun w hw k le => ctx.heldEarly w hw k (le.trans hT))
       (fun w hw k le => ctx.enough w hw k (le.trans hT))
       (fun w hw k le => ctx.terminal w hw k (le.trans hT)) headDescends
       historicalBelowParent epochOk historicalEpochOk near epochStartOk epochStartTimeOk
@@ -2334,7 +2336,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       HonestHeadsCover (e := e) after.confirmedRoot (e.world n).time T →
       RootViableAt (e := e) after.confirmedRoot T (computeEpochAtSlot preset slot) :=
     fun T low high covers =>
-    ((e.rootViableAt_of_checked_or_evidence pre ctx.sync ctx.slots ctx.admitted
+    ((e.rootViableAt_of_checked_or_evidence pre ctx.possessed ctx.sync ctx.slots ctx.admitted
         ctx.fits
       ctx.prompt ctx.votes ctx.windows ctx.fit ctx.ringWindow ctx.callerWindows ctx.ring
       ctx.incrementPositive ctx.anchored

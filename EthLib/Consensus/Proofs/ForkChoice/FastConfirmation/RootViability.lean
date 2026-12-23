@@ -2172,6 +2172,8 @@ That would be a collision of SHAKE256. -/
 theorem Execution.rootInFilteredTree_of_checked [DecidablePred (· ∈ J)]
     {anchor : Store preset fork} {Δ time T : ℕ} {anchorEpoch horizon : Epoch} {margin : ℕ}
     {g : ForkedBeaconState preset} (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (admitted : BlocksAdmitted e 0 Δ time) (fits : DelayFits fork config genesisTimeMs Δ)
     (prompt : Prompt e time) (votes : ValidatedDutyVotes (e := e) time)
@@ -2246,10 +2248,11 @@ theorem Execution.rootInFilteredTree_of_checked [DecidablePred (· ∈ J)]
   swap
   · exact .inr (.inl collision)
   rcases (e.selectedCheckpointsAgree_or_evidence anchorStore anchored anchorSlot roots anchorParent
-      params genesis pre upgrade enough floor).resolve_right keys with selected | crossEvidence
+      params genesis pre possessed upgrade enough floor).resolve_right keys with selected |
+      crossEvidence
   swap
   · exact .inr (.inr (.inr crossEvidence))
-  rcases (Execution.heldFinality_or_evidence pre anchorStore anchored sound anchorSlot
+  rcases (Execution.heldFinality_or_evidence pre possessed anchorStore anchored sound anchorSlot
       anchorBoundary slots inHorizon roots anchorParent params genesis upgrade enough floor
       ).resolve_right keys with
     heldReads | evidence

@@ -1485,6 +1485,8 @@ theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Sto
     (parameters : DirectSafety.Parameters preset) (delay : preset.InclusionDelayPositive)
     (long : 1 < preset.SLOTS_PER_EPOCH)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (roots : HeldBlockStateRootsNonzero (e := e) last) (absent : AnchorParentAbsent (e := e) last)
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
@@ -1579,8 +1581,8 @@ theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Sto
       nonzeroA ancOk
   have signed := (Execution.justifiedSigned_at (epoch := getCurrentEpoch anchorState) anchored
     start anchorSlot anchorHeader anchorZero slots parameters (fun _ => window) delay genesis
-    pre roots absent heldEarly bounded enough terminal (UInt64.le_refl _) receiver high slotOk later
-    (· ∈ voters)
+    pre possessed roots absent heldEarly bounded enough terminal (UInt64.le_refl _) receiver high
+    slotOk later (· ∈ voters)
     fun root base state totalC held shape rootRead _ justifiedLe' near inside totalOkC => by
     -- The receiver's chain at the counting root passes the finalized block of the target state.
     have finReadRoot : getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
@@ -1722,6 +1724,8 @@ theorem walkPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store pres
     (parameters : DirectSafety.Parameters preset) (delay : preset.InclusionDelayPositive)
     (long : 1 < preset.SLOTS_PER_EPOCH)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (roots : HeldBlockStateRootsNonzero (e := e) last) (absent : AnchorParentAbsent (e := e) last)
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
@@ -1757,7 +1761,8 @@ theorem walkPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store pres
   refine .inl fun j within n listed => ?_
   -- Each call of the walk is pinned, since neither slashing alternative holds for it.
   rcases justifiedPinnedAt_of_pq_setting bls pq window anchored start anchorSlot anchorEpochOk
-      anchorHeader anchorZero parameters delay long genesis pre roots absent bounded enough terminal
+      anchorHeader anchorZero parameters delay long genesis pre possessed roots absent bounded
+      enough terminal
       unslashed finality forkWindow ledger exits balance deepLedger deepExits deepBalance caller n
     with (pinned | core | deep) | legacy
   · exact pinned

@@ -176,7 +176,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
   -- Before Gloas the assumptions from Gloas say nothing.
   have early : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
   -- Before PQ the run derives no legacy key, which removes the collision alternative.
-  rcases (e.callInvariant_of_run pre rfl anchorGenesis sync slots minLookahead exitWindow ring
+  rcases (e.callInvariant_of_run pre (pre.registrationsPossessed_of_uncrossed
+      (.of_lt_izar (Nat.lt_trans before (by decide)))) rfl anchorGenesis sync slots minLookahead
+      exitWindow ring
       (fun gloas => absurd gloas early) (fun gloas => absurd gloas early)
       (fun gloas => absurd gloas early) (fun pq => absurd (Nat.le_trans (by decide) pq) early)
       (fun gloas => absurd gloas early)
@@ -257,7 +259,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
-    (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g)
+    (pre : Run config .bls g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (genesis : Genesis config .bls g)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -400,14 +405,15 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
   have heldEarly := e.heldStatesBeforeUpgrade_of_bounded anchored initial anchorSlot slots
     fit.positive forkWindow bounded
   rcases (e.crossStoreFinality_or_evidence anchored initial anchorSlot anchorBoundary slots bounded
-      roots absent parameters genesis pre heldEarly enough terminal).resolve_right collision with
+      roots absent parameters genesis pre possessed heldEarly enough terminal).resolve_right
+      collision with
     finality | evidence
   swap
   · exact .inl (.inr (.inr (.inr (.inl evidence))))
   -- The pin follows from the core laws and the balance drift, unless core stake was slashed.
   rcases walkPinned_of_pq_setting (margin := 0) (first := 0) rfl pq ringWindow anchored
-      initial anchorSlot rfl anchorHeader anchorZero parameters delay long genesis pre roots absent
-      bounded enough terminal unslashed
+      initial anchorSlot rfl anchorHeader anchorZero parameters delay long genesis pre possessed
+      roots absent bounded enough terminal unslashed
       (fun a ha b hb i j ti tj => finality a ha b hb i j ti tj _ (.inl rfl)) forkWindow
       (pinCoreLedgerLaw_of_genesis caps ringWindow (by
         have := UInt64.lt_iff_toNat_lt.mp long
@@ -434,7 +440,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
   have ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) limit :=
     .of_run_of_pq anchored initial genesis pre pq caps stakeFits
   -- From PQ each gated premise applies, and no fork is from Electra up to Gloas.
-  rcases e.callInvariant_of_run pre rfl anchorGenesis sync slots minLookahead exitWindow ring
+  rcases e.callInvariant_of_run pre possessed rfl anchorGenesis sync slots minLookahead exitWindow
+      ring
       (fun _ => room) (fun _ => weights) (fun _ => .of_stakeCeiling pq ceiling)
       (fun _ => ringWindow)
       (fun _ => windowsRead)
@@ -512,7 +519,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
-    (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g)
+    (pre : Run config .bls g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (genesis : Genesis config .bls g)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -628,7 +638,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
-  Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded delays pre genesis
+  Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded delays pre possessed
+  genesis
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters
@@ -679,7 +690,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
-    (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g)
+    (pre : Run config .bls g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (genesis : Genesis config .bls g)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -790,7 +804,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
   -- Every fact read about the configuration reads no fork epoch, so it holds for the member.
   obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
   exact Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded
-    ⟨Config.upgradeDelayFits_mainnet.1, Config.upgradeDelayFits_mainnet.2⟩ pre genesis anchorGenesis
+    ⟨Config.upgradeDelayFits_mainnet.1, Config.upgradeDelayFits_mainnet.2⟩ pre possessed genesis
+    anchorGenesis
     anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters
     half maxAligned (fun _ => ⟨by decide, by decide⟩) increment
@@ -828,7 +843,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
-    (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g)
+    (pre : Run config .bls g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (genesis : Genesis config .bls g)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -930,6 +948,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead scheduled pq upgraded pre
+  possessed
     genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync
     slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters
@@ -979,7 +998,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
-    (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g)
+    (pre : Run config .bls g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (genesis : Genesis config .bls g)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -1090,7 +1112,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
   -- Every fact read about the configuration reads no fork epoch, so it holds for the member.
   obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
   exact Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded
-    ⟨Config.upgradeDelayFits_minimal.1, Config.upgradeDelayFits_minimal.2⟩ pre genesis anchorGenesis
+    ⟨Config.upgradeDelayFits_minimal.1, Config.upgradeDelayFits_minimal.2⟩ pre possessed genesis
+    anchorGenesis
     anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters
     half maxAligned (fun _ => ⟨by decide, by decide⟩) increment
@@ -1128,7 +1151,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
-    (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g)
+    (pre : Run config .bls g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
+    (genesis : Genesis config .bls g)
     (anchorGenesis : secondsToMilliseconds anchorState.genesisTime = genesisTimeMs)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -1230,6 +1256,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead scheduled pq upgraded pre
+  possessed
     genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync
     slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters

@@ -849,6 +849,8 @@ theorem Execution.justified_comparable_of_checked {anchor : Store preset fork} {
     (roots : HeldBlockStateRootsNonzero (e := e) time)
     (absent : AnchorParentAbsent (e := e) time) (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
@@ -891,7 +893,7 @@ theorem Execution.justified_comparable_of_checked {anchor : Store preset fork} {
   swap
   · exact .inr (.inl collision)
   rcases (e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots absent params
-      genesis pre heldEarly enough terminal).resolve_right keys with selected | evidence
+      genesis pre possessed heldEarly enough terminal).resolve_right keys with selected | evidence
   swap
   · exact .inr (.inr evidence)
   exact .inl (justified_comparable_of_pin anchored sound anchorSlot anchorBoundary start
@@ -976,6 +978,8 @@ Otherwise two keys of the run to the anchor derive one legacy key at the upgrade
 
 That would be a collision of SHAKE256. -/
 theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (early : HeldStatesBeforeUpgrade (e := e) time)
     (pins : JustifiedPinnedAt (e := e) anchor.justifiedCheckpoint.epoch margin 0 time u n) :
     (((e.world k).state w).justifiedCheckpoint = target ∨ HonestCollision (e := e) time ∨
@@ -989,7 +993,7 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
   swap
   · exact .inr (.inl collision)
   rcases (e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots absent params
-      genesis pre early enough terminal).resolve_right keys with selected | evidence
+      genesis pre possessed early enough terminal).resolve_right keys with selected | evidence
   swap
   · exact .inr (.inr evidence)
   left
