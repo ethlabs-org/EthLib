@@ -36,6 +36,13 @@ From Izar every effective balance on a run from genesis is within its stored max
 - Changed: `effectiveFall_at_crossing_of_pq` loses the same three premises and takes `caps : CapOrder preset` just before `within`. Its bound reads the balance less the penalty, without the maximum.
 - Changed: `PinBranchDrift.pinEndFall_le_falls` takes `caps : CapOrder preset` just before `window`. Its bound is the same.
 
+### Breaking change: the stake fall proofs follow no moved maximum
+
+From Izar no request changes a stored maximum, so the parts of `StakeFall` that followed such a change are gone.
+
+- Removed: the constructor `BalancePath.request`. A path keeps the maximum of its start. Drop that case where you match on a path.
+- Removed: `capsMoved`, `capsMoved_of_data` and `capsMoved_trans`, with the modules `StakeFall.CapRaises` and `StakeFall.EpochCapRaises`. Use `Run.capAt_eq_of_izar` from `Transition.BranchLedger`, which holds for a run of any length.
+
 ### The direct Izar upgrade preserves total balance
 
 `upgradeToIzar1880_balanceSum` proves that consolidations transfer balance between validators without changing the total. The rest of the upgrade leaves balances unchanged. `upgradeToIzar1880_depositLedger` includes this result.

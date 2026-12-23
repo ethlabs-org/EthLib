@@ -265,7 +265,7 @@ The run may cross any number of epochs; its events must cover every step.
 
 It must exit after the epoch of a later state `y`, whose registry is within its limit.
 
-The sweep pays only above the maximum. A new threshold must cover the current balance. -/
+The sweep pays only above the maximum, which stays along the run. -/
 theorem run_floor {g R z y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (pre : Run config checks R z) (after : Run config checks z y)

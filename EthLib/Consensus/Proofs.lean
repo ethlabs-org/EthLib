@@ -316,9 +316,7 @@ public import EthLib.Consensus.Proofs.StakeFall.Attribution
 public import EthLib.Consensus.Proofs.StakeFall.Floor
 public import EthLib.Consensus.Proofs.StakeFall.Ledger
 public import EthLib.Consensus.Proofs.StakeFall.CapDrop
-public import EthLib.Consensus.Proofs.StakeFall.CapRaises
 public import EthLib.Consensus.Proofs.StakeFall.CapFloor
-public import EthLib.Consensus.Proofs.StakeFall.EpochCapRaises
 public import EthLib.Consensus.Proofs.StakeFall.ExitedCap
 public import EthLib.Consensus.Proofs.StakeFall.Rise
 public import EthLib.Consensus.Proofs.StakeFall.RunPath

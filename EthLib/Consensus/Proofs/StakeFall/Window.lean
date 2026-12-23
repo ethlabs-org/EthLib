@@ -165,7 +165,7 @@ theorem actualBalanceAt_le_of_hysteresis {s : ForkedBeaconState preset}
 
 /-- On a run from genesis that ends before Izar, an effective balance is within its cap.
 
-From Izar a sweep threshold request can lower the cap below the effective balance. -/
+From Izar `Run.effectiveBalance_le_maxEffectiveBalance` bounds it by the stored maximum. -/
 theorem effectiveAt_le_capAt {g s : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (reach : Run config checks g s)
     (caps : CapOrder preset) (early : s.fork < .izar) (i : Nat) :
@@ -179,7 +179,7 @@ theorem effectiveAt_le_capAt {g s : ForkedBeaconState preset}
 
 /-- Along a run that ends before Izar, a cap only rises.
 
-From Izar a sweep threshold request can lower it. -/
+From Izar it stays (`Run.capAt_eq_of_izar`). -/
 theorem capAt_mono {x y : ForkedBeaconState preset} (run : Run config checks x y)
     (caps : CapOrder preset) (early : y.fork < .izar) (i : Nat) : capAt x i ≤ capAt y i := by
   cases found : x.state.validators.data[i]? with
@@ -304,7 +304,7 @@ Neither its credits nor its other debits enter.
 
 The smaller of its balance and its cap at `R` falls only by penalties and partials (`run_floor`).
 
-The sweep pays only above the cap, and an accepted sweep threshold covers the balance.
+The sweep pays only above the cap, which stays along the run.
 
 A consolidation source pays only once it has exited.
 

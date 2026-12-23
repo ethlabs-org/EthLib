@@ -12,7 +12,6 @@ import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.CoreEntryStep
-import EthLib.Consensus.Proofs.StakeFall.EpochCapRaises
 import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 
