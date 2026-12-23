@@ -49,23 +49,25 @@ theorem cappedFloor_mono {cap low high : Gwei} (le : min low cap ≤ min high ca
 
 The cap of the sweep lies between the lesser and the larger of the two.
 
-It is read from a validator with the same effective balance and credentials. -/
+It is read from a validator with the same effective balance and credentials.
+
+From Izar the two also have the same stored maximum. -/
 theorem sweepMaxEffectiveBalance_between {entry validator : Validator}
     (_sameBalance : entry.effectiveBalance = validator.effectiveBalance)
-    (sameCredentials : entry.withdrawalCredentials = validator.withdrawalCredentials) :
+    (sameCredentials : entry.withdrawalCredentials = validator.withdrawalCredentials)
+    (stored : .izar ≤ fork → entry.maxEffectiveBalance = validator.maxEffectiveBalance) :
     min (withdrawalMaxEffectiveBalance preset fork validator) validator.effectiveBalance ≤
         sweepMaxEffectiveBalance preset fork entry ∧
       (sweepMaxEffectiveBalance preset fork entry ≤
           withdrawalMaxEffectiveBalance preset fork validator ∨
         sweepMaxEffectiveBalance preset fork entry ≤ validator.effectiveBalance) := by
   have cap : withdrawalMaxEffectiveBalance preset fork entry =
-      withdrawalMaxEffectiveBalance preset fork validator := by
-    unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
-    rw [sameCredentials]
+      withdrawalMaxEffectiveBalance preset fork validator :=
+    withdrawalMaxEffectiveBalance_of_credentials sameCredentials stored
   have lowLeft : min (withdrawalMaxEffectiveBalance preset fork validator)
       validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator :=
     UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_min]; exact Nat.min_le_left _ _)
-  -- The cap of the sweep is the cap of the credentials at every fork.
+  -- The cap of the sweep is the largest effective balance at every fork.
   unfold sweepMaxEffectiveBalance
   rw [cap]
   exact ⟨lowLeft, .inl (UInt64.le_refl _)⟩
@@ -143,6 +145,8 @@ theorem effectiveBalance_ge_of_voterBounds {early : Prop}
     {key : Cryptography.Bls.BLSPubkey}
     -- Each epoch transition raises the balance of the voter and keeps its key and credentials.
     --
+    -- From Izar it also keeps the stored maximum effective balance.
+    --
     -- Before the update its effective balance may rise by at most what its balance gains.
     --
     -- It does not fall below the lesser of its old value and its largest effective balance.
@@ -158,7 +162,9 @@ theorem effectiveBalance_ge_of_voterBounds {early : Prop}
         (∃ cap, (cap = middle ∨ cap = withdrawalMaxEffectiveBalance preset fork current) ∧
           updatedEffectiveBalance preset cap settled middle = .ok effective) ∧
         (slotted t).validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
-        now.pubkey = current.pubkey ∧ now.withdrawalCredentials = current.withdrawalCredentials)
+        now.pubkey = current.pubkey ∧
+        now.withdrawalCredentials = current.withdrawalCredentials ∧
+        (.izar ≤ fork → now.maxEffectiveBalance = current.maxEffectiveBalance))
     -- The later steps keep the key and the effective balance of the voter.
     --
     -- They keep the lesser of its balance, its largest effective balance and its effective balance.
@@ -209,15 +215,17 @@ theorem effectiveBalance_ge_of_voterBounds {early : Prop}
       obtain ⟨current, later, atCurrent, currentKey, currentCap, atLater, bounded, low, lowEarly⟩ :=
         step (by omega)
       obtain ⟨before, settled, middle, effective, now, atBefore, atSettled, raised, middleLow,
-        funded, ⟨cap, capCases, effectiveOk⟩, atNow, nowEffective, nowKey, nowCredentials⟩ :=
-        epochStep t during current atCurrent
+        funded, ⟨cap, capCases, effectiveOk⟩, atNow, nowEffective, nowKey, nowCredentials,
+        nowMaximum⟩ := epochStep t during current atCurrent
       rw [atLater, Option.some.injEq] at atBefore
       subst atBefore
       obtain ⟨final, atFinal, finalKey, finalEffective, finalCap, capped, cappedEarly⟩ :=
         between t during now atNow (nowKey.trans currentKey)
-      -- The largest effective balance follows the credentials, which the epoch keeps.
+      -- The epoch keeps the credentials and, from Izar, the stored maximum.
+      --
+      -- The largest effective balance reads no other field.
       have nowCap := (withdrawalMaxEffectiveBalance_of_credentials (preset := preset)
-        (fork := fork) nowCredentials).trans currentCap
+        (fork := fork) nowCredentials nowMaximum).trans currentCap
       rw [nowCap, nowEffective] at capped
       rw [nowCap] at cappedEarly
       obtain ⟨last, atLast, lastLow⟩ := capped settled atSettled
@@ -335,12 +343,13 @@ theorem effectiveBalance_ge_of_voterRun (altair : .altair ≤ fork)
     (fun t during current atCurrent => by
       obtain ⟨before, settled, middle, effective, now, atBefore, atSettled, raised, middleLow,
         funded, -, ⟨cap, capCases, -, effectiveOk⟩, atNow, nowEffective, nowKey,
-        nowCredentials⟩ := voterEpoch_advanceSlot altair (epochSlot t during)
+        nowCredentials, nowMaximum⟩ := voterEpoch_advanceSlot altair (epochSlot t during)
           (ends t during) (within t during) (leak t during) (stalled t during) atCurrent
           (unslashed t during current atCurrent) (voted t during current atCurrent)
           (unsourced t during)
       exact ⟨before, settled, middle, effective, now, atBefore, atSettled, raised, middleLow,
-        funded, ⟨cap, capCases, effectiveOk⟩, atNow, nowEffective, nowKey, nowCredentials⟩)
+        funded, ⟨cap, capCases, effectiveOk⟩, atNow, nowEffective, nowKey, nowCredentials,
+        nowMaximum⟩)
     (fun t during now atNow nowKey => by
       obtain ⟨final, atFinal, finalKey, finalEffective, finalCap, capped⟩ :=
         voterSteps_kept (steps t during) atNow nowKey
@@ -396,9 +405,11 @@ It takes the hypotheses on the constants and the absent validators.
 
 Those are the hypotheses of the bound with the stake of the voters read at the end.
 
-At the fork tag `.izar` it also assumes that no voter sends a sweep threshold request in the run.
+At the fork tag `.izar` it also assumes this of each voter.
 
-Earlier forks have no such request. -/
+No block in the run applies a parent payload with a sweep threshold request that names its key.
+
+Before Izar this holds of every block. -/
 theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork) (before : fork < .pq)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (bands : preset.IncrementWithinUpwardBand)
