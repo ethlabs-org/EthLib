@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.StakeFall.Opening
 public import EthLib.Consensus.Proofs.Transition.Trace
-import EthLib.Consensus.Proofs.StakeFall.EpochCapRaises
+import EthLib.Consensus.Proofs.Transition.BranchLedger
 
 /-!
 # Proofs: a floor of the balances along a run is a floor of the stored maximum
