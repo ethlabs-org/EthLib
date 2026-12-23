@@ -6665,38 +6665,41 @@ theorem CapStep.processUpgrades {s t : ForkedBeaconState preset} (caps : CapOrde
     (ok : processUpgrades config checks s = .ok t) : CapStep config s.state t.state :=
   (CapStep.upgrades caps order ok).1.toCapStep
 
-/-- An unslashed validator that has exited and is withdrawable keeps both, up to the epochs. -/
+/-- An unslashed validator that has exited and is withdrawable keeps its flag and both epochs.
+
+The epoch does not go back. -/
 private def RetiredClean {f h : Fork} (s : BeaconState preset f) (t : BeaconState preset h) :
     Prop :=
+  getCurrentEpoch s ≤ getCurrentEpoch t ∧
   (∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
     ∃ w, t.validators.data[i]? = some w) ∧
   ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
     t.validators.data[i]? = some w → v.exitEpoch ≤ getCurrentEpoch s → v.slashed = false →
     v.withdrawableEpoch ≤ getCurrentEpoch s →
-    w.slashed = false ∧ w.exitEpoch ≤ getCurrentEpoch t ∧ w.withdrawableEpoch ≤ getCurrentEpoch t
+    w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch
 
 private theorem RetiredClean.of {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} (step : CapStep config s t)
     (delay : (.izar ≤ h → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) ∧
       IzarUncrossed f h) :
     RetiredClean s t := by
-  refine ⟨fun i v found => ?_, fun i v w before after exited clean withdrawn => ?_⟩
+  refine ⟨step.forward, fun i v found => ?_, fun i v w before after exited clean withdrawn => ?_⟩
   · obtain ⟨w, read, -⟩ := step.monotone i v found
     exact ⟨w, read⟩
-  · obtain ⟨flag, exit, withdrawal⟩ :=
-      step.retired delay i v w before after exited clean withdrawn
-    exact ⟨flag, exit ▸ UInt64.le_trans exited step.forward,
-      withdrawal ▸ UInt64.le_trans withdrawn step.forward⟩
+  · exact step.retired delay i v w before after exited clean withdrawn
 
 private theorem RetiredClean.trans {f h k : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} {u : BeaconState preset k}
     (one : RetiredClean s t) (two : RetiredClean t u) : RetiredClean s u := by
-  refine ⟨fun i v found => ?_, fun i v z before after exited clean withdrawn => ?_⟩
-  · obtain ⟨w, read⟩ := one.1 i v found
-    exact two.1 i w read
-  · obtain ⟨w, middle⟩ := one.1 i v before
-    obtain ⟨flag, exit, withdrawal⟩ := one.2 i v w before middle exited clean withdrawn
-    exact two.2 i w z middle after exit flag withdrawal
+  refine ⟨UInt64.le_trans one.1 two.1, fun i v found => ?_,
+    fun i v z before after exited clean withdrawn => ?_⟩
+  · obtain ⟨w, read⟩ := one.2.1 i v found
+    exact two.2.1 i w read
+  · obtain ⟨w, middle⟩ := one.2.1 i v before
+    obtain ⟨flag, exit, withdrawal⟩ := one.2.2 i v w before middle exited clean withdrawn
+    obtain ⟨flag', exit', withdrawal'⟩ := two.2.2 i w z middle after
+      (exit ▸ UInt64.le_trans exited one.1) flag (withdrawal ▸ UInt64.le_trans withdrawn one.1)
+    exact ⟨flag', exit'.trans exit, withdrawal'.trans withdrawal⟩
 
 /-- An upgrade that does not cross into Izar keeps it. -/
 private theorem RetiredClean.upgrade {s : ForkedBeaconState preset}
@@ -6739,22 +6742,26 @@ private def RetiredStrict {f h : Fork} (s : BeaconState preset f) (t : BeaconSta
   ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
     t.validators.data[i]? = some w → v.exitEpoch ≤ getCurrentEpoch s → v.slashed = false →
     v.withdrawableEpoch < getCurrentEpoch s →
-    w.slashed = false ∧ w.exitEpoch ≤ getCurrentEpoch t ∧ w.withdrawableEpoch < getCurrentEpoch t
+    w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch
 
+/-- The upgrades of one slot keep its epoch. -/
 private theorem RetiredStrict.refl {f : Fork} (s : BeaconState preset f) : RetiredStrict s s :=
-  ⟨fun _ v found => ⟨v, found⟩, fun _ v w before after exited clean withdrawn => by
+  ⟨fun _ v found => ⟨v, found⟩, fun _ v w before after _ clean _ => by
     obtain rfl := Option.some.inj (before.symm.trans after)
-    exact ⟨clean, exited, withdrawn⟩⟩
+    exact ⟨clean, rfl, rfl⟩⟩
 
 private theorem RetiredStrict.trans {f h k : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} {u : BeaconState preset k}
-    (one : RetiredStrict s t) (two : RetiredStrict t u) : RetiredStrict s u := by
+    (one : RetiredStrict s t) (two : RetiredStrict t u)
+    (forward : getCurrentEpoch s ≤ getCurrentEpoch t) : RetiredStrict s u := by
   refine ⟨fun i v found => ?_, fun i v z before after exited clean withdrawn => ?_⟩
   · obtain ⟨w, read⟩ := one.1 i v found
     exact two.1 i w read
   · obtain ⟨w, middle⟩ := one.1 i v before
     obtain ⟨flag, exit, withdrawal⟩ := one.2 i v w before middle exited clean withdrawn
-    exact two.2 i w z middle after exit flag withdrawal
+    obtain ⟨flag', exit', withdrawal'⟩ := two.2 i w z middle after
+      (exit ▸ UInt64.le_trans exited forward) flag (withdrawal ▸ UInt64.lt_of_lt_of_le withdrawn forward)
+    exact ⟨flag', exit'.trans exit, withdrawal'.trans withdrawal⟩
 
 /-- One upgrade keeps a validator withdrawable strictly before the current epoch, the direct
 upgrade to Izar too. -/
@@ -6788,8 +6795,7 @@ private theorem RetiredStrict.upgrade {s : ForkedBeaconState preset}
         exact ⟨exit, withdraw⟩
       · simp only [legacy, Bool.false_eq_true, ↓reduceIte] at exit withdraw
         exact ⟨exit, withdraw⟩
-    rw [epoch]
-    exact ⟨slashed.trans clean, dates.1 ▸ exited, dates.2 ▸ withdrawn⟩
+    exact ⟨slashed.trans clean, dates.1, dates.2⟩
   · have none : s.fork < .izar → .izar ≤ t.val.fork → False := fun e l => cross ⟨e, l⟩
     have step := (CapStep.upgrade caps (fun e l => (none e l).elim) ok
       (fun e l => (none e l).elim)).1
@@ -6800,10 +6806,8 @@ private theorem RetiredStrict.upgrade {s : ForkedBeaconState preset}
     refine ⟨fun i v found => ?_, fun i v w before after exited clean withdrawn => ?_⟩
     · obtain ⟨w, read, -⟩ := step.monotone i v found
       exact ⟨w, read⟩
-    · obtain ⟨flag, exit, withdrawal⟩ := step.retired ⟨delay, uncrossed⟩ i v w before after
-        exited clean (UInt64.le_of_lt withdrawn)
-      rw [epoch]
-      exact ⟨flag, exit ▸ exited, withdrawal ▸ withdrawn⟩
+    · exact step.retired ⟨delay, uncrossed⟩ i v w before after exited clean
+        (UInt64.le_of_lt withdrawn)
 
 private theorem RetiredStrict.upgrades {s t : ForkedBeaconState preset} (caps : CapOrder preset)
     (delay : .izar ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -6814,6 +6818,9 @@ private theorem RetiredStrict.upgrades {s t : ForkedBeaconState preset} (caps : 
     have reaches : next.val.fork ≤ t.fork := processUpgrades_fork_le (forked := next.val) rest
     exact (RetiredStrict.upgrade caps nextOk fun pq => delay (Nat.le_trans pq reaches)).trans
       (ih next delay rest)
+      (by
+        rw [getCurrentEpoch, getCurrentEpoch, (upgradeFrame_upgradeNext nextOk).slot]
+        exact UInt64.le_refl _)
   | case2 s notDue =>
     cases ok
     exact .refl _
@@ -6859,7 +6866,11 @@ private theorem RetiredClean.slot {m last : ForkedBeaconState preset}
     have moved : m.fork < last.fork := Nat.lt_of_lt_of_le cross.1 cross.2
     have rising := advanceSlot_epoch_lt_of_due slotOk (processUpgrades_due upgrades moved)
     have strict := RetiredStrict.upgrades caps delay upgrades
-    refine ⟨fun i v found => ?_, fun i v z before after exited clean withdrawn => ?_⟩
+    have upgradesEpoch : getCurrentEpoch advanced ≤ getCurrentEpoch last.state := by
+      rw [getCurrentEpoch, getCurrentEpoch, processUpgrades_slot upgrades]
+      exact UInt64.le_refl _
+    refine ⟨UInt64.le_trans (UInt64.le_of_lt rising) upgradesEpoch, fun i v found => ?_,
+      fun i v z before after exited clean withdrawn => ?_⟩
     · obtain ⟨w, read, -⟩ := slotStep.monotone i v found
       exact strict.1 i w read
     · obtain ⟨w, middle, -⟩ := slotStep.monotone i v before
@@ -6868,7 +6879,7 @@ private theorem RetiredClean.slot {m last : ForkedBeaconState preset}
       obtain ⟨flag', exit', withdrawal'⟩ := strict.2 i w z middle after
         (exit ▸ UInt64.le_trans exited (UInt64.le_of_lt rising)) flag
         (withdrawal ▸ UInt64.lt_of_le_of_lt withdrawn rising)
-      exact ⟨flag', exit', UInt64.le_of_lt withdrawal'⟩
+      exact ⟨flag', exit'.trans exit, withdrawal'.trans withdrawal⟩
   · -- Without a crossing each part keeps a retired validator.
     have uncrossed : IzarUncrossed m.fork last.fork := by
       by_cases late : Fork.izar ≤ m.fork
@@ -6912,8 +6923,26 @@ theorem CapStep.run_retired_unslashed {s t : ForkedBeaconState preset}
     (exited : v.exitEpoch ≤ getCurrentEpoch s.state) (clean : v.slashed = false)
     (withdrawn : v.withdrawableEpoch ≤ getCurrentEpoch s.state) :
     w.slashed = false ∧ w.exitEpoch ≤ getCurrentEpoch t.state ∧
-      w.withdrawableEpoch ≤ getCurrentEpoch t.state :=
-  (RetiredClean.run run caps delay).2 i v w before after exited clean withdrawn
+      w.withdrawableEpoch ≤ getCurrentEpoch t.state := by
+  have kept := RetiredClean.run run caps delay
+  obtain ⟨flag, exit, withdrawal⟩ := kept.2.2 i v w before after exited clean withdrawn
+  exact ⟨flag, exit ▸ UInt64.le_trans exited kept.1, withdrawal ▸ UInt64.le_trans withdrawn kept.1⟩
+
+/-- Take an unslashed validator that has exited and is withdrawable.
+
+Along any run from any start, it stays unslashed and keeps its exit and withdrawable epochs,
+across the direct upgrade to Izar too, as `run_retired_unslashed` explains.
+
+From Izar the withdrawal delay must be positive. -/
+theorem CapStep.run_retired {s t : ForkedBeaconState preset}
+    (run : Run config checks s t) (caps : CapOrder preset)
+    (delay : .izar ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (i : Nat) (v w : Validator) (before : s.state.validators.data[i]? = some v)
+    (after : t.state.validators.data[i]? = some w)
+    (exited : v.exitEpoch ≤ getCurrentEpoch s.state) (clean : v.slashed = false)
+    (withdrawn : v.withdrawableEpoch ≤ getCurrentEpoch s.state) :
+    w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch :=
+  (RetiredClean.run run caps delay).2.2 i v w before after exited clean withdrawn
 
 end Internal
 
