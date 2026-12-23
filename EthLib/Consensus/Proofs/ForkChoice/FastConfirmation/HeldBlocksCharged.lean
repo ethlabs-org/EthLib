@@ -69,6 +69,9 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
       (.izar ≤ y.fork → config.UpgradeDelayFits) →
       -- From Izar the stored maximum is a whole number of increments, and the increment is small.
       IzarAlignment preset y.fork →
+      -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
+      (x.fork < .izar → .izar ≤ y.fork →
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
       y.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
       run.DepositBudget limits step.allowance → run.SignersAtEnds →
       run.PqSupplyOpenAtEnds budget step.epochOrbit → run.PqBlocksFloored config →
@@ -76,9 +79,9 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
   intro y run
   -- The floor bound at the PQ cap and the budget is within the step's orbit bound (`bound`).
   induction run with
-  | nil => intro _ _ _ _ _ _ _ _; trivial
+  | nil => intro _ _ _ _ _ _ _ _ _; trivial
   | @snoc m _ run step ih =>
-    intro covers delays izarAligned within budgeted signers opened floored
+    intro covers delays izarAligned order within budgeted signers opened floored
     cases step with
     | slot ok =>
       -- A slot step moves the slot on by one and keeps the fork or raises it.
@@ -87,6 +90,7 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
       exact ⟨ih (fun f le => covers f (Nat.le_trans le forkLe))
         (fun pq => delays (Nat.le_trans pq forkLe))
         (fun izar => izarAligned (Nat.le_trans izar forkLe))
+        (fun early izar => order early (Nat.le_trans izar forkLe))
         ((Nat.div_le_div_right (by omega)).trans within) budgeted signers.1 opened.1 floored.1,
         trivial⟩
     | @block fork before after engine signed due okBlock =>
@@ -103,11 +107,11 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
         rw [← sameSlot]
         exact within
       have charged :=
-        ih covers delays izarAligned prefixWithin prefixBudget signers opened floored.1
+        ih covers delays izarAligned order prefixWithin prefixBudget signers opened floored.1
       refine ⟨charged, fun pq => ?_⟩
       -- The prefix keeps the facts of the chain, so the state before the block keeps them.
       obtain ⟨count, beforeHolds⟩ := Run.chainHolds_of_inputs (y := ⟨fork, before⟩) conditions fits
-        covers inclusion activationIncrement delays izarAligned consensus fresh holds run
+        covers inclusion activationIncrement delays izarAligned order consensus fresh holds run
         prefixWithin prefixBudget signers opened charged
       have cond := conditions.spend spentLe
       have time : (getCurrentEpoch before).toNat ≤ startEpoch + epochs := by
