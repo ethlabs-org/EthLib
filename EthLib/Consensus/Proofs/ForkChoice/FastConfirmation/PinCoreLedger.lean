@@ -103,6 +103,19 @@ private theorem coreCreditSet_mem {pq : .pq ≤ fork} {v : ValidatorIndex} :
     · obtain ⟨w, inRest, read, left⟩ := coreCreditSet_mem later
       exact ⟨w, List.mem_cons_of_mem _ inRest, read, left⟩
 
+/-- A validator of a list's admitted set is one that an update of the list admits. -/
+theorem coreAdmittedSet_mem {pq : .pq ≤ fork} {updates : List (BeaconState preset fork)}
+    {v : ValidatorIndex} (member : v ∈ coreAdmittedSet config pq updates) :
+    ∃ u ∈ updates, v ∈ updateWritten config pq u \ updateRead pq u := by
+  induction updates with
+  | nil => simp [coreAdmittedSet] at member
+  | cons head rest ih =>
+    unfold coreAdmittedSet at member
+    rcases Finset.mem_union.mp member with here | later
+    · exact ⟨head, List.mem_cons_self, here⟩
+    · obtain ⟨u, inRest, admitted⟩ := ih later
+      exact ⟨u, List.mem_cons_of_mem _ inRest, admitted⟩
+
 /-! ## Reads at an update input and at the state its slot starts from -/
 
 /-- A core that a state holds is its held core. -/
@@ -195,11 +208,11 @@ theorem eq_epoch_succ (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
 
 A run from PQ goes from a split state `S` that a run from genesis reaches to a last state `L`.
 
-`L` is at most three epochs after `S`, and at most `depth` epochs after it.
+`L` is at most three epochs after `S`.
 
 Then the run's updates up to the epoch before `L`'s form a `PinBranchLedger`.
 
-Its budget is three times `MAX_EFFECTIVE_BALANCE_IZAR`, and `depth` times `coreEntryChurnCap`. -/
+Its budget is the split's `core_entry_balance`, and one `coreEntryChurnCap` for each update. -/
 theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset)
     -- From Izar the run's balances are within Izar's maximum only if that is at least Electra's.
     (raised : .izar ≤ fork →
@@ -208,15 +221,14 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     {split last : BeaconState preset fork} (pre : Run config checks g ⟨fork, split⟩)
-    (run : Run config checks ⟨fork, split⟩ ⟨fork, last⟩) {depth : ℕ}
-    (shallow : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch split).toNat + 3)
-    (deep : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch split).toNat + depth) :
+    (run : Run config checks ⟨fork, split⟩ ⟨fork, last⟩)
+    (shallow : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch split).toNat + 3) :
     ∃ updates, PinBranchUpdates config checks pq split last updates ∧
       PinBranchLedger config pq split last updates
-        (3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
-          depth * coreEntryChurnCap config preset) := by
+        ((split.coreEntryBalance pq).toNat +
+          updates.length * coreEntryChurnCap config preset) := by
   obtain ⟨mid, toMid, ⟨toLast⟩, midEpoch⟩ := Run.exists_mid pq run
-  obtain ⟨updates, ledger, admLe, dispLe⟩ :=
+  obtain ⟨updates, ledger, -, -⟩ :=
     Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis raised pre toMid
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   set c := (getCurrentEpoch split).toNat with hc
@@ -451,7 +463,6 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset)
   -- The index of a core of the last state, from the split's epoch plus two.
   have index : ∀ t : Epoch, c + 2 ≤ t.toNat → t.toNat ≤ L → t.toNat - c - 2 < updates.length :=
     fun t lo hi => by omega
-  have lengthLe : updates.length ≤ depth := by omega
   refine ⟨updates, ⟨mid, toMid, _, ledger, ⟨toLast⟩, midEpoch⟩, departed, slashedOut,
     ?_, ?_, ?_, ⟨classify, departs, slashes⟩, ?_, ?_, ?_, ?_, ?_⟩
   · intro t lo hi v member
@@ -468,10 +479,12 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset)
       omega
     rw [written (t.toNat - c - 3) (by omega) (t - 1) prior] at member
     exact removed _ (by omega) v (by rw [readSucc _ (by omega)]; exact member) gone
-  · have more := Nat.mul_le_mul_right (coreEntryChurnCap config preset) lengthLe
+  · have limits := ledger.limits
+    have within := ledger.admitted_limits
     simp only [coreDepartedSum]
     omega
-  · have more := Nat.mul_le_mul_right (coreEntryChurnCap config preset) lengthLe
+  · have limits := ledger.limits
+    have within := ledger.displaced_limits
     simp only [coreDepartedSum]
     omega
   · intro t lo hi v k gone
@@ -486,10 +499,6 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset)
     rw [written (t.toNat - c - 3) (by omega) (t - 1) prior] at member
     exact dropped _ (by omega) v (by rw [readSucc _ (by omega)]; exact member) gone
   · -- The bank at the split and the limits, each within the churn cap, pay for the seats.
-    have more := Nat.mul_le_mul_right (coreEntryChurnCap config preset) lengthLe
-    have opening : (split.coreEntryBalance pq).toNat ≤
-        3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat :=
-      (pre.coreEntryWithin caps genesis raised).le pq
     have limits := ledger.limits
     have popped := ledger.popped
     omega
@@ -815,7 +824,7 @@ theorem pinRunLedgerLaw_of_genesis (caps : CapOrder preset)
 
 Each branch from the split takes the updates of `Run.pinBranchLedger_of_genesis`.
 
-At depth 4 the branch ends at most three epochs after the split, and before `pinDepth`. -/
+At depth 4 the branch ends at most three epochs after the split. -/
 theorem pinCoreLedgerLaw_of_genesis (caps : CapOrder preset)
     -- From Izar the run's balances are within Izar's maximum only if that is at least Electra's.
     (raised : .izar ≤ fork →
@@ -831,7 +840,24 @@ theorem pinCoreLedgerLaw_of_genesis (caps : CapOrder preset)
     UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps toPulled.chainSteps)
   have depthEq : pinDepth pulled fin =
       (getCurrentEpoch pulled).toNat + 2 - (getCurrentEpoch fin).toNat := rfl
-  exact Run.pinBranchLedger_of_genesis caps raised window twoSlots pq genesis
-    (toFin.append fromFin) toLast (by omega) (by omega)
+  obtain ⟨updates, branch, ledger⟩ := Run.pinBranchLedger_of_genesis caps raised window twoSlots pq
+    genesis (toFin.append fromFin) toLast (by omega)
+  -- From the finalized state to the split the bank grows by at most one churn an epoch.
+  obtain ⟨before, opening, -, -⟩ :=
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis raised toFin fromFin
+  have carried : (split.coreEntryBalance pq).toNat ≤ (fin.coreEntryBalance pq).toNat +
+      ((getCurrentEpoch split).toNat - (getCurrentEpoch fin).toNat) *
+        coreEntryChurnCap config preset := by
+    have length : before.length =
+        (getCurrentEpoch split).toNat - (getCurrentEpoch fin).toNat := by
+      have := opening.length
+      omega
+    have limits := opening.limits
+    have popped := opening.popped
+    rw [← length]
+    omega
+  refine ⟨updates, branch, ledger.mono ?_⟩
+  rw [pinCoreChurn_eq_coreEntryChurnCap, Nat.add_mul]
+  omega
 
 end EthLib.Consensus.Models.Network

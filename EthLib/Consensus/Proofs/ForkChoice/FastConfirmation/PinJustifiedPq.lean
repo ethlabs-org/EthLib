@@ -22,7 +22,7 @@ Otherwise core stake was slashed.
 The proof takes three laws as assumptions, each the statement of a leaf of the proof plan:
 
 - `PinCoreLedgerLaw`: what each branch's core updates admit and displace since the split;
-- `PinExitEnvelopeLaw`: the core members that exit on each branch since the split;
+- `PinExitTurnoverLaw`: a core member that exits on a branch is in the call's turnover;
 - `PinBalanceDriftWithin`: how the effective balances move from the split to each branch.
 
 The core ledger prices each update at the effective balances of its own input.
@@ -215,13 +215,27 @@ def PinBranchLedger (config : Config) (pq : .pq ≤ fork) (split last : BeaconSt
     -- The bank and the churn alone pay for the admissions and, twice, for the popped members.
     coreAdmittedSum config pq updates + 2 * corePoppedSum config pq updates ≤ budget
 
+/-- A branch ledger holds at a larger budget. -/
+theorem PinBranchLedger.mono {pq : .pq ≤ fork} {split last : BeaconState preset fork}
+    {updates : List (BeaconState preset fork)} {small large : ℕ}
+    (ledger : PinBranchLedger config pq split last updates small) (le : small ≤ large) :
+    PinBranchLedger config pq split last updates large := by
+  unfold PinBranchLedger at ledger ⊢
+  obtain ⟨departed, slashedOut, cover, removed, step, credits, admitted, displaced, kept, stepped,
+    spend⟩ := ledger
+  exact ⟨departed, slashedOut, cover, removed, step, credits,
+    admitted.trans (Nat.add_le_add_right le _), displaced.trans (Nat.add_le_add_right le _), kept,
+    stepped, spend.trans le⟩
+
 /-- Leaf L8(i′): each branch's core updates since the split, at depth 4.
 
 Take a split state between the call's finalized state and its pulled-up head state.
 
 A branch from the split that ends by the epoch after the call's has updates with a ledger.
 
-Its budget is the PQ cap for the opening bank and the largest core entry churn per epoch of depth.
+Its budget is the finalized state's `core_entry_balance` and the largest churn per epoch.
+
+It counts the epochs from the finalized state to the split, and the branch's updates.
 
 The prices are those of each update's input; `pinLedgerBridge` moves them to the pin's prices.
 
@@ -237,8 +251,9 @@ def PinCoreLedgerLaw (config : Config) (checks : SignatureChecks) (g : ForkedBea
     (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
     ∃ updates, PinBranchUpdates config checks pq split last updates ∧
       PinBranchLedger config pq split last updates
-        (3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
-          pinDepth pulled fin * pinCoreChurn config preset)
+        ((fin.coreEntryBalance pq).toNat +
+          ((getCurrentEpoch split).toNat - (getCurrentEpoch fin).toNat + updates.length) *
+            pinCoreChurn config preset)
 
 /-- The ledger bridge: from the event prices of the two branch ledgers to the pin's prices.
 
@@ -260,14 +275,20 @@ noncomputable def pinLedgerBridge (config : Config) (pq : .pq ≤ fork) (price :
       2 * ((coreAdmittedSum config pq updatesA : ℕ) : ℤ) +
       2 * ((corePoppedSum config pq updatesB : ℕ) : ℤ))
 
-/-- An assumption on runs, leaf L8(iii): the core members that exit on a branch, at depth 4.
+/-- Leaf L8(iii): a core member that exits on a branch costs the core charge nothing, at depth 4.
 
-The exits count slashed members too, since those keep their seats until they exit.
+An exit booked after the split takes effect after the branch's end.
 
-The exits of a branch from the split are within the exit envelope of the pin's depth.
+So the exit is booked before the split, and it has the same epoch on both branches.
 
-They also take the near-exit cohort charge that the call's state reads. -/
-def PinExitEnvelopeLaw (config : Config) (checks : SignatureChecks)
+The member is then outside the call's next core.
+
+If the call's current core holds it, the call's turnover pays for it.
+
+The branch did not admit it either, since only validators without a booked exit enter a core.
+
+`pinExitTurnoverLaw_of_run` (`CoreExitEnvelope.lean`) proves it. -/
+def PinExitTurnoverLaw (config : Config) (checks : SignatureChecks)
     (g : ForkedBeaconState preset) : Prop :=
   ∀ (pq : .pq ≤ fork) (fin split pulled last : BeaconState preset fork),
     Nonempty (Run config checks g ⟨fork, fin⟩) →
@@ -276,9 +297,10 @@ def PinExitEnvelopeLaw (config : Config) (checks : SignatureChecks)
     Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, last⟩) →
     pinDepth pulled fin ≤ 4 →
     (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
-    ∀ departed : Finset ValidatorIndex, (∀ v ∈ departed, PinExited pq split last v) →
-      stake (pinPrice split pulled fin) departed ≤
-        pinExitEnvelope config preset (pinDepth pulled fin) + pinCohort pulled fin
+    ∀ v, PinExited pq split last v →
+      v ∉ coreSetAt pulled pq (getCurrentEpoch pulled + 1) ∧
+        ∀ updates, PinBranchUpdates config checks pq split last updates →
+          v ∉ coreAdmittedSet config pq updates
 
 /-! ## The sets of the PQ pin past depth 4
 
@@ -882,6 +904,31 @@ theorem pinMembership_deep (pq : .pq ≤ fork)
     · exact .inr ⟨removedA _ (by omega) le_rfl heldA v k c, gone⟩
     · exact .inl ⟨adm, gone⟩
 
+/-- The spend of both branches is within `pinCoreCharge`, from the budgets of their updates.
+
+`k` counts the epochs from the finalized state to the split.
+
+`a` counts the updates that the call's branch reads, and `b` those of the counted branch. -/
+private theorem coreSpend_le_charge {carry churn admA popA admB popB k a b depth : ℕ}
+    (spendA : admA + 2 * popA ≤ carry + (k + a) * churn)
+    (spendB : admB + 2 * popB ≤ carry + (k + b) * churn)
+    (noneA : a = 0 → admA = 0) (noneB : b = 0 → admB = 0 ∧ popB = 0)
+    (fewA : k + a + 3 ≤ depth ∨ a = 0) (fewB : k + b + 2 ≤ depth ∨ b = 0) (shallow : depth ≤ 4) :
+    admB + 2 * popB + 2 * admA ≤
+      if depth ≤ 2 then 0 else if depth = 3 then carry + churn else 3 * carry + 4 * churn := by
+  have countA : a = 0 ∨ a = 1 := by omega
+  have countB : b = 0 ∨ b = 1 ∨ b = 2 := by omega
+  have early : k = 0 ∨ k = 1 ∨ (a = 0 ∧ b = 0) := by omega
+  rcases early with rfl | rfl | ⟨rfl, rfl⟩
+  · rcases countA with rfl | rfl <;> rcases countB with rfl | rfl | rfl <;>
+      split_ifs <;> omega
+  · rcases countA with rfl | rfl <;> rcases countB with rfl | rfl | rfl <;>
+      split_ifs <;> omega
+  · have zeroA := noneA rfl
+    obtain ⟨zeroB, zeroP⟩ := noneB rfl
+    rw [zeroA, zeroB, zeroP]
+    exact Nat.zero_le _
+
 /-- From PQ, within depth 4, the voters of a call keep a count that the quorum outside them misses.
 
 Take a split state after the call's finalized state.
@@ -892,7 +939,7 @@ Assume the core laws and the balance drift, which carries the ledger bridge `pin
 
 Then the counted quorum outside the voters is below two thirds of the counted core total.
 
-A slashed core member keeps its seat until it exits, so the exits count it as well. -/
+A slashed core member keeps its seat until it exits, and its exit costs nothing here either. -/
 theorem quorum_outside_lt_of_pin (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
@@ -905,7 +952,7 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
     (near : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
     (shallow : pinDepth pulled fin ≤ 4)
     (ledger : PinCoreLedgerLaw (fork := fork) config checks g)
-    (exits : PinExitEnvelopeLaw (fork := fork) config checks g)
+    (exits : PinExitTurnoverLaw (fork := fork) config checks g)
     {voters : Finset ValidatorIndex}
     (votersCore : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled))
     -- The balance drift, with the bridge of the two branches' ledgers on its left.
@@ -953,15 +1000,12 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
   classical
   set exitB := (heldCoreSets split pq ∪ heldCoreSets counted pq).filter fun v =>
     PinExited pq split counted v
-  have exitLe := exits pq fin split pulled counted ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩
-    shallow near exitB fun v member => (Finset.mem_filter.mp member).2
+  have exited {v : ValidatorIndex} (member : v ∈ exitB) :=
+    exits pq fin split pulled counted ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩ shallow near v
+      (Finset.mem_filter.mp member).2
   set price := pinPrice split pulled fin
-  set budget :=
-    3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
-      pinDepth pulled fin * pinCoreChurn config preset
   -- A removal is a pop or an exit.
   set popB := corePoppedSet config pq updatesB
-  have remLeB := stake_union_le (w := price) popB exitB
   have intoRem {v : ValidatorIndex} (h : v ∈ popB ∨ PinExited pq split counted v) :
       v ∈ popB ∪ exitB :=
     Finset.mem_union.mpr (h.imp_right fun exited => Finset.mem_filter.mpr ⟨exited.1, exited⟩)
@@ -972,6 +1016,31 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
     (admB := coreAdmittedSet config pq updatesB) (remB := popB ∪ exitB)
     coverA coverB (fun t ht hl _ v hv hn => intoRem (keptB t ht hl v hv hn))
     (fun t ht hl _ v hv hn => intoRem (stepB t ht hl v hv hn))
+  -- The call's turnover pays for a member that exits, so only the pops count as removals.
+  have lost : ∀ v ∈ coreSetAt pulled pq (getCurrentEpoch pulled),
+      v ∉ coreSetAt counted pq (getCurrentEpoch counted) →
+        v ∈ coreAdmittedSet config pq updatesA ∨ v ∈ popB ∨
+          v ∈ coreSetAt pulled pq (getCurrentEpoch pulled) \
+            coreSetAt pulled pq (getCurrentEpoch pulled + 1) := by
+    intro v inside gone
+    rcases lost v inside gone with admitted | removed | turned
+    · exact .inl admitted
+    · rcases Finset.mem_union.mp removed with popped | exit
+      · exact .inr (.inl popped)
+      · exact .inr (.inr (Finset.mem_sdiff.mpr ⟨inside, (exited exit).1⟩))
+    · exact .inr (.inr turned)
+  have left : ∀ v ∈ coreSetAt counted pq (getPreviousEpoch counted),
+      v ∉ coreSetAt counted pq (getCurrentEpoch counted) →
+        v ∉ coreSetAt pulled pq (getCurrentEpoch pulled) →
+          (v ∈ coreAdmittedSet config pq updatesB ∧ v ∈ popB) ∨
+            v ∈ coreSetAt pulled pq (getPreviousEpoch pulled) \
+              coreSetAt pulled pq (getCurrentEpoch pulled) := by
+    intro v inside gone outside
+    rcases left v inside gone outside with ⟨admitted, removed⟩ | turned
+    · rcases Finset.mem_union.mp removed with popped | exit
+      · exact .inl ⟨admitted, popped⟩
+      · exact absurd admitted ((exited exit).2 updatesB tieB)
+    · exact .inr turned
   have moved := PinPq.turnover_le_ledgers price joined lost left
   have split3 := PinPq.quorum_le_turnover price votersCore (quorumVoters_subset_pq pq counted)
   have turnoverEq : coreTurnoverAt price pulled pq =
@@ -983,18 +1052,38 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
           coreSetAt pulled pq (getCurrentEpoch pulled)) := rfl
   -- The reserve at depth 4 or less holds the core charge and the call's turnover.
   have reserveEq : pinReserve config pulled anc fin = pinCallAllowance config pulled anc fin +
-      (pinCoreCharge config preset (pinDepth pulled fin) (pinCohort pulled fin) +
+      (pinCoreCharge config preset (pinDepth pulled fin) (fin.coreEntryBalance pq).toNat +
         pinTurnover pulled pq) := by
     rw [pinReserve_of_pq pq config shallow]
     simp only [pinCoreReserve, pq, shallow, ↓reduceDIte, ↓reduceIte]
-  have chargeEq : pinCoreCharge config preset (pinDepth pulled fin) (pinCohort pulled fin) =
-      5 * budget +
-        7 * (pinExitEnvelope config preset (pinDepth pulled fin) + pinCohort pulled fin) :=
-    rfl
+  -- Each branch's updates run from the split to the epoch before its last state's.
+  have lengthOf {last : BeaconState preset fork} {updates : List (BeaconState preset fork)}
+      (tie : PinBranchUpdates config checks pq split last updates) :
+      (getCurrentEpoch split).toNat + updates.length =
+        max (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1) := by
+    obtain ⟨_, _, _, core, -, epoch⟩ := tie
+    rw [← epoch]
+    exact core.length
+  have lengthA := lengthOf tieA
+  have lengthB := lengthOf tieB
+  -- The two budgets pay the spend of both branches.
+  have charged : coreAdmittedSum config pq updatesB + 2 * corePoppedSum config pq updatesB +
+        2 * coreAdmittedSum config pq updatesA ≤
+      pinCoreCharge config preset (pinDepth pulled fin) (fin.coreEntryBalance pq).toNat := by
+    unfold pinCoreCharge
+    refine coreSpend_le_charge spendA spendB (fun none => ?_) (fun none => ?_) ?_ ?_ shallow
+    · rw [List.length_eq_zero_iff.mp none]
+      simp [coreAdmittedSum]
+    · rw [List.length_eq_zero_iff.mp none]
+      simp [coreAdmittedSum, corePoppedSum]
+    · unfold pinDepth
+      omega
+    · unfold pinDepth
+      omega
   have totalC := stake_core_le_total pq totalOk
   have totalP := stake_core_le_total pq pulledTotalOk
   rw [← Finset.sdiff_eq_filter]
-  rw [reserveEq, chargeEq] at quorum
+  rw [reserveEq] at quorum
   omega
 
 /-- From PQ past depth 4, up to `pinDeepLimit`, the call's voters keep a count the quorum misses.
@@ -1539,7 +1628,7 @@ Otherwise core stake on a run past depth 4 was slashed near such a state, `PinDe
 
 The window of that slashing is the depth of this call.
 
-Within depth 4 it assumes the core laws `PinCoreLedgerLaw` and `PinExitEnvelopeLaw`.
+Within depth 4 it assumes the core laws `PinCoreLedgerLaw` and `PinExitTurnoverLaw`.
 
 It also assumes the balance drift `PinBalanceDriftWithin`.
 
@@ -1581,7 +1670,7 @@ theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Sto
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     -- The core laws of the two branches, and their balance drift.
     (ledger : PinCoreLedgerLaw (fork := fork) config checks g)
-    (exits : PinExitEnvelopeLaw (fork := fork) config checks g)
+    (exits : PinExitTurnoverLaw (fork := fork) config checks g)
     (balance : PinBalanceDriftWithin (e := e) g last)
     -- Past depth 4: the run-supported core laws, and the open deep balance drift.
     (deepLedger : PinRunLedgerLaw (fork := fork) config checks g)
@@ -1810,7 +1899,7 @@ theorem walkPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store pres
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     -- The core laws of the two branches, and their balance drift.
     (ledger : PinCoreLedgerLaw (fork := fork) config checks g)
-    (exits : PinExitEnvelopeLaw (fork := fork) config checks g)
+    (exits : PinExitTurnoverLaw (fork := fork) config checks g)
     (balance : PinBalanceDriftWithin (e := e) g last)
     -- Past depth 4: the run-supported core laws, and the open deep balance drift.
     (deepLedger : PinRunLedgerLaw (fork := fork) config checks g)
@@ -1878,37 +1967,28 @@ theorem pinExitEnvelope_mainnet_four :
     pinExitEnvelope Config.mainnet Preset.mainnet 4 = 28672 * 10 ^ 9 := by
   decide
 
-/-- On mainnet at depth 4, with an empty cohort, the core charge is 364,544 ETH.
+/-- On mainnet at depth 4, with no carry, the core charge is 8,192 ETH.
 
-That is `5 * (3 * 8,192 + 4 * 2,048) + 7 * 28,672` ETH, before the call's turnover. -/
+That is four churns of 2,048 ETH, before the call's turnover. -/
 theorem pinCoreCharge_mainnet_four :
-    pinCoreCharge Config.mainnet Preset.mainnet 4 0 = 364544 * 10 ^ 9 := by
+    pinCoreCharge Config.mainnet Preset.mainnet 4 0 = 8192 * 10 ^ 9 := by
   decide
 
-/-- On mainnet at depth 4, the charge with 32 departing members of 2,048 ETH is 823,296 ETH.
+/-- On mainnet at depth 4, the core charge at the largest carry is 81,920 ETH.
 
-The cohort's caps sum to 65,536 ETH, charged seven times. -/
-theorem pinCoreCharge_mainnet_control :
-    pinCoreCharge Config.mainnet Preset.mainnet 4 (32 * 2048 * 10 ^ 9) = 823296 * 10 ^ 9 := by
+The carry stays below three times 8,192 ETH, and the charge takes it three times. -/
+theorem pinCoreCharge_mainnet_four_carry :
+    pinCoreCharge Config.mainnet Preset.mainnet 4 (3 * 8192 * 10 ^ 9) = 81920 * 10 ^ 9 := by
   decide
 
-/-- For a 12.3M ETH core at 80% participation, the control charge is below the margin.
-
-The margin is 4,920,000 ETH, and the charge is 16.7% of it. -/
-theorem pinCoreCharge_mainnet_control_lt_margin :
-    5 * pinCoreCharge Config.mainnet Preset.mainnet 4 (32 * 2048 * 10 ^ 9) <
-      2 * (12300000 * 10 ^ 9) := by
-  decide
-
-/-- For a core of 7,168 members at 32 ETH, no depth has a charge below the margin.
+/-- For a core of 7,168 members at 32 ETH, the largest core charge is below the margin.
 
 The margin at 80% participation is 91,750.4 ETH.
 
-The charge is already 237,568 ETH at depth 0, since it prices each member at the 8,192 ETH cap.
-
-So the theorems on justification say nothing about calls on such a small core. -/
-theorem pinCoreCharge_mainnet_stress :
-    2 * (7168 * 32 * 10 ^ 9) < 5 * pinCoreCharge Config.mainnet Preset.mainnet 0 0 := by
+It bounds the core charge alone, not the rest of the reserve. -/
+theorem pinCoreCharge_mainnet_small_core :
+    5 * pinCoreCharge Config.mainnet Preset.mainnet 4 (3 * 8192 * 10 ^ 9) <
+      2 * (7168 * 32 * 10 ^ 9) := by
   decide
 
 end EthLib.Consensus.Models.Network

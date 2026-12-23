@@ -84,7 +84,7 @@ theorem heldCoreSets_of_slashed {g : ForkedBeaconState preset} (pq : .pq ≤ for
   have computed := EpochStage.action_cases.mp updated
   simp only [EpochStage.Edge, pq, ↓reduceDIte] at computed
   obtain ⟨-, written⟩ := PinBridge.written_live window.lookahead computed
-  obtain ⟨entrant, read, -, clean⟩ := written v admitted
+  obtain ⟨entrant, read, -, clean, -⟩ := written v admitted
   obtain ⟨kept, foundM, flagM⟩ := toM.slashedPersistence v.toNat w found slashed
   have foundM : m.validators.data[v.toNat]? = some kept := foundM
   have same := flags v.toNat

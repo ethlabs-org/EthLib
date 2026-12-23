@@ -3,6 +3,9 @@ module
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreReserves
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPostBookings
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBridgeBound
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCoreLedger
+import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.StoredBound
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
@@ -165,19 +168,25 @@ theorem Run.splitCore_exitWeights_le {g : ForkedBeaconState preset}
     simpa only [balanceAt, read, written, Option.map_some, Option.getD_some] using
       UInt64.le_iff_toNat_le.mp top
 
+/-- A member of a core that a well-formed state holds is active at the core's epoch. -/
+private theorem core_active {s : BeaconState preset fork} {pq : .pq ≤ fork}
+    (sets : AttestingSetsWellFormed s) {i : ValidatorIndex} (e : Epoch)
+    (h : i ∈ coreSetAt s pq e) : isActiveAt s e i.toNat = true := by
+  unfold coreSetAt at h
+  split at h
+  next set ok =>
+    have mem : i ∈ set.members := by
+      simp only [AttestingSet.members_eq_mergeSort, List.mem_mergeSort, List.mem_append]
+      exact Or.inl (List.mem_toFinset.mp h)
+    have read := Array.getElem?_eq_getElem (sets.inRange pq _ _ ok i mem)
+    simpa [isActiveAt, read] using sets.active pq _ _ ok i mem _ read
+  next => simp at h
+
 private theorem held_active {s : BeaconState preset fork} {pq : .pq ≤ fork}
     (sets : AttestingSetsWellFormed s) {i : ValidatorIndex} (member : i ∈ heldCoreSets s pq) :
     ∃ e, e.toNat ≤ (getCurrentEpoch s).toNat + 1 ∧ isActiveAt s e i.toNat = true := by
-  have readActive (e : Epoch) (h : i ∈ coreSetAt s pq e) : isActiveAt s e i.toNat = true := by
-    unfold coreSetAt at h
-    split at h
-    next set ok =>
-      have mem : i ∈ set.members := by
-        simp only [AttestingSet.members_eq_mergeSort, List.mem_mergeSort, List.mem_append]
-        exact Or.inl (List.mem_toFinset.mp h)
-      have read := Array.getElem?_eq_getElem (sets.inRange pq _ _ ok i mem)
-      simpa [isActiveAt, read] using sets.active pq _ _ ok i mem _ read
-    next => simp at h
+  have readActive (e : Epoch) (h : i ∈ coreSetAt s pq e) : isActiveAt s e i.toNat = true :=
+    core_active sets e h
   rcases Finset.mem_union.mp member with older | next
   · rcases Finset.mem_union.mp older with prev | cur
     · exact ⟨_, by rw [getPreviousEpoch_toNat]; omega, readActive _ prev⟩
@@ -203,90 +212,99 @@ private theorem balanceAt_split_le_capAt {g : ForkedBeaconState preset}
   simpa [balanceAt, PinTerms.capAt, read, readP, withdrawalMaxEffectiveBalance, izar, same]
     using own
 
-/-- At depth four, the pulled registry's cohort pays all departures at the pin's prices.
+/-- **Within depth four, a core member that exits on a branch is outside the call's next core.**
 
-An endpoint core supplies an epoch of activity before the exit.
+If the call's current core still holds it, the call's turnover pays for it.
 
-Activity at that epoch and inactivity at the exit are already fixed at the split.
+If not, it costs nothing here.
 
-The assigned exit then persists on the pulled branch.
+The branch ends at most three epochs after the split, where activity is already fixed.
+
+So a member that is inactive at the branch's end is inactive at the call's next core too.
+
+A validator that the branch admitted had no booked exit then, so it stays active until the end.
 -/
-theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤
-      preset.MAX_SEED_LOOKAHEAD.toNat) (seed : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+theorem pinExitTurnoverLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (window : RingWindow preset) (seed : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (slots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) :
-    PinExitEnvelopeLaw (fork := fork) config checks g := by
-  intro pq fin split pulled last ⟨toFin⟩ ⟨toSplit⟩ ⟨toPulled⟩ ⟨toLast⟩ depth lastLe D departed
-  have pre := toFin.append toSplit
+    PinExitTurnoverLaw (fork := fork) config checks g := by
+  intro pq fin split pulled last ⟨toFin⟩ ⟨toSplit⟩ ⟨toPulled⟩ ⟨toLast⟩ depth lastLe v exited
+  obtain ⟨-, w, found, -, ended⟩ := exited
+  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
   have finLe := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps toSplit.chainSteps)
   change (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch split).toNat at finLe
   unfold pinDepth at depth
-  have beforeP : g.fork < .pq := by rw [genesis.phase0]; decide
-  have old := pre.attestingSetsWellFormed lookahead (.of_lt beforeP _)
-  have endSets := (pre.append toLast).attestingSetsWellFormed lookahead (.of_lt beforeP _)
-  have point (i : ValidatorIndex) (mem : i ∈ D) : i.toNat < pulled.validators.data.size ∧
-      pinCohortMember pulled fin i.toNat = true ∧
-      pinPrice split pulled fin i ≤
-        max (PinTerms.capAt ⟨fork, pulled⟩ i.toNat) (balanceAt fin i.toNat) := by
-    obtain ⟨held, w, readW, lo, hi⟩ := departed i mem
-    have far : w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
-      have h := Nat.div_le_div_left slots (by decide : 0 < 2) (a := last.slot.toNat)
-      rw [getCurrentEpoch_toNat] at hi
-      have := last.slot.toNat_lt
-      intro eq
-      rw [eq] at hi
-      change 2^64-1 ≤ _ at hi
+  have below := getCurrentEpoch_succ_lt_farFuture slots pulled
+  have farBound := FAR_FUTURE_EPOCH.toNat_lt
+  refine ⟨fun inNext => ?_, fun updates branch admitted => ?_⟩
+  · -- A member of the call's next core is active there, and so on the other branch.
+    have sets := ((toFin.append toSplit).append toPulled).attestingSetsWellFormed window.seedRoom
+      (.of_lt (by rw [genesis.phase0]; decide) _)
+    have active := core_active sets _ inNext
+    have nextNat : (getCurrentEpoch pulled + 1).toNat = (getCurrentEpoch pulled).toNat + 1 := by
+      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+    have fixed : getCurrentEpoch pulled + 1 ≤ activityFixedEpoch split := by
+      rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, nextNat]
       omega
-    have fixed : w.exitEpoch ≤ activityFixedEpoch split := by
-      rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
-      have := w.exitEpoch.toNat_lt
+    have keptP := activeKept_of_chainSteps_of_pq toPulled.chainSteps izar _ fixed v.toNat
+    have keptL := activeKept_of_chainSteps_of_pq toLast.chainSteps izar _ fixed v.toNat
+    have activeL : isActiveAt last (getCurrentEpoch pulled + 1) v.toNat = true :=
+      keptL.trans (keptP.symm.trans active)
+    obtain ⟨w', found', live⟩ := isActiveAt_eq_true_iff.mp activeL
+    obtain rfl := Option.some.inj (found.symm.trans found')
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at live
+    have after := UInt64.lt_iff_toNat_lt.mp live.2
+    rw [nextNat] at after
+    omega
+  · -- The update that admitted it runs from a state `m` of the branch.
+    obtain ⟨mid, toMid, churn, ledger, ⟨toEnd⟩, midEpoch⟩ := branch
+    obtain ⟨u, inUpdates, inWritten⟩ := coreAdmittedSet_mem admitted
+    obtain ⟨i, bound, rfl⟩ := List.mem_iff_getElem.mp inUpdates
+    obtain ⟨m, input, sameEpoch, -⟩ := ledger.onRun i bound
+    obtain ⟨-, -, activeU, -, ⟨mToMid⟩⟩ := input.facts pq
+    have epochU := ledger.epochAt i bound
+    have length := ledger.length
+    have epochM : (getCurrentEpoch m).toNat = (getCurrentEpoch split).toNat + i := by
+      rw [sameEpoch]
+      exact epochU
+    have spread : (getCurrentEpoch split).toNat + i + 2 ≤ (getCurrentEpoch last).toNat := by
       omega
-    have kept := activeKept_of_chainSteps_of_pq toLast.chainSteps (Nat.le_trans (by decide) pq)
-    have someActive : ∃ e, e < w.exitEpoch ∧ isActiveAt split e i.toNat = true := by
-      rcases Finset.mem_union.mp held with h | h
-      · obtain ⟨e, small, act⟩ := held_active old h
-        change e.toNat ≤ (getCurrentEpoch split).toNat + 1 at small
-        exact ⟨e, UInt64.lt_iff_toNat_lt.mpr (by omega), act⟩
-      · obtain ⟨e, _, act⟩ := held_active endSets h
-        have bounds := act
-        simp [isActiveAt, readW, isActiveValidator] at bounds
-        have same := kept e (UInt64.le_trans (UInt64.le_of_lt bounds.2) fixed) i.toNat
-        exact ⟨e, bounds.2, same.symm.trans act⟩
-    obtain ⟨e, before, act⟩ := someActive
-    have inactive := kept w.exitEpoch fixed i.toNat
-    cases read : split.validators.data[i.toNat]? with
-    | none => simp [isActiveAt, read] at act
-    | some v =>
-      simp [isActiveAt, read, isActiveValidator] at act
-      have started := UInt64.le_trans act.1 (UInt64.le_of_lt before)
-      simp [isActiveAt, readW, read, isActiveValidator, started] at inactive
-      have set : v.exitEpoch ≠ FAR_FUTURE_EPOCH := by
-        intro eq
-        rw [eq] at inactive
-        apply far (UInt64.le_antisymm _ inactive)
-        rw [UInt64.le_iff_toNat_le]
-        change _ ≤ 2^64-1
-        have := w.exitEpoch.toNat_lt
-        omega
-      obtain ⟨a, readA, life⟩ := (toLast.registryLifecycle_of_pq (Nat.le_trans (by decide)
-        pq)).validators _ _ read
-      obtain rfl := Option.some.inj (readW.symm.trans readA)
-      obtain ⟨b, readB, other⟩ := (toPulled.registryLifecycle_of_pq (Nat.le_trans (by decide)
-        pq)).validators _ _ read
-      have exitEq := (other.exitEpoch set).trans (life.exitEpoch set).symm
-      have cohort : pinCohortMember pulled fin i.toNat = true := by
-        simp [pinCohortMember, readB, exitEq]; omega
-      refine ⟨(Array.getElem?_eq_some_iff.mp readB).1, cohort, ?_⟩
-      simp only [pinPrice, cohort, ↓reduceIte]
-      exact Nat.max_le.mpr ⟨Nat.le_max_left _ _,
-        (balanceAt_split_le_capAt genesis caps pq pre toPulled read).trans (Nat.le_max_left _ _)⟩
-  apply Nat.le_trans _ (Nat.le_add_left _ _)
-  unfold stake pinCohort
-  refine Finset.sum_le_sum_of_injOn UInt64.toNat (fun _ _ _ _ eq => UInt64.toNat_inj.mp eq)
-    ?_ (fun i h => (point i h).2.2) (fun _ _ _ => Nat.zero_le _)
-  intro n member
-  obtain ⟨i, h, rfl⟩ := Finset.mem_image.mp member
-  exact Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (point i h).1, (point i h).2.1⟩
+    have writtenNat : (getCurrentEpoch updates[i] + 2).toNat =
+        (getCurrentEpoch split).toNat + i + 2 := by
+      rw [UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
+      omega
+    cases ok : processAttestingSetUpdate config updates[i] pq with
+    | error _ => simp [updateWritten, ok] at inWritten
+    | ok after =>
+      obtain ⟨-, entrants⟩ := PinBridge.written_live window.lookahead ok
+      obtain ⟨a, readU, activeA, -, far⟩ := entrants v inWritten
+      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeA
+      -- From the epoch that the update writes to the branch's end, the entrant is active.
+      have live : ∀ t : Epoch, (getCurrentEpoch split).toNat + i + 2 ≤ t.toNat →
+          t.toNat ≤ (getCurrentEpoch last).toNat → t < w.exitEpoch := by
+        intro t low high
+        have fixed : t ≤ activityFixedEpoch m := by
+          rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
+          omega
+        have atU : isActiveAt updates[i] t v.toNat = true := by
+          refine isActiveAt_eq_true_iff.mpr ⟨a, readU, ?_⟩
+          simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
+          refine ⟨UInt64.le_trans activeA.1 (UInt64.le_iff_toNat_le.mpr (by omega)), ?_⟩
+          rw [far]
+          exact UInt64.lt_iff_toNat_lt.mpr (by omega)
+        have atM := (activeU t fixed v.toNat).symm.trans atU
+        have atL : isActiveAt last t v.toNat = true :=
+          (activeKept_of_chainSteps_of_pq (mToMid.append toEnd).chainSteps izar t fixed
+            v.toNat).trans atM
+        obtain ⟨w', found', alive⟩ := isActiveAt_eq_true_iff.mp atL
+        obtain rfl := Option.some.inj (found.symm.trans found')
+        simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at alive
+        exact alive.2
+      -- So its exit is after that epoch, and then the entrant would be active at its exit.
+      have first := UInt64.lt_iff_toNat_lt.mp
+        (live (getCurrentEpoch updates[i] + 2) (by omega) (by omega))
+      have self := UInt64.lt_iff_toNat_lt.mp (live w.exitEpoch (by omega) ended)
+      omega
 
 /-- Up to `pinDeepLimit`, the pulled cohort pays each run-supported departure but the bookings.
 
