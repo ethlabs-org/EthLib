@@ -85,7 +85,7 @@ theorem Run.slashingPenaltyDue_iff_of_slashed {x outer : ForkedBeaconState prese
     obtain ⟨_, rfl⟩ := processSlot_ok cached
     exact CapStep.data
   have span :=
-    ((CapStep.run run caps).1.trans cacheStep).trans (CapStep.epochTrace trace)
+    (DateStep.run run caps).trans (cacheStep.trans (CapStep.epochTrace trace)).toDate
   obtain ⟨flag, -, same⟩ := (span.withdrawal i v w before after).1 slashed assigned
   refine ⟨same, ?_⟩
   unfold SlashingPenaltyDue

@@ -18,7 +18,9 @@ The spec upgrades a Heze state to Izar (`upgrade_to_izar`).
 
 Then it upgrades the Izar state to PQ (`upgrade_to_pq`).
 
-With `IZAR_FORK_EPOCH = PQ_FORK_EPOCH = 10`, both upgrades are due at slot 80, the state's slot.
+This historical control schedules both upgrades at epoch 10, slot 80.
+
+The direct upgrade at `IZAR_FORK_EPOCH` has no intermediate state and needs a separate control.
 
 - `upgrades_crossing`: the upgrades due at a Heze state run to Izar and then to PQ.
   Their replay lists one crossing, from the Izar state to the PQ state.

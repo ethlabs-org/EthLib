@@ -224,8 +224,7 @@ private theorem slashing_run_support {config : Config} {checks : SignatureChecks
     · cases rest
       exact previous
 
-/-- At every fork, the replay of a run newly slashes an index at most once, and only if the run
-does. -/
+/-- At every fork, replay newly slashes an index at most once and only if the run does. -/
 private theorem slashing_run_count_le_any {config : Config} {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
     (tail : Run config checks x y) (genesis : Genesis (config := config) (checks := checks) g)
@@ -265,8 +264,7 @@ private theorem slashing_run_count_le_any {config : Config} {checks : SignatureC
         ↓reduceIte] at previous next ⊢
       omega
 
-/-- At every fork, bounds at the inputs of the run's steps support one charge per newly slashed
-index. -/
+/-- At every fork, step input bounds support one charge per newly slashed index. -/
 private theorem slashing_run_support_any {config : Config} {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
     (tail : Run config checks x y) (genesis : Genesis (config := config) (checks := checks) g)
@@ -343,12 +341,15 @@ private theorem slashing_run_support_any {config : Config} {checks : SignatureCh
     · cases rest
       exact previous
 
-/-- **At every fork, uniform per-index bounds over step inputs pay all slashing credits only
-once.**
+/-- **At every fork, uniform bounds on each index pay slashing credits only once.**
 
-This holds across Gloas, Heze and the direct upgrade to Izar. The credit limit of each slashing
-event is the whistleblower reward of the keys it newly slashes, at the effective balance of its
-step's start. A replay newly slashes an index at most once over the run. -/
+This holds across Gloas, Heze and the direct upgrade to Izar.
+
+Each event can credit at most the whistleblower reward for the keys it newly slashes.
+
+The reward uses effective balances at the start of the step.
+
+A replay newly slashes an index at most once over the run. -/
 theorem slashing_credits_le_any {config : Config} {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
     (tail : Run config checks x y) (genesis : Genesis (config := config) (checks := checks) g)

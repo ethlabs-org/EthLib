@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.DepositBinding
 public import EthLib.Consensus.Proofs.Transition.BoundKeySteps
+public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 
 /-!
 # Proofs: the ledger of a deposit from Izar
@@ -10,11 +11,9 @@ From Izar a deposit amount is credited to a balance, or it is lost in one of fou
 
 (a) A deposit request that names a BLS key changes nothing (`processDepositRequest`).
 
-(b) So does a request whose key has a preregistration with other credentials or VRF root.
+(b) The pass drops a deposit with BLS credentials whose key no validator holds when it applies it.
 
-(c) The pass drops a deposit with BLS credentials whose key no validator holds when it applies it.
-
-(d) The upgrade removes a pending deposit that names an XMSS key for no validator.
+(c) The upgrade removes a pending deposit that names an XMSS key for no validator.
 
 The spec is pq-orbit b4a00e5ab: `process_deposit_request` (pq/beacon-chain.md:2530–2556).
 
@@ -46,91 +45,46 @@ def requestedDeposit (state : BeaconState preset fork) (request : DepositRequest
     PendingDeposit :=
   ⟨request.pubkey, request.withdrawalCredentials, request.amount, request.signature, state.slot⟩
 
-/-- The two cases in which a deposit request from Izar changes nothing.
-
-(a) It names a BLS key.
-
-(b) The preregistration of its key has other credentials or another VRF root. -/
-def DepositRequestRejected (state : BeaconState preset fork) (pq : .izar ≤ fork)
-    (request : DepositRequest) : Prop :=
-  isLegacyPubkey request.pubkey.bytes = true ∨
-    ∃ entry, (state.validatorPreregistrations pq).data.find? (·.pubkey ==
-        computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials) =
-          some entry ∧
-      (request.withdrawalCredentials ≠ entry.withdrawalCredentials ∨
-        requestVrfRoot request ≠ entry.vrfRoot)
-
-private theorem preregistrationMatches_eq_false_iff {entry : ValidatorPreregistration}
-    {request : DepositRequest} :
-    preregistrationMatches entry request = false ↔
-      (request.withdrawalCredentials ≠ entry.withdrawalCredentials ∨
-        requestVrfRoot request ≠ entry.vrfRoot) := by
-  simp only [preregistrationMatches, requestVrfRoot, Bool.and_eq_false_iff, beq_eq_false_iff_ne]
+/-- The case in which a deposit request from Izar changes nothing: it names a BLS key. -/
+def DepositRequestRejected (request : DepositRequest) : Prop :=
+  isLegacyPubkey request.pubkey.bytes = true
 
 /-- **From Izar a deposit request is rejected and changes nothing, or appends exactly its deposit.**
 
-It is rejected in exactly the two cases of `DepositRequestRejected`, (a) and (b).
+It is rejected exactly when it names a BLS key (`DepositRequestRejected`).
 
 Otherwise the queue gains exactly the deposit of the request, with the request's amount.
 
-The preregistration of its key, if any, is removed, and the registry and balances stay.
+The registry and balances stay.
 
 A queue at its limit is an error, so it gives no state after. -/
 theorem processDepositRequest_pq_cases (electra : .pectra ≤ fork) (pq : .izar ≤ fork)
     {state after : BeaconState preset fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
-    (after = state ∧ DepositRequestRejected state pq request) ∨
-      (¬ DepositRequestRejected state pq request ∧
+    (after = state ∧ DepositRequestRejected request) ∨
+      (¬ DepositRequestRejected request ∧
         (after.pendingDeposits electra).data.toList =
           (state.pendingDeposits electra).data.toList ++ [requestedDeposit state request] ∧
-        (after.validatorPreregistrations pq).data =
-          (state.validatorPreregistrations pq).data.filter (·.pubkey !=
-            computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials) ∧
         after.validators = state.validators ∧ after.balances = state.balances) := by
   have kept (s : BeaconState preset fork) :
       recordDepositRequestsStart s request.index = s :=
     recordDepositRequestsStart_of_fusaka (Nat.le_trans (by decide) pq)
   have run := (processDepositRequest_success_iff electra request).mp computed
-  simp only [pq, ↓reduceDIte, kept] at run
+  simp only [pq, true_and, kept] at run
   cases legacy : isLegacyPubkey request.pubkey.bytes
   · simp only [legacy, Bool.false_eq_true, ↓reduceIte] at run
-    cases found : (state.validatorPreregistrations pq).data.find? (·.pubkey ==
-        computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials) with
-    | none =>
-      simp only [found] at run
-      obtain ⟨pending, appended, rfl⟩ := run
-      refine .inr ⟨?_, ?_, ?_, rfl, rfl⟩
-      · rintro (bls | ⟨entry, some, -⟩)
-        · exact absurd (legacy.symm.trans bls) (by decide)
-        · exact absurd (found.symm.trans some) (by simp)
-      · simp [appendWithinLimit_data appended, requestedDeposit]
-      · -- No preregistration has the key, so the filter keeps every one.
-        refine (Array.filter_eq_self.mpr fun entry member => ?_).symm
-        have absent := Array.find?_eq_none.mp found entry member
-        simpa using absent
-    | some entry =>
-      simp only [found] at run
-      cases matched : preregistrationMatches entry request
-      · simp only [matched, Bool.false_eq_true, ↓reduceIte] at run
-        exact .inl ⟨run.symm, .inr ⟨entry, found, preregistrationMatches_eq_false_iff.mp matched⟩⟩
-      · simp only [matched, ↓reduceIte] at run
-        obtain ⟨pending, appended, rfl⟩ := run
-        refine .inr ⟨?_, ?_, rfl, rfl, rfl⟩
-        · rintro (bls | ⟨other, some, differs⟩)
-          · exact absurd (legacy.symm.trans bls) (by decide)
-          · rw [found, Option.some.injEq] at some
-            subst some
-            rw [← preregistrationMatches_eq_false_iff, matched] at differs
-            cases differs
-        · simp [appendWithinLimit_data appended, requestedDeposit]
+    obtain ⟨pending, appended, rfl⟩ := run
+    refine .inr ⟨?_, ?_, rfl, rfl⟩
+    · exact fun rejected => absurd (legacy.symm.trans rejected) (by decide)
+    · simp [appendWithinLimit_data appended, requestedDeposit]
   · simp only [legacy, ↓reduceIte] at run
-    exact .inl ⟨run.symm, .inl legacy⟩
+    exact .inl ⟨run.symm, legacy⟩
 
-/-- **From Izar a deposit request changes nothing exactly in the cases (a) and (b).** -/
+/-- **From Izar a deposit request changes nothing exactly when it names a BLS key.** -/
 theorem processDepositRequest_pq_unchanged_iff (electra : .pectra ≤ fork) (pq : .izar ≤ fork)
     {state after : BeaconState preset fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
-    after = state ↔ DepositRequestRejected state pq request := by
+    after = state ↔ DepositRequestRejected request := by
   rcases processDepositRequest_pq_cases electra pq computed with ⟨same, rejected⟩ |
     ⟨accepted, queue, -⟩
   · exact ⟨fun _ => rejected, fun _ => same⟩
@@ -162,7 +116,7 @@ inductive PqDepositCredited (state : BeaconState preset fork) (deposit : Pending
       (balances : after.balances.data = state.balances.data.push deposit.amount)
       (key : validator.pubkey =
         validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials)
-      (credentials : validator.withdrawalCredentials = deposit.withdrawalCredentials)
+      (address : validator.executionAddress = depositExecutionAddress deposit.withdrawalCredentials)
 
 /-- Case (c), at the state where the pass applies the deposit.
 
@@ -188,6 +142,15 @@ theorem PqDepositCredited.balanceSum {state after : BeaconState preset fork}
   | topUp _ _ _ _ raised => exact balanceSum_increaseBalance raised
   | created _ _ _ _ balances => simp [Consensus.balanceSum, balances]
 
+/-- A record that a deposit creates from Izar takes the execution address of its credentials. -/
+private theorem recordAddress (pq : .izar ≤ fork) (deposit : PendingDeposit) :
+    (getValidatorFromDeposit preset fork
+      (validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials)
+      deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
+      (depositRecordKeys fork deposit).2).executionAddress =
+        depositExecutionAddress deposit.withdrawalCredentials := by
+  simp [getValidatorFromDeposit, pq]
+
 /-- **From Izar a pending deposit is credited, or it is in case (c) and changes nothing.**
 
 Case (c) is judged at the state the deposit is applied to.
@@ -211,10 +174,12 @@ theorem applyPendingDeposit_pq_outcome (pq : .izar ≤ fork) {state after : Beac
         ⟨-, index, validator, withdrawable, position, read, -, written⟩⟩ :=
       applyPendingDeposit_new_pq pq located bls computed
     · obtain ⟨validators, balances⟩ := addValidatorToRegistry_push addedOk matched
-      exact .inl (.created _ located bls validators balances rfl rfl)
+      exact .inl (.created _ located bls validators balances rfl
+        (recordAddress (preset := preset) pq deposit))
     · obtain ⟨pushed, balances, -⟩ := exitAtOnce_spec addedOk position read written
       have addedBalances := (addValidatorToRegistry_push addedOk matched).2
-      exact .inl (.created _ located bls pushed (by rw [balances]; exact addedBalances) rfl rfl)
+      exact .inl (.created _ located bls pushed (by rw [balances]; exact addedBalances) rfl
+        (recordAddress (preset := preset) pq deposit))
 
 /-- The deposits that a fold from Izar applies, each credited or lost, with the lost ones.
 
@@ -351,30 +316,26 @@ theorem applyPendingDeposit_lost_judgedWhenApplied (pq : .izar ≤ fork)
         simp [key] at found
     · exact notBls firstBls
 
-/-! ## (d): the upgrade -/
+/-! ## (c): the upgrade -/
 
-/-- **The upgrade to Izar keeps the balances, and removes from the queue only case (d).**
+/-- **The direct upgrade keeps the sum of the balances, and removes from the queue only case (c).**
 
 The pending amounts after it, plus those of the deposits it removes, are those before it.
 
 It removes exactly the deposits that name an XMSS key for no validator (`keptAtPqUpgrade`).
 
-The deposits it keeps stay in order (`computePendingDepositsWith_kept`).
-
-Each keeps its credentials, amount, signature and slot. -/
-theorem upgradeToIzar_depositLedger {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
+Individual balances can change: a consolidation moves a balance from its source to its target. -/
+theorem upgradeToIzar1880_depositLedger {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
     balanceSum post = balanceSum pre ∧
       pendingAmount (post.pendingDeposits (by decide)).data.toList +
           pendingAmount ((pre.pendingDeposits (by decide)).data.toList.filter
             fun deposit => !keptAtPqUpgrade pre deposit) =
         pendingAmount (pre.pendingDeposits (by decide)).data.toList ∧
       ∀ deposit, keptAtPqUpgrade pre deposit = false ↔
-        deposit.pubkey ∉ validatorKeys pre ∧ isLegacyPubkey deposit.pubkey.bytes = false := by
-  refine ⟨?_, upgradeToIzar_pendingAmount ok, fun _ => keptAtPqUpgrade_eq_false_iff⟩
-  have balances := upgradeToIzar_balances ok rfl
-  unfold balanceSum
-  rw [balances]
+        deposit.pubkey ∉ validatorKeys pre ∧ isLegacyPubkey deposit.pubkey.bytes = false :=
+  ⟨upgradeToIzar1880_balanceSum ok, upgradeToIzar1880_pendingAmount ok,
+    fun _ => keptAtPqUpgrade_eq_false_iff⟩
 
 /-! ## Postponed deposits hold the queue
 
@@ -640,24 +601,17 @@ theorem depositTargetStatus_xmss_credentials (pq : .izar ≤ fork) {state : Beac
   simp only [depositTargetStatus, depositTargetPosition, validatorDepositRecordPubkey, pq,
     ↓reduceIte, computeValidatorDepositPubkey, xmss, Bool.false_eq_true]
 
-/-- **From Izar a request to an XMSS key with no preregistration joins the queue, from anyone.**
+/-- **From Izar a request to an XMSS key joins the queue, from anyone.**
 
-Whatever its credentials, amount and signature, its deposit joins the end of the queue.
-
-The premise `unregistered` says that no preregistration has the key of the request. -/
+Whatever its credentials, amount and signature, its deposit joins the end of the queue. -/
 theorem processDepositRequest_pq_xmss_appended (electra : .pectra ≤ fork) (pq : .izar ≤ fork)
     {state after : BeaconState preset fork} {request : DepositRequest}
     (xmss : isLegacyPubkey request.pubkey.bytes = false)
-    (unregistered : (state.validatorPreregistrations pq).data.find? (·.pubkey ==
-      computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials) = none)
     (computed : processDepositRequest state electra request = .ok after) :
     (after.pendingDeposits electra).data.toList =
       (state.pendingDeposits electra).data.toList ++ [requestedDeposit state request] := by
-  rcases processDepositRequest_pq_cases electra pq computed with
-    ⟨-, bls | ⟨_, found, -⟩⟩ | ⟨-, queue, -⟩
+  rcases processDepositRequest_pq_cases electra pq computed with ⟨-, bls⟩ | ⟨-, queue, -⟩
   · exact absurd (xmss.symm.trans bls) (by decide)
-  · rw [unregistered] at found
-    cases found
   · exact queue
 
 end EthLib.Consensus
