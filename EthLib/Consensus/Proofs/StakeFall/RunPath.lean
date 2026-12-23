@@ -4,14 +4,13 @@ public import EthLib.Consensus.Proofs.StakeFall.Opening
 public import EthLib.Consensus.Proofs.StakeFall.Ledger
 import EthLib.Consensus.Proofs.Transition.SlotCap
 import EthLib.Consensus.Proofs.Transition.BlockLedger
-import EthLib.Consensus.Proofs.Transition.IzarCapChange
 import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 import EthLib.Base.Proofs.Uint64
 
 /-!
 # Proofs: a balance path for a registry position present at the start of a PQ run
 
-In a block the threshold requests precede the balance changes.
+A block keeps the stored maximum and the effective balance of the position.
 
 In a slot the effective balance update reads the final balance.
 
@@ -27,45 +26,6 @@ open Base DirectSafety
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
   {fork : Fork} {s t : BeaconState preset fork} {i a : Nat} {x : BalancePoint}
 
-/-- A request keeps the maximum or sets it at least as high as the current balance. -/
-theorem request_cap {izar : .izar ≤ fork} {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest s izar request = .ok t) (i : Nat) :
-    capAt ⟨fork, t⟩ i = capAt ⟨fork, s⟩ i ∨ actualBalanceAt ⟨fork, s⟩ i ≤ capAt ⟨fork, t⟩ i := by
-  unfold processSetSweepThresholdRequest at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  repeat' first | split at ok | contradiction | (cases ok; exact .inl rfl)
-  have read := ‹liftAccessor (getBalance s _) = _›
-  rw [liftAccessor, mapError_ok_iff, getBalance_eq_ok_iff] at read
-  rw [liftAccessor, mapError_ok_iff] at ok
-  obtain ⟨_, rfl⟩ := setValidator_ok ok
-  simp only [capAt, BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-    Array.getElem?_set]
-  split
-  · subst i
-    right
-    simp only [actualBalanceAt, read, Option.map_some, Option.getD_some,
-      withdrawalMaxEffectiveBalance, izar, ↓reduceIte]
-    exact UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp (by assumption))
-  · exact .inl rfl
-
-private theorem batch_path {izar : .izar ≤ fork} {requests : List SetSweepThresholdRequest}
-    (ok : requests.foldlM (processSetSweepThresholdRequest · izar ·) s = .ok t)
-    {e : Nat} (pre : BalancePath preset x ⟨actualBalanceAt ⟨fork, s⟩ i, e, capAt ⟨fork, s⟩ i⟩ a) :
-    BalancePath preset x ⟨actualBalanceAt ⟨fork, s⟩ i, e, capAt ⟨fork, t⟩ i⟩ a := by
-  induction requests generalizing s with
-  | nil => cases ok; exact pre
-  | cons request rest ih =>
-    rw [List.foldlM_cons, bind_ok_iff] at ok
-    obtain ⟨m, first, others⟩ := ok
-    have same : actualBalanceAt ⟨fork, m⟩ i = actualBalanceAt ⟨fork, s⟩ i := by
-      simp only [actualBalanceAt, IzarCapChange.balances_of_request first]
-    rw [← same]
-    apply ih others
-    rw [same]
-    rcases request_cap first i with kept | covered
-    · rw [kept]; exact pre
-    · exact pre.request _ covered
-
 private theorem block_path (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} (ok : processBlock config checks engine s block = .ok t)
     (inside : i < s.validators.data.size) (pre : BalancePath preset x (pointAt ⟨fork, s⟩ i) a) :
@@ -80,16 +40,9 @@ private theorem block_path (pq : .pq ≤ fork) {engine : ExecutionEngine preset 
   simp only [notDuring, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
   subst t
   have paid := run.parentedOk gloas
-  obtain ⟨m, requests, balances, kept, r, batch, validators, -⟩ :=
-    BlockLedger.processParentExecutionPayload_before_thresholds izar paid
+  obtain ⟨-, kept⟩ := BlockLedger.processParentExecutionPayload_balances_maxima izar paid
   have found := Array.getElem?_eq_getElem inside
-  obtain ⟨w, read, same⟩ := kept i _ found
-  have start : capAt ⟨fork, m⟩ i = capAt ⟨fork, s⟩ i := by
-    simp [capAt, read, found, withdrawalMaxEffectiveBalance, izar, same]
-  have bal : actualBalanceAt ⟨fork, m⟩ i = actualBalanceAt ⟨fork, s⟩ i := by
-    simp only [actualBalanceAt, balances]
-  obtain ⟨wp, atP, -⟩ :=
-    (registryLifecycle_processParentExecutionPayload_atFork paid).validators i _ found
+  obtain ⟨wp, atP, same⟩ := kept i _ found
   obtain ⟨_, _, headed⟩ := processBlockHeader_eq run.headedOk
   obtain ⟨_, revealed⟩ := processRandao_eq run.revealedOk
   have input : run.result.validators = run.parented.validators := by
@@ -97,14 +50,11 @@ private theorem block_path (pq : .pq ≤ fork) {engine : ExecutionEngine preset 
       processBlockExecution_validators (run.executedOk (Nat.le_trans (by decide) pq)), headed]
   obtain ⟨v, atV, eq⟩ := BlockLedger.processOperations_maxEffectiveBalance gloas operated
     (show run.result.validators.data[i]? = some wp by rw [input]; exact atP)
-  have finish : capAt ⟨fork, last⟩ i = capAt ⟨fork, r⟩ i := by
-    simp [capAt, ← validators, atV, atP, withdrawalMaxEffectiveBalance, izar, eq]
-  have path := batch_path (i := i) (e := effectiveAt ⟨fork, s⟩ i) (x := x) (a := a) batch
-    (by rw [start, bal]; exact pre)
-  rw [bal] at path
+  have cap : capAt ⟨fork, last⟩ i = capAt ⟨fork, s⟩ i := by
+    simp [capAt, atV, found, withdrawalMaxEffectiveBalance, izar, eq, same]
   unfold pointAt
-  rw [eff, finish]
-  exact path.move _
+  rw [eff, cap]
+  exact pre.move _
 
 private theorem slot_update {z y : ForkedBeaconState preset} (pq : .pq ≤ z.fork)
     (ok : advanceSlotAcross config checks z = .ok y) (inside : i < z.state.validators.data.size) :

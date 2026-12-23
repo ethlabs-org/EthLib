@@ -4,7 +4,6 @@ public import EthLib.Consensus.Proofs.DirectSafety.IntervalFunding
 public import EthLib.Consensus.Proofs.StakeFall.Opening
 import EthLib.Consensus.Proofs.Transition.BlockLedger
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
-import EthLib.Consensus.Proofs.Transition.IzarCapChange
 import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock
 import Batteries.Data.UInt
 
@@ -111,7 +110,7 @@ Each consolidation request records an event.
 
 The payment of the builder, the deposit, withdrawal and builder requests keep the balances.
 
-So do the voluntary exits, the sweep threshold requests and the record of the payload. -/
+So does the record of the payload, and from Izar no PQ registration is processed. -/
 theorem parent_level {fork : Fork} {gloas : .glamsterdam ≤ fork} (pq : .pq ≤ fork) (i : Nat)
     {body : BeaconBlockBody preset fork} {pre post : BalanceReplay preset fork}
     (ok : parentBalanceReplay (config := config) (checks := checks) gloas body pre = .ok post) :
@@ -140,18 +139,14 @@ theorem parent_level {fork : Fork} {gloas : .glamsterdam ≤ fork} (pq : .pq ≤
       settleParentPayment_eq settledOk]
   have two := foldlM_level i (fun _ _ _ computed => record_level i _ computed) p2ok
   have three := carry_level i p3ok fun u acted => by
-    simp only [bind_ok_iff, show Fork.izar ≤ fork from Nat.le_trans (by decide) pq, ↓reduceDIte,
-      pure, Except.pure, Except.ok.injEq] at acted
-    obtain ⟨deposited, depositedOk, exited, exitedOk, afterExits, exitsOk, requested, sweepOk,
-      -, -, rfl⟩ := acted
-    rw [← Array.foldlM_toList] at exitsOk sweepOk
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at acted
+    obtain ⟨deposited, depositedOk, exited, exitedOk, requested, requestedOk, -, -, rfl⟩ := acted
+    have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+    have notBefore : ¬(.hegota ≤ fork ∧ fork < .izar) := fun h => Nat.not_lt_of_le izar h.2
+    simp only [processParentPqRegistrations, notBefore, ↓reduceDIte, pure, Except.pure,
+      Except.ok.injEq] at requestedOk
     show requested.balances = p2.1.balances
-    rw [IzarCapChange.balances_of_requests sweepOk,
-      foldlM_balances (fun _ _ _ computed => by
-        rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-        · rfl
-        · exact (initiateValidatorExit_balances_eq_and_pendingConsolidations_eq exited).1)
-        exitsOk,
+    rw [← requestedOk,
       foldlM_balances (fun _ _ _ computed => by
         obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders computed
         rfl) exitedOk,
