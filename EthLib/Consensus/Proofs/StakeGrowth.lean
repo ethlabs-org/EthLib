@@ -98,7 +98,7 @@ def coreKept (config : Config) (preset : Preset) (o : StakeObserved) (W : Nat) :
             preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat)) /
     (config.INACTIVITY_SCORE_BIAS.toNat * preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat)
 
-/-- A floor on the total active stake over the window, read from the unslashed core at `x`.
+/-- The core's stake that remains before the penalties of the rewards pass, a bound from below.
 
 The core members stay active until they exit, and the exits that the window allows are bounded.
 
@@ -111,16 +111,36 @@ The exits, the partial withdrawals and the consolidations that leave the core ar
 A window of half the slashing vector or more has floor 0.
 
 After a long leak before `x` the floor is 0 too. -/
-def stakeFloor (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
+def stakeBeforeFlags (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
   if preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 ≤ W then 0 else
   coreKept config preset o W -
-    (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat / 4) *
-      config.CORE_SIZE.toNat -
+    3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat * config.CORE_SIZE.toNat -
     o.coreUnslashed / preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat -
     o.coreGap - o.exitBacklog - W * exitChurnAt config preset (UInt64.ofNat A) -
     (o.queuedConsolidations + o.consolidationCarry +
       W * consolidationChurnAt config preset (UInt64.ofNat A)) -
     2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+
+/-- What the source and target penalties of the rewards pass take from the core, at most.
+
+A member that misses a flag pays its base reward times the flag's weight over 64.
+
+The base reward is its stake times the factor over the root of the total.
+
+The total stays above half of the floor, which the penalties themselves must not cut. -/
+def flagPenalties (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
+  W * o.coreUnslashed * preset.BASE_REWARD_FACTOR.toNat /
+    Nat.sqrt (stakeBeforeFlags config preset o W A / 2)
+
+/-- A floor on the total active stake over the window, read from the unslashed core at `x`.
+
+It is the stake before the penalties of the rewards pass, less those penalties.
+
+It is 0 when those penalties would cut the total to half of that stake, or the root is 0. -/
+def stakeFloor (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
+  if Nat.sqrt (stakeBeforeFlags config preset o W A / 2) = 0 ∨
+      stakeBeforeFlags config preset o W A / 2 < flagPenalties config preset o W A then 0
+  else stakeBeforeFlags config preset o W A - flagPenalties config preset o W A
 
 /-- What the rewards of the members add in one epoch, at most, from the floor on the total.
 
@@ -181,18 +201,41 @@ noncomputable def stakeCeiling (config : Config) (preset : Preset) (o : StakeObs
 theorem toNat_ofNat_stake {A : Nat} (fits : A < 2 ^ 64) : (UInt64.ofNat A).toNat = A :=
   UInt64.toNat_ofNat_of_lt fits
 
-/-- The floor does not grow with the stake read, while the stakes fit a `Gwei`. -/
-theorem stakeFloor_anti (config : Config) (preset : Preset) (o : StakeObserved) (W : Nat)
+/-- The floor before the penalties of the rewards pass does not grow with the stake read. -/
+theorem stakeBeforeFlags_anti (config : Config) (preset : Preset) (o : StakeObserved) (W : Nat)
     {A A' : Nat} (le : A ≤ A') (fits : A' < 2 ^ 64) :
-    stakeFloor config preset o W A' ≤ stakeFloor config preset o W A := by
+    stakeBeforeFlags config preset o W A' ≤ stakeBeforeFlags config preset o W A := by
   have lower : (UInt64.ofNat A).toNat ≤ (UInt64.ofNat A').toNat := by
     rw [toNat_ofNat_stake (Nat.lt_of_le_of_lt le fits), toNat_ofNat_stake fits]
     exact le
   have exit := Nat.mul_le_mul_left W (exitChurnAt_mono (preset := preset) config lower)
   have consolidation :=
     Nat.mul_le_mul_left W (consolidationChurnAt_mono (preset := preset) config lower)
-  unfold stakeFloor
+  unfold stakeBeforeFlags
   split <;> omega
+
+/-- The floor does not grow with the stake read, while the stakes fit a `Gwei`. -/
+theorem stakeFloor_anti (config : Config) (preset : Preset) (o : StakeObserved) (W : Nat)
+    {A A' : Nat} (le : A ≤ A') (fits : A' < 2 ^ 64) :
+    stakeFloor config preset o W A' ≤ stakeFloor config preset o W A := by
+  have base := stakeBeforeFlags_anti config preset o W le fits
+  have root := Nat.sqrt_le_sqrt (Nat.div_le_div_right (c := 2) base)
+  unfold stakeFloor
+  by_cases cut : Nat.sqrt (stakeBeforeFlags config preset o W A' / 2) = 0 ∨
+      stakeBeforeFlags config preset o W A' / 2 < flagPenalties config preset o W A'
+  · simp only [cut, ↓reduceIte]
+    exact Nat.zero_le _
+  · have positive : 0 < Nat.sqrt (stakeBeforeFlags config preset o W A' / 2) := by omega
+    have flags : flagPenalties config preset o W A ≤ flagPenalties config preset o W A' := by
+      unfold flagPenalties
+      exact Nat.div_le_div_left root positive
+    have half : stakeBeforeFlags config preset o W A' / 2 ≤
+        stakeBeforeFlags config preset o W A / 2 := Nat.div_le_div_right base
+    have kept : ¬(Nat.sqrt (stakeBeforeFlags config preset o W A / 2) = 0 ∨
+        stakeBeforeFlags config preset o W A / 2 < flagPenalties config preset o W A) := by
+      omega
+    simp only [cut, kept, ↓reduceIte]
+    omega
 
 /-- The rewards bound does not shrink as the stake read grows, while the stakes fit a `Gwei`. -/
 theorem memberRewards_mono (config : Config) (preset : Preset) (o : StakeObserved) (W : Nat)
