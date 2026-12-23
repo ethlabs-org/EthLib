@@ -12,6 +12,16 @@ At Izar the churn limits read the stake of the attesting set, core plus orbit.
 The ceiling over a window is a fixed point of what the stake can add over its epochs.
 
 This module defines that growth and the ceiling as arithmetic on what a state shows at its start.
+
+**The ceiling is conditional.**
+
+No theorem shows that a run from genesis stays below `stakeCeiling`.
+
+Its bound needs the growth at each state of the window, which is open.
+
+That is the five bounds of `total_le_stakeGrowth_of_parts`, with `stakeFloor` below the total.
+
+No function yet reads a `StakeObserved` from a state.
 -/
 
 @[expose] public section
@@ -22,7 +32,9 @@ open Base Uint64
 
 /-- What a state shows at the start of a window, in Gwei, that the growth of the stake reads.
 
-Each is a function of the state. None is a premise. -/
+Each is meant to be read from the state, but no function does that yet.
+
+A bound that uses a value of this type holds for that value, not yet for a state. -/
 structure StakeObserved where
   /-- The largest core stake of the current epoch and the next one, which the ring holds. -/
   openingCore : Nat
@@ -216,7 +228,11 @@ The least `A` can also be the ring capacity, so the capacity is not always the f
 
 The fallback happens when the opening stake leaves no room below the capacity.
 
-It also happens when `W` is too long, or a long leak before `x` collapses the floor. -/
+It also happens when `W` is too long, or a long leak before `x` collapses the floor.
+
+It bounds the stake of a run only under a proof of the growth at each state of the window.
+
+That proof is open (see the header of this module). -/
 noncomputable def stakeCeiling (config : Config) (preset : Preset) (o : StakeObserved)
     (W : Nat) : Nat := by
   classical

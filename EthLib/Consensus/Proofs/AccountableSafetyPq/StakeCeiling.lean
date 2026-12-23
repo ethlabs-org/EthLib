@@ -15,6 +15,12 @@ A bound on one state reads the churns of the steps before it, and a churn reads 
 So the bound at a state may assume the bound at every earlier state and update input.
 
 This module proves that induction once, apart from any bound that it proves.
+
+**The ceiling that it gives is conditional.**
+
+`windowCeiling_of_growth` takes `grow`, `ring` and `start` as premises.
+
+No theorem proves them for a run from genesis, and `grow` is open (see `StakeGrowth`).
 -/
 
 @[expose] public section
@@ -114,7 +120,13 @@ In the second case the ring capacity bounds every state of the window already.
 
 The growth hypothesis may read `TailCeiling` of the prefix.
 
-That gives the churn limits at the ceiling. -/
+That gives the churn limits at the ceiling.
+
+**The conclusion is conditional.**
+
+No theorem proves `grow`, `ring` or `start` for a run from genesis.
+
+The proof of `grow` is open (see the header of this module). -/
 theorem windowCeiling_of_growth {x u : ForkedBeaconState preset} (tail : Run config checks x u)
     (high : Nat) (o : StakeObserved) (W : Nat)
     (fits : ringCapacity config preset < 2 ^ 64)
