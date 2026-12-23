@@ -515,7 +515,7 @@ theorem validateSingleAttestationPq_of_old_target {pq : .pq ≤ fork}
 
 /-- From PQ, a single attestation whose target is before `IZAR_FORK_EPOCH` is ignored.
 
-It is the guard of spec 476f6dc50.
+It is the guard of izar p2p-interface.md:1441–1443 at consensus-specs 1880af939.
 
 It needs only the checks before the guard to pass, and reads no head state. -/
 theorem validateSingleAttestationPq_of_pre_upgrade_target {pq : .pq ≤ fork}
@@ -669,7 +669,7 @@ theorem validateSingleAttestationPq_eq_accept
 
 Its attester has a valid one for its target epoch, or the block it votes for is unknown.
 
-Or the clock ignores it, or its target is before `IZAR_FORK_EPOCH` (spec 476f6dc50).
+Or the clock ignores it, or its target is before `IZAR_FORK_EPOCH` (izar p2p:1441–1443).
 
 Or its target is at least two epochs before the head state's (spec 0272625d3).
 
