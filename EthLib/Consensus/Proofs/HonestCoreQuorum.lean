@@ -1022,7 +1022,10 @@ The core entry churn is at most `coreEntryChurnCap`.
 The core's rise `R` and the honest fall `F` stay open premises.
 
 They are read between states reached from `x`, up to `e + 2`. -/
-theorem quorum_of_genesis (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+theorem quorum_of_genesis (caps : CapOrder preset)
+    -- Balances at `x` are within Izar's maximum only if that is at least Electra's.
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
     {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
@@ -1070,11 +1073,11 @@ theorem quorum_of_genesis (caps : CapOrder preset) (lookahead : preset.MIN_SEED_
   exact quorum_of_x lookahead three sized (shared.attestingSetsNodup_of_lt early) honest rises
     falls
     (fun t ⟨run⟩ v => Models.Network.balanceAt_le_pq caps (Nat.le_refl _)
-      ((shared.append run).effectiveBalance_le_capBoundAt genesis caps) v.toNat)
+      ((shared.append run).effectiveBalance_le_capBoundAt genesis caps (fun _ => raised)) v.toNat)
     (count_of_run sized)
     (fun t run mid update input updateEpoch limit computed =>
-      Models.Network.runCoreChurnWithin_of_run caps (Nat.le_refl _) genesis shared update
-        (input.within (Nat.le_refl _) updateEpoch) limit computed)
+      Models.Network.runCoreChurnWithin_of_run caps (Nat.le_refl _) genesis (fun _ => raised)
+        shared update (input.within (Nat.le_refl _) updateEpoch) limit computed)
     seedLookahead active margin
 
 end EthLib.Consensus

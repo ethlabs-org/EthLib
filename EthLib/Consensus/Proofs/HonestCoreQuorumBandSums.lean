@@ -658,6 +658,8 @@ The honest members of `C₁` are active at `e + 2` (`active`).
 
 `quorum_of_genesis_band` and `quorum_of_genesis_top` stay as they are. -/
 theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
+    -- Balances at `x` are within Izar's maximum only if that is at least Electra's.
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
     (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (bands : preset.IncrementWithinUpwardBand) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
@@ -817,8 +819,8 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
       (M := w * (2 * ((C₁ \ H).card + config.CORE_SIZE.toNat) + H.card + 3 * N) + 3 * Xr + Xf)
       ?_ count
       (fun mid update input updateEpoch limit computed =>
-        Models.Network.runCoreChurnWithin_of_run caps (Nat.le_refl _) genesis shared update
-          (input.within (Nat.le_refl _) updateEpoch) limit computed)
+        Models.Network.runCoreChurnWithin_of_run caps (Nat.le_refl _) genesis (fun _ => raised)
+          shared update (input.within (Nat.le_refl _) updateEpoch) limit computed)
       active margin
     intro s ⟨pre⟩ ⟨rest⟩ nextS
     obtain ⟨factsC, -⟩ := heldCore_next_facts lookahead three seedLookahead twoSlots genesis shared

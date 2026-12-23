@@ -383,7 +383,10 @@ It adds two subset rises `R`, the carry at `x` and `coreEntryChurnCap`.
 `subsetRises` bounds the rise of each subset of a core; `rise_of_subsetRise` gives the net form.
 
 `quorum_of_genesis` stays as it is. -/
-theorem quorum_of_genesis_top (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+theorem quorum_of_genesis_top (caps : CapOrder preset)
+    -- Balances at `x` are within Izar's maximum only if that is at least Electra's.
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
     {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
@@ -447,8 +450,8 @@ theorem quorum_of_genesis_top (caps : CapOrder preset) (lookahead : preset.MIN_S
     exact quorum_two_epochs_top lookahead three seedLookahead run sized
       (shared.attestingSetsNodup_of_lt early) two read honest subsetRises falls count
       (fun mid update input updateEpoch limit computed =>
-        Models.Network.runCoreChurnWithin_of_run caps (Nat.le_refl _) genesis shared update
-          (input.within (Nat.le_refl _) updateEpoch) limit computed)
+        Models.Network.runCoreChurnWithin_of_run caps (Nat.le_refl _) genesis (fun _ => raised)
+          shared update (input.within (Nat.le_refl _) updateEpoch) limit computed)
       active margin
 
 end EthLib.Consensus
