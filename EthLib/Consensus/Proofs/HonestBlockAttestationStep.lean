@@ -87,13 +87,16 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (holds : WithinBudget budget scoreBound t)
+    -- Each stored maximum is at most the largest one that a request can set.
+    (storedBound : ∀ v ∈ t.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The attesting sets name registry positions, so the attesters do.
     --
-    -- PQ validation reads each attester's XMSS key from the registry (`getValidatorXmssPubkey`).
+    -- PQ validation reads each attester's record from the registry (`getValidator`).
     (inRange : AttestingSetsInRange t)
     (participation : ParticipationMatches t)
     (pqRoom : BaseRewardRoom t)
-    -- Write `(C, K)` for the target's set and `B` for `baseRewardCeiling`.
+    -- Write `(C, K)` for the target's set and `B` for `baseRewardCeilingAt .pq`.
     --
     -- `B * C` fits when an attester is in the orbit.
     --
@@ -102,11 +105,11 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
       getAttestingSet t (by decide) data.target.epoch = .ok attestingSet →
       getAttestingIndices t a = .ok attesters →
       (∃ attester ∈ attesters, attestingSet.orbit.data.contains attester = true) →
-      preset.baseRewardCeiling * attestingSet.orbitCandidateCount.toNat < 2 ^ 64)
+      preset.baseRewardCeilingAt .pq * attestingSet.orbitCandidateCount.toNat < 2 ^ 64)
     (room : ∀ attestingSet,
       getAttestingSet t (by decide) data.target.epoch = .ok attestingSet →
-      budget + members.length * (64 * max preset.baseRewardCeiling
-        (preset.baseRewardCeiling * attestingSet.orbitCandidateCount.toNat /
+      budget + members.length * (64 * max (preset.baseRewardCeilingAt .pq)
+        (preset.baseRewardCeilingAt .pq * attestingSet.orbitCandidateCount.toNat /
           attestingSet.orbit.data.size)) < 2 ^ 64)
     (recent : data.target.epoch = getPreviousEpoch t ∨ data.target.epoch = getCurrentEpoch t)
     (slotEpoch : data.target.epoch = computeEpochAtSlot preset data.slot)
@@ -144,7 +147,7 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
     subst attestersOk
     simp only [List.length_map, List.length_mergeSort]
   obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_pq_inside (by decide)
-    parentSlot roots (fun _ => gloasRoots) slotRoom increment scaled holds participation
+    parentSlot roots (fun _ => gloasRoots) slotRoom increment scaled holds storedBound participation
     attestersInside pqRoom fits
     (fun attestingSet attesters read attestersOk => by
       rw [counted attesters attestersOk]
