@@ -198,7 +198,8 @@ theorem reads_attesting {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState prese
       T ≤ total.toNat)
     (uplift : ∀ epoch set, (epoch = getPreviousEpoch s ∨ epoch = getCurrentEpoch s) →
       getAttestingSet s pq epoch = .ok set →
-        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+        0 < set.orbit.data.size →
+          set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
     (orbitCap : Nat)
     (orbitBounded : ∀ epoch set, (epoch = getPreviousEpoch s ∨ epoch = getCurrentEpoch s) →
       getAttestingSet s pq epoch = .ok set →
@@ -275,11 +276,11 @@ theorem reads_attesting {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState prese
     obtain ⟨-, productValue⟩ := Uint64.mulChecked_ok_iff.mp productOk
     obtain ⟨nonzero, value⟩ := Uint64.divChecked_ok_iff.mp quotient
     obtain ⟨-, seatsValue⟩ := Uint64.ofNatChecked_ok_iff.mp seatsOk
-    have count := uplift target set recent read
     have seatsPos : 0 < set.orbit.data.size := by
       rcases Nat.eq_zero_or_pos set.orbit.data.size with zero | pos
       · exact absurd (UInt64.toNat_inj.mp (by rw [seatsValue, zero]; rfl)) nonzero
       · exact pos
+    have count := uplift target set recent read seatsPos
     rw [value, productValue, seatsValue]
     calc baseReward.toNat * set.orbitCandidateCount.toNat / set.orbit.data.size
         ≤ baseReward.toNat * (U * set.orbit.data.size) / set.orbit.data.size :=
@@ -936,7 +937,8 @@ theorem Run.stepSum_le_attesting {g x y : ForkedBeaconState preset}
       (rest : Run config checks m y), tail = pre.append rest → ∀ (pqM : .pq ≤ m.fork) epoch set,
       (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
       getAttestingSet m.state pqM epoch = .ok set →
-        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+        0 < set.orbit.data.size →
+          set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
     (orbitBounded : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest → ∀ (pqM : .pq ≤ m.fork) epoch set,
       (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
@@ -1093,7 +1095,8 @@ theorem Run.proposerCredits_le_attesting {g x y : ForkedBeaconState preset}
       (rest : Run config checks m y), tail = pre.append rest → ∀ (pqM : .pq ≤ m.fork) epoch set,
       (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
       getAttestingSet m.state pqM epoch = .ok set →
-        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+        0 < set.orbit.data.size →
+          set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
     (orbitCap : Nat)
     (orbitBounded : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest → ∀ (pqM : .pq ≤ m.fork) epoch set,
@@ -1163,7 +1166,8 @@ theorem Run.proposerCredits_le_attesting_cap {g x y : ForkedBeaconState preset}
       (rest : Run config checks m y), tail = pre.append rest → ∀ (pqM : .pq ≤ m.fork) epoch set,
       (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
       getAttestingSet m.state pqM epoch = .ok set →
-        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+        0 < set.orbit.data.size →
+          set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
     Run.blockRewardCredits S tail * 448 ≤
       (2 + (epochAt y - epochAt x)) *
         ((config.CORE_SIZE.toNat * capRewardAt preset T +
@@ -1257,7 +1261,8 @@ theorem Run.proposerCredits_le_attesting_scenario {g x y : ForkedBeaconState pre
       (rest : Run config checks m y), tail = pre.append rest → ∀ (pqM : .pq ≤ m.fork) epoch set,
       (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
       getAttestingSet m.state pqM epoch = .ok set →
-        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+        0 < set.orbit.data.size →
+          set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
     (scenario : OrbitBalanceScenario (config := config) tail b) :
     Run.blockRewardCredits S tail * 448 ≤
       (2 + (epochAt y - epochAt x)) *

@@ -171,9 +171,9 @@ def pinLandings (state fin : BeaconState preset fork) : List PendingConsolidatio
 /-- Deposits and proposer rewards on one branch, and the landings that lift other validators. -/
 def pinPaid (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
     (ends : ℕ) : ℕ :=
-  let stake := ∑ i ∈ pinWindowActive state fin, PinTerms.capAt ⟨fork, fin⟩ i +
-    (pinTopScale config pq state fin - 1) * config.ORBIT_SIZE.toNat *
-      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+  -- Only core and orbit members vote, and the orbit factor scales the reward for an orbit vote.
+  let stake := (config.CORE_SIZE.toNat + pinTopScale config pq state fin *
+    config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
   -- Each vote pays its proposer once per target epoch, and `ends + 1` targets count.
   pinDepositCarry fin + ends * config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat +
     (ends + 1) * (stake / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *

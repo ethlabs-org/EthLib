@@ -37,8 +37,8 @@ structure End (inc up down cap balance effective balance' effective' gain loss c
   falls : min balance cap ≤ min balance' cap + loss + debit
   /-- A shared credit pays one upward band. -/
   paid : credit = 0 ∨ up ≤ toll
-  /-- A debit pays one increment and one downward band. -/
-  fined : debit = 0 ∨ inc + down ≤ fine
+  /-- A debit pays one increment and one downward band, up to the cap in all. -/
+  fined : debit = 0 ∨ min cap (debit + (inc + down)) ≤ debit + fine
   /-- The effective balance stays, or it moves past a band to the rounded balance. -/
   update : effective' = effective ∨
     ((balance' + down < effective ∨ effective + up < balance') ∧
@@ -123,13 +123,14 @@ def quietFall (inc down balance effective loss : ℕ) : ℕ :=
 /-- The state of a quiet validator before its first move. -/
 private def Unmoved (inc up down cap balance effective b e g l s q d x r f : ℕ) : Prop :=
   e = effective ∧ r = 0 ∧ f = 0 ∧ b ≤ balance + g + s ∧ min balance cap ≤ min b cap + l + d ∧
-    (s = 0 ∨ up ≤ q) ∧ (d = 0 ∨ inc + down ≤ x)
+    (s = 0 ∨ up ≤ q) ∧ (d = 0 ∨ min cap (d + (inc + down)) ≤ d + x)
 
 /-- The state of a quiet validator after a move.
 
 The amounts with the letter `s` at the end are those since that move. -/
 private def Moved (inc up down cap rises falls b e g l s q d x r f : ℕ) : Prop :=
-  ∃ gs ls ss qs ds xs, gs ≤ g ∧ ls ≤ l ∧ (ss = 0 ∨ up ≤ qs) ∧ (ds = 0 ∨ inc + down ≤ xs) ∧
+  ∃ gs ls ss qs ds xs, gs ≤ g ∧ ls ≤ l ∧ (ss = 0 ∨ up ≤ qs) ∧
+    (ds = 0 ∨ min cap (ds + (inc + down)) ≤ ds + xs) ∧
     (e = cap ∨ b < e + inc + gs + ss) ∧ e ≤ min b cap + ls + ds ∧
     r + ss + qs ≤ rises + s + q ∧ f + ds + xs ≤ falls + d + x
 
@@ -159,7 +160,7 @@ private theorem moved_of_unmoved {b' e' g' l' s' q' d' x' gain loss : ℕ} (posi
     unfold quietRise
     rcases crossed with fell | rose <;> split <;> omega
   · clear above high tolls paid
-    have pays : d + d' = 0 ∨ inc + down ≤ x + x' := by omega
+    have pays : d + d' = 0 ∨ min cap (d + d' + (inc + down)) ≤ d + d' + (x + x') := by omega
     have reach : min balance cap ≤ b' + loss + (d + d') := by omega
     clear low floor fines fined
     unfold quietFall
@@ -204,7 +205,8 @@ private theorem moved_of_moved {b' e' g' l' s' q' d' x' rises falls gain loss : 
         omega
   · clear near high tolls paid riseLe
     rcases crossed with fell | rose
-    · have pays : ds + d' = 0 ∨ inc + down ≤ xs + x' := by omega
+    · have pays : ds + d' = 0 ∨
+          min cap (ds + d' + (inc + down)) ≤ ds + d' + (xs + x') := by omega
       have reach : e ≤ b' + loss + (ds + d') := by omega
       clear low floor fines fined
       rw [Nat.min_eq_left (by omega : b' - m ≤ cap)]

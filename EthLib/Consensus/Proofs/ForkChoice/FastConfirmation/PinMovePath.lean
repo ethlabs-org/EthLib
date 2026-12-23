@@ -68,10 +68,13 @@ def stepDebit (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config che
 def stepToll (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
   if stepShared i step = 0 then 0 else preset.upwardBand
 
-/-- One increment and one downward band for a step with a debit from validator `i`. -/
+/-- One increment and one downward band for a step with a debit from validator `i`.
+
+The debit and this fine are together at most the stored maximum. -/
 def stepFine (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
   if stepDebit i step = 0 then 0
-  else preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.downwardBand
+  else min (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.downwardBand)
+    (capAt x i - stepDebit i step)
 
 /-- An amount of each step, added up along a run. -/
 def runSum (f : {x y : ForkedBeaconState preset} → Step config checks x y → ℕ)
@@ -187,7 +190,8 @@ theorem step_floor {g x m n : ForkedBeaconState preset} {i last : ℕ}
     (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
   obtain ⟨val, found, later⟩ := present.withdrawable genesis history run pq delays
     twoSlots (by omega)
-  obtain ⟨wn, foundN, laterN⟩ := present.withdrawable genesis history (run.snoc step) pq delays twoSlots reach
+  obtain ⟨wn, foundN, laterN⟩ := present.withdrawable genesis history (run.snoc step) pq
+    delays twoSlots reach
   obtain ⟨t, -, always⟩ := present.active (checks := checks) pq
   obtain ⟨vt, foundT, started, -⟩ := always run
   obtain rfl : val = vt := by rw [found, Option.some.injEq] at foundT; exact foundT
@@ -305,7 +309,8 @@ def Followed {x y : ForkedBeaconState preset} (run : Run config checks x y) (i :
     actualBalanceAt y i ≤ b + g' + s' ∧
     min b (capAt x i) ≤ min (actualBalanceAt y i) (capAt x i) + l' + d' ∧
     (s' = 0 ∨ preset.upwardBand ≤ q') ∧
-    (d' = 0 ∨ preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.downwardBand ≤ t') ∧
+    (d' = 0 ∨ min (capAt x i)
+      (d' + (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.downwardBand)) ≤ d' + t') ∧
     n ≤ (getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat ∧
     g + g' = runSum (stepGain i) run ∧ l + l' = runSum (stepLoss i) run ∧
     s + s' = runSum (stepShared i) run ∧ q + q' = runSum (stepToll i) run ∧
@@ -334,9 +339,14 @@ theorem Followed.step {g x m z : ForkedBeaconState preset} {i last : ℕ}
   have tollOne : s' + stepShared i step = 0 ∨ preset.upwardBand ≤ q' + stepToll i step := by
     unfold stepToll
     split <;> omega
-  have fineOne : d' + stepDebit i step = 0 ∨
-      preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.downwardBand ≤ t' + stepFine i step := by
+  have capped : stepDebit i step ≤ capAt x i := by
+    rw [← pre.capAt_eq_of_izar izar inside]
+    exact Nat.min_le_right _ _
+  have fineOne : d' + stepDebit i step = 0 ∨ min (capAt x i) (d' + stepDebit i step +
+      (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.downwardBand)) ≤
+        d' + stepDebit i step + (t' + stepFine i step) := by
     unfold stepFine
+    rw [pre.capAt_eq_of_izar izar inside]
     split <;> omega
   simp only [Followed, runSum]
   by_cases crossing : ∃ ok : advanceSlotAcross config checks m = .ok z, step = .slot ok ∧
