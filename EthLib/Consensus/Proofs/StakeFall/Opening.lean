@@ -42,8 +42,18 @@ theorem opening_floor {s : ForkedBeaconState preset} (izar : .izar ≤ s.fork) {
 noncomputable def registrySweepExcess (s : ForkedBeaconState preset) : Nat :=
   ∑ i ∈ Finset.range s.state.validators.data.size, openingSweepExcessAt s i
 
-/-- A later rise can recover an intervening fall, even at a position that opens at the maximum. -/
+/-- Before Izar the cap-rise charge covers a position at its maximum.
+
+From Izar a later rise can recover an intervening fall even at such a position. -/
+def _root_.EthLib.Consensus.DirectSafety.openingSurplusAt
+    (s : ForkedBeaconState preset) (i : Nat) : Nat :=
+  if .izar ≤ s.fork then surplus preset (pointAt s i)
+  else if effectiveAt s i < capAt s i then
+    actualBalanceAt s i - (effectiveAt s i + preset.upwardBand)
+  else 0
+
+/-- The opening surplus of all registry positions, including keys that join a later core. -/
 noncomputable def registrySurplus (s : ForkedBeaconState preset) : Nat :=
-  ∑ i ∈ Finset.range s.state.validators.data.size, surplus preset (pointAt s i)
+  ∑ i ∈ Finset.range s.state.validators.data.size, DirectSafety.openingSurplusAt s i
 
 end EthLib.Consensus.StakeFall

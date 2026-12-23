@@ -19,7 +19,9 @@ import Batteries.Data.UInt
 
 A step records each pass that moves balances as a balance event (`Step.balanceEvents`).
 
-From PQ, the balance of a validator falls within an epoch only through three kinds of pass.
+From PQ, consider a position that is not yet withdrawable.
+
+Three kinds of pass can lower its balance within an epoch.
 
 - The penalty passes: the penalties of the rewards pass, its inactivity penalties and the slashings.
 - The queue of partial withdrawals, which pays what was booked through the exit churn.
@@ -27,7 +29,9 @@ From PQ, the balance of a validator falls within an epoch only through three kin
 
 An accepted threshold request sets the maximum at least as high as the current balance.
 
-So the smaller of the balance and the maximum falls by at most what the first two take.
+In a block, the smaller of the balance and the maximum falls by at most the charged debits.
+
+At an epoch boundary the proof bounds the fall of the balance itself.
 -/
 
 @[expose] public section
