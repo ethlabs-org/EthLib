@@ -158,18 +158,8 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
         (fun _ _ _ ok => writesRegistry_processConsolidationRequest ok) consolidationsOk).trans <|
     (foldlM (fun _ _ _ ok => processBuilderDepositRequest ok) buildersOk).trans <|
     (foldlM (fun _ _ _ ok => processBuilderExitRequest ok) exitsOk).trans ?_
-  split at last
-  · -- From Izar the voluntary exits and the sweep thresholds of the payload run last.
-    obtain ⟨_, exited, thresholds⟩ := bind_ok_iff.mp last
-    refine (foldlM (fun a _ b ok => ?_) exited).trans (foldlM (fun a _ b ok => ?_) thresholds)
-    · rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
-      · exact .refl _
-      · exact of_writes (writesRegistry_initiateValidatorExit exit)
-    · rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩
-      · exact .refl _
-      · exact ⟨rfl, rfl, rfl⟩
-  · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
-    exact ⟨rfl, rfl, rfl⟩
+  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
+  exact ⟨rfl, rfl, rfl⟩
 
 private theorem applyExpectedWithdrawals {capella : .shapella ≤ fork}
     {expected : ExpectedWithdrawals}

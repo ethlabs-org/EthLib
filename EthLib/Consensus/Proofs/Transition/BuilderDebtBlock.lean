@@ -5,7 +5,6 @@ public import EthLib.Consensus.Proofs.Transition.BuilderDebtWithdrawals
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.TargetSlots
 import EthLib.Consensus.Proofs.Frames
-import EthLib.Consensus.Proofs.Transition.PqExitRequests
 import Std.Data.TreeMap.Lemmas
 
 /-!

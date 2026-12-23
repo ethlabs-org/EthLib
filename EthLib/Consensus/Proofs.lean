@@ -418,7 +418,6 @@ public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoterRun
 public import EthLib.Consensus.Proofs.Transition.IncludedTargetVotes
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.IzarCapAtDeposit
-public import EthLib.Consensus.Proofs.Transition.IzarCapAtSweep
 public import EthLib.Consensus.Proofs.Transition.IzarCapAtUpgrade
 public import EthLib.Consensus.Proofs.Transition.IzarCapChange
 public import EthLib.Consensus.Proofs.Transition.IzarConsolidations
@@ -452,7 +451,6 @@ public import EthLib.Consensus.Proofs.Transition.PaymentReleaseWithdrawals
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 public import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
 public import EthLib.Consensus.Proofs.Transition.PendingTail
-public import EthLib.Consensus.Proofs.Transition.PqExitRequests
 public import EthLib.Consensus.Proofs.Transition.PqRanking
 public import EthLib.Consensus.Proofs.Transition.PqRegistrations
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit

@@ -767,24 +767,13 @@ theorem registryLifecycle_processConsolidationRequest {electra : .pectra ≤ for
   · exact registryLifecycle_switchToCompoundingValidator switched
   · exact registryLifecycle_queueConsolidation accepted.sourceAt accepted.sourceStays queued
 
-/-- From Izar, a sweep threshold request keeps the state or rewrites one validator's maximum.
-
-It changes no key, epoch or flag, so each assigned epoch stays. -/
-theorem registryLifecycle_processSetSweepThresholdRequest {izar : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
-    RegistryLifecycle state after := by
-  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
-  · exact .refl _
-  · exact RegistryLifecycle.putValidator position.isLt ⟨fun _ => rfl, fun _ => rfl⟩
-
 /-- From Gloas, successful parent payload processing preserves each existing validator's index.
 
 This holds at every fork.
 
 It also preserves any assigned activation and exit epochs of each existing validator.
 
-Only withdrawal, consolidation and, from PQ, voluntary exit requests can change validator records.
+Only withdrawal and consolidation requests can change validator records.
 
 An exit request only assigns an exit to a validator without one. -/
 theorem registryLifecycle_processParentExecutionPayload_atFork
@@ -794,12 +783,7 @@ theorem registryLifecycle_processParentExecutionPayload_atFork
   processParentExecutionPayload_step_of RegistryLifecycle .refl (fun one two => one.trans two)
     (fun _ same => .of_data (by rw [same]))
     (fun ok => registryLifecycle_processWithdrawalRequest_atFork ok)
-    (fun ok => registryLifecycle_processConsolidationRequest ok)
-    (fun ok => by
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-      · exact .refl _
-      · exact registryLifecycle_initiateValidatorExit exited)
-    (fun ok => registryLifecycle_processSetSweepThresholdRequest ok) computed
+    (fun ok => registryLifecycle_processConsolidationRequest ok) computed
 
 theorem registryLifecycle_processParentExecutionPayload (beforePq : fork < .pq)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
@@ -967,14 +951,6 @@ theorem activatedLifecycle_processWithdrawalRequest {electra : .pectra ≤ fork}
   · exact (registryLifecycle_initiateValidatorExit exited).activated
   · exact (registryLifecycle_requestPartialWithdrawal withdrawn).activated
 
-theorem activatedLifecycle_processVoluntaryExitRequest {pq : .izar ≤ fork}
-    {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    ActivatedLifecycle state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-  · exact .refl _
-  · exact (registryLifecycle_initiateValidatorExit exited).activated
-
 theorem activatedLifecycle_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
@@ -982,9 +958,7 @@ theorem activatedLifecycle_processParentExecutionPayload {gloas : .glamsterdam �
   processParentExecutionPayload_step_of ActivatedLifecycle .refl (fun one two => one.trans two)
     (fun _ same => (RegistryLifecycle.of_data (by rw [same])).activated)
     (fun ok => activatedLifecycle_processWithdrawalRequest ok)
-    (fun ok => (registryLifecycle_processConsolidationRequest ok).activated)
-    (fun ok => activatedLifecycle_processVoluntaryExitRequest ok)
-    (fun ok => (registryLifecycle_processSetSweepThresholdRequest ok).activated) computed
+    (fun ok => (registryLifecycle_processConsolidationRequest ok).activated) computed
 
 /-- A block keeps each validator with an assigned activation, at every fork. -/
 theorem activatedLifecycle_processBlock {block : BeaconBlock preset fork}
@@ -1458,15 +1432,6 @@ It keeps every activation.
 
 A run that starts at PQ never meets it, and each of its steps keeps the lifecycle. -/
 
-/-- From Izar, an exit request keeps the state or starts an ordinary exit. -/
-private theorem registryLifecycle_processVoluntaryExitRequest {pq : .izar ≤ fork}
-    {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    RegistryLifecycle state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-  · exact .refl _
-  · exact registryLifecycle_initiateValidatorExit exited
-
 /-- A block keeps the lifecycle, at every fork. -/
 theorem registryLifecycle_processBlock_atFork {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
@@ -1479,9 +1444,7 @@ theorem registryLifecycle_processBlock_atFork {block : BeaconBlock preset fork}
           processParentExecutionPayload_step_of RegistryLifecycle .refl
             (fun one two => one.trans two) (fun _ same => .of_data (by rw [same]))
             (fun ok => registryLifecycle_processWithdrawalRequest_atFork ok)
-            (fun ok => registryLifecycle_processConsolidationRequest ok)
-            (fun ok => registryLifecycle_processVoluntaryExitRequest ok)
-            (fun ok => registryLifecycle_processSetSweepThresholdRequest ok) computed
+            (fun ok => registryLifecycle_processConsolidationRequest ok) computed
         header := registryLifecycle_processBlockHeader
         execution := fun ok => .of_data (congrArg (·.data) (processBlockExecution_validators ok))
         randao := registryLifecycle_processRandao

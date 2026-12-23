@@ -4,7 +4,7 @@ public import EthLib.Consensus.Proofs.Frames
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.ParentPayload
 import EthLib.Consensus.Proofs.Transition.Operations
-import EthLib.Consensus.Proofs.Transition.PqExitRequests
+import EthLib.Consensus.Proofs.Frames
 import EthLib.Consensus.Proofs.Transition.RegistryWrites
 
 /-!
@@ -315,19 +315,8 @@ theorem payloadInputs_applyParentExecutionPayload {requests : ExecutionRequests 
     consolidations builders exits
   have allKept : PayloadInputs state requested := by
     apply kept.trans
-    split at last
-    · obtain ⟨_, voluntary, thresholds⟩ := bind_ok_iff.mp last
-      refine (PayloadInputs.foldlM ?_ voluntary).trans (PayloadInputs.foldlM ?_ thresholds)
-      · intro a req b ok
-        rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
-        · exact .refl _
-        · exact payloadInputs_initiateValidatorExit exit
-      · intro a req b ok
-        rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩
-        · exact .refl _
-        · constructor <;> rfl
-    · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
-      constructor <;> rfl
+    obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
+    constructor <;> rfl
   exact ⟨allKept.slot, allKept.genesisTime, allKept.randaoMixes, allKept.blockRoots,
     allKept.latestExecutionPayloadHeader, allKept.latestBlockHeader, rfl,
     allKept.latestExecutionPayloadBid, allKept.proposerLookahead⟩

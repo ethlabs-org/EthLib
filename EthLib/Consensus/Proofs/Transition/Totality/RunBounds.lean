@@ -9,7 +9,6 @@ import EthLib.Consensus.Proofs.Transition.ActiveTotal
 import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.BlockRoots
 import EthLib.Consensus.Proofs.Transition.BuilderDebtBlock
-import EthLib.Consensus.Proofs.Transition.PqExitRequests
 
 /-!
 # Proofs: the bounds of a run of slots, with parameters that grow per epoch
