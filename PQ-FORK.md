@@ -10539,6 +10539,16 @@ The changes affect `RunStep`, `ChainHolds` and their mainnet instances; `Run`, `
 An explicit nine-target build on the merge of `d58c6f455` and `6ae9f3f17` stopped in dependencies before it checked any of the nine target modules.
 That run did not test the separate PQ proposer redraw.
 
+### Izar sweep thresholds in the parent payload
+
+`processParentExecutionPayload_step_of` now takes a `sweep` case after `exit`.
+From Izar, a sweep threshold request can change a validator's stored maximum without changing its effective balance.
+The old cases allowed a relation that kept the list of stored maxima unchanged.
+On the mainnet preset, take one validator with a balance of 32 ETH, a maximum of 8,192 ETH and no assigned exit.
+With a matching key and execution address, `processSetSweepThresholdRequest` accepts 64 ETH and the list becomes `[64 ETH]`.
+Lean checked this request with the zero XMSS key and zero execution address.
+The example checks the request alone, not an entire block.
+
 ### Historical epoch-stage expiry obligation
 
 Izar at 1880af939 has no expiry step, so the following review applies only to the earlier ring.
