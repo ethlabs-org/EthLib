@@ -120,7 +120,7 @@ private theorem same_voluntaryExitRequest {s t : BeaconState preset fork} {pq : 
 private theorem same_depositRequest {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : DepositRequest}
     (ok : processDepositRequest s electra request = .ok t) : t.slashings = s.slashings := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields ok
   rfl
 
 private theorem same_excess {s t : BeaconState preset fork}
