@@ -860,7 +860,8 @@ theorem effectiveRise_le_pq_credits
     --
     -- The charge of a marked validator reads its balance at `T`, on the path from `R` to `z`.
     (raised : ℕ → Bool) (T : ForkedBeaconState preset) (onPath : T ∈ toZ.balancePath)
-    (unraised : ∀ i, raised i = false → capAt z i ≤ capAt R i) :
+    (unraised : ∀ i < R.state.validators.data.size,
+      raised i = false → capAt z i ≤ capAt R i) :
     -- Every read is at `P`.
     let state := P.state
     let epoch := getCurrentEpoch state
@@ -1830,7 +1831,7 @@ theorem effectiveRise_le_pq_credits
         (capZ := capAt ⟨F, zs⟩ i) (raised := raised i = true)
         (debited := UInt64.ofNat i ∈ debitedKeys) (by rw [capZ]; exact upd)
         (by rw [capR]; exact debitedI) (by rw [creditEq]; omega) (by rw [creditEq]; omega)
-        (fun off => unraised i (by simpa using off))
+        (fun off => unraised i inside (by simpa using off))
         (fun off => by
           have := offDebited (UInt64.ofNat i) off
           rw [idx] at this
