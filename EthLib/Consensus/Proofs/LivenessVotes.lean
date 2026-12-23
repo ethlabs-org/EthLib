@@ -656,6 +656,20 @@ private theorem laws {fork : Fork} :
   attestingSets _ _ := of_validators
   bookConsolidation _ _ _ _ _ _ _ _ _ := of_validators
 
+/-- From Izar, a sweep threshold request writes one validator's maximum, and no slashed flag. -/
+private theorem of_sweepThreshold {fork : Fork} {state after : BeaconState preset fork}
+    {izar : .izar ≤ fork} {request : SetSweepThresholdRequest}
+    (ok : processSetSweepThresholdRequest state izar request = .ok after) :
+    FlagsBack state after := by
+  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
+  · exact refl _
+  · refine of_flags fun i => ?_
+    simp only [slashedFlagAt, BeaconState.putValidator]
+    by_cases same : position.val = i
+    · subst same
+      simp
+    · simp [same]
+
 /-- A block with no proposer slashing and no attester slashing sets no slashed flag. -/
 private theorem of_processBlock {fork : Fork} {state after : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
@@ -674,7 +688,7 @@ private theorem of_processBlock {fork : Fork} {state after : BeaconState preset 
         (fun ok => by
           rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, initiated⟩
           · exact refl _
-          · exact laws.initiateValidatorExit initiated) ok)
+          · exact laws.initiateValidatorExit initiated) of_sweepThreshold ok)
       (fun ok => ?_)
       (fun _ ok => processBlockExecution_step_of _ refl (fun one two => one.trans two) keep
         (fun ok => laws.processWithdrawals keep ok) ok)
