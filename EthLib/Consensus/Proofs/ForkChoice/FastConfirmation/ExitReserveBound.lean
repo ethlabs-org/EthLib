@@ -1015,29 +1015,6 @@ private theorem advanceSlot_exits_izar {f : Fork} {s t : BeaconState preset f}
     have := (Array.getElem?_eq_some_iff.mp found).1
     omega
 
-/-- An upgrade that reaches the tag `.izar` or a later one reaches `.pq`.
-
-No upgrade ends at `.izar`: the direct upgrade from Heze ends at `.pq`. -/
-private theorem upgradeNext_pq_of_izar_le {pre : ForkedBeaconState preset}
-    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (late : .izar ≤ post.val.fork) :
-    .pq ≤ post.val.fork := by
-  obtain ⟨fork, state⟩ := pre
-  cases fork
-  case phase0 | dencun | pectra | fusaka | glamsterdam | hegota =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, -, rfl⟩ := computed
-    first
-      | exact Nat.le_refl _
-      | exact absurd late (by dsimp only; decide)
-  case altair | bellatrix | shapella =>
-    simp only [upgradeNext, pure, Except.pure, Except.ok.injEq] at computed
-    subst computed
-    exact absurd late (by dsimp only; decide)
-  all_goals
-    simp only [upgradeNext] at computed
-    cases computed
-
 /-- From Electra, a step appends validators with no exit, or with an exit.
 
 Such an exit is at most the current epoch of the step's output. -/
