@@ -2027,13 +2027,13 @@ theorem Run.izarForkEpoch_le {first last : ForkedBeaconState preset}
     .izar ≤ last.fork → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch last.state :=
   (run.activationExitDelay genesis).2.2.2.2.2.2
 
-/-- From PQ, the current epoch of a state reached from genesis has reached the PQ fork epoch.
+/-- From PQ, the current epoch of a state reached from genesis has reached the Izar fork epoch.
 
 The upgrade to PQ is due only at that epoch, and no step moves the epoch back. -/
 theorem Run.pqForkEpoch_le {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first) :
-    .pq ≤ last.fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch last.state := by
+    .pq ≤ last.fork → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch last.state := by
   induction run with
   | nil =>
     intro late
@@ -2048,100 +2048,47 @@ theorem Run.pqForkEpoch_le {first last : ForkedBeaconState preset}
     | slot ok =>
       obtain ⟨advanced, -, upgrades⟩ := bind_ok_iff.mp ok
       refine processUpgrades_induction_due (forked := ⟨middle.fork, advanced⟩)
-        (property := fun u => .pq ≤ u.fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch u.state)
+        (property := fun u => .pq ≤ u.fork → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch u.state)
         (fun {pre post} due held stepOk reached => ?_) (fun pq => absurd pq earlier) upgrades late
       by_cases before : .pq ≤ pre.fork
       · exact absurd (fork_lt_pq_of_upgradeNext stepOk) (Nat.not_lt_of_le before)
       obtain ⟨state, -, rfl, -, -⟩ := upgradeNext_toPq stepOk reached
-      have epoch := upgradeDue_pq_epoch due
+      have epoch := upgradeDue_izar_epoch due
       have slot := (upgradeFrame_upgradeNext stepOk).slot
       rw [show getCurrentEpoch post.val.state = getCurrentEpoch state by
         simp only [getCurrentEpoch, slot], epoch]
       exact UInt64.le_refl _
 
-/-- From PQ, a state reached from genesis shows that the Izar fork epoch is at most the PQ one.
+/-- An upgrade never reaches Izar: its target is a consensus fork, and Izar is not one. -/
+theorem upgradeNext_fork_ne_izar {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) : post.val.fork ≠ .izar := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork <;>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed <;>
+    first
+      | (obtain ⟨_, -, rfl⟩ := computed; exact fun izar => by revert izar; decide)
+      | cases computed
 
-The upgrade to PQ is due only at the PQ fork epoch, and it starts from an Izar state.
-
-An Izar state is at the Izar fork epoch or later. -/
-theorem Run.izarForkEpoch_le_pq {first last : ForkedBeaconState preset}
-    (run : Run config checks first last)
-    (genesis : Genesis (config := config) (checks := checks) first) :
-    .pq ≤ last.fork → config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH := by
-  induction run with
-  | nil =>
-    intro late
-    rw [genesis.phase0] at late
-    exact absurd late (by decide)
-  | @snoc middle last pre step ih =>
-    intro late
-    by_cases earlier : .pq ≤ middle.fork
-    · exact ih earlier
-    have stepLe := step.chainStep.currentEpoch_le
-    cases step with
-    | block => exact absurd late earlier
-    | slot ok =>
-      obtain ⟨advanced, -, upgrades⟩ := bind_ok_iff.mp ok
-      -- The slot keeps its epoch through the upgrades, and it is at least the epoch of `middle`.
-      have lastSlot : last.state.slot = advanced.slot := processUpgrades_slot upgrades
-      have start : middle.fork = .izar → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch advanced :=
-        fun izar => by
-          have reached := pre.izarForkEpoch_le genesis (by rw [izar]; decide)
-          have same : getCurrentEpoch advanced = getCurrentEpoch last.state := by
-            simp only [getCurrentEpoch, lastSlot]
-          rw [same]
-          exact UInt64.le_trans reached stepLe
-      refine (processUpgrades_induction_due (forked := ⟨middle.fork, advanced⟩)
-        (property := fun u => (u.fork = .izar → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch u.state) ∧
-          (.pq ≤ u.fork → config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH))
-        (fun {pre post} due held stepOk => ?_) ⟨start, fun pq => absurd pq earlier⟩ upgrades).2 late
-      have slot := (upgradeFrame_upgradeNext stepOk).slot
-      have epochEq : getCurrentEpoch post.val.state = getCurrentEpoch pre.state := by
-        simp only [getCurrentEpoch, slot]
-      refine ⟨fun izar => ?_, fun reached => ?_⟩
-      · by_cases started : .izar ≤ pre.fork
-        · have later := Nat.lt_of_le_of_lt started post.property
-          rw [izar] at later
-          exact absurd later (Nat.lt_irrefl _)
-        obtain ⟨state, -, rfl, -, -⟩ := upgradeNext_toIzar stepOk izar
-        rw [epochEq, upgradeDue_izar_epoch due]
-        exact UInt64.le_refl _
-      · by_cases before : .pq ≤ pre.fork
-        · exact absurd (fork_lt_pq_of_upgradeNext stepOk) (Nat.not_lt_of_le before)
-        obtain ⟨state, -, rfl, -, -⟩ := upgradeNext_toPq stepOk reached
-        rw [← upgradeDue_pq_epoch due]
-        exact held.1 rfl
-
-/-- With the Izar and PQ fork epochs equal, the upgrades of a slot end outside Izar.
-
-The slot must start outside Izar, or at an Izar state whose upgrade to PQ is due.
-
-A slot that reaches Izar reaches it at the PQ fork epoch, so the upgrade to PQ is due there too. -/
-theorem processUpgrades_fork_ne_izar (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
-    {forked after : ForkedBeaconState preset}
-    (start : forked.fork = .izar → upgradeDue config forked = true)
+/-- The upgrades of a slot end outside Izar when the slot starts outside it. -/
+theorem processUpgrades_fork_ne_izar {forked after : ForkedBeaconState preset}
+    (start : forked.fork ≠ .izar)
     (computed : processUpgrades config checks forked = .ok after) : after.fork ≠ .izar := by
   fun_induction processUpgrades config checks forked generalizing after with
   | case1 forked due more =>
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp computed
-    refine more next (fun izar => ?_) rest
-    -- The upgrade to Izar keeps the slot, which is at the Izar fork epoch, so the PQ one.
-    obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toIzar nextOk izar
-    rw [reached]
-    have slot := upgradeToIzar_slot upgradeOk
-    simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq]
-      at due ⊢
-    rw [slot, ← schedule]
-    exact due
+    exact more next (upgradeNext_fork_ne_izar nextOk) rest
   | case2 forked notDue =>
     cases computed
-    exact fun izar => notDue (start izar)
+    exact start
 
-/-- **With the Izar and PQ fork epochs equal, no state of a run from genesis is at Izar.**
+/-- **No state of a run from genesis is at Izar.**
 
-The slot that reaches Izar reaches PQ too. -/
-theorem Run.fork_ne_izar (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
-    {g x : ForkedBeaconState preset} (genesis : Genesis (config := config) (checks := checks) g)
+The Heze upgrade gives the complete Izar state the tag `.pq`.
+
+So the state never has the tag `.izar`. -/
+theorem Run.fork_ne_izar {g x : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
     (run : Run config checks g x) : x.fork ≠ .izar := by
   induction run with
   | nil =>
@@ -2151,17 +2098,14 @@ theorem Run.fork_ne_izar (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPO
     cases step with
     | slot computed =>
       obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp computed
-      exact processUpgrades_fork_ne_izar (forked := ⟨_, advanced⟩) schedule
-        (fun izar => absurd izar before) upgraded
+      exact processUpgrades_fork_ne_izar (forked := ⟨_, advanced⟩) before upgraded
     | block => exact before
 
-/-- Take the Izar and PQ fork epochs equal.
-
-Then a state of a run from genesis at Izar or later is at PQ or later. -/
-theorem Run.pq_le_of_izar_le (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
-    {g x : ForkedBeaconState preset} (genesis : Genesis (config := config) (checks := checks) g)
+/-- A state of a run from genesis at Izar or later is at PQ or later. -/
+theorem Run.pq_le_of_izar_le {g x : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
     (run : Run config checks g x) (izar : .izar ≤ x.fork) : .pq ≤ x.fork := by
-  have outside := run.fork_ne_izar schedule genesis
+  have outside := run.fork_ne_izar genesis
   revert izar outside
   generalize x.fork = f
   cases f <;> decide
