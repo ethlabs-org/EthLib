@@ -534,6 +534,27 @@ def Run.RegistrationsPossessed {first last : ForkedBeaconState preset} :
   | .nil => True
   | .snoc pre step => pre.RegistrationsPossessed ∧ step.RegistrationsPossessed
 
+/-- A run that does not cross into Izar asks nothing of its registrations.
+
+Its only premise is that it ends before Izar or starts from Izar, so no step crosses. -/
+theorem Run.registrationsPossessed_of_uncrossed {first last : ForkedBeaconState preset}
+    (run : Run config checks first last) (uncrossed : IzarUncrossed first.fork last.fork) :
+    run.RegistrationsPossessed := by
+  induction run with
+  | nil => trivial
+  | @snoc middle last pre step ih =>
+    have before := fork_le_of_chainSteps pre.chainSteps
+    have after := step.chainStep.fork_le
+    refine ⟨ih (uncrossed.prefix after), ?_⟩
+    cases step with
+    | slot _ =>
+      -- No slot step crosses into Izar.
+      intro early late
+      rcases uncrossed with ended | started
+      · exact absurd (Nat.lt_of_le_of_lt late ended) (Nat.lt_irrefl _)
+      · exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans started before) early) (Nat.lt_irrefl _)
+    | block _ _ _ _ => trivial
+
 /-- A state that Gloas upgrades into Heze holds no registration. -/
 private theorem upgradeToHeze_registrationsPossessed {pre : BeaconState preset .glamsterdam}
     {post : BeaconState preset .hegota} (ok : upgradeToHeze config pre = .ok post) :
