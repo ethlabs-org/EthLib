@@ -1156,12 +1156,30 @@ def pinCohortMember (state finalizedState : BeaconState preset fork) (i : ℕ) :
     decide ((getCurrentEpoch finalizedState).toNat < v.exitEpoch.toNat) &&
       decide (v.exitEpoch.toNat ≤ (getCurrentEpoch state).toNat + 1)
 
-/-- The near-exit cohort charge: the caps of the validators that exit in the pin's window.
+/-- The near-exit cohort charge, over the validators that exit in the pin's window.
 
-It is a read of the call's state, with no bound on the number of members. -/
+It has no bound on the number of members.
+
+Each member costs its cap at the call, or its effective balance at the finalized state if larger.
+
+Before Izar the cap is always the larger one.
+
+From Izar an owner can set the cap below the effective balance and then exit.
+
+Take four members with 8,000 ETH effective and a cap of 100 ETH, at depth 4 on mainnet.
+
+They weigh 32,000 ETH, but the churn allowance and their caps pay 28,672 + 400 = 29,072 ETH.
+
+Up to depth 4 an exit in the window was booked before the finalized state's epoch.
+
+A validator with an exit keeps its cap (`Run.exited_cap_effective`), so this charge is enough.
+
+Past depth 4 one case stays open.
+
+There a member can gain stake after the finalized state, lower its cap and then exit. -/
 def pinCohort (state finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range state.validators.data.size with pinCohortMember state finalizedState i,
-    PinTerms.capAt ⟨fork, state⟩ i
+    max (PinTerms.capAt ⟨fork, state⟩ i) (balanceAt finalizedState i)
 
 /-- The factor by which the epoch transition can scale a validator's flag deltas, for the pin.
 
