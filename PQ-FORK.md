@@ -1,5 +1,18 @@
 # Minimal PQ fork
 
+## Equal key reads do not imply equal registry sizes
+
+At Izar, `getValidator` fails on a missing index. `getValidatorXmssPubkey` returns the zero key there.
+Compare an empty registry with one validator whose XMSS key is zero.
+All key reads agree. For a single index 0 and one signature, if the domain and signing root succeed, the empty registry gives an error and the other reaches a Boolean signature check.
+So `isValidIndexedAttestation_validators_of_pq` also needs `(size : validators.data.size = state.validators.data.size)`.
+
+A committee can list index 0 even when a malformed state has no validators.
+If the signature check accepts the zero key and the other reads succeed, `PqSignedDuty` alone does not exclude this case.
+The collector reads the validator before it computes the signing root, so it fails instead of returning the data root.
+Give `collectCheck_of_pqSignedDuty` the premise `(inRange : AttestingSetsInRange state)` and derive membership from the committee.
+Keep `PqSignedDuty` unchanged. Neither example requires a reachable state or a real signature under the zero key.
+
 ## The Izar rebuild has one fork epoch
 
 At [Izar 1880af939](https://github.com/ethlabs-org/consensus-specs/tree/1880af939139059909460d27ee8df15dc38fcb4a/specs/izar), `Config.digestEpochs` includes `IZAR_FORK_EPOCH` and reads no separate `PQ_FORK_EPOCH`.
