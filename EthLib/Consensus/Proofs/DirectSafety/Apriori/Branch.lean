@@ -754,7 +754,6 @@ private theorem upgradeNext_scores {pre : ForkedBeaconState preset}
     obtain ⟨_, _, rfl⟩ := computed
     dsimp only at era
     exact absurd era (by decide)
-  case izar => cases computed
   case fusaka | glamsterdam | hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, _, rfl⟩ := computed
