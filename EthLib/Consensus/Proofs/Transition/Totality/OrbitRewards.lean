@@ -350,6 +350,46 @@ theorem scaledAt_getD_le {state : BeaconState preset fork} {pq : .pq ≤ fork} {
   · exact Nat.le_trans bounded (Nat.le_max_left _ _)
 
 
+/-- A mixed entry times 64 is at most the raw bound off the unslashed orbit, or `bw * scale` on
+it.
+
+Slashed members keep their raw entry, so `low` covers them. -/
+theorem scaledAtUnslashed_getD_le {state : BeaconState preset fork} {pq : .pq ≤ fork}
+    {scale : Nat} (fit : OrbitScaleFit state pq scale) {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    {deltas : Array Gwei} {j bw low : Nat} (lt : j < deltas.size)
+    (raw : (deltas.getD j 0).toNat * 64 ≤ bw)
+    (bounded : (deltas.getD j 0).toNat * 64 ≤ low) (small : (deltas.getD j 0).toNat < 2 ^ 38) :
+    ((set.scaledAtUnslashed state deltas).getD j 0).toNat * 64 ≤ max low (bw * scale) := by
+  obtain ⟨size, count, scaled⟩ := fit set read
+  simp only [AttestingSet.scaledAtUnslashed, Array.getD_eq_getD_getElem?, Array.getElem?_mapIdx,
+    Array.getElem?_eq_getElem lt, Option.map_some, Option.getD_some] at raw bounded small ⊢
+  split
+  · rename_i member
+    have positive : 0 < set.orbit.data.size := by
+      obtain ⟨i, inOrbit, -⟩ := List.mem_map.mp member
+      exact Array.size_pos_of_mem (AttestingSet.mem_unslashedOrbit.mp inOrbit).1
+    rw [AttestingSet.toNat_scaled (fit_of_lt small count)]
+    refine Nat.le_trans ?_ (Nat.le_max_right _ _)
+    -- `d * C / K * 64 ≤ d * 64 * C / K ≤ bw * C / K ≤ bw * scale`.
+    have step : deltas[j].toNat * set.orbitCandidateCount.toNat / set.orbit.data.size * 64 ≤
+        bw * set.orbitCandidateCount.toNat / set.orbit.data.size := by
+      rw [Nat.le_div_iff_mul_le positive]
+      have := Nat.div_mul_le_self (deltas[j].toNat * set.orbitCandidateCount.toNat)
+        set.orbit.data.size
+      calc _ = deltas[j].toNat * set.orbitCandidateCount.toNat / set.orbit.data.size *
+              set.orbit.data.size * 64 := by ring
+        _ ≤ deltas[j].toNat * set.orbitCandidateCount.toNat * 64 := Nat.mul_le_mul_right _ this
+        _ = deltas[j].toNat * 64 * set.orbitCandidateCount.toNat := by ring
+        _ ≤ bw * set.orbitCandidateCount.toNat := Nat.mul_le_mul_right _ raw
+    refine step.trans ((Nat.div_le_iff_le_mul_add_pred positive).mpr ?_)
+    calc bw * set.orbitCandidateCount.toNat ≤ bw * (scale * set.orbit.data.size) :=
+          Nat.mul_le_mul_left _ scaled
+      _ = set.orbit.data.size * (bw * scale) := by ring
+      _ ≤ _ := Nat.le_add_right _ _
+  -- A slashed member or an index off the orbit keeps its raw entry.
+  · exact Nat.le_trans bounded (Nat.le_max_left _ _)
+
 /-! ## The measure from PQ -/
 
 /-- Over the registry, the scaled rewards are at most the raw ones plus the orbit's scaled ones. -/
