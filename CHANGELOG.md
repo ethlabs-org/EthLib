@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Idle validators receive no partial withdrawals within an epoch
+
+pq-orbit-swarm task 496, leaf 2. No existing statement changes.
+
+- New: `Run.pinPartialPaid_eq_zero_of_idle` (`Proofs/ForkChoice/FastConfirmation/PinIdlePayment.lean`). A same-epoch PQ run pays no partial to a validator inactive last epoch whose exit is still ahead. The withdrawal delay must be positive and each opening entry must become withdrawable after activation.
+
 ### Form B's rows at 256 and 1,575 epochs
 
 pq-orbit-swarm task 479, item 5. No existing statement changes.
