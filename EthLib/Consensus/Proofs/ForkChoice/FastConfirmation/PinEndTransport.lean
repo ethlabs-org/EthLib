@@ -585,7 +585,7 @@ The old assumption gives the new one, and `PinSlashOver` never holds for an hone
 
 The reserve term `pinCorrelation` is zero for a finalized state on the run to the call's head.
 
-The theorem does not compare `CallObligations`, which can name states without such a run. -/
+`Execution.callObligations_of_uncharged` gives the step for the obligations of a call. -/
 theorem slashCharge_of_unslashed {g : ForkedBeaconState preset} {last : ℕ}
     (none : ¬ PinCoreSlashed (e := e) g last)
     (old : PinEndsTransportUnslashed (e := e) g last) :

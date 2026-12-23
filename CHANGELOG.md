@@ -64,7 +64,7 @@ From Izar no stored maximum changes, so no epoch end drops an effective balance 
 
 ### Breaking change: fast confirmation charges for slashed core members
 
-The six PQ headlines used to say nothing about a run with one slashed core member near an honest store's state. Now each call can leave a margin for such members. A run without one needs no margin, and every new charge is zero (`slashCharge_of_unslashed`).
+The six PQ headlines used to say nothing about a run with one slashed core member near an honest store's state. Now each call can leave a margin for such members. On mainnet and minimal nothing is lost: `Execution.confirmedWalk_mainnet_uncharged`, `confirmedWalk_minimal_uncharged` and their `windowsRead` forms keep the earlier statements.
 
 - Changed: the six `confirmedWalk_end_on_honest_heads_pq` forms take the implicit argument `margin`, and `obligations` reads it in place of 0. In the conclusion, `PinSlashOver g limit margin u events i` replaces `PinCoreSlashed g limit`.
 - Changed: `confirmedWalk_end_on_honest_heads_pq` and its `_of_windowsRead` form take `vector : 5 ≤ EPOCHS_PER_SLASHINGS_VECTOR` after `izarCap`. They need it even for a run without a slashing, so this is the one place where a caller gets less than before. Mainnet has 8,192 and minimal 64, and the four preset forms do not take it.
@@ -75,7 +75,7 @@ The six PQ headlines used to say nothing about a run with one slashed core membe
 - Changed: `pinBalanceDriftWithin_of_transport` takes `vector`.
 - Changed: the call invariant and its readers in `ConfirmedCalls` and `ConfirmedCallStep` take any `margin`.
 - Moved: `heldCoreSets` from `PinJustifiedPq` to `QuorumReserve`.
-- Added: `PinSlashCharge.lean` and `PinCommonSplit`.
+- Added: `PinSlashCharge.lean`, `PinCommonSplit` and `FastConfirmationUncharged.lean`. The latter derives the earlier preset statements from the new ones at margin 0, with the earlier reserve (`pinReserveUncharged`) and obligations (`CallObligationsUncharged`).
 
 ### Breaking change: the pin's ledger bridge has no departure credits
 

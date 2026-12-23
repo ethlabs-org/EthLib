@@ -68,7 +68,11 @@ A narrower charge would read the balance and the queued consolidations.
 
 If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
 The cost has to exceed the margin at every state where the two branches can part (`PinCommonSplit`), so a slashing that both share costs nothing.
-Without a slashed core member margin 0 is enough: `slashCharge_of_unslashed` gives the transport premise from the earlier one, excludes `PinSlashOver`, and makes `pinCorrelation` zero on the run.
+A margin of 304 ETH for each member newly slashed after the split always covers it.
+
+On mainnet and minimal the earlier headlines follow from the new ones at margin 0 (`FastConfirmationUncharged.lean`).
+They keep the earlier reserve, obligations and transport premise, and the alternative `PinCoreSlashed`.
+The two general forms need the vector premise even in a run without a slashing.
 
 **The transport premise covers more runs.**
 `PinEndsTransport` used to exempt branches with a slashed core member.

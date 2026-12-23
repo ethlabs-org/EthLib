@@ -49,7 +49,7 @@ local notation "Ready" i:arg x:arg =>
   UpToDate config .bls sources (T i) ((e.world i).view x) (S i x)
 
 /-- A call at the start of its slot is no later than the start of the following slot. -/
-private theorem callTime_le_following {u : ValidatorIndex} {events : List ℕ} {firstSlot : Slot}
+theorem callTime_le_following {u : ValidatorIndex} {events : List ℕ} {firstSlot : Slot}
     (atSlots : ∀ i n, events[i]? = some n → ∃ slot begin,
       (S n u).getCurrentSlot config = .ok slot ∧ slot.toNat = firstSlot.toNat + i ∧
       computeTimeAtSlotMs config genesisTimeMs slot = .ok begin ∧ T n = begin.toNat)
@@ -221,6 +221,8 @@ The theorem also covers runs with slashed core members, if each call leaves `mar
 
 On mainnet a member slashed after the branches split costs at most 152 ETH per branch.
 
+So a margin of 304 ETH for each such member always covers it.
+
 If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
 
 The reserve charges an older slashing for its exit and its correlation penalty, near those only.
@@ -230,6 +232,8 @@ It charges that penalty nine times at the member's stored maximum (`pinCorrelati
 With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
 Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
+
+This form then still needs `vector`, on the length of the slashings vector.
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
@@ -504,6 +508,8 @@ The theorem also covers runs with slashed core members, if each call leaves `mar
 
 On mainnet a member slashed after the branches split costs at most 152 ETH per branch.
 
+So a margin of 304 ETH for each such member always covers it.
+
 If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
 
 The reserve charges an older slashing for its exit and its correlation penalty, near those only.
@@ -513,6 +519,8 @@ It charges that penalty nine times at the member's stored maximum (`pinCorrelati
 With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
 Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
+
+This form then still needs `vector`, on the length of the slashings vector.
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
@@ -692,7 +700,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     votes prompt windows fit minLookahead exitWindow ring long parameters
     half maxAligned params increment
     band delay withdrawDelay caps activation ringWindow pqFits izarCap vector weights forkWindow
-    room bounded roots absent unslashed stakeFits scoreFits enough terminal transport deepBalance order
+    room bounded roots absent unslashed stakeFits scoreFits enough terminal transport deepBalance
+    order
     byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq ringWindow fit slots pre genesis
       anchored initial anchorSlot bounded room absent)
@@ -727,6 +736,8 @@ The theorem also covers runs with slashed core members, if each call leaves `mar
 
 On mainnet a member slashed after the branches split costs at most 152 ETH per branch.
 
+So a margin of 304 ETH for each such member always covers it.
+
 If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
 
 The reserve charges an older slashing for its exit and its correlation penalty, near those only.
@@ -735,7 +746,9 @@ It charges that penalty nine times at the member's stored maximum (`pinCorrelati
 
 With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
-Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
+Without one, margin `0` gives the uncharged statement, with `PinCoreSlashed` as its alternative.
+
+That is `confirmedWalk_mainnet_windowsRead_uncharged`.
 
 The other premises and the alternatives are those of the `windowsRead` form at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
@@ -893,6 +906,8 @@ The theorem also covers runs with slashed core members, if each call leaves `mar
 
 On mainnet a member slashed after the branches split costs at most 152 ETH per branch.
 
+So a margin of 304 ETH for each such member always covers it.
+
 If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
 
 The reserve charges an older slashing for its exit and its correlation penalty, near those only.
@@ -901,7 +916,9 @@ It charges that penalty nine times at the member's stored maximum (`pinCorrelati
 
 With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
-Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
+Without one, margin `0` gives the uncharged statement, with `PinCoreSlashed` as its alternative.
+
+That is `confirmedWalk_mainnet_uncharged`.
 
 The other premises and the alternatives are those of the theorem at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (· ∈ J)]
@@ -1060,6 +1077,8 @@ The theorem also covers runs with slashed core members, if each call leaves `mar
 
 On mainnet a member slashed after the branches split costs at most 152 ETH per branch.
 
+So a margin of 304 ETH for each such member always covers it.
+
 If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
 
 The reserve charges an older slashing for its exit and its correlation penalty, near those only.
@@ -1068,7 +1087,9 @@ It charges that penalty nine times at the member's stored maximum (`pinCorrelati
 
 With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
-Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
+Without one, margin `0` gives the uncharged statement, with `PinCoreSlashed` as its alternative.
+
+That is `confirmedWalk_minimal_windowsRead_uncharged`.
 
 The other premises and the alternatives are those of the `windowsRead` form at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
@@ -1226,6 +1247,8 @@ The theorem also covers runs with slashed core members, if each call leaves `mar
 
 On mainnet a member slashed after the branches split costs at most 152 ETH per branch.
 
+So a margin of 304 ETH for each such member always covers it.
+
 If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
 
 The reserve charges an older slashing for its exit and its correlation penalty, near those only.
@@ -1234,7 +1257,9 @@ It charges that penalty nine times at the member's stored maximum (`pinCorrelati
 
 With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
-Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
+Without one, margin `0` gives the uncharged statement, with `PinCoreSlashed` as its alternative.
+
+That is `confirmedWalk_minimal_uncharged`.
 
 The other premises and the alternatives are those of the theorem at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (· ∈ J)]
