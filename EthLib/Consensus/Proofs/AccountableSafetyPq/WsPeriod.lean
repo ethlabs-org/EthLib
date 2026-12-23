@@ -622,6 +622,14 @@ Each is built from `Config.mainnet` and `Preset.mainnet`, with `W` the period le
 def capCoreMainnet : Nat :=
   Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
 
+/-- The core of a ring where every member holds the maximum of Izar, 58,720,256 ETH on mainnet.
+
+No such ring is expected on mainnet.
+
+The example rows read their room from it, so price, core and churn describe one state. -/
+def maxRingCore : Nat :=
+  Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+
 /-- The churn epochs of the two reference periods, 860 and 967. -/
 def wsWindowsMainnet : Nat × Nat :=
   (1116 - Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat,
