@@ -767,8 +767,6 @@ private theorem stage_same (altair : .altair ≤ fork) {k : EpochStage}
       exact ⟨rfl, rfl, rfl⟩
     · subst edge
       exact ⟨rfl, rfl, rfl⟩
-  case preregistrationExpiry =>
-    split at edge <;> (subst edge; exact ⟨rfl, rfl, rfl⟩)
 
 /-- Every epoch stage but the committee update keeps both committees. -/
 private theorem stage_keeps (altair : .altair ≤ fork) {k : EpochStage}
@@ -938,11 +936,6 @@ private theorem processEpochStep
         fun _ => keeps nofun⟩
     · subst edge
       exact CommitteeStep.refl _
-  case preregistrationExpiry =>
-    have frame := mutatorEpochFrameLaws.toEpochStepLaws.epochEdge
-      (stage := .preregistrationExpiry) ⟨nofun, nofun, nofun, nofun⟩ computed
-    exact ⟨fun held => held.transfer (keeps nofun) frame.pubkeysPrefix life, slot,
-      fun _ => keeps nofun⟩
 
 /-- An epoch keeps committee provenance through registry changes, rotation and the new draw.
 

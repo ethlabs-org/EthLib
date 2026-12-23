@@ -286,31 +286,52 @@ theorem effectiveBalancesAligned_setValidator {index : ValidatorIndex} {validato
     EffectiveBalancesAligned after :=
   effectiveBalancesAligned_setValidatorAt holds good (by rwa [← setValidator_eq_setValidatorAt])
 
-/-- The update of one effective balance keeps them aligned.
+/-- From Izar the next update can read a stored maximum, so keep its alignment too. -/
+def RegistryAligned (state : BeaconState preset fork) : Prop :=
+  EffectiveBalancesAligned state ∧ (.izar ≤ fork → StoredCapsAligned state)
+
+/-- A validator write preserves alignment if both values it writes are aligned. -/
+theorem RegistryAligned.setValidatorAt {index : Nat} {validator : Validator}
+    (holds : RegistryAligned state)
+    (set : state.setValidatorAt index validator = .ok after)
+    (effective : validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    (stored : .izar ≤ fork →
+      validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
+    RegistryAligned after := by
+  refine ⟨effectiveBalancesAligned_setValidatorAt holds.1 effective set, ?_⟩
+  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+  intro izar other member
+  simp only [BeaconState.putValidator, RootedForkList.data_set] at member
+  rcases Array.mem_or_eq_of_mem_set (w := inside) member with previous | rfl
+  · exact holds.2 izar other previous
+  · exact stored izar
+
+/-- Updating one effective balance preserves alignment of the registry.
 
 The largest effective balances of the preset must be whole numbers of increments. -/
 theorem updateEffectiveBalance_aligned {index : Nat}
     (maxAligned : MaxEffectiveBalancesAligned preset)
-    (holds : EffectiveBalancesAligned state)
+    (holds : RegistryAligned state)
     (computed : updateEffectiveBalance state index = .ok after) :
-    EffectiveBalancesAligned after := by
+    RegistryAligned after := by
   simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨validator, found, _, _, effectiveBalance, updated, set⟩ := computed
-  refine effectiveBalancesAligned_setValidatorAt holds ?_ set
-  have old := holds _ (mem_of_getValidatorAt found)
-  exact updatedEffectiveBalance_aligned (withdrawalMaxEffectiveBalance_aligned maxAligned validator)
-    old updated
+  obtain ⟨validator, found, _, _, _, updated, set⟩ := computed
+  have member := mem_of_getValidatorAt found
+  have cap := fun izar => holds.2 izar validator member
+  refine holds.setValidatorAt set ?_ cap
+  exact updatedEffectiveBalance_aligned (withdrawalMaxEffectiveBalance_aligned maxAligned
+    validator cap) (holds.1 validator member) updated
 
 /-- The update of the effective balances keeps them aligned.
 
 The largest effective balances of the preset must be whole numbers of increments. -/
 theorem processEffectiveBalanceUpdates_aligned
     (maxAligned : MaxEffectiveBalancesAligned preset)
-    (holds : EffectiveBalancesAligned state)
+    (holds : RegistryAligned state)
     (computed : processEffectiveBalanceUpdates state = .ok after) :
-    EffectiveBalancesAligned after := by
+    RegistryAligned after := by
   unfold processEffectiveBalanceUpdates at computed
-  exact foldlM_ok_invariant EffectiveBalancesAligned
+  exact foldlM_ok_invariant RegistryAligned
     (fun _ _ _ before step => updateEffectiveBalance_aligned maxAligned before step) holds
     computed
 

@@ -447,12 +447,6 @@ private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
   cases stage <;> simp only [EpochStage.Edge, electra, capella, altair,
     ↓reduceDIte] at edge
   case registry => exact absurd rfl other
-  -- From PQ the expiry writes only the preregistrations.
-  case preregistrationExpiry =>
-    split at edge
-    · subst edge
-      rfl
-    · exact edge ▸ rfl
   -- From PQ the attesting set update writes only the core entry balance and the sets.
   case attestingSetUpdate =>
     split at edge

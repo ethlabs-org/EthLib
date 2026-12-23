@@ -1824,7 +1824,6 @@ private theorem partialsEpochFrameLaws : EpochFrameLaws (@PartialsSame preset fo
   syncCommittees _ _ _ := fun _ => rfl
   proposerLookahead _ _ := fun _ => rfl
   ptcWindow _ _ := fun _ => rfl
-  preregistrationExpiry _ _ := fun _ => rfl
 
 /-- From Altair, the epoch transition keeps the queue. -/
 private theorem partialsSame_processEpoch (altair : .altair ≤ fork)

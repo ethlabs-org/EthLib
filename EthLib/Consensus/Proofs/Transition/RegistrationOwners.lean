@@ -313,11 +313,6 @@ private theorem owners_epoch {checks : SignatureChecks}
   case registry => exact processRegistryUpdates_ownersDistinct edge h
   case slashings => rw [processSlashings_frame edge]; exact h
   case eth1Reset => exact edge ▸ h
-  case preregistrationExpiry =>
-    split at edge
-    · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt before)
-    · exact edge ▸ h
   case attestingSetUpdate =>
     split at edge
     · rename_i pq

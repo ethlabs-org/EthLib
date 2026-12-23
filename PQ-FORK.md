@@ -9415,7 +9415,9 @@ Retired or changed by the port of the base reward total and the handover:
   `getBaseRewardTotal_congr` drops its `records` premise. `sumMarked_le_of_previous` bounds by `stakeEffectiveSum` at the current epoch plus `exitingStake`, in place of the active and reserve sums, whose sum on the pin it equals.
 - `Transition.DepartureQueue.HandoverBooking` keeps only `effectiveAtIndex`. Retired with the seat handover (no `moveToAttestingSet`, `replaceAttestingValidator` or `processSeatUpdates` at fa80959a1): `effectiveAtIndex_le_of_top`, `effectiveAtIndex_moveToAttestingSet`, `effectiveAtIndex_replaceAttestingValidator`, `processSeatUpdates_of_booked` and the private ranking lemmas.
 - `Totality.Bound` `Config.PqQuotientsFit` asks nothing: the ring reads no PQ quotient, and it no longer asks for a positive `RESERVE_REWARD_QUOTIENT`, which the ring removes. `Run`, `RunStep`, `ChainHolds` and `ChainRun` no longer take it (R1).
-- `Transition.EpochDecomposition` follows the epoch of spec 0ea9ee01d: `EpochStage` drops `reserveRewards` and `seats` and adds `attestingSetUpdate` (`processAttestingSetUpdate`) after `proposerLookahead` and before `ptcWindow`, with `preregistrationExpiry` last. `prefixStages` has eight stages, so `EpochPrefix`, `EpochPaymentsRun`, `epochBeforePayments`, `EpochPrefix.epochBeforePayments`, `EpochTrace.through_effectiveBalances`, `processEpoch_registryCut` and `processEpoch_randaoCut` lose the reserve and seat states and their equations, and the last two name the attesting set update.
+- At 0ea9ee01d, `Transition.EpochDecomposition` dropped `reserveRewards` and `seats` from `EpochStage` and added `attestingSetUpdate` (`processAttestingSetUpdate`) after `proposerLookahead` and before `ptcWindow`.
+  In Izar at 1880af939, `ptcWindow` ends the epoch.
+  `prefixStages` has eight stages, so `EpochPrefix`, `EpochPaymentsRun`, `epochBeforePayments`, `EpochPrefix.epochBeforePayments`, `EpochTrace.through_effectiveBalances`, `processEpoch_registryCut` and `processEpoch_randaoCut` lose the reserve and seat states and their equations, and the last two name the attesting set update.
 - `Transition.Invariants` follows the ring. `EpochBaseLaws` replaces `recordsPush`, `recordsPrune` and `recordsSet` with `coreEntryBalance` and `attestingSets`, the two writes of the new `EpochBaseLaws.processAttestingSetUpdate`, which `epochEdge` reads for `.attestingSetUpdate`. `Invariant` drops `records` (`RecordsKept` is gone), so `Frame.invariant` drops its `records` premise. Retired with the attester records and the seat pass: `EpochBaseLaws.moveToAttestingSet`, `.replaceAttestingValidator`, `.pruneAttesterRecords`, `.processSeatUpdates`, `.exitUnseatedEntrants`, `.increaseFrozenEffectiveBalance`, the `attesterRecords_*` lemmas of a block, `activationKept_processBlock` and `RecordsKept.of_processBlock`. `passPendingConsolidations` and `processRegistryUpdates` are proved from the library definitions, which no longer raise a frozen balance or run a PQ registry pass. A cross-family review accepts these frame laws (record not public; upheld by item 15 of the cross-family verdicts on pq-orbit-swarm task 367) as a sufficient law, not a clean proof gate: replacing `coreEntryBalance` or `attestingSets` arbitrarily is no membership invariant, and dropping `RecordsKept` leaves a reachable ring invariant open. At spec e181c0d1e `processParentExecutionPayload_step_of` drops its `late` premise and `frame_processValidatorPqRegistrationRequestPq` retires, since the ring runs no late registration; `applyPendingDeposit` covers the exit of an unregistered new validator; `Genesis` drops its `records` arguments.
 - `Totality.Rewards` covers the orbit scaling from PQ.
   Standalone rewards totality asks `MeasuredParticipationLeActive state altair` and `OrbitScaleFit state pq scale` from PQ.
@@ -10537,12 +10539,25 @@ The changes affect `RunStep`, `ChainHolds` and their mainnet instances; `Run`, `
 An explicit nine-target build on the merge of `d58c6f455` and `6ae9f3f17` stopped in dependencies before it checked any of the nine target modules.
 That run did not test the separate PQ proposer redraw.
 
-### Epoch-stage expiry obligation
+### Izar sweep thresholds in the parent payload
 
-`EpochStepLaws` has no expiry field on the integration base.
-The proposed additional obligation is `∀ state (pq : .pq ≤ fork), R state (processPreregistrationExpiry state pq)`.
-The old fields allow equality of the preregistration lists as the relation; expiry can remove expired entries.
-The proposal preserves `epochEdge` at PQ without requiring preservation across arbitrary list writes.
+`processParentExecutionPayload_step_of` now takes a `sweep` case after `exit`.
+From Izar, a sweep threshold request can change a validator's stored maximum without changing its effective balance.
+The old cases allowed a relation that kept the list of stored maxima unchanged.
+On the mainnet preset, take one validator with a balance of 32 ETH, a maximum of 8,192 ETH and no assigned exit.
+With a matching key and execution address, `processSetSweepThresholdRequest` accepts 64 ETH and the list becomes `[64 ETH]`.
+Lean checked this request with the zero XMSS key and zero execution address.
+The example checks the request alone, not an entire block.
+
+### Historical epoch-stage expiry obligation
+
+Izar at 1880af939 has no expiry step, so the following review applies only to the earlier ring.
+The removed names are `EpochStage.preregistrationExpiry`, `EpochStepLaws.preregistrationExpiry`,
+`SilentStage.preregistrationExpiry` and `processPreregistrationExpiry`.
+`epochStages_eq_around_lookahead` keeps its name and ends its suffix at `ptcWindow`.
+The proposal added a field to `EpochStepLaws` requiring `R` to relate each state from PQ onward to its state after expiry.
+The old fields allowed equality of the preregistration lists as the relation, but expiry could remove expired entries.
+The proposal preserved `epochEdge` at PQ without requiring preservation across arbitrary list writes.
 It affects the mutator and block frames, the conjunction constructor, and the step or frame laws in `PendingConsolidations`, `BlockCredits`, `EpochExits`, `RegistryLoad`, `FlagsActive`, `RegisteredDeposits`, `DepositCarryCore`, `BlockLedger`, `BuilderDebtSlots` and `EffectiveFall`.
 Independent Anthropic review of the OpenAI-authored field agreed with its scope and checked the mutator frame, block frame and conjunction cases by elaboration.
 Additional affected constructors include `SlashedFlags`, `LivenessVotes.FlagsBack` and `DirectSafety/Evidence.SlashedKept`; downstream instances have not all built.

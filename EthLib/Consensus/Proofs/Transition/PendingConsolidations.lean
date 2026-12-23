@@ -1233,7 +1233,6 @@ private theorem earliestLaws : EpochFrameLaws (preset := preset) (fork := fork)
   syncCommittees _ _ _ _ := UInt64.le_refl _
   proposerLookahead _ _ _ := UInt64.le_refl _
   ptcWindow _ _ _ := UInt64.le_refl _
-  preregistrationExpiry _ _ _ := UInt64.le_refl _
   pendingDeposits _ _ _ _ := UInt64.le_refl _
 
 /-- Every epoch stage keeps the earliest consolidation epoch or raises it.

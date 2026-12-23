@@ -5,7 +5,6 @@ public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.PayloadInputs
 public import EthLib.Consensus.Proofs.Transition.Trace
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
-import EthLib.Consensus.Proofs.Transition.UpgradePq
 
 /-!
 # Proofs: from Fulu, a run keeps the proposer that the lookahead names for a slot
@@ -181,7 +180,7 @@ end Moves
 
 Those upgrades are the ones to Gloas and to Heze, which copy it.
 
-The upgrades to Izar and to PQ draw a new lookahead instead.
+The upgrade to Izar, which ends at `.pq`, draws a new lookahead instead.
 
 See `upgradeNext_proposerLookahead_redraw`. -/
 theorem upgradeNext_proposerLookahead {pre : ForkedBeaconState preset}
@@ -204,15 +203,27 @@ theorem upgradeNext_proposerLookahead {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
-  -- The upgrades from Heze and from Izar reach Izar or later.
-  case hegota | izar =>
+  -- The upgrade from Heze ends at PQ.
+  case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, -, rfl⟩ := computed
     exact absurd below (by dsimp only; decide)
-  -- Every earlier fork is before Fulu, and PQ and the blob forks have no next fork.
+  -- Every earlier fork is before Fulu, and Izar, PQ and the blob forks have no next fork.
   all_goals first
     | exact absurd early (by dsimp only; decide)
     | (simp only [upgradeNext] at computed; cases computed)
+
+/-- The direct upgrade to Izar draws the lookahead of proposers on its result.
+
+The window of payload committees comes after the draw, which does not read it. -/
+private theorem upgradeToIzar1880_proposerLookahead {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    initializeProposerLookahead post = .ok (post.proposerLookahead (by decide)) := by
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at ok
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, _, -, _, -, _, -, _, -, _, -, _, -, _, -, _, drawn, _, -,
+    rfl⟩ := ok
+  exact drawn
 
 /-- An upgrade that reaches Izar or PQ draws the lookahead again, on the upgraded state.
 
@@ -230,12 +241,8 @@ theorem upgradeNext_proposerLookahead_redraw {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact upgradeToIzar_proposerLookahead upgraded
-  case izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    exact upgradeToPq_proposerLookahead upgraded
-  -- Every other upgrade reaches a fork before Izar, and PQ has no next fork.
+    exact upgradeToIzar1880_proposerLookahead upgraded
+  -- Every other upgrade reaches a fork before Izar, and Izar and PQ have no next fork.
   all_goals
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw, throwThe,
       MonadExceptOf.throw, reduceCtorEq] at computed
@@ -256,7 +263,7 @@ private theorem proposerLookaheadShifted_upgradeNext {pre : ForkedBeaconState pr
 
 /-- A chain step that crosses no redraw keeps the proposer of each slot both lookaheads cover.
 
-The upgrades to Izar and to PQ redraw the lookahead.
+The upgrade to Izar redraws the lookahead, and ends at PQ.
 
 So the step either ends before Izar or keeps its fork. -/
 private theorem ChainStep.proposerLookaheadShifted {x y : ForkedBeaconState preset}
@@ -267,7 +274,7 @@ private theorem ChainStep.proposerLookaheadShifted {x y : ForkedBeaconState pres
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
     -- The slot, then each upgrade due at the slot it reaches.
     --
-    -- An upgrade to Izar or PQ changes the fork, so it is excluded when the step crosses none.
+    -- The upgrade to Izar changes the fork, so it is excluded when the step crosses none.
     refine (processUpgrades_induction (forked := ⟨x.fork, advanced⟩)
       (property := fun u => x.fork ≤ u.fork ∧
         ((u.fork < .izar ∨ x.fork = u.fork) → ProposerLookaheadShifted x u))
