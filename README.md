@@ -3,7 +3,8 @@
 > **The executable model builds and passes four upgrade tests.** Four direct Heze-to-Izar upgrades matched all 42 fields and the native state root. These checks do not establish transition equivalence.
 >
 > **The accountable-safety bounds are not valid for Izar.** A sweep request can lower a validator’s stored maximum below its effective balance. The effective balance can fall later without an exit. `StakeFall.window_fall_charged` misses that loss.
-> Do not use `accountable_share_direct`, its net or `At` forms, or `accountable_safety_of_wsPeriodPq` for Izar until their charges cover this loss. The balance change was reproduced with blocks. No run with conflicting finality was constructed.
+> Do not use `accountable_share_direct`, its net or `At` forms, or `accountable_safety_of_wsPeriodPq` for Izar. In a 26-validator Python specification run (`b0ed6f5e2`), two conflicting checkpoints finalized. Only 0.53% of the core’s effective balance at the split remained slashable. Rejecting thresholds below effective balance left 38.5% slashable in the comparison run. Both runs finalized conflicting checkpoints. The proposed check protects accountability, not finality itself.
+> The runs used scaled rewards and applied slashings directly. They are not Lean replays.
 >
 > **We are checking the Izar fast-confirmation results for the same gap.** Their proofs also rely on the stored maximum never falling and effective balance never exceeding it. Both assumptions can fail. We have not established whether the conclusions fail.
 >
