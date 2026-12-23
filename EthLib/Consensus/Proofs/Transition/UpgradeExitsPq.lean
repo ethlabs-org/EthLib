@@ -1,26 +1,29 @@
 module
 
-public import EthLib.Consensus.Proofs.Transition.ActiveKeptPq
-public import EthLib.Consensus.Proofs.Transition.DepositLedger
-public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
-public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
-public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
-public import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
-public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
-public import EthLib.Consensus.Proofs.Transition.Totality.UpgradePqRun
+public import EthLib.Consensus.Proofs.Transition.ActiveKept
+public import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
+public import EthLib.Consensus.Transition.UpgradeIzar
 
 /-!
-# Proofs: what the upgrade to Izar exits, and its carried queue entries
+# Proofs: what the direct upgrade to Izar exits
 
-On the base branch the upgrade to Izar (`pq-orbit` c9ff9d9a8, fork.md:126-170) merges nothing.
+The upgrade from Heze to Izar exits each legacy validator (`initiate_legacy_validator_exits`).
 
-Each validator is keyed, with a finalized registration, or other (pq-orbit-swarm task 432).
+A legacy validator holds the key that anyone can derive from its BLS key.
 
-An other validator takes the derived key and an exit at the upgrade epoch at the latest.
+So nobody can sign for it.
 
-This file states that partition, what it conserves and what leaves the active set.
+A slashed validator and one that is withdrawable before the upgrade epoch `F` keep their dates.
 
-It also states what later steps do with the queue entries of a validator that the upgrade exits.
+Any other takes an exit at the upgrade epoch `F` at the latest.
+
+It also takes a withdrawable epoch at `F + delay` or later.
+
+This file states those dates, what leaves the active set, and the order of the new epochs.
+
+The upgrade also moves balances, so individual balances can change.
+
+This file makes no claim about their sum.
 -/
 
 @[expose] public section
@@ -31,226 +34,226 @@ open Base Uint64
 
 variable {preset : Preset} {config : Config}
 
-/-! ## The partition -/
+/-! ## The dates of the validators -/
 
-/-- An index with no registration that the upgrade reads has no PQ data. -/
-theorem upgradePqData_eq_none {pre : BeaconState preset .hegota} {i : Nat}
-    (unregistered : (pqRegisteredIndices pre).contains i = false) : upgradePqData pre i = none := by
-  unfold upgradePqData
-  cases found : (getValidatorPqRegistrations pre).findRev? (·.validatorIndex.toNat == i) with
-  | none => rfl
-  | some r =>
-    rw [Array.findRev?_eq_find?_reverse] at found
-    have named := Array.find?_some found
-    have member := Array.mem_reverse.mp (Array.mem_of_find?_eq_some found)
-    have contains := pqRegisteredIndices_contains member
-    simp only [beq_iff_eq] at named
-    rw [named, unregistered] at contains
-    cases contains
+/-- A validator that is not legacy keeps its dates. -/
+theorem upgradeToIzar1880_dates_of_not_legacy {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) {i : Nat}
+    {v w : Validator} (before : pre.validators.data[i]? = some v)
+    (after : post.validators.data[i]? = some w) (notLegacy : IzarUpgrade.legacy v w = false) :
+    w.slashed = v.slashed ∧ w.activationEpoch = v.activationEpoch ∧
+      w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch := by
+  obtain ⟨-, -, each⟩ := upgradeToIzar1880_validators ok
+  obtain ⟨slashed, -, activation, exit, withdraw⟩ := each i v w before after
+  simp only [notLegacy, Bool.false_eq_true, ↓reduceIte] at exit withdraw
+  exact ⟨slashed, activation, exit, withdraw⟩
 
-/-- The validator after the upgrade, from the validator `v` before it.
+/-- A legacy validator that is slashed, or withdrawable before the upgrade epoch, keeps them. -/
+theorem upgradeToIzar1880_dates_of_retired {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) {i : Nat}
+    {v w : Validator} (before : pre.validators.data[i]? = some v)
+    (after : post.validators.data[i]? = some w)
+    (retired : v.slashed = true ∨ v.withdrawableEpoch < getCurrentEpoch pre) :
+    w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch := by
+  obtain ⟨-, -, each⟩ := upgradeToIzar1880_validators ok
+  obtain ⟨-, -, -, exit, withdraw⟩ := each i v w before after
+  have same : legacyValidatorExit (getCurrentEpoch pre)
+      (getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) v v = v := by
+    rcases retired with slashed | withdrawn
+    · exact legacyValidatorExit_slashed slashed
+    · exact legacyValidatorExit_withdrawn withdrawn
+  by_cases legacy : IzarUpgrade.legacy v w = true
+  · simp only [legacy, ↓reduceIte, same] at exit withdraw
+    exact ⟨exit, withdraw⟩
+  · simp only [legacy, Bool.false_eq_true, ↓reduceIte] at exit withdraw
+    exact ⟨exit, withdraw⟩
 
-A keyed validator, with a registration that the upgrade reads, takes its key and keeps the rest.
+/-- A legacy validator that has not initiated an exit exits at the upgrade epoch. -/
+theorem upgradeToIzar1880_dates_of_unexited {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) {i : Nat}
+    {v w : Validator} (before : pre.validators.data[i]? = some v)
+    (after : post.validators.data[i]? = some w) (legacy : IzarUpgrade.legacy v w = true)
+    (unslashed : v.slashed = false) (notWithdrawn : getCurrentEpoch pre ≤ v.withdrawableEpoch)
+    (unexited : v.exitEpoch = FAR_FUTURE_EPOCH) :
+    w.exitEpoch = getCurrentEpoch pre ∧
+      w.withdrawableEpoch =
+        getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY := by
+  obtain ⟨-, -, each⟩ := upgradeToIzar1880_validators ok
+  obtain ⟨-, -, -, exit, withdraw⟩ := each i v w before after
+  rw [legacyValidatorExit_active unslashed notWithdrawn unexited] at exit withdraw
+  simp only [legacy, ↓reduceIte] at exit withdraw
+  exact ⟨exit, withdraw⟩
 
-Any other takes the derived key and an exit at the upgrade epoch `F` at the latest.
+/-- A legacy validator with a queued exit exits no later than the upgrade epoch.
 
-Unless slashed, it takes a withdrawable epoch at `F + delay` at the latest. -/
-def upgradedValidator (delay epoch : Epoch) (registered : Bool) (data : Option (PQData))
-    (v : Validator) : Validator :=
-  if registered then upgradePqKeys data v
-  else upgradePqKeys none
-    { v with
-      exitEpoch := min v.exitEpoch epoch
-      withdrawableEpoch := if v.slashed then v.withdrawableEpoch
-        else min v.withdrawableEpoch (epoch + delay) }
-
-/-- `upgradedValidator` keeps the balance fields, the credentials and the activation epochs. -/
-theorem upgradedValidator_kept (delay epoch : Epoch) (registered : Bool)
-    (data : Option (PQData)) (v : Validator) :
-    let w := upgradedValidator delay epoch registered data v
-    w.effectiveBalance = v.effectiveBalance ∧ w.slashed = v.slashed ∧
-      w.withdrawalCredentials = v.withdrawalCredentials ∧
-      w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
-      w.activationEpoch = v.activationEpoch := by
-  cases registered <;>
-    simp only [upgradedValidator, Bool.false_eq_true, ↓reduceIte, upgradePqKeys_effectiveBalance,
-      upgradePqKeys_slashed, upgradePqKeys_withdrawalCredentials,
-      upgradePqKeys_activationEligibilityEpoch, upgradePqKeys_activationEpoch, and_self]
-
-/-- Without a registration, `upgradedValidator` lowers the exit and the withdrawable epoch.
-
-A slashed validator keeps its withdrawable epoch. -/
-theorem upgradedValidator_unkeyed (delay epoch : Epoch) (data : Option (PQData))
-    (v : Validator) :
-    let w := upgradedValidator delay epoch false data v
-    w.exitEpoch = min v.exitEpoch epoch ∧
-      w.withdrawableEpoch = if v.slashed then v.withdrawableEpoch
-        else min v.withdrawableEpoch (epoch + delay) := by
-  simp only [upgradedValidator, Bool.false_eq_true, ↓reduceIte, upgradePqKeys_exitEpoch,
-    upgradePqKeys_withdrawableEpoch, and_self]
-
-/-- Whether the upgrade reads a registration of validator `i`: after the finality filter. -/
-def upgradeKeyed (pre : BeaconState preset .hegota) (i : Nat) : Bool :=
-  (pqRegisteredIndices (removeUnfinalizedPqRegistrations pre)).contains i
-
-/-- **Partition.** Each validator after the upgrade is `upgradedValidator` of the one before it.
-
-The registrations read are those left after `removeUnfinalizedPqRegistrations` (fork.md:57). -/
-theorem upgradeToIzar_partition {pre : BeaconState preset .hegota} {post : BeaconState preset .izar}
-    (ok : upgradeToIzar config pre = .ok post) {i : Nat} {v : Validator}
-    (before : pre.validators.data[i]? = some v) :
-    post.validators.data[i]? = some (upgradedValidator
-      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
-      (getCurrentEpoch pre) (upgradeKeyed pre i)
-      (upgradePqData (removeUnfinalizedPqRegistrations pre) i) v) := by
-  have computed := upgradeToIzar_validators (merged := removeUnfinalizedPqRegistrations pre) ok rfl
-  unfold upgradeKeyed
-  generalize hm : removeUnfinalizedPqRegistrations pre = merged at computed ⊢
-  have epoch : getCurrentEpoch merged = getCurrentEpoch pre :=
-    removeUnfinalizedPqRegistrations_epoch hm
-  have same : merged.validators.data[i]? = some v := by
-    subst hm
-    exact before
-  obtain ⟨size, each⟩ := computeValidators_spec computed
-  obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp same
-  have ho : i < post.validators.data.size := size ▸ hi
-  obtain ⟨u, computedOne, eq⟩ := each i hi ho
-  rw [Array.getElem?_eq_getElem ho, eq, upgradePqValidator_eq computedOne, epoch]
-  unfold upgradedValidator
-  cases registered : (pqRegisteredIndices merged).contains i
-  · rw [upgradePqData_eq_none registered]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-  · simp only [↓reduceIte]
-
-/-- **Partition of the builders.** Each builder after the upgrade is the one before it, with a key.
-
-A builder with a registration that the upgrade reads takes its key and keeps the rest.
-
-Any other takes the derived key and a withdrawable epoch at the upgrade epoch at the latest. -/
-theorem upgradeToIzar_builder_partition {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) {j : Nat}
-    {b : Builder} (before : (pre.builders (by decide)).data[j]? = some b) :
-    (post.builders (by decide)).data[j]? = some
-      (match upgradeBuilderPqData (removeUnfinalizedPqRegistrations pre) b.pubkey with
-      | some key => { b with pubkey := requestPubkey key, xmssPubkey := key }
-      | none =>
-        { b with
-          pubkey := requestPubkey (computeLegacyXmssPubkey b.pubkey.bytes)
-          xmssPubkey := computeLegacyXmssPubkey b.pubkey.bytes
-          withdrawableEpoch := min b.withdrawableEpoch (getCurrentEpoch pre) }) := by
-  obtain ⟨-, -, builders, -⟩ := upgradeToIzar_builderFields ok rfl
-  rw [builders]
-  unfold computeBuilders
-  simp only [Array.getElem?_map]
-  change Option.map _ (pre.builders (by decide)).data[j]? = _
-  rw [before]
-  rfl
-
-/-! ## Conservation -/
-
-/-- **Conservation.** The upgrade keeps each balance, effective balance and slashed flag.
-
-It also keeps the credentials and the activation epochs. -/
-theorem upgradeToIzar_conserved {pre : BeaconState preset .hegota} {post : BeaconState preset .izar}
-    (ok : upgradeToIzar config pre = .ok post) :
-    post.balances.data = pre.balances.data ∧
-      ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
-        ∃ w, post.validators.data[i]? = some w ∧ w.effectiveBalance = v.effectiveBalance ∧
-          w.slashed = v.slashed ∧ w.withdrawalCredentials = v.withdrawalCredentials ∧
-          w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
-          w.activationEpoch = v.activationEpoch := by
-  refine ⟨upgradeToIzar_balances (merged := removeUnfinalizedPqRegistrations pre) ok rfl,
-    fun i v before => ⟨_, upgradeToIzar_partition ok before, ?_⟩⟩
-  exact upgradedValidator_kept _ _ _ _ _
+Its withdrawable epoch is the later of its old one and the new one. -/
+theorem upgradeToIzar1880_dates_of_queued {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) {i : Nat}
+    {v w : Validator} (before : pre.validators.data[i]? = some v)
+    (after : post.validators.data[i]? = some w) (legacy : IzarUpgrade.legacy v w = true)
+    (unslashed : v.slashed = false) (notWithdrawn : getCurrentEpoch pre ≤ v.withdrawableEpoch)
+    (queued : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    w.exitEpoch = min v.exitEpoch (getCurrentEpoch pre) ∧
+      w.withdrawableEpoch = max v.withdrawableEpoch
+        (getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) := by
+  obtain ⟨-, -, each⟩ := upgradeToIzar1880_validators ok
+  obtain ⟨-, -, -, exit, withdraw⟩ := each i v w before after
+  rw [legacyValidatorExit_queued unslashed notWithdrawn queued] at exit withdraw
+  simp only [legacy, ↓reduceIte] at exit withdraw
+  exact ⟨exit, withdraw⟩
 
 /-! ## What leaves the active set -/
 
-/-- From the upgrade epoch on, a validator is active after the upgrade iff keyed and active before.
--/
-theorem isActiveValidator_upgradedValidator {delay epoch e : Epoch} {registered : Bool}
-    {data : Option (PQData)} {v : Validator} (late : epoch ≤ e) :
-    isActiveValidator (upgradedValidator delay epoch registered data v) e =
-      (registered && isActiveValidator v e) := by
-  unfold upgradedValidator
-  cases registered
-  · simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_and]
-    have below : ¬ e < min v.exitEpoch epoch :=
-      UInt64.not_lt.mpr (UInt64.le_trans (Std.min_le_right) late)
-    simp [isActiveValidator, upgradePqKeys, below]
-  · rfl
-
-/-- **What leaves.** A validator active before the upgrade and not after has no registration.
+/-- **What leaves.** A validator active before the upgrade and not after is a legacy validator.
 
 Both activity tests are at one epoch, from the upgrade epoch on.
 
-Its withdrawable epoch is its old one, or, unless slashed, the smaller of that and `F + delay`. -/
-theorem upgradeToIzar_exited_unregistered {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) {i : Nat}
+It is unslashed, and its exit is at the upgrade epoch at the latest. -/
+theorem upgradeToIzar1880_exited_legacy {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (after : post.validators.data[i]? = some w) {e : Epoch} (late : getCurrentEpoch pre ≤ e)
     (wasActive : isActiveValidator v e = true) (notActive : isActiveValidator w e = false) :
-    upgradeKeyed pre i = false ∧ w.exitEpoch = min v.exitEpoch (getCurrentEpoch pre) ∧
-      w.withdrawableEpoch = if v.slashed then v.withdrawableEpoch
-        else min v.withdrawableEpoch
-          (getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) := by
-  have same := (upgradeToIzar_partition ok before).symm.trans after
-  cases Option.some.inj same
-  have active := isActiveValidator_upgradedValidator
-    (delay := config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)
-    (registered := upgradeKeyed pre i)
-    (data := upgradePqData (removeUnfinalizedPqRegistrations pre) i) (v := v) late
-  rw [notActive, wasActive, Bool.and_true] at active
-  have unkeyed := active.symm
-  refine ⟨unkeyed, ?_⟩
-  rw [unkeyed]
-  exact upgradedValidator_unkeyed _ _ _ _
+    IzarUpgrade.legacy v w = true ∧ v.slashed = false ∧
+      w.exitEpoch = min v.exitEpoch (getCurrentEpoch pre) := by
+  obtain ⟨-, -, each⟩ := upgradeToIzar1880_validators ok
+  obtain ⟨-, -, activation, exit, -⟩ := each i v w before after
+  have wasLive := wasActive
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at wasLive
+  have lowers : w.exitEpoch ≤ e := by
+    refine UInt64.not_lt.mp fun inside => ?_
+    have active : isActiveValidator w e = true := by
+      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, activation]
+      exact ⟨wasLive.1, inside⟩
+    rw [active] at notActive
+    cases notActive
+  -- Without a lowering the exit is the old one, and the validator would still be active.
+  by_cases legacy : IzarUpgrade.legacy v w = true
+  · by_cases unslashed : v.slashed = false
+    · by_cases notWithdrawn : getCurrentEpoch pre ≤ v.withdrawableEpoch
+      · refine ⟨legacy, unslashed, ?_⟩
+        by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+        · rw [(upgradeToIzar1880_dates_of_unexited ok before after legacy unslashed notWithdrawn
+            far).1, far]
+          have below := UInt64.le_of_lt (UInt64.lt_of_le_of_lt late (far ▸ wasLive.2))
+          rw [UInt64.min_def]
+          split
+          · rename_i bound
+            exact UInt64.le_antisymm below (by simpa using bound) ▸ rfl
+          · rfl
+        · exact (upgradeToIzar1880_dates_of_queued ok before after legacy unslashed notWithdrawn
+            far).1
+      · have withdrawn := UInt64.not_le.mp notWithdrawn
+        have same := (upgradeToIzar1880_dates_of_retired ok before after (.inr withdrawn)).1
+        exact absurd (same ▸ lowers) (UInt64.not_le.mpr wasLive.2)
+    · have same := (upgradeToIzar1880_dates_of_retired ok before after
+        (.inl (by simpa using unslashed))).1
+      exact absurd (same ▸ lowers) (UInt64.not_le.mpr wasLive.2)
+  · have notLegacy : IzarUpgrade.legacy v w = false := by simpa using legacy
+    have same := (upgradeToIzar1880_dates_of_not_legacy ok before after notLegacy).2.2.1
+    exact absurd (same ▸ lowers) (UInt64.not_le.mpr wasLive.2)
 
-/-- The effective balance a validator counts in the active stake of an epoch. -/
-def activeEffective (v : Validator) (e : Epoch) : Nat :=
-  if isActiveValidator v e then v.effectiveBalance.toNat else 0
+/-- A legacy, unslashed validator, not withdrawable before the upgrade, is inactive from it.
 
-/-- **The active stake after the upgrade** is that of the keyed validators before it.
-
-This holds at each epoch from the upgrade epoch on. -/
-theorem upgradeToIzar_activeStake {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) {e : Epoch}
-    (late : getCurrentEpoch pre ≤ e) :
-    ((List.range post.validators.data.size).map fun i =>
-        (post.validators.data[i]?.map (activeEffective · e)).getD 0).sum =
-      ((List.range pre.validators.data.size).map fun i =>
-        if upgradeKeyed pre i then (pre.validators.data[i]?.map (activeEffective · e)).getD 0
-        else 0).sum := by
-  rw [upgradeToIzar_validators_size ok]
-  congr 1
-  apply List.map_congr_left
-  intro i member
-  cases before : pre.validators.data[i]? with
-  | none =>
-    have outside := Array.getElem?_eq_none_iff.mp before
-    rw [Array.getElem?_eq_none (by rw [upgradeToIzar_validators_size ok]; exact outside)]
-    split <;> rfl
-  | some v =>
-    rw [upgradeToIzar_partition ok before]
-    simp only [Option.map_some, Option.getD_some, activeEffective,
-      isActiveValidator_upgradedValidator late]
-    rw [(upgradedValidator_kept _ _ _ _ _).1]
-    cases upgradeKeyed pre i <;> simp
-
-/-! ## The carried queue entries of a validator that the upgrade exits -/
-
-/-- The upgrade gives a validator without a registration an exit below `FAR_FUTURE_EPOCH`.
-
-The upgrade epoch must be below it. -/
-theorem upgradeToIzar_unkeyed_exiting {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) {i : Nat}
+Its exit is at the upgrade epoch at the latest. -/
+theorem upgradeToIzar1880_legacy_inactive {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
-    (after : post.validators.data[i]? = some w) (unkeyed : upgradeKeyed pre i = false)
-    (notFar : getCurrentEpoch pre < FAR_FUTURE_EPOCH) :
-    w.exitEpoch ≤ getCurrentEpoch pre ∧ w.exitEpoch < FAR_FUTURE_EPOCH := by
-  have same := (upgradeToIzar_partition ok before).symm.trans after
-  cases Option.some.inj same
-  rw [unkeyed, (upgradedValidator_unkeyed _ _ _ _).1]
-  exact ⟨Std.min_le_right, UInt64.lt_of_le_of_lt Std.min_le_right notFar⟩
+    (after : post.validators.data[i]? = some w) (legacy : IzarUpgrade.legacy v w = true)
+    (unslashed : v.slashed = false) (notWithdrawn : getCurrentEpoch pre ≤ v.withdrawableEpoch)
+    {e : Epoch} (late : getCurrentEpoch pre ≤ e) : isActiveValidator w e = false := by
+  have exit : w.exitEpoch ≤ getCurrentEpoch pre := by
+    by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+    · exact UInt64.le_of_eq (upgradeToIzar1880_dates_of_unexited ok before after legacy
+        unslashed notWithdrawn far).1
+    · rw [(upgradeToIzar1880_dates_of_queued ok before after legacy unslashed notWithdrawn far).1]
+      exact Std.min_le_right
+  have inactive : ¬ e < w.exitEpoch := UInt64.not_lt.mpr (UInt64.le_trans exit late)
+  simp [isActiveValidator, inactive]
+
+/-- The upgrade never postpones an exit. -/
+theorem upgradeToIzar1880_exit_le {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) {i : Nat}
+    {v w : Validator} (before : pre.validators.data[i]? = some v)
+    (after : post.validators.data[i]? = some w) : w.exitEpoch ≤ v.exitEpoch := by
+  by_cases legacy : IzarUpgrade.legacy v w = true
+  · by_cases unslashed : v.slashed = false
+    · by_cases notWithdrawn : getCurrentEpoch pre ≤ v.withdrawableEpoch
+      · by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+        · rw [(upgradeToIzar1880_dates_of_unexited ok before after legacy unslashed notWithdrawn
+            far).1, far]
+          refine UInt64.le_iff_toNat_le.mpr ?_
+          have top := (getCurrentEpoch pre).toNat_lt
+          change _ ≤ 18446744073709551615
+          change _ < 18446744073709551616 at top
+          omega
+        · rw [(upgradeToIzar1880_dates_of_queued ok before after legacy unslashed notWithdrawn
+            far).1]
+          exact Std.min_le_left
+      · exact UInt64.le_of_eq (upgradeToIzar1880_dates_of_retired ok before after
+          (.inr (UInt64.not_le.mp notWithdrawn))).1
+    · exact UInt64.le_of_eq (upgradeToIzar1880_dates_of_retired ok before after
+        (.inl (by simpa using unslashed))).1
+  · exact UInt64.le_of_eq (upgradeToIzar1880_dates_of_not_legacy ok before after
+      (by simpa using legacy)).2.2.1
+
+/-- A validator active after the upgrade, at any epoch, was active before it.
+
+The upgrade keeps the activation epoch and never postpones an exit.
+
+So the active set only shrinks.
+
+From the upgrade epoch on it loses only legacy validators (`upgradeToIzar1880_exited_legacy`). -/
+theorem upgradeToIzar1880_active_subset {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) {i : Nat}
+    {v w : Validator} (before : pre.validators.data[i]? = some v)
+    (after : post.validators.data[i]? = some w) {e : Epoch}
+    (active : isActiveValidator w e = true) : isActiveValidator v e = true := by
+  obtain ⟨-, -, activation, -, -⟩ := (upgradeToIzar1880_validators ok).2.2 i v w before after
+  have exit := upgradeToIzar1880_exit_le ok before after
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, activation] at active ⊢
+  exact ⟨active.1, UInt64.lt_of_lt_of_le active.2 exit⟩
+
+/-! ## The order of the new withdrawable epochs -/
+
+/-- **A local pair theorem: the upgrade keeps the order of two queued legacy exits.**
+
+It is not a theorem about the queue or the run.
+
+Take two unslashed legacy validators with queued exits, not withdrawable before the upgrade.
+
+They keep the order of their withdrawable epochs.
+
+Both take the later of their own and `F + delay`, which is monotone. -/
+theorem upgradeToIzar1880_queued_ordered {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) {i j : Nat}
+    {vi vj wi wj : Validator} (beforeI : pre.validators.data[i]? = some vi)
+    (beforeJ : pre.validators.data[j]? = some vj)
+    (afterI : post.validators.data[i]? = some wi) (afterJ : post.validators.data[j]? = some wj)
+    (legacyI : IzarUpgrade.legacy vi wi = true) (legacyJ : IzarUpgrade.legacy vj wj = true)
+    (unslashedI : vi.slashed = false) (unslashedJ : vj.slashed = false)
+    (liveI : getCurrentEpoch pre ≤ vi.withdrawableEpoch)
+    (liveJ : getCurrentEpoch pre ≤ vj.withdrawableEpoch)
+    (queuedI : vi.exitEpoch ≠ FAR_FUTURE_EPOCH) (queuedJ : vj.exitEpoch ≠ FAR_FUTURE_EPOCH)
+    (ordered : vi.withdrawableEpoch ≤ vj.withdrawableEpoch) :
+    wi.withdrawableEpoch ≤ wj.withdrawableEpoch := by
+  rw [(upgradeToIzar1880_dates_of_queued ok beforeI afterI legacyI unslashedI liveI queuedI).2,
+    (upgradeToIzar1880_dates_of_queued ok beforeJ afterJ legacyJ unslashedJ liveJ queuedJ).2]
+  have toNatMax : ∀ a b : UInt64, (max a b).toNat = max a.toNat b.toNat := by
+    intro a b
+    rw [UInt64.max_def]
+    split
+    · rename_i le
+      have := UInt64.le_iff_toNat_le.mp le
+      omega
+    · rename_i gt
+      have := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp gt)
+      omega
+  rw [UInt64.le_iff_toNat_le, toNatMax, toNatMax]
+  have := UInt64.le_iff_toNat_le.mp ordered
+  omega
+
+/-! ## Generic facts about the carried queue entries of an exiting validator -/
 
 /-- **(a) A pending partial withdrawal lapses.**
 
@@ -315,73 +318,6 @@ theorem isFullyWithdrawableValidator_of_withdrawable {fork : Base.Fork} {v : Val
     isFullyWithdrawableValidator fork v balance epoch = true := by
   simp [isFullyWithdrawableValidator, address, withdrawable, positive]
 
-/-- **(c) The withdrawable epoch of a source that the upgrade exits.**
-
-An unslashed source without a registration becomes withdrawable at `min(W, F + delay)`.
-
-Here `W` is its booked withdrawable epoch.
-
-It falls below `W` only when `W > F + delay`. -/
-theorem upgradeToIzar_source_withdrawable {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) {i : Nat}
-    {v w : Validator} (before : pre.validators.data[i]? = some v)
-    (after : post.validators.data[i]? = some w) (unkeyed : upgradeKeyed pre i = false)
-    (unslashed : v.slashed = false) :
-    w.withdrawableEpoch = min v.withdrawableEpoch
-      (getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) := by
-  have same := (upgradeToIzar_partition ok before).symm.trans after
-  cases Option.some.inj same
-  rw [unkeyed, (upgradedValidator_unkeyed _ _ _ _).2, unslashed]
-  rfl
-
-/-- **(b) A pending deposit top-up is postponed, then credited.**
-
-A top-up queued for a validator without a registration stays, with the request form of its key.
-
-It still reaches that validator, which exits after the upgrade.
-
-So `process_pending_deposits` reads it with status `(true, withdrawn)`.
-
-It postpones the deposit until the validator is withdrawn, then applies it without churn.
-
-It is then credited to the balance (`passPendingDeposits`, pq/beacon-chain.md:2004-2047).
-
-It is payable if the validator has a withdrawal address and a later sweep selects its balance. -/
-theorem upgradeToIzar_topUp_status {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
-    (distinct : PubkeysDistinct post) {position : Nat} {deposit : PendingDeposit}
-    (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
-    (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position)
-    (unkeyed : upgradeKeyed pre position = false)
-    (notFar : getCurrentEpoch pre < FAR_FUTURE_EPOCH) (fits : position < 2 ^ 64)
-    (nextEpoch : Epoch) :
-    ∃ after ∈ (post.pendingDeposits (by decide)).data,
-      { after with pubkey := deposit.pubkey } = deposit ∧ ∃ w,
-        post.validators.data[position]? = some w ∧
-        depositTargetStatus post nextEpoch after.pubkey after.withdrawalCredentials =
-          .ok (true, decide (w.withdrawableEpoch < nextEpoch)) := by
-  obtain ⟨after, member, restored, reaches, -⟩ :=
-    upgradeToIzar_pendingDeposit_topUp (checks := .bls) ok distinct queued first
-  obtain ⟨inside, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp first
-  have before : pre.validators.data[position]? = some pre.validators.data[position] :=
-    Array.getElem?_eq_getElem inside
-  have later := upgradeToIzar_partition ok before
-  obtain ⟨-, exiting⟩ := upgradeToIzar_unkeyed_exiting ok before later unkeyed notFar
-  refine ⟨after, member, restored, _, later, ?_⟩
-  have found : getValidator post position.toUInt64 = .ok (upgradedValidator
-      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY (getCurrentEpoch pre)
-      (upgradeKeyed pre position) (upgradePqData (removeUnfinalizedPqRegistrations pre) position)
-      pre.validators.data[position]) := by
-    rw [getValidator_eq_ok_iff, Nat.toUInt64, UInt64.toNat_ofNat_of_lt' fits]
-    exact later
-  simp only [depositTargetStatus, reaches after.withdrawalCredentials, ofNatChecked_of_lt fits,
-    bind, Except.bind, pure, Except.pure]
-  simp only [liftArith, Except.mapError]
-  rw [found]
-  simp only [exiting, decide_true]
-
-/-! ## The lead's points on the carried entries -/
-
 /-- **(a) The removing step.**
 
 The queued partial withdrawal of an exiting validator is removed with no withdrawal appended.
@@ -440,61 +376,6 @@ theorem depositTargetStatus_of_exiting {fork : Fork} {state : BeaconState preset
   rw [read]
   simp only [exiting, decide_true]
 
-/-- **(c) A field equation for the threshold case (pq-orbit c9ff9d9a8).**
-
-It runs no queue and no sweep: it states the withdrawable epochs that the upgrade writes.
-
-An unkeyed, unslashed record with `W > F + D` gets `F + D`, and a keyed record keeps its `W'`.
-
-On a reachable state no pending source is keyed (`Run.pendingSource_unkeyed`).
-
-The statement takes a keyed record, not queue membership or order. -/
-theorem upgradeToIzar_source_threshold {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) {i a : Nat}
-    {v w va wa : Validator} (before : pre.validators.data[i]? = some v)
-    (after : post.validators.data[i]? = some w) (unkeyed : upgradeKeyed pre i = false)
-    (unslashed : v.slashed = false)
-    (late : getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY <
-      v.withdrawableEpoch)
-    (aheadBefore : pre.validators.data[a]? = some va)
-    (aheadAfter : post.validators.data[a]? = some wa) (keyed : upgradeKeyed pre a = true)
-    (aheadLate : getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY + 1 <
-      va.withdrawableEpoch) :
-    w.withdrawableEpoch =
-        getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY ∧
-      wa.withdrawableEpoch = va.withdrawableEpoch ∧
-      getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY + 1 <
-        wa.withdrawableEpoch := by
-  have withdrawable := upgradeToIzar_source_withdrawable ok before after unkeyed unslashed
-  have aheadSame := (upgradeToIzar_partition ok aheadBefore).symm.trans aheadAfter
-  cases Option.some.inj aheadSame
-  have kept : (upgradedValidator config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
-      (getCurrentEpoch pre) (upgradeKeyed pre a)
-      (upgradePqData (removeUnfinalizedPqRegistrations pre) a) va).withdrawableEpoch =
-        va.withdrawableEpoch := by
-    rw [keyed]
-    rfl
-  refine ⟨?_, kept, kept ▸ aheadLate⟩
-  rw [withdrawable, UInt64.min_def]
-  simp [UInt64.not_le.mpr late]
-
-/-- **(c) Below the threshold the source moves as booked.**
-
-With `W ≤ F + D` the upgrade keeps the source's booked withdrawable epoch.
-
-So its consolidation runs when it would have. -/
-theorem upgradeToIzar_source_below_threshold {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) {i : Nat}
-    {v w : Validator} (before : pre.validators.data[i]? = some v)
-    (after : post.validators.data[i]? = some w) (unkeyed : upgradeKeyed pre i = false)
-    (unslashed : v.slashed = false)
-    (below : v.withdrawableEpoch ≤
-      getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) :
-    w.withdrawableEpoch = v.withdrawableEpoch := by
-  rw [upgradeToIzar_source_withdrawable ok before after unkeyed unslashed]
-  rw [UInt64.min_def]
-  simp [below]
-
 /-- **(c) A source with no balance moves nothing.** This assumes a zero balance.
 
 With a zero balance, the pass moves `min(0, e) = 0` to the target.
@@ -518,158 +399,5 @@ theorem passPendingConsolidations_moves_zero {fork : Fork} {nextEpoch : Epoch}
     · rename_i above
       exact absurd (UInt64.zero_le (a := source.effectiveBalance)) above
   simp only [paid, liftAccessor, Except.mapError, bind, Except.bind, zero]
-
-/-! ## A kernel control of the threshold case -/
-
-/-- The mainnet delay `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`, 16,384 epochs. -/
-def controlDelay : Epoch := 16384
-
-/-- The upgrade epoch of the control. -/
-def controlEpoch : Epoch := 1000
-
-/-- A validator with execution credentials booked as a consolidation source.
-
-Its exit is at epoch `exit`, and it becomes withdrawable 256 epochs later. -/
-def controlSource (exit : Epoch) : Validator :=
-  ⟨⟨Vector.replicate 48 1⟩, Vector.ofFn fun i => if i.val = 0 then 1 else 0, 32000000000, false,
-    0, 0, exit, exit + 256, Validator.zeroKey, Validator.zeroKey⟩
-
-/-- **Arithmetic control on already-exiting records.** It runs no upgrade, queue or sweep.
-
-It evaluates `upgradedValidator` and the sweep test on two concrete records.
-
-A keyed record booked to exit at `F + 20,000` keeps its withdrawable epoch past `F + 16,385`.
-
-An unkeyed record booked at `F + 20,001` gets `F + 16,384`, where the sweep test holds.
-
-On a reachable state the keyed record cannot be a pending source (`Run.pendingSource_unkeyed`). -/
-theorem threshold_control :
-    let ahead := upgradedValidator controlDelay controlEpoch true none
-      (controlSource (controlEpoch + 20000))
-    let source := upgradedValidator controlDelay controlEpoch false none
-      (controlSource (controlEpoch + 20001))
-    controlEpoch + controlDelay + 1 < ahead.withdrawableEpoch ∧
-      source.withdrawableEpoch = controlEpoch + controlDelay ∧
-      isFullyWithdrawableValidator .pq source 1 (controlEpoch + controlDelay) = true ∧
-      isFullyWithdrawableValidator .pq (controlSource (controlEpoch + 20001)) 1
-        (controlEpoch + controlDelay) = false := by
-  decide +kernel
-
-/-! ## No pending consolidation source is keyed on a reachable state -/
-
-/-- **On a reachable Heze state, no pending consolidation source is keyed.**
-
-A Heze consolidation gives its source a finite exit (`Run.pendingConsolidation_invariant`).
-
-Every registration names a validator with no exit (`Run.registeredEligible`).
-
-The finality filter only removes registrations, so the upgrade reads none for a pending source. -/
-theorem Run.pendingSource_unkeyed {checks : SignatureChecks} {g : ForkedBeaconState preset}
-    {pre : BeaconState preset .hegota} (run : Run config checks g ⟨.hegota, pre⟩)
-    (genesis : Genesis config checks g)
-    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
-    ∀ c ∈ (pre.pendingConsolidations (by decide)).data.toList,
-      upgradeKeyed pre c.sourceIndex.toNat = false := by
-  obtain ⟨-, exiting⟩ := run.pendingConsolidation_invariant genesis
-    (show Fork.pectra ≤ Fork.hegota by decide) delay
-    (fun izar => absurd izar (show ¬ Fork.izar ≤ Fork.hegota by decide))
-  have eligible := (run.registeredEligible genesis (show Fork.hegota ≤ Fork.hegota by decide)
-    (show Fork.hegota < Fork.izar by decide)).1
-  intro c member
-  obtain ⟨v, found, -, -, finite⟩ := exiting c member
-  cases keyed : upgradeKeyed pre c.sourceIndex.toNat
-  · rfl
-  · exfalso
-    obtain ⟨r, kept, named⟩ := mem_pqRegisteredIndices keyed
-    -- The filter keeps a subset of the registrations.
-    have inPre : r ∈ (pre.validatorPqRegistrations (by decide)).data :=
-      (Array.mem_filter.mp kept).1
-    obtain ⟨w, wFound, far, -⟩ := eligible r inPre
-    rw [named, found, Option.some.injEq] at wFound
-    subst wFound
-    exact finite far
-
-/-- **A local pair theorem: the cap keeps the order of two unkeyed sources.**
-
-It is not a theorem about the queue or the run.
-
-Two unslashed sources without a registration keep the order of their withdrawable epochs.
-
-Both take `min(W, F + D)`, which is monotone in `W`. -/
-theorem upgradeToIzar_sources_ordered {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) {i j : Nat}
-    {vi vj wi wj : Validator} (beforeI : pre.validators.data[i]? = some vi)
-    (beforeJ : pre.validators.data[j]? = some vj)
-    (afterI : post.validators.data[i]? = some wi) (afterJ : post.validators.data[j]? = some wj)
-    (unkeyedI : upgradeKeyed pre i = false) (unkeyedJ : upgradeKeyed pre j = false)
-    (unslashedI : vi.slashed = false) (unslashedJ : vj.slashed = false)
-    (ordered : vi.withdrawableEpoch ≤ vj.withdrawableEpoch) :
-    wi.withdrawableEpoch ≤ wj.withdrawableEpoch := by
-  rw [upgradeToIzar_source_withdrawable ok beforeI afterI unkeyedI unslashedI,
-    upgradeToIzar_source_withdrawable ok beforeJ afterJ unkeyedJ unslashedJ]
-  have toNatMin : ∀ a b : UInt64, (min a b).toNat = min a.toNat b.toNat := by
-    intro a b
-    rw [UInt64.min_def]
-    split
-    · rename_i le
-      have := UInt64.le_iff_toNat_le.mp le
-      omega
-    · rename_i gt
-      have := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp gt)
-      omega
-  rw [UInt64.le_iff_toNat_le, toNatMin, toNatMin]
-  have := UInt64.le_iff_toNat_le.mp ordered
-  omega
-
-/-! ## The summary -/
-
-/-- **What the upgrade to Izar does to the validators, on the base branch.**
-
-1. Partition: each validator is `upgradedValidator` of the one before it, keyed or other.
-   Each builder is keyed, or other and withdrawable at the upgrade epoch at the latest.
-2. Conservation: balances and the other fields of `upgradedValidator_kept` stay.
-   The pending-deposit total falls only by the deposits that `keptAtPqUpgrade` removes.
-3. The exit and consolidation churn are carried.
-   From the upgrade epoch on, the active stake is that of the keyed validators.
-
-The fate of the carried queue entries of a validator that the upgrade exits is in the lemmas above:
-
-- `isEligibleForPartialWithdrawals_of_exiting` and `upgradeToIzar_topUp_status`;
-- `upgradeToIzar_source_withdrawable` and `passPendingConsolidations_moves`;
-- `passPendingConsolidations_blocked`. -/
-theorem upgradeToIzar_exits {pre : BeaconState preset .hegota} {post : BeaconState preset .izar}
-    (ok : upgradeToIzar config pre = .ok post) :
-    (∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
-      post.validators.data[i]? = some (upgradedValidator
-        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY (getCurrentEpoch pre)
-        (upgradeKeyed pre i) (upgradePqData (removeUnfinalizedPqRegistrations pre) i) v)) ∧
-    (∀ (j : Nat) (b : Builder), (pre.builders (by decide)).data[j]? = some b →
-      ∃ c, (post.builders (by decide)).data[j]? = some c ∧ c.balance = b.balance ∧
-        c.withdrawableEpoch ≤ b.withdrawableEpoch) ∧
-    post.balances.data = pre.balances.data ∧
-    pendingAmount (post.pendingDeposits (by decide)).data.toList +
-        pendingAmount ((pre.pendingDeposits (by decide)).data.toList.filter
-          fun deposit => !keptAtPqUpgrade pre deposit) =
-      pendingAmount (pre.pendingDeposits (by decide)).data.toList ∧
-    post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
-    post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
-    post.consolidationBalanceToConsume (by decide) =
-      pre.consolidationBalanceToConsume (by decide) ∧
-    post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
-    ∀ e, getCurrentEpoch pre ≤ e →
-      ((List.range post.validators.data.size).map fun i =>
-          (post.validators.data[i]?.map (activeEffective · e)).getD 0).sum =
-        ((List.range pre.validators.data.size).map fun i =>
-          if upgradeKeyed pre i then (pre.validators.data[i]?.map (activeEffective · e)).getD 0
-          else 0).sum := by
-  obtain ⟨exitChurn, exitEpoch, consolidationChurn, consolidationEpoch⟩ :=
-    upgradeToIzar_departureQueues ok
-  refine ⟨fun _ _ before => upgradeToIzar_partition ok before, fun j b before => ?_,
-    (upgradeToIzar_conserved ok).1, (upgradeToIzar_depositLedger ok).2.1, exitChurn, exitEpoch,
-    consolidationChurn, consolidationEpoch, fun _ late => upgradeToIzar_activeStake ok late⟩
-  refine ⟨_, upgradeToIzar_builder_partition ok before, ?_⟩
-  split
-  · exact ⟨rfl, UInt64.le_refl _⟩
-  · exact ⟨rfl, Std.min_le_left⟩
 
 end EthLib.Consensus

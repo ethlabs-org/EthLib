@@ -96,6 +96,7 @@ theorem funded_le_ceiling_initial {x : ForkedBeaconState preset} {high : Nat}
 private theorem reference_le_ceiling_initial
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (keys : NoLegacyKeyCollision shared) (electra : .pectra ≤ x.fork)
     -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
     (sets : AttestingSetsWellFormed x.state) :
@@ -103,7 +104,8 @@ private theorem reference_le_ceiling_initial
   -- Each current member is a registry position, and active at the current epoch.
   have indexable := (run_justified_separated shared genesis).1.registryIndexable
   refine (funding_active_le x (fun i member v found => ?_)
-    (shared.pubkeysDistinct_of_keys genesis keys)).trans (funded_le_ceiling_initial electra)
+    (shared.pubkeysDistinct_of_keys genesis possessed keys)).trans
+    (funded_le_ceiling_initial electra)
   obtain ⟨w, read, listed⟩ :=
     (mem_getActiveValidatorIndices_of_indexable indexable sets.inRange).mp member
   rw [read] at found
@@ -121,21 +123,25 @@ theorem floor_le_ceiling
     (before : x.fork < .izar) (t : Nat) :
     stakeFloorAt config x high t ≤ stakeCeilingAt config x high t :=
   (floor_le_initial x high t).trans ((floor_initial_le_reference x high).trans
-    ((reference_le_ceiling_initial shared genesis (.of_lt_pq shared before) electra
+    ((reference_le_ceiling_initial shared genesis
+      (shared.registrationsPossessed_of_uncrossed (.inl before)) (.of_lt_pq shared before) electra
       (.of_lt (Nat.lt_trans before (by decide)) _)).trans
       (ceilingAt_mono electra high (Nat.zero_le t))))
 /-- `floor_le_ceiling` at every fork, when the seed lookahead keeps the attesting sets well formed.
 
-No two keys of the run may derive one legacy key at the Izar upgrade. -/
+No two keys of the run may derive one legacy key at the Izar upgrade.
+
+No registration it applies may name the key derived for another validator. -/
 theorem floor_le_ceiling_of_lookahead
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (keys : NoLegacyKeyCollision shared) (electra : .pectra ≤ x.fork)
     (t : Nat) :
     stakeFloorAt config x high t ≤ stakeCeilingAt config x high t :=
   (floor_le_initial x high t).trans ((floor_initial_le_reference x high).trans
-    ((reference_le_ceiling_initial shared genesis keys electra
+    ((reference_le_ceiling_initial shared genesis possessed keys electra
       (shared.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _))).trans
       (ceilingAt_mono electra high (Nat.zero_le t))))
 theorem total_same_epoch {x y : ForkedBeaconState preset}
@@ -147,18 +153,27 @@ theorem total_same_epoch {x y : ForkedBeaconState preset}
   -- Within one epoch every state reads the same total active balance, at every fork.
   rw [← tail.totalActive_of_same_epoch same inRange]
   exact computed
+/-- The mainnet preset meets the alignment that `increment_le_reference` asks for, at every fork. -/
+theorem izarAlignment_mainnet (fork : Fork) : IzarAlignment Preset.mainnet fork :=
+  fun _ => by decide
+/-- The minimal preset meets the alignment that `increment_le_reference` asks for, at every fork. -/
+theorem izarAlignment_minimal (fork : Fork) : IzarAlignment Preset.minimal fork :=
+  fun _ => by decide
+/-- Under the guard, the reference stake holds at least one increment.
+
+From Izar the largest effective balance of the preset must be a whole number of increments. -/
 theorem increment_le_reference
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
-    (keys : NoLegacyKeyCollision shared)
-    (aligned : MaxEffectiveBalancesAligned preset)
+    (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared)
+    (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset x.fork)
     (guard : aprioriGuardAt config x high) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ referenceStake x := by
   have positiveFloor : 0 < stakeFloorAt config x high 0 := by
     exact guard.2.2.2.2.2.2.2.2.2.2.2.1 0 (by omega)
   have positiveStake : 0 < referenceStake x :=
     positiveFloor.trans_le (floor_initial_le_reference x high)
-  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
   have inRange := shared.attestingSetsInRange (.of_lt (by rw [genesis.phase0]; decide) _)
   have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
       i.toNat < x.state.validators.data.size := fun i member =>
@@ -176,7 +191,7 @@ theorem increment_le_reference
     obtain ⟨v, found, _⟩ := (mem_getActiveValidatorIndices_of_indexable
       (run_justified_separated shared genesis).1.registryIndexable inRange).mp
         (List.mem_toFinset.mp member)
-    have whole := reachable_effective_alignment shared genesis aligned v
+    have whole := reachable_effective_alignment shared genesis aligned params v
       (Array.mem_toList_iff.mpr (Array.mem_of_getElem? found))
     simpa only [effectiveAt, found, Option.map_some, Option.getD_some] using
       (Nat.dvd_of_mod_eq_zero whole)
@@ -188,21 +203,27 @@ theorem ceiling_unit_of_guard
     (aligned : MaxEffectiveBalancesAligned preset) (electra : .pectra ≤ x.fork)
     (before : x.fork < .izar) (guard : aprioriGuardAt config x high) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0 :=
-  (increment_le_reference shared genesis (.of_lt_pq shared before) aligned guard).trans
-    (reference_le_ceiling_initial shared genesis (.of_lt_pq shared before) electra
+  (increment_le_reference shared genesis
+    (shared.registrationsPossessed_of_uncrossed (.inl before)) (.of_lt_pq shared before) aligned
+    (izarAlignment_of_run_of_lt_pq shared genesis (Nat.lt_trans before (by decide))) guard).trans
+    (reference_le_ceiling_initial shared genesis
+      (shared.registrationsPossessed_of_uncrossed (.inl before)) (.of_lt_pq shared before) electra
       (.of_lt (Nat.lt_trans before (by decide)) _))
 /-- `ceiling_unit_of_guard` at every fork, when the seed lookahead keeps the attesting sets sound.
 
-No two keys of the run may derive one legacy key at the Izar upgrade. -/
+No two keys of the run may derive one legacy key at the Izar upgrade.
+
+No registration it applies may name the key derived for another validator. -/
 theorem ceiling_unit_of_guard_of_lookahead
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (shared : Run config checks g x)
-    (genesis : Genesis (config := config) (checks := checks) g) (keys : NoLegacyKeyCollision shared)
-    (aligned : MaxEffectiveBalancesAligned preset) (electra : .pectra ≤ x.fork)
-    (guard : aprioriGuardAt config x high) :
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared)
+    (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset x.fork)
+    (electra : .pectra ≤ x.fork) (guard : aprioriGuardAt config x high) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0 :=
-  (increment_le_reference shared genesis keys aligned guard).trans
-    (reference_le_ceiling_initial shared genesis keys electra
+  (increment_le_reference shared genesis possessed keys aligned params guard).trans
+    (reference_le_ceiling_initial shared genesis possessed keys electra
       (shared.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)))
 def retainedFundingPotential {fork : Fork} (x : ForkedBeaconState preset)
     (s : BeaconState preset fork) (queue : List PendingConsolidation) (cutoff : Epoch) : Nat :=

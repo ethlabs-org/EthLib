@@ -7,8 +7,7 @@ public import EthLib.Consensus.Proofs.AttestingSetUpdate
 public import EthLib.Consensus.Proofs.Transition.RegistryKept
 
 /-!
-# Proofs: the refund record of a legacy deposit is never active, and pays out only to execution
-credentials
+# Proofs: the refund record of a legacy deposit is never active, and pays out only to an address
 
 From PQ a deposit that names a BLS key and finds no validator with its bound key creates one.
 
@@ -18,11 +17,9 @@ It is withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later (pq-orbit 
 
 It is never active at any epoch, so it is never an attesting candidate.
 
-The sweep pays it only if its credentials are execution ones (0x01 or 0x02).
+From Izar the sweep pays it only if it has an execution address.
 
-Credentials with another prefix, 0x03 to 0xff, are credited but never paid.
-
-Nothing from PQ can change them, and such validators have been locked since Electra.
+A record without one is credited but never paid.
 
 A later deposit to the same key and credentials is postponed while it is not withdrawable.
 
@@ -153,7 +150,9 @@ The pass of that step applies the deposits `before`, reaching `u`, then the depo
 
 It adds a validator at position `u.validators.data.size`: the refund record.
 
-The record holds the bound key and the credentials of `d`, and has no activation epoch.
+The record holds the bound key and the execution address of the credentials of `d`.
+
+It has no activation epoch.
 
 It exits at the current epoch `e` and is withdrawable at `e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
 
@@ -182,7 +181,7 @@ theorem legacyRefund_neverActive {s : BeaconState preset .pq}
     ∃ refund : Validator,
       u'.validators.data[u.validators.data.size]? = some refund ∧
       refund.pubkey = validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials ∧
-      refund.withdrawalCredentials = d.withdrawalCredentials ∧
+      refund.executionAddress = depositExecutionAddress d.withdrawalCredentials ∧
       refund.activationEpoch = FAR_FUTURE_EPOCH ∧
       refund.exitEpoch = getCurrentEpoch s ∧
       refund.withdrawableEpoch.toNat =
@@ -257,32 +256,32 @@ theorem legacyRefund_neverActive {s : BeaconState preset .pq}
 
 /-! ## Payout and later deposits -/
 
-/-- **Control: credentials other than execution ones are credited but never paid.**
+/-- **Control: a record with no execution address is credited but never paid.**
 
-The sweep pays a whole balance only to a validator with execution credentials, 0x01 or 0x02.
+From Izar the sweep pays a whole balance only to a validator with an execution address.
 
-So a refund record with credentials 0x03 to 0xff is never fully withdrawable, at any epoch.
+So a refund record without one is never fully withdrawable, at any epoch.
 
 This is eligibility for a full withdrawal at a fixed record, not an executed sweep. -/
 theorem isFullyWithdrawableValidator_of_not_execution {validator : Validator} {balance : Gwei}
-    (notExecution : hasExecutionWithdrawalCredential validator = false) (epoch : Epoch) :
+    (notExecution : hasExecutionAddress validator = false) (epoch : Epoch) :
     isFullyWithdrawableValidator .pq validator balance epoch = false := by
-  have electra : Fork.pectra ≤ Fork.pq := by decide
-  simp [isFullyWithdrawableValidator, hasWithdrawalAddress, electra, notExecution]
+  have izar : Fork.izar ≤ Fork.pq := by decide
+  simp [isFullyWithdrawableValidator, hasWithdrawalAddress, izar, notExecution]
 
-/-- **A refund record with execution credentials is fully withdrawable after the delay.**
+/-- **A refund record with an execution address is fully withdrawable after the delay.**
 
-The premise `execution` is that its credentials are execution ones, 0x01 or 0x02.
+The premise `execution` is that it has an execution address.
 
 From its withdrawable epoch on, a positive balance is fully withdrawable.
 
 This is eligibility for a full withdrawal at a fixed record, not an executed sweep. -/
 theorem isFullyWithdrawableValidator_of_execution {validator : Validator} {balance : Gwei}
-    {epoch : Epoch} (execution : hasExecutionWithdrawalCredential validator = true)
+    {epoch : Epoch} (execution : hasExecutionAddress validator = true)
     (due : validator.withdrawableEpoch ≤ epoch) (positive : 0 < balance) :
     isFullyWithdrawableValidator .pq validator balance epoch = true := by
-  have electra : Fork.pectra ≤ Fork.pq := by decide
-  simp [isFullyWithdrawableValidator, hasWithdrawalAddress, electra, execution, due, positive]
+  have izar : Fork.izar ≤ Fork.pq := by decide
+  simp [isFullyWithdrawableValidator, hasWithdrawalAddress, izar, execution, due, positive]
 
 /-- **A later deposit to an exited validator waits until it is withdrawable, then is credited.**
 
