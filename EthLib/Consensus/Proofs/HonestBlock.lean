@@ -101,12 +101,14 @@ So the weighted base reward is at most four ceilings per validator, which fits. 
 private theorem syncParticipantReward_exists {budget scoreBound : Nat}
     {state : BeaconState preset fork} (before : fork < .pq)
     (holds : WithinBudget budget scoreBound state)
+    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
-    (incrementLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.largestEffectiveBalance)
+    (incrementLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.largestCapAt fork)
     (slots : preset.SLOTS_PER_EPOCH ≠ 0) (members : preset.SYNC_COMMITTEE_SIZE ≠ 0)
     (positive : 0 < state.validators.data.size)
-    (fits : budget + state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64) :
+    (fits : budget + state.validators.data.size * (64 * preset.baseRewardCeilingAt fork) < 2 ^ 64) :
     ∃ reward, syncParticipantReward state = .ok reward := by
   obtain ⟨total, totalOk, low, bounded⟩ := getTotalActiveBalance_exists_ok holds.within
     (by have := holds.effectiveBalanceSum_le; omega) (AttestingSetsInRange.of_lt before state)
@@ -114,30 +116,32 @@ private theorem syncParticipantReward_exists {budget scoreBound : Nat}
   obtain ⟨per, perOk, perLe⟩ := getBaseRewardPerIncrement_le increment scaled low
   have positiveE : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     Nat.pos_of_ne_zero fun zero => increment (UInt64.toNat_inj.mp (by simpa using zero))
-  have ratio : 1 ≤ preset.largestEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
+  have ratio : 1 ≤ preset.largestCapAt fork / preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     (Nat.one_le_div_iff positiveE).mpr incrementLe
   -- Each effective balance is at most the largest cap, so their sum is at most that many caps.
   have summed : effectiveBalanceSum state ≤
-      state.validators.data.size * preset.largestEffectiveBalance := by
+      state.validators.data.size * preset.largestCapAt fork := by
     simpa [effectiveBalanceSum] using Base.sum_map_le (xs := state.validators.data.toList)
       (f := (·.effectiveBalance.toNat)) fun validator inside =>
-        (UInt64.le_iff_toNat_le.mp (holds.capped validator (by simpa using inside))).trans
-          (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator)
+        have member : validator ∈ state.validators.data := by simpa using inside
+        (UInt64.le_iff_toNat_le.mp (holds.capped validator member)).trans
+          (withdrawalMaxEffectiveBalance_le_largestCapAt preset fork
+            (fun izar => storedBound izar _ member))
   -- The whole increments of the total are at most two for each validator and cap ratio.
   have incrementsLe : total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤
       2 * (state.validators.data.size *
-        (preset.largestEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat)) := by
+        (preset.largestCapAt fork / preset.EFFECTIVE_BALANCE_INCREMENT.toNat)) := by
     have one : 1 ≤ state.validators.data.size *
-        (preset.largestEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) :=
+        (preset.largestCapAt fork / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) :=
       Nat.one_le_iff_ne_zero.mpr (Nat.mul_ne_zero (by omega) (by omega))
     rcases bounded with rfl | le
     · rw [Nat.div_self positiveE]
       omega
     · -- The cap is less than one increment more than its whole increments.
-      have capLt := Nat.lt_mul_div_succ preset.largestEffectiveBalance positiveE
-      have below : state.validators.data.size * preset.largestEffectiveBalance /
+      have capLt := Nat.lt_mul_div_succ preset.largestCapAt fork positiveE
+      have below : state.validators.data.size * preset.largestCapAt fork /
           preset.EFFECTIVE_BALANCE_INCREMENT.toNat < state.validators.data.size *
-            (preset.largestEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) :=
+            (preset.largestCapAt fork / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) :=
         (Nat.div_lt_iff_lt_mul positiveE).mpr (by
           rw [Nat.mul_assoc, Nat.mul_comm _ preset.EFFECTIVE_BALANCE_INCREMENT.toNat]
           exact Nat.mul_lt_mul_of_pos_left capLt (by omega))
@@ -148,12 +152,12 @@ private theorem syncParticipantReward_exists {budget scoreBound : Nat}
       omega
   -- So the base reward of the whole balance is at most two ceilings per validator.
   have baseLe : per.toNat * (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ≤
-      2 * (state.validators.data.size * preset.baseRewardCeiling) := by
+      2 * (state.validators.data.size * preset.baseRewardCeilingAt fork) := by
     refine (Nat.mul_le_mul perLe incrementsLe).trans (le_of_eq ?_)
-    unfold Preset.baseRewardCeiling
+    unfold Preset.baseRewardCeilingAt Preset.baseRewardCeiling
     ring
-  have spread : state.validators.data.size * (64 * preset.baseRewardCeiling) =
-      64 * (state.validators.data.size * preset.baseRewardCeiling) := by ring
+  have spread : state.validators.data.size * (64 * preset.baseRewardCeilingAt fork) =
+      64 * (state.validators.data.size * preset.baseRewardCeilingAt fork) := by ring
   have baseFits : per.toNat * (total / preset.EFFECTIVE_BALANCE_INCREMENT).toNat < 2 ^ 64 := by
     rw [UInt64.toNat_div]
     omega
@@ -696,9 +700,13 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
       rw [zero] at this
       simp at this
     have := room (Nat.lt_trans during.2 (by decide))
-    exact syncParticipantReward_exists (Nat.lt_trans during.2 (by decide)) holds increment scaled
-      incrementLe slots
-      Uint64.ne_zero_of_neZero_toNat (by omega) (by omega)
+    -- Before Izar the bounds at the fork are the bounds of every earlier fork.
+    have capAt := preset.largestCapAt_of_lt_izar during.2
+    have ceilingAt := preset.baseRewardCeilingAt_of_lt_izar during.2
+    exact syncParticipantReward_exists (Nat.lt_trans during.2 (by decide)) holds
+      (fun izar => absurd izar (Nat.not_le_of_lt during.2)) increment scaled
+      (capAt ▸ incrementLe) slots
+      Uint64.ne_zero_of_neZero_toNat (by omega) (by rw [ceilingAt]; omega)
   -- Each key of the sync committee stays the key of a validator, since the registry only grows.
   have keysD : ∀ pubkey ∈ (deposited.currentSyncCommittee during).value.pubkeys.toList,
       ∃ validator ∈ deposited.validators.data.toList, validator.pubkey = pubkey := by
