@@ -1368,10 +1368,11 @@ private theorem min_le_withdrawalMax_of_compounding {f : Fork} (caps : CapOrder 
 
 It needs no bound of the effective balance by the stored maximum, which Izar does not give.
 
-It reads the withdrawable epoch of the record after the payload, from the premise on its later state.
+The record cannot withdraw in full, as the premise on its later state says.
 -/
-theorem processParentExecutionPayload_record_of_later {f : Fork} {s parented : BeaconState preset f}
-    {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f}
+theorem processParentExecutionPayload_record_of_later {f : Fork}
+    {s parented : BeaconState preset f} {gloas : .glamsterdam ≤ f}
+    {body : BeaconBlockBody preset f}
     (computed : processParentExecutionPayload config checks s gloas body = .ok parented)
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
     (laterAt : ∀ wp, parented.validators.data[v.toNat]? = some wp →
