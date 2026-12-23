@@ -185,7 +185,11 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
     -- Each effective balance is at most the cap of its validator.
     --
     -- The caps of the preset are in order.
-    (capped : EffectiveBalancesCapped state) (caps : CapOrder preset)
+    (capped : EffectiveBalancesCapped state)
+    -- From Izar each stored maximum is at most Izar's.
+    (stored : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (caps : CapOrder preset)
     -- Each slashed validator has an assigned exit, so it cannot switch to compounding credentials.
     (exiting : SlashedExitAssigned state)
     -- The withdrawal delay is positive, so a slashing in the block starts an exit.
@@ -242,7 +246,7 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
       subst synced
       exact (PotentialRiseOn.refl _ _).mono (Nat.zero_le _)
   have whole := head.trans (slashed.trans (votes.trans (tail.trans sync)))
-  obtain ⟨-, -, bound⟩ := whole ⟨matched, capped, exiting, rfl⟩
+  obtain ⟨-, -, bound⟩ := whole ⟨matched, capped, stored, exiting, rfl⟩
   -- The deposits of the parent payload and those of the block make the deposits of the block.
   have deposits : (if gloas : .glamsterdam ≤ fork then
       ((block.body.parentExecutionRequests gloas).deposits.data.toList.map
@@ -268,6 +272,8 @@ The attestations pay at most the rise of the weight of the flags, over 448. -/
 theorem processBlock_supplyPotential_le_of_lt {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
     (early : fork < .pq) (matched : BalancesMatch state) (capped : EffectiveBalancesCapped state)
+    (stored : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (caps : CapOrder preset) (exiting : SlashedExitAssigned state)
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (computed : processBlock config checks engine state block = .ok after) :
@@ -279,7 +285,7 @@ theorem processBlock_supplyPotential_le_of_lt {engine : ExecutionEngine preset f
           flagRewardWeight preset (blockPerIncrement preset config state) state) / 448 +
         syncRewardCap preset state := by
   have bound :=
-    processBlock_supplyPotential_le matched capped caps exiting withdrawable computed
+    processBlock_supplyPotential_le matched capped stored caps exiting withdrawable computed
   simp only [orbitFlagWeight_of_lt_pq early, Nat.add_zero] at bound
   exact bound
 
