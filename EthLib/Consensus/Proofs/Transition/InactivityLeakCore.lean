@@ -192,9 +192,7 @@ theorem processAttestingSetUpdate_validators {state after : BeaconState preset f
   obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
   rfl
 
-/-- The two stages after the update keep the registry.
-
-They are the PTC window and the expiry of preregistrations. -/
+/-- The stage after the update, the PTC window, keeps the registry. -/
 theorem validators_of_tail {stage : EpochStage}
     (member : stage ∈ EpochStage.stagesAfter .attestingSetUpdate)
     {state after : BeaconState preset fork}
@@ -207,10 +205,6 @@ theorem validators_of_tail {stage : EpochStage}
   · split at edge
     · simp only [processPtcWindow, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
       obtain ⟨_, _, _, _, rfl⟩ := edge
-      rfl
-    · rw [edge]
-  · split at edge
-    · rw [← edge]
       rfl
     · rw [edge]
 
@@ -933,7 +927,7 @@ Every member of the start's previous-epoch core is online or offline.
 
 - The online members are distinct and there is at least one.
   Along the run each keeps its stake, as `effectiveBalance_ge_of_voterRun` requires.
-  This also assumes that no online member sends a sweep threshold request during the run.
+  No block in the run applies a parent payload with a sweep threshold request that names its key.
   In the final state each is in the previous epoch's core and among its unslashed target voters.
   Their stake at the start is at most their effective balances and rounded capped balances.
 - The offline members meet the trace bound's conditions above the threshold.

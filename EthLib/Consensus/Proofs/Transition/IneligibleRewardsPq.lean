@@ -6,8 +6,7 @@ import EthLib.Consensus.Proofs.Transition.Block
 /-!
 # From PQ, the rewards keep the balance of a validator that is not eligible
 
-From PQ the flag deltas of the previous epoch's unslashed orbit members are scaled, and a zero delta
-scales to zero.
+From PQ the flag deltas of the previous epoch's orbit are scaled, and a zero delta scales to zero.
 
 So a validator that is not eligible keeps its balance through the rewards and penalties.
 
@@ -81,11 +80,10 @@ theorem scaleOrbitDeltas_getD_zero {state : BeaconState preset fork} (pq : .pq �
   rw [← Array.foldlM_toList] at folded
   refine foldlM_keeps (fun d : Array Gwei × Array Gwei => d.1.getD j 0 = 0 ∧ d.2.getD j 0 = 0)
     _ (fun acc index res computed holds => ?_) _ deltas scaled ⟨reward, penalty⟩ folded
-  obtain ⟨validator, -, computed⟩ := bind_ok_iff.mp computed
-  -- A slashed member keeps both arrays; any other member is scaled.
+  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   split at computed
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    subst computed
+  · -- A slashed orbit member keeps its deltas.
+    cases computed
     exact holds
   obtain ⟨rewards, rewardsOk, rest⟩ := bind_ok_iff.mp computed
   obtain ⟨penalties, penaltiesOk, done⟩ := bind_ok_iff.mp rest
