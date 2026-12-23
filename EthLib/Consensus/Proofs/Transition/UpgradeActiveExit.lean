@@ -19,7 +19,9 @@ So a validator active at the first PQ state keeps its exit epoch across the upgr
 
 That exit can be assigned: a registered validator keeps its registration when its exit starts.
 
-An unregistered validator's later exit is lowered to the upgrade epoch.
+The upgrade lowers a later exit only for an unregistered validator that is unslashed.
+
+It must also not be withdrawable before the upgrade epoch.
 
 A departure charge books a validator's exit at the epoch its step assigns.
 
