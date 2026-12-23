@@ -373,7 +373,10 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
     exact absurd pq (Nat.not_le_of_lt early)
   have epochLimit : EpochLimitBeforeAltair (preset := preset) ⟨fork, state⟩ count :=
     fun early => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt early)
-  have pqOk : PqUpgradesOk config .bls ⟨fork, state⟩ count := by
+  have noDue : ∀ steps < count, ∀ reached, advanceSlotsAcross config .bls steps ⟨fork, state⟩ =
+      .ok reached → ∀ advanced, advanceSlot config .bls reached.state = .ok advanced →
+      ∀ upgrading, UpgradesPass config .bls ⟨reached.fork, advanced⟩ upgrading →
+        upgradeDue config upgrading = true → False := by
     intro steps below reached reachedOk advanced advancedOk upgrading passes due
     obtain ⟨ended, endedOk, rfl⟩ := stays steps below reached reachedOk
     have endedSlot := advanceSlots_slot steps endedOk
@@ -386,6 +389,13 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
     cases passes with
     | refl => exact absurd (notDue.symm.trans due) Bool.false_ne_true
     | step stepDue => exact absurd (notDue.symm.trans stepDue) Bool.false_ne_true
+  -- No Heze upgrade is due, so the run needs no indices and no registrations or draws.
+  have indices : IzarUpgradeIndices config .bls ⟨fork, state⟩ count :=
+    fun steps below reached reachedOk advanced advancedOk upgrading passes due =>
+      (noDue steps below reached reachedOk advanced advancedOk upgrading passes due).elim
+  have izarInputs : IzarUpgradeInputs config .bls ⟨fork, state⟩ count :=
+    fun steps below reached reachedOk advanced advancedOk upgrading passes due =>
+      (noDue steps below reached reachedOk advanced advancedOk upgrading passes due).elim
   -- The draws end, from the candidate floor and the draws with lists that are not empty.
   have fill : CandidatesFillAtEnds config .bls ⟨fork, state⟩ count := by
     intro steps below reached reachedOk boundary pq' candidates candidatesOk
@@ -431,8 +441,9 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
         cachedOk pq' =>
       (epochsOpen count bound steps below reached reachedOk boundary cached cachedOk pq').supplyOpen
   obtain ⟨after, afterOk, afterHolds⟩ := ChainHolds.processSlotsAcross_exists_ok conditions fits
-    inputs.delays holds later (by rw [startEpochEq]; omega) signers draws sized epochLimit pqOk
-    (epochsOpen count bound) fun _ _ _ _ _ => inputs.params (Nat.le_trans (by decide) pq)
+    inputs.delays holds later (by rw [startEpochEq]; omega) signers draws sized epochLimit
+    indices izarInputs (epochsOpen count bound)
+    fun _ _ _ _ _ => inputs.params (Nat.le_trans (by decide) pq)
   rw [processSlotsAcross_of_before before] at afterOk
   cases processed : processSlots config .bls state startSlot with
   | error => simp [processed, Except.map] at afterOk
