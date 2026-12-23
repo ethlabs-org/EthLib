@@ -902,20 +902,6 @@ def depositRecordKeys (fork : Base.Fork) (deposit : PendingDeposit) :
       computeDepositVrfRoot deposit.pubkey.bytes deposit.signature)
   else (Validator.zeroKey, Validator.zeroKey)
 
-/-- Before Izar the builder of a builder deposit to a new key holds the key of the deposit. -/
-theorem depositRecordPubkey_of_lt_pq (before : fork < .izar) (pubkey : BLSPubkey) :
-    depositRecordPubkey fork pubkey = pubkey := by
-  unfold depositRecordPubkey
-  exact ite_eq_right (Nat.not_le_of_lt before)
-
-/-- From Izar a builder deposit names the request form of `compute_deposit_pubkey` of its key.
-
-It does not read the withdrawal credentials, unlike a validator deposit. -/
-theorem depositRecordPubkey_of_pq (pq : .izar ≤ fork) (pubkey : BLSPubkey) :
-    depositRecordPubkey fork pubkey = requestPubkey (computeDepositPubkey pubkey.bytes) := by
-  unfold depositRecordPubkey
-  exact ite_eq_left pq
-
 /-- Before Izar the validator of a deposit to a new key holds the key of the deposit. -/
 theorem validatorDepositRecordPubkey_of_lt_pq (before : fork < .izar) (pubkey : BLSPubkey)
     (withdrawalCredentials : Bytes32) :
@@ -1519,14 +1505,19 @@ theorem applyPendingDeposit_of_blsCredentials {deposit : PendingDeposit} (heze :
     applyPendingDeposit config checks state deposit = .ok state := by
   simp only [applyPendingDeposit, new, heze, bls, and_self, ↓reduceIte, pure, Except.pure]
 
-/-- From Heze, a credited deposit creates no validator with BLS withdrawal credentials.
+/-- In Heze, a credited deposit creates no validator with BLS withdrawal credentials.
 
-Each validator after with BLS credentials is the validator at the same index before. -/
+Each validator after with BLS credentials is the validator at the same index before.
+
+From Izar a new validator stores zero credentials, so the statement stops at Izar. -/
 theorem applyPendingDeposit_blsValidator {deposit : PendingDeposit} (heze : .hegota ≤ fork)
+    (before : fork < .izar)
     (computed : applyPendingDeposit config checks state deposit = .ok after) {i : Nat}
     {validator : Validator} (found : after.validators.data[i]? = some validator)
     (bls : validator.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) :
     state.validators.data[i]? = some validator := by
+  -- Before Izar a new validator keeps the credentials of its deposit.
+  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt before
   cases located : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials with
   | none =>
     rcases applyPendingDeposit_new_arms located computed with ⟨rfl, -⟩ |
@@ -1536,13 +1527,13 @@ theorem applyPendingDeposit_blsValidator {deposit : PendingDeposit} (heze : .heg
     · rw [same] at found
       refine (addValidatorToRegistry_validator addedOk found).resolve_right fun eq => ?_
       subst eq
-      exact notBls ⟨heze, bls⟩
+      exact notBls ⟨heze, by simpa [getValidatorFromDeposit, notPq] using bls⟩
     · -- The validator that exits at once keeps the credentials of the deposit.
       obtain ⟨pushedAfter, -⟩ := exitAtOnce_spec addedOk position read writtenOk
       rw [pushedAfter, Array.getElem?_push] at found
       split at found
       · cases found
-        exact absurd ⟨heze, bls⟩ notBls
+        exact absurd ⟨heze, by simpa [getValidatorFromDeposit, notPq] using bls⟩ notBls
       · exact found
   | some _ =>
     obtain ⟨_, -, computed⟩ := applyPendingDeposit_known_increase located computed
@@ -2048,8 +2039,10 @@ theorem processDepositRequest_of_fusaka {electra : .pectra ≤ fork} (fulu : .fu
     processDepositRequest state electra request =
       liftAccessor (addPendingDeposit state electra ⟨request.pubkey,
         request.withdrawalCredentials, request.amount, request.signature, state.slot⟩) := by
-  simp only [processDepositRequest, dite_eq_right (not_switch_of_lt before),
-    recordDepositRequestsStart_of_fusaka fulu]
+  -- Before Izar no request is skipped for its legacy key.
+  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt before
+  simp only [processDepositRequest, notPq, decide_false, Bool.false_and, Bool.false_eq_true,
+    ↓reduceIte, recordDepositRequestsStart_of_fusaka fulu]
 
 /-- From Fulu, a deposit request keeps the start index of the deposit requests.
 
@@ -2061,8 +2054,8 @@ theorem depositRequestsStartIndex_processDepositRequest_of_fusaka {electra : .pe
   by_cases pq : .izar ≤ fork
   · funext during
     exact False.elim (Nat.not_lt_of_ge (Nat.le_trans (by decide : Fork.hegota ≤ .izar) pq) during.2)
-  simp only [processDepositRequest, dite_eq_right pq, recordDepositRequestsStart_of_fusaka fulu,
-    liftAccessor_ok, addPendingDeposit,
+  simp only [processDepositRequest, pq, decide_false, Bool.false_and, Bool.false_eq_true,
+    ↓reduceIte, recordDepositRequestsStart_of_fusaka fulu, liftAccessor_ok, addPendingDeposit,
     bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
   obtain ⟨_, _, rfl⟩ := computed
   rfl
@@ -2131,8 +2124,10 @@ theorem processDepositRequest_ok {electra : .pectra ≤ fork} {request : Deposit
         after = { state with depositRequestsStartIndex := start, pendingDeposits := pending } := by
   obtain ⟨start, recorded⟩ :=
     recordDepositRequestsStart_eq (state := state) (index := request.index)
-  simp only [processDepositRequest, dite_eq_right (not_switch_of_lt beforePq), recorded,
-    liftAccessor_ok, addPendingDeposit, bind_ok_iff,
+  -- Before Izar no request is skipped for its legacy key.
+  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt beforePq
+  simp only [processDepositRequest, notPq, decide_false, Bool.false_and, Bool.false_eq_true,
+    ↓reduceIte, recorded, liftAccessor_ok, addPendingDeposit, bind_ok_iff,
     pure, Except.pure, Except.ok.injEq] at computed
   obtain ⟨pending, appended, rfl⟩ := computed
   exact ⟨appendWithinLimit_data appended, rfl, rfl, start, fun _ => pending, rfl⟩
