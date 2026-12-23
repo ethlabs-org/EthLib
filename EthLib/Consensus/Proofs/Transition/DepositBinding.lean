@@ -1,13 +1,22 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
+public import EthLib.Consensus.Proofs.Transition.IzarValidators
+import EthLib.Consensus.Proofs.LegacyKeccakKeys
+import EthLib.Consensus.Proofs.Transition.IzarConsolidations
+import EthLib.Consensus.Proofs.Transition.IzarEffectiveBalance
+import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
 
 /-!
 # Proofs: legacy deposit keys bound to their withdrawal credentials
 
 From Izar a validator deposit that names a BLS key reaches an XMSS key bound to its credentials.
 
-These are the properties of that rule across the upgrade to Izar, at 9b46ad6ce.
+These are the properties of that rule across the upgrade to Izar, at 1880af939.
+
+From Izar a validator stores the address in its credentials, and no credentials.
+
+So the state no longer records the prefix, or the 11 bytes before the address.
 -/
 
 @[expose] public section
@@ -21,22 +30,29 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-! ## The binding -/
 
-/-- Two different inputs to which SHAKE256 gives one 40-byte output. -/
-def Shake256Collision (one other : ByteArray) : Prop :=
-  one ≠ other ∧ shake256Bytes40 one = shake256Bytes40 other
+/-- Two different inputs with one Keccak-256 digest. -/
+def Keccak256Collision (one other : ByteArray) : Prop :=
+  one ≠ other ∧ Cryptography.Hash.Keccak.keccak256 one = Cryptography.Hash.Keccak.keccak256 other
+
+/-- Two different inputs with one padded digest collide in Keccak-256, since the padding is fixed.
+-/
+theorem Keccak256Collision.of_keccakBytes40 {one other : ByteArray} (differ : one ≠ other)
+    (same : keccakBytes40 one = keccakBytes40 other) : Keccak256Collision one other :=
+  ⟨differ, by rw [← LegacyKeccak.keccakBytes40_extract_head, same,
+    LegacyKeccak.keccakBytes40_extract_head]⟩
 
 /-- **A legacy deposit key binds the BLS key and the credentials.**
 
 Two legacy deposits that reach one XMSS key name one BLS key and one set of credentials.
 
-Otherwise their two hash inputs collide in SHAKE256. -/
+Otherwise their two hash inputs collide in Keccak-256. -/
 theorem computeValidatorDepositPubkey_legacy_eq {key other : Vector UInt8 48}
     {credentials otherCredentials : Bytes32} (legacy : isLegacyPubkey key = true)
     (otherLegacy : isLegacyPubkey other = true)
     (same : computeValidatorDepositPubkey key credentials =
       computeValidatorDepositPubkey other otherCredentials) :
     (key = other ∧ credentials = otherCredentials) ∨
-      Shake256Collision ((packBytes (key ++ credentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN)
+      Keccak256Collision ((packBytes (key ++ credentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN)
         ((packBytes (other ++ otherCredentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   simp only [computeValidatorDepositPubkey, legacy, otherLegacy, ↓reduceIte] at same
   by_cases inputs : (packBytes (key ++ credentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN =
@@ -48,18 +64,18 @@ theorem computeValidatorDepositPubkey_legacy_eq {key other : Vector UInt8 48}
     rw [Array.push_inj_left, Vector.toArray_append, Vector.toArray_append] at data
     obtain ⟨keys, rest⟩ := Array.append_inj data (by simp)
     exact .inl ⟨Vector.toArray_inj.mp keys, Vector.toArray_inj.mp rest⟩
-  · exact .inr ⟨inputs, same⟩
+  · exact .inr (.of_keccakBytes40 inputs same)
 
 /-- From Izar, two legacy deposits with one record key name one BLS key and one set of credentials.
 
-Otherwise their two hash inputs collide in SHAKE256. -/
+Otherwise their two hash inputs collide in Keccak-256. -/
 theorem validatorDepositRecordPubkey_legacy_eq (pq : .izar ≤ fork) {one other : PendingDeposit}
     (legacy : isLegacyPubkey one.pubkey.bytes = true)
     (otherLegacy : isLegacyPubkey other.pubkey.bytes = true)
     (same : validatorDepositRecordPubkey fork one.pubkey one.withdrawalCredentials =
       validatorDepositRecordPubkey fork other.pubkey other.withdrawalCredentials) :
     (one.pubkey = other.pubkey ∧ one.withdrawalCredentials = other.withdrawalCredentials) ∨
-      Shake256Collision
+      Keccak256Collision
         ((packBytes (one.pubkey.bytes ++ one.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN)
         ((packBytes (other.pubkey.bytes ++ other.withdrawalCredentials)).push
@@ -72,26 +88,113 @@ theorem validatorDepositRecordPubkey_legacy_eq (pq : .izar ≤ fork) {one other 
 
 /-! ## Pending deposits across the upgrade -/
 
-/-- The filter before the upgrade keeps the pending deposits and the keys of the registry. -/
-private theorem upgradeToIzar_merged_keys {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
-    ∃ merged, upgradeToIzarMerged config merged = .ok post ∧
-      (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data ∧
-      merged.validators.data.map (·.pubkey) = pre.validators.data.map (·.pubkey) := by
-  obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToIzar_merged ok
-  refine ⟨merged, upgraded, ?_, ?_⟩
-  · obtain ⟨_, _, _, _, _, _, shape⟩ := removeUnfinalizedPqRegistrations_shape merge
-    rw [shape]
-  · exact Array.toList_inj.mp (by simpa using removeUnfinalizedPqRegistrations_pubkeys merge)
+/-- **The keys, the addresses and the pending deposits after the upgrade to Izar.**
 
-/-- Whether the upgrade keeps a deposit reads only the keys of the registry. -/
-private theorem keptAtPqUpgrade_eq_of_keys {one other : BeaconState preset .hegota}
-    (keys : one.validators.data.map (·.pubkey) = other.validators.data.map (·.pubkey)) :
-    keptAtPqUpgrade one = keptAtPqUpgrade other := by
-  funext deposit
-  have any := congrArg (fun keys : Array BLSPubkey => keys.any (· == deposit.pubkey)) keys
-  simp only [Array.any_map, Function.comp_def] at any
-  simp only [keptAtPqUpgrade, any]
+The registry `converted` holds the Izar record of each Heze validator.
+
+Each validator after the upgrade has the key of its record, in request form, and its address.
+
+A pending deposit for a validator takes the key of the first validator with its old key.
+
+Any other deposit stays, unchanged, exactly when it names a BLS key. -/
+theorem upgradeToIzar1880_keys {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    ∃ converted, upgradeValidatorsToIzar LegacyKeccak.computeLegacyXmssPubkey
+        LegacyKeccak.computeLegacyVrfRoot
+        (izarSweepThreshold preset preset.MAX_EFFECTIVE_BALANCE_IZAR) pre = .ok converted ∧
+      post.validators.data.size = pre.validators.data.size ∧
+      (∀ (i : Nat) (v : IzarValidator) (w : Validator), converted[i]? = some v →
+        post.validators.data[i]? = some w →
+        w.pubkey = requestPubkey v.pubkey ∧ w.executionAddress = v.executionAddress) ∧
+      (post.pendingDeposits (by decide)).data =
+        (pre.pendingDeposits (by decide)).data.filterMap fun deposit =>
+          match pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) with
+          | some index => converted[index.val]?.map fun v =>
+              { deposit with pubkey := requestPubkey v.pubkey }
+          | none => if isLegacyPubkey deposit.pubkey.bytes then some deposit else none := by
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at ok
+  obtain ⟨_, -, converted, convertedOk, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, pending,
+    pendingOk, _, -, exited, exitedOk, updated, updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
+  have size := upgradeValidatorsToIzar_size convertedOk
+  -- The registry starts as the converted records, and the consolidations move only balances.
+  have firstEq : first.validators.data = converted.map IzarUpgrade.record := by
+    unfold IzarUpgrade.initial at firstOk
+    dsimp only at firstOk
+    split at firstOk
+    · cases firstOk
+      rfl
+    · cases firstOk
+  have movedEq : moved.validators = first.validators := by
+    simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
+    obtain ⟨_, -, folded⟩ := movedOk
+    refine foldlM_ok_invariant (fun s => s.validators = first.validators) ?_ rfl folded
+    rintro s ⟨source, target⟩ t held step
+    simp only [bind_ok_iff] at step
+    obtain ⟨_, -, _, -, step⟩ := step
+    split at step
+    · exact (applyConsolidation_validators step).trans held
+    · cases step
+      exact held
+  have records : moved.validators.data = converted.map IzarUpgrade.record := by
+    rw [movedEq, firstEq]
+  rw [records] at pendingOk exitedOk
+  simp only [initiateLegacyValidatorExits, bind_ok_iff] at exitedOk
+  obtain ⟨_, -, exitedOk⟩ := exitedOk
+  obtain ⟨exitedSize, exits⟩ := legacyValidatorExitsWith_ok_iff.mp exitedOk
+  have setsEq : sets.validators.data = updated.validators.data := by
+    rw [upgradeAttestingSets_frame setsOk]
+  have updatedSize : updated.validators.data.size = exited.size :=
+    (sameSizes_processEffectiveBalanceUpdates updatedOk).1
+  refine ⟨converted, convertedOk, ?_, fun i v w found read => ?_, ?_⟩
+  · change sets.validators.data.size = _
+    rw [setsEq, updatedSize, exitedSize, Array.size_map, size]
+  · -- The exits write only dates, and the last pass writes only effective balances.
+    change sets.validators.data[i]? = some w at read
+    rw [setsEq] at read
+    obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp found
+    have bound : i < (converted.map IzarUpgrade.record).size := by simpa using inside
+    have exitInside : i < exited.size := by omega
+    obtain ⟨_, _, _, _, -, written, -⟩ :=
+      (IzarEffectiveBalance.processEffectiveBalanceUpdates_ok updatedOk).2 i
+        (exited[i]'exitInside) (Array.getElem?_eq_getElem exitInside)
+    obtain rfl := Option.some.inj (read.symm.trans written)
+    obtain ⟨old, -, notLegacy, isLegacy⟩ := exits i bound
+    clear written
+    generalize exited[i]'exitInside = e at notLegacy isLegacy ⊢
+    rw [Array.getElem_map] at notLegacy isLegacy
+    cases legacy : IzarUpgrade.legacy old (IzarUpgrade.record converted[i]) with
+    | false =>
+      obtain rfl := notLegacy legacy
+      exact ⟨rfl, rfl⟩
+    | true =>
+      obtain rfl := isLegacy legacy
+      unfold legacyValidatorExit
+      repeat' split
+      all_goals exact ⟨rfl, rfl⟩
+  · have queue : (sets.pendingDeposits (by decide)).data = pending := by
+      rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
+    change (sets.pendingDeposits (by decide)).data = _
+    rw [queue]
+    unfold IzarUpgrade.deposits at pendingOk
+    rw [← Array.toArray_toList (xs := (pre.pendingDeposits (by decide)).data),
+      List.filterMapM_toArray] at pendingOk
+    obtain ⟨out, outOk, rfl⟩ := map_ok_iff.mp pendingOk
+    refine Array.toList_inj.mp ?_
+    rw [Array.toList_filterMap]
+    refine eq_filterMap_of_filterMapM_ok (fun deposit _ kept keptOk => ?_) outOk
+    rw [firstKeyPositions_getElem?] at keptOk
+    cases located : pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) with
+    | none =>
+      rw [located] at keptOk
+      simpa [pure, Except.pure] using keptOk
+    | some index =>
+      have inside : index.val < converted.size := by rw [size]; exact index.isLt
+      rw [located] at keptOk
+      simp only [Option.map_some, Array.getElem?_map, Array.getElem?_eq_getElem inside, pure,
+        Except.pure, Except.ok.injEq] at keptOk ⊢
+      rw [← keptOk]
+      rfl
 
 /-- The upgrade removes exactly the deposits that name an XMSS key for no validator. -/
 theorem keptAtPqUpgrade_eq_false_iff {pre : BeaconState preset .hegota}
@@ -108,22 +211,21 @@ theorem keptAtPqUpgrade_eq_false_iff {pre : BeaconState preset .hegota}
 /-- **A legacy deposit for a new key stays pending across the upgrade, unchanged.**
 
 A pending deposit that names a BLS key of no validator keeps that key and its credentials. -/
-theorem upgradeToIzar_legacyPendingDeposit_kept {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
+theorem upgradeToIzar1880_legacyPendingDeposit_kept {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post)
     {deposit : PendingDeposit} (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
     (legacy : isLegacyPubkey deposit.pubkey.bytes = true)
     (unknown : deposit.pubkey ∉ validatorKeys pre) :
     deposit ∈ (post.pendingDeposits (by decide)).data := by
-  obtain ⟨merged, upgraded, pending, keys⟩ := upgradeToIzar_merged_keys ok
-  rw [upgradeToIzarMerged_pendingDeposits upgraded, computePendingDeposits,
-    computePendingDepositsWith_eq_scan, Array.mem_filterMap]
-  refine ⟨deposit, pending ▸ queued, ?_⟩
-  have absent : merged.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) = none := by
+  obtain ⟨_, -, -, -, pending⟩ := upgradeToIzar1880_keys ok
+  rw [pending, Array.mem_filterMap]
+  refine ⟨deposit, queued, ?_⟩
+  have absent : pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) = none := by
     rw [Array.findFinIdx?_eq_none_iff]
     intro v member same
-    have held : v.pubkey ∈ merged.validators.data.map (·.pubkey) := Array.mem_map_of_mem member
-    rw [keys, beq_iff_eq.mp same] at held
-    exact unknown (by simpa [validatorKeys] using held)
+    refine unknown ?_
+    simp only [validatorKeys, List.mem_map, Array.mem_toList_iff]
+    exact ⟨v, member, beq_iff_eq.mp same⟩
   simp only [absent, legacy, ↓reduceIte]
 
 /-- **The upgrade conserves the pending amounts, except those of the deposits it removes.**
@@ -131,29 +233,40 @@ theorem upgradeToIzar_legacyPendingDeposit_kept {pre : BeaconState preset .hegot
 It removes the deposits that name an XMSS key for no validator (`keptAtPqUpgrade_eq_false_iff`).
 
 Such a deposit is not valid before the upgrade, since its key field names no BLS key. -/
-theorem upgradeToIzar_pendingAmount {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
+theorem upgradeToIzar1880_pendingAmount {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
     pendingAmount (post.pendingDeposits (by decide)).data.toList +
         pendingAmount ((pre.pendingDeposits (by decide)).data.toList.filter
           fun deposit => !keptAtPqUpgrade pre deposit) =
       pendingAmount (pre.pendingDeposits (by decide)).data.toList := by
-  obtain ⟨merged, upgraded, pending, keys⟩ := upgradeToIzar_merged_keys ok
-  have amounts := upgradeToIzarMerged_pendingAmounts upgraded
-  rw [pending, keptAtPqUpgrade_eq_of_keys keys] at amounts
-  have post : pendingAmount (post.pendingDeposits (by decide)).data.toList =
-      pendingAmount ((pre.pendingDeposits (by decide)).data.toList.filter (keptAtPqUpgrade pre)) :=
-    calc pendingAmount (post.pendingDeposits (by decide)).data.toList
-        = (((post.pendingDeposits (by decide)).data.toList.map (·.amount)).map (·.toNat)).sum := by
-          simp [pendingAmount, Function.comp_def]
-      _ = _ := by rw [amounts]; simp [pendingAmount, Function.comp_def]
-  rw [post]
-  -- The deposits split into those kept and those removed.
+  obtain ⟨converted, convertedOk, -, -, pending⟩ := upgradeToIzar1880_keys ok
+  have size := upgradeValidatorsToIzar_size convertedOk
+  rw [pending, Array.toList_filterMap]
+  -- The deposits split into those kept, with their amounts, and those removed.
   induction (pre.pendingDeposits (by decide)).data.toList with
   | nil => rfl
   | cons deposit rest ih =>
-    cases kept : keptAtPqUpgrade pre deposit <;>
-      simp only [List.filter_cons, kept, Bool.not_true, Bool.not_false, Bool.false_eq_true,
-        ↓reduceIte, pendingAmount, List.map_cons, List.sum_cons] at ih ⊢ <;> omega
+    rw [List.filterMap_cons, List.filter_cons]
+    cases located : pre.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) with
+    | some index =>
+      have held : keptAtPqUpgrade pre deposit = true := by
+        obtain ⟨holds, -⟩ := Array.findFinIdx?_eq_some_iff.mp located
+        simp only [keptAtPqUpgrade, Bool.or_eq_true]
+        exact .inl (Array.any_eq_true.mpr ⟨index.val, index.isLt, holds⟩)
+      have inside : index.val < converted.size := by rw [size]; exact index.isLt
+      simp only [Array.getElem?_eq_getElem inside, Option.map_some, held, Bool.not_true,
+        Bool.false_eq_true, ↓reduceIte, pendingAmount, List.map_cons, List.sum_cons] at ih ⊢
+      omega
+    | none =>
+      have absent : pre.validators.data.any (·.pubkey == deposit.pubkey) = false := by
+        rw [Array.any_eq_false]
+        intro i inside
+        simpa using Array.findFinIdx?_eq_none_iff.mp located _ (Array.getElem_mem inside)
+      cases legacy : isLegacyPubkey deposit.pubkey.bytes <;>
+        simp only [keptAtPqUpgrade, absent, legacy, Bool.or_false, Bool.or_true, Bool.not_true,
+          Bool.not_false, Bool.false_eq_true, ↓reduceIte, pendingAmount, List.map_cons,
+          List.sum_cons] at ih ⊢ <;>
+        omega
 
 /-! ## Deposits after the upgrade -/
 
@@ -165,7 +278,11 @@ It reaches no validator.
 
 It adds a validator at the end of the registry, with the deposit's amount as its balance.
 
-The validator holds the deposit's credentials and its credential-bound key.
+The validator holds the address in the deposit's credentials, and its credential-bound key.
+
+Its largest effective balance is the one that the prefix of the credentials decides.
+
+Izar records neither that prefix nor the 11 bytes before the address.
 
 It exits at the current epoch, and is withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` later.
 
@@ -173,15 +290,15 @@ A later deposit with the same BLS key and the same credentials reaches that vali
 
 It adds its amount to that validator's balance.
 
-This is the refund record; an actual withdrawal needs credentials that the sweep accepts.
+This is the refund record; an actual withdrawal needs an address other than zero.
 
-Along a run from the first PQ state, two theorems drop the premise `new`.
+Along a run from the first Izar state, two theorems drop the premise `new`.
 
 They are `Run.carriedLegacyDeposit_cases` and `Run.carriedLegacyDeposit_refund`.
 
 They assume instead that no registration kept by the upgrade registers the bound key.
 
-They hold up to a collision of SHAKE256. -/
+They hold up to a collision of Keccak-256. -/
 theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .izar ≤ fork)
     (legacy : isLegacyPubkey deposit.pubkey.bytes = true)
     (credentials : deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])
@@ -191,7 +308,9 @@ theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .izar
     ∃ refund : Validator,
       after.validators.data = state.validators.data.push refund ∧
       after.balances.data = state.balances.data.push deposit.amount ∧
-      refund.withdrawalCredentials = deposit.withdrawalCredentials ∧
+      refund.executionAddress = depositExecutionAddress deposit.withdrawalCredentials ∧
+      refund.maxEffectiveBalance =
+        getDepositMaxEffectiveBalance preset deposit.withdrawalCredentials ∧
       refund.pubkey = validatorDepositRecordPubkey fork deposit.pubkey
         deposit.withdrawalCredentials ∧
       refund.exitEpoch = getCurrentEpoch state ∧
@@ -213,7 +332,9 @@ theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .izar
   have addedBalances := (addValidatorToRegistry_push addedOk matched).2
   have epoch : getCurrentEpoch added = getCurrentEpoch state := by
     simp only [getCurrentEpoch, addValidatorToRegistry_slot addedOk]
-  refine ⟨_, pushed, by rw [balances]; exact addedBalances, rfl, rfl, epoch, ?_, ?_⟩
+  refine ⟨_, pushed, by rw [balances]; exact addedBalances,
+    by simp only [getValidatorFromDeposit, pq, ↓reduceIte],
+    by simp only [getValidatorFromDeposit, pq, ↓reduceIte], rfl, epoch, ?_, ?_⟩
   · show withdrawable.toNat = _
     rw [(addChecked_ok_iff.mp delay).2, epoch]
   · intro follow samePubkey sameCredentials
@@ -235,7 +356,7 @@ It changes nothing, and the pass over the pending deposits drops it from the que
 
 If both are legacy, its record key differs from that of the same BLS key with other credentials.
 
-The only exception is a collision of SHAKE256 (`validatorDepositRecordPubkey_legacy_eq`).
+The only exception is a collision of Keccak-256 (`validatorDepositRecordPubkey_legacy_eq`).
 
 That no validator holds its record key is the premise `notCreated`, not a fact of the hash.
 -/
@@ -250,7 +371,9 @@ theorem applyPendingDeposit_zeroFilled_lost {deposit : PendingDeposit} (pq : .iz
 
 A credited deposit adds exactly its amount to the sum of the balances.
 
-Each validator it adds holds its credentials, and exits at once if the deposit names a BLS key.
+Each validator it adds holds the address in its credentials.
+
+It exits at once if the deposit names a BLS key.
 
 Otherwise it reaches no validator, has BLS credentials, and changes nothing. -/
 theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .izar ≤ fork)
@@ -258,7 +381,7 @@ theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .izar
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     (balanceSum after = balanceSum state + deposit.amount.toNat ∧
       ∀ i refund, state.validators.data.size ≤ i → after.validators.data[i]? = some refund →
-        refund.withdrawalCredentials = deposit.withdrawalCredentials ∧
+        refund.executionAddress = depositExecutionAddress deposit.withdrawalCredentials ∧
           (isLegacyPubkey deposit.pubkey.bytes = true →
             refund.exitEpoch = getCurrentEpoch state)) ∨
       (after = state ∧
@@ -290,7 +413,7 @@ theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .izar
       rw [addValidatorToRegistry_validators_eq_push addedOk, Array.getElem?_push] at found
       split at found
       · cases found
-        refine ⟨rfl, fun legacy => ?_⟩
+        refine ⟨by simp only [getValidatorFromDeposit, pq, ↓reduceIte], fun legacy => ?_⟩
         rw [legacy] at notLegacy
         cases notLegacy
       · rw [Array.getElem?_eq_none outside] at found
@@ -302,33 +425,33 @@ theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .izar
       rw [pushed, Array.getElem?_push] at found
       split at found
       · cases found
-        exact ⟨rfl, fun _ => epoch⟩
+        exact ⟨by simp only [getValidatorFromDeposit, pq, ↓reduceIte], fun _ => epoch⟩
       · rw [Array.getElem?_eq_none outside] at found
         cases found
 
-/-- **A refund record keeps the credentials of the deposits it takes, unless SHAKE256 collides.**
+/-- **A refund record holds the address of the deposits it takes, unless Keccak-256 collides.**
 
 From Izar take a validator created for a legacy deposit `first` (holder provenance, a premise here).
 
-It holds the credentials and the record key of `first`.
+It holds the record key of `first`, and the address in its credentials.
 
-A legacy deposit that reaches it has the credentials of `first`.
+A legacy deposit that reaches it has that address in its credentials.
 
-Otherwise the two deposits' hash inputs collide in SHAKE256 (a hash collision).
+Otherwise the two deposits' hash inputs collide in Keccak-256 (a hash collision).
 
-A record is not a payout: an actual withdrawal needs credentials that the sweep accepts. -/
+A record is not a payout: an actual withdrawal needs an address other than zero. -/
 theorem depositTargetPosition_refund_credentials {first deposit : PendingDeposit}
     (pq : .izar ≤ fork) {position : Nat} {refund : Validator}
     (found : state.validators.data[position]? = some refund)
     (firstLegacy : isLegacyPubkey first.pubkey.bytes = true)
     (record : refund.pubkey = validatorDepositRecordPubkey fork first.pubkey
       first.withdrawalCredentials)
-    (paid : refund.withdrawalCredentials = first.withdrawalCredentials)
+    (paid : refund.executionAddress = depositExecutionAddress first.withdrawalCredentials)
     (legacy : isLegacyPubkey deposit.pubkey.bytes = true)
     (reached : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials =
       some position) :
-    deposit.withdrawalCredentials = refund.withdrawalCredentials ∨
-      Shake256Collision
+    depositExecutionAddress deposit.withdrawalCredentials = refund.executionAddress ∨
+      Keccak256Collision
         ((packBytes (deposit.pubkey.bytes ++ deposit.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN)
         ((packBytes (first.pubkey.bytes ++ first.withdrawalCredentials)).push
@@ -339,7 +462,7 @@ theorem depositTargetPosition_refund_credentials {first deposit : PendingDeposit
   rw [found, record] at holds
   rcases validatorDepositRecordPubkey_legacy_eq pq legacy firstLegacy (beq_iff_eq.mp holds).symm
     with ⟨-, credentials⟩ | collision
-  · exact .inl (credentials.trans paid.symm)
+  · exact .inl ((congrArg depositExecutionAddress credentials).trans paid.symm)
   · exact .inr collision
 
 end EthLib.Consensus
