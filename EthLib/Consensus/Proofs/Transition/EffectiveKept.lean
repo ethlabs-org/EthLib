@@ -427,7 +427,7 @@ theorem effectiveKept_exit {f : Fork} {s t : BeaconState preset f}
   obtain ⟨v, found, unchanged | ⟨_, queued, epoch, withdrawal, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok ok
   · rw [unchanged.2]; exact EffectiveKept.refl _
-  · have same := (exitQueue_validators_removed queue).1
+  · have same := (exitQueue_validators queue).1
     exact EffectiveKept.trans (effectiveKept_data (congrArg (·.data) same))
       (effectiveKept_setValidator (old := v)
         (by rw [getValidator_of_validators_eq same]; exact found) set rfl)
@@ -592,6 +592,23 @@ theorem effectiveKept_voluntaryExitRequest {f : Fork} {s t : BeaconState preset 
   · exact ⟨EffectiveKept.refl _, rfl⟩
   · exact ⟨effectiveKept_exit exited, (sameSizes_initiateValidatorExit exited).1⟩
 
+/-- From Izar, a sweep threshold request keeps every effective balance and the registry size.
+
+It writes one validator's maximum and no effective balance. -/
+theorem effectiveKept_setSweepThreshold {f : Fork} {s t : BeaconState preset f}
+    {izar : .izar ≤ f} {request : SetSweepThresholdRequest}
+    (ok : processSetSweepThresholdRequest s izar request = .ok t) :
+    EffectiveKept s t ∧ t.validators.data.size = s.validators.data.size := by
+  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
+  · exact ⟨EffectiveKept.refl _, rfl⟩
+  · refine ⟨fun i _ => ?_, by simp [BeaconState.putValidator,
+      Serialization.Ssz.RootedForkList.data_set]⟩
+    by_cases eq : position.val = i
+    · subst eq
+      simp [effectiveAt, BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
+    · simp [effectiveAt, BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+        eq]
+
 /-- The payload of the parent keeps the size of the registry and each effective balance in it. -/
 theorem effectiveKept_parentPayload {f : Fork} {s t : BeaconState preset f}
     {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f}
@@ -607,7 +624,8 @@ theorem effectiveKept_parentPayload {f : Fork} {s t : BeaconState preset f}
       (sameSizes_processWithdrawalRequest requested).1⟩)
     (fun requested => ⟨effectiveKept_consolidationRequest requested,
       (sameSizes_processConsolidationRequest requested).1⟩)
-    (fun requested => effectiveKept_voluntaryExitRequest requested) ok
+    (fun requested => effectiveKept_voluntaryExitRequest requested)
+    (fun requested => effectiveKept_setSweepThreshold requested) ok
 
 theorem effectiveKept_depositRequest {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {request : DepositRequest}
@@ -2958,7 +2976,7 @@ private theorem admissionFunded_exit {f : Fork} {s t : BeaconState preset f}
     obtain ⟨_, _, unchanged | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok ok
     · rw [unchanged.2]
     · obtain ⟨_, rfl⟩ := setValidator_ok set
-      exact (exitQueue_validators_removed queue).2
+      exact (exitQueue_validators queue).2
   exact admissionFunded_kept holds (effectiveKept_exit ok) (sameSizes_initiateValidatorExit ok).1
     balances
 
