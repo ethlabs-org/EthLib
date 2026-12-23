@@ -121,6 +121,7 @@ Then the decayed share of the core total is at most the accountable stake and `w
 theorem accountable_safety_of_wsPeriodPq {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
@@ -149,12 +150,13 @@ theorem accountable_safety_of_wsPeriodPq {g x a b : ForkedBeaconState preset}
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountableDriftBoundPq (config := config) (checks := checks) shared left right
-    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    parameters genesis possessed
+      caps window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
       -- The core total is the reference stake, the slashed core stake and at most one increment.
-      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
       have totalLe := totalCore_le_refKeys upgraded unique core
       -- The period's churn epochs pay at most a twentieth of the total, at the churn read at `x`.
       obtain ⟨total', churn', balanceOk, rateOk, periodOk⟩ :=
@@ -323,6 +325,7 @@ The core total meets the reference stake by `totalCore_le_refKeys`. -/
 theorem accountable_share_direct_net {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
@@ -347,11 +350,12 @@ theorem accountable_share_direct_net {g x a b : ForkedBeaconState preset}
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountableDriftBoundPqNet (config := config) (checks := checks) shared left right
-    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    parameters genesis possessed
+      caps window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
-      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.
@@ -387,6 +391,7 @@ It is `accountable_share_direct_net` with `directChargesPqNet_le`. -/
 theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
@@ -409,7 +414,8 @@ theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     LegacyKeyCollision shared.legacyKeys := by
   have le := directChargesPqNet_le (config := config) x b.state.finalizedCheckpoint.epoch.toNat
-  rcases accountable_share_direct_net shared left right parameters genesis caps window order fits
+  rcases accountable_share_direct_net shared left right parameters genesis possessed
+    caps window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
     with bound | collision
   · rcases bound with drift | hashes
@@ -454,6 +460,7 @@ It is `accountable_share_direct` with the departure churns and the carry read at
 theorem accountable_share_directAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
@@ -481,11 +488,12 @@ theorem accountable_share_directAt {g x a b : ForkedBeaconState preset}
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountableDriftBoundPqAt (config := config) (checks := checks) shared left right
-    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    parameters genesis possessed
+      caps window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict A ceilingLeft ceilingRight with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
-      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.
@@ -533,6 +541,7 @@ It is `accountable_share_direct_net` with the churns and the carry read at `A`.
 theorem accountable_share_direct_netAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
@@ -559,11 +568,12 @@ theorem accountable_share_direct_netAt {g x a b : ForkedBeaconState preset}
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountableDriftBoundPqNetAt (config := config) (checks := checks) shared left right
-    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    parameters genesis possessed
+      caps window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict A ceilingLeft ceilingRight with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
-      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.

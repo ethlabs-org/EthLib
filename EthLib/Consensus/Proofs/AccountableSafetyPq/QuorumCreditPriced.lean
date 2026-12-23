@@ -422,6 +422,7 @@ theorem coreBalance_creditedCap {g x u : ForkedBeaconState preset}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {horizon : Epoch}
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys) (upgraded : PqInSharedPrefix x)
     (within : (getCurrentEpoch u.state).toNat ≤ high + 1)
     (excluded Q : Finset BLSPubkey) (recentQ : Q ⊆ recentRefKeys u.state) :
@@ -429,7 +430,7 @@ theorem coreBalance_creditedCap {g x u : ForkedBeaconState preset}
       voterCredit excluded Q x u + creditedChargesCapAt excluded Q tail high := by
   classical
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -602,6 +603,7 @@ def AccountableDriftBoundPqCreditedWith (budget : ForkedBeaconState preset → N
   ∀ {g x a b : ForkedBeaconState preset}
   (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b),
   Parameters preset → Genesis (config := config) (checks := checks) g →
+  shared.RegistrationsPossessed →
   CapOrder preset → RingWindow preset →
   ExitChurnOrder config → RingStakeFits config preset →
   preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
@@ -758,7 +760,9 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
     {horizon : Epoch} (room : AnchorRegistryRoom preset x.state horizon)
-    (inHorizon : high + 1 ≤ horizon.toNat) (keys : ¬ LegacyKeyCollision shared.legacyKeys)
+    (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
+    (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (upgraded : PqInSharedPrefix x) (within : (getCurrentEpoch u.state).toNat ≤ high + 1)
     (short : (getCurrentEpoch u.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
       (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
@@ -783,7 +787,7 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
         2 * (W * orbitPenaltyPrice preset config T U) + formBQuorumChargesAt pre high)
       (stateDrift x u - voterCredit excluded Q x u) := by
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded pre genesis high
   have tailEv : tailEvents pre high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -866,9 +870,11 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
     exact Finset.sum_le_sum_of_subset (Finset.union_subset subQ subV)
   -- The drift step.
   have split := stateDrift_le_coreMembershipDrift_add pre
-  have member := law shared pre high genesis caps ring order fits twoSlots keys upgraded within
+  have member := law shared pre high genesis caps ring order fits twoSlots
+    possessed keys upgraded within
   have balanced := coreBalance_creditedCap shared pre high genesis caps ring bands delays
-    withdrawDelay twoSlots lookahead room inHorizon keys upgraded within excluded Q recentQ
+    withdrawDelay twoSlots lookahead room inHorizon
+      possessed keys upgraded within excluded Q recentQ
   have pQ := priced ((refKeys x.state) \ Q) subQ
   have pV := priced ((refKeys x.state ∩ Q).filter (· ∈ excluded)) subV
   have riseQ := riseLe ((refKeys x.state) \ Q) subQ
@@ -960,7 +966,7 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
       exact ⟨inDep.1.1.1, inDep.2⟩
     omega
   have balanceCap := coreBalanceLawCap shared pre high genesis caps ring bands delays withdrawDelay
-    twoSlots horizon room inHorizon keys upgraded within
+    twoSlots horizon room inHorizon possessed keys upgraded within
   have allowance := quorumAllowance_le_membershipDrift pre Q recentQ
   -- Collect the two steps.
   refine ⟨N, ?_, ?_⟩
@@ -1034,7 +1040,7 @@ theorem accountableDriftBoundPqCredited_of_law {budget : ForkedBeaconState prese
       budget) (W L T U bound : Nat) :
     AccountableDriftBoundPqCreditedWith (preset := preset) (config := config) (checks := checks)
       budget W L T U bound := by
-  intro g x a b shared left right parameters genesis caps window order fits bands delays
+  intro g x a b shared left right parameters genesis possessed caps window order fits bands delays
     withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict lookahead recovers
     windowW short scored positive pricedLeft pricedRight high C acc ra rd membership orbit Ra Rd Ga
         Gd
@@ -1083,7 +1089,7 @@ theorem accountableDriftBoundPqCredited_of_law {budget : ForkedBeaconState prese
           omega
         have good := formBGood_at law shared pre high (accountableKeys shared left right) genesis
           caps window order fits bands delays withdrawDelay twoSlots lookahead recovers room
-          inHorizon keys upgraded within (by omega) (W := W)
+          inHorizon possessed keys upgraded within (by omega) (W := W)
           (by unfold windowEpochs at windowW; simp only [epochAt]; omega) fewHere scored positive
           (fun pre' rest split => by
             obtain ⟨whole, early⟩ := along pre' rest split
