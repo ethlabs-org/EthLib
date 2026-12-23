@@ -3243,6 +3243,8 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) time)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
@@ -3342,7 +3344,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     exact pre.pqForkEpoch_le genesis pq
   -- The finalized prefixes form one family, or the runs from the anchor give evidence.
   rcases (e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot anchorBoundary
-      slots bounded roots absent parameters genesis pre heldEarly enough terminal caller
+      slots bounded roots absent parameters genesis pre possessed heldEarly enough terminal caller
       callerTime).resolve_right keys with family | evidence
   swap
   · exact .inr (.inr (.inr evidence))
@@ -3910,7 +3912,9 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     anchorBoundary start caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk
     sourceOk boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned
     increment supportOk discountOk adversaryOk margin callerTime sourceReads reserve bounded roots
-    unslashed ceiling parameters genesis pre heldEarly enough terminal rootCovers headDescends
+    unslashed ceiling parameters genesis pre (pre.registrationsPossessed_of_uncrossed
+      (.of_lt_izar (Nat.lt_trans preGloas (by decide)))) heldEarly enough terminal rootCovers
+      headDescends
     historicalBelow callerEpochOk historicalEpochOk near epochStartOk epochStartTimeOk historyCovers
     receiver atTime upToDate known finality receiverHeadOk receiverParent stateOk currentOk
     receiverEpochOk receiverNear receiverLastOk windowOk participantsOk exit absent

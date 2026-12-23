@@ -104,6 +104,8 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     (ceiling : CheckpointStakeCeiling (e := e) (2 * 10 ^ 17) time)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
@@ -172,7 +174,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     anchorSlot anchorBoundary start caller callerUpToDate headNode slotOk beginOk timeEq blockOk
     parentOk sourceOk boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk registry
     aligned increment supportOk discountOk adversaryOk margin callerTime sourceReads reserve
-    bounded roots unslashed ceiling parameters genesis pre heldEarly enough terminal
+    bounded roots unslashed ceiling parameters genesis pre possessed heldEarly enough terminal
     rootCovers headDescends historicalBelow callerEpochOk historicalEpochOk near epochStartOk
     epochStartTimeOk historyCovers receiver atTime upToDate known finality receiverHeadOk
     receiverParent stateOk currentOk receiverEpochOk receiverNear receiverLastOk windowOk
@@ -331,6 +333,8 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     aligned increment supportOk discountOk adversaryOk (by omega) callerTime sourceReads drift
     reads
     reserve bounded roots unslashed ceiling parameters genesis pre
+    (pre.registrationsPossessed_of_uncrossed
+      (.of_lt_izar (Nat.lt_trans preGloas (by decide))))
     heldEarly enough terminal
     rootCovers headDescends historicalBelow callerEpochOk historicalEpochOk near epochStartOk
     epochStartTimeOk historyCovers receiver atTime upToDate known finality receiverHeadOk

@@ -54,17 +54,11 @@ theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run confi
   by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
   · -- With no exit set, the validator is unslashed, and it has no withdrawable epoch either.
     cases flag : v.slashed
-    · rcases run.withdrawable_eq_exit_delay genesis fits i v found flag with
-        ⟨-, never⟩ | equal | ⟨pq, unqueued⟩
-      · exact .inr never
-      · have := v.withdrawableEpoch.toNat_lt
-        rw [far, farVal] at equal
-        omega
-      · rcases unqueued with activationFar | atFork | before
-        · exact absurd (activationFar ▸ far ▸ (UInt64.lt_of_le_of_lt activated unexited))
-            (UInt64.lt_irrefl _)
-        · exact absurd atFork (fell pq)
-        · exact absurd before.1 entered
+    · have ordered := UInt64.le_iff_toNat_le.mp
+        ((run.invariant genesis.invariant).exitsOrdered v (Array.mem_of_getElem? found))
+      have := v.withdrawableEpoch.toNat_lt
+      rw [far, farVal] at ordered
+      exact .inr (UInt64.toNat_inj.mp (by rw [farVal]; omega))
     · exact absurd far (run_slashed_exit_assigned run genesis caps delay i v found flag)
   · rcases run.exit_withdrawable_delay genesis fits i v found far with waits | ⟨pq, unqueued⟩
     · exact .inl (by omega)
@@ -185,24 +179,36 @@ theorem accountable_slashable_after_vote (window : RingWindow preset) (caps : Ca
   · exact .inr (.inr evidence)
 
 
-/-- **The room for the tail balance charges over the churn epochs, on mainnet.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The room for the tail balance charges over the churn epochs, at that ring.**
 
 The direct reading keeps 23.33% accountable while its weighted observed terms fit a room.
 
 The room is `3 · C / 10` less the fixed charges, which `2 · maxTailBalanceCharges` must fit.
 
-It is about 809,778 ETH at a capped ring (W = 860), 371,506 ETH with a 32 ETH orbit (W = 967). -/
+It is about 3,368,139 ETH at W = 860 and 1,615,051 ETH at W = 967.
+
+The last two facts are the ones on that core, with the churns of the full ring. -/
 theorem fullPeriodRoom_mainnet :
-    10 * (809778 * 10 ^ 9) ≤
-        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet
+    10 * (3368139 * 10 ^ 9) ≤
+        3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet
           wsWindowsMainnet.1 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.1 < 10 * (809779 * 10 ^ 9) ∧
-      10 * (371506 * 10 ^ 9) ≤
-        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.1 < 10 * (3368140 * 10 ^ 9) ∧
+      10 * (1615051 * 10 ^ 9) ≤
+        3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet
           wsWindowsMainnet.2 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.2 < 10 * (371507 * 10 ^ 9) := by
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.2 < 10 * (1615052 * 10 ^ 9) ∧
+      3 * capCoreMainnet ≤ 10 * directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.1 ∧
+      3 * capCoreMainnet ≤ 10 * directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.2 := by
   decide
 
 end EthLib.Consensus.DirectSafety

@@ -2708,8 +2708,7 @@ private theorem withdrawable_of_clean_run (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) (i : ℕ)
     {c : BeaconState preset fork} (inside : i < c.validators.data.size)
     (clean : ∀ u, c.validators.data[i]? = some u → u.slashed = false)
-    (start : SlashedActivated c ∧ ∀ (heze : .hegota ≤ fork) (before : fork < .izar),
-      RegisteredValidatorsEligible c ⟨heze, before⟩)
+    (start : SlashedActivated c)
     {a : ForkedBeaconState preset} (run : Run config checks ⟨fork, c⟩ a)
     (u : Validator)
     (foundU : a.state.validators.data[i]? = some u) (flag : u.slashed = true) :
@@ -3137,7 +3136,7 @@ theorem slash_floor_across (h : Setting config checks g split fin pulled anc cou
         exact wide (pre.append before) toM u foundU)
     rw [ite_eq_right startSlashed] at floor1
     have floor2 := slashedTail (pre.append (pre'.snoc step)) post ok2 valN foundN slashedN
-    have capMono := Internal.cap_le_cap_of_run h.caps (pre'.snoc step) v.toNat
+    have capMono := Internal.cap_le_cap_of_run h.caps (pre'.snoc step) h.beforeIzar v.toNat
     rw [atZ] at capMono
     rw [evEq]
     simp only [List.map_append, List.sum_append] at floor1 floor2 ⊢

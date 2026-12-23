@@ -3928,11 +3928,8 @@ private theorem Ctx.slashed_window {g x z m : ForkedBeaconState preset} {high : 
     val.slashed = true →
       epoch + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 < val.withdrawableEpoch.toNat := by
   intro flag
-  -- Before Heze no validator needs a registration to be eligible.
-  have start : SlashedActivated z.state ∧ ∀ (heze : .hegota ≤ z.fork) (before : z.fork < .izar),
-      RegisteredValidatorsEligible z.state ⟨heze, before⟩ :=
-    ⟨(c.shared.append hz).slashedActivated c.genesis c.caps c.delay,
-      fun heze => absurd heze (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))⟩
+  have start : SlashedActivated z.state :=
+    (c.shared.append hz).slashedActivated c.genesis c.caps c.delay
   have lower := rm.newly_slashed_withdrawableEpoch c.caps
     c.delay start i v0 val found0 found unslashed0 flag
   have window := c.guard.2.2.2.2.2.2.2.2.2.2.1

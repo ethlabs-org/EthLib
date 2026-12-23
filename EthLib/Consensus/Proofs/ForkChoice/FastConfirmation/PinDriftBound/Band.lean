@@ -108,15 +108,14 @@ theorem fresh_unslashed {g m n : ForkedBeaconState preset}
     exact fresh_unslashed_of_uncrossed toM (.block engine signed due ok) genesis keys
       (.refl _) fresh found
 
-/-- A state reached from genesis has its slashed keys activated and its registrations eligible.
+/-- A state reached from genesis has its slashed keys activated.
 
 That is the start premise of `Run.newly_slashed_withdrawableEpoch`. -/
 theorem slashedStart {g x : ForkedBeaconState preset} (run : Run config checks g x)
     (genesis : Genesis config checks g) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
-    SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
-      RegisteredValidatorsEligible x.state ⟨heze, before⟩ :=
-  ⟨run.slashedActivated genesis caps delay, run.registeredEligible genesis⟩
+    SlashedActivated x.state :=
+  run.slashedActivated genesis caps delay
 
 /-- A key that R slashed and C did not has waited the slashings vector. -/
 theorem slashed_waits {g : ForkedBeaconState preset}
@@ -797,11 +796,16 @@ theorem first_floor_of_guard {g x : ForkedBeaconState preset} {high : ℕ}
 
 /-- `first_floor_of_guard` at every fork.
 
-The seed lookahead must keep the attesting sets well formed. -/
+The seed lookahead must keep the attesting sets well formed.
+
+The registrations at the upgrade to Izar must be held by the owners of their keys.
+
+From Izar the stored maxima must be aligned to the increment. -/
 theorem first_floor_of_guard_of_lookahead {g x : ForkedBeaconState preset} {high : ℕ}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (keys : NoLegacyKeyCollision shared) (aligned : MaxEffectiveBalancesAligned preset)
+    (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared)
+    (aligned : MaxEffectiveBalancesAligned preset) (izarAligned : IzarAlignment preset x.fork)
     (electra : .pectra ≤ x.fork) (guard : aprioriGuardAt config x high)
     (facts : PinPresetFacts preset) :
     -- The window is shorter than the slashings vector, and an increment is at least 900 vectors.
@@ -812,7 +816,8 @@ theorem first_floor_of_guard_of_lookahead {g x : ForkedBeaconState preset} {high
       9 * (EthLib.Consensus.parameters preset .fusaka).MIN_SLASHING_PENALTY_QUOTIENT.toNat ≤
         stakeFloorAt config x high 0 :=
   first_floor_of_unit electra guard
-    (ceiling_unit_of_guard_of_lookahead lookahead shared genesis keys aligned electra guard) facts
+    (ceiling_unit_of_guard_of_lookahead lookahead shared genesis possessed keys aligned izarAligned
+      electra guard) facts
 
 end PinDrift.Internal
 

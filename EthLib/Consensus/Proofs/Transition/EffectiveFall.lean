@@ -101,7 +101,15 @@ The second is its gap to `opening`, an earlier largest value read with the balan
 
 The largest value of the update must cover `opening`.
 
-Otherwise it must cover `low`, and both effective balances must be whole numbers of increments. -/
+Otherwise it must cover `low`, and both effective balances must be whole numbers of increments.
+
+Without whole increments the bound fails.
+
+Say an effective balance is 32 ETH and the balance is 31.8 ETH, within the downward band.
+
+A largest value of 31.9 ETH covers that balance. A credit then raises the balance to 33.3 ETH.
+
+The update sets the effective balance to 31.9 ETH, but both amounts are 0 for `opening` 32 ETH. -/
 private theorem updatedEffectiveBalance_drop {largest balance effective result : Gwei}
     (bands : preset.IncrementWithinUpwardBand)
     (computed : updatedEffectiveBalance preset largest balance effective = .ok result)
@@ -1343,7 +1351,7 @@ theorem processParentExecutionPayload_capFloor {f : Fork} {s parented : BeaconSt
     min (actualBalanceAt ⟨f, s⟩ v.toNat) L ≤ actualBalanceAt ⟨f, parented⟩ v.toNat := by
   have electra : .pectra ≤ f := Nat.le_trans (by decide) gloas
   by_cases izar : .izar ≤ f
-  · obtain ⟨m, requests, balances, -, r, folded, -, after⟩ :=
+  · obtain ⟨m, requests, balances, -, r, folded, -, after, -⟩ :=
       BlockLedger.processParentExecutionPayload_before_thresholds izar computed
     have kept : r.balances = m.balances :=
       foldlM_ok_rel (fun a b : BeaconState preset f => b.balances = a.balances) (fun _ => rfl)

@@ -36,6 +36,8 @@ Otherwise two keys of the run to the anchor derive one legacy key at the upgrade
 That would be a collision of SHAKE256. -/
 theorem Execution.rootHeld_of_honest_vote {Δ : ℕ} {anchor : Store preset fork} {time : ℕ}
     {horizon : Epoch} {g : ForkedBeaconState preset} (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (fits : DelayFits fork config genesisTimeMs Δ)
     (admitted : BlocksAdmitted e 0 Δ time) (prompt : Prompt e time)
@@ -73,7 +75,7 @@ theorem Execution.rootHeld_of_honest_vote {Δ : ℕ} {anchor : Store preset fork
     have := params.roots
     omega
   -- Every held state reads every honest finality at or below its justification.
-  rcases (Execution.heldFinality_or_evidence pre anchorStore anchored sound anchorSlot
+  rcases (Execution.heldFinality_or_evidence pre possessed anchorStore anchored sound anchorSlot
       anchorBoundary slots inHorizon roots anchorParent params genesis upgrade enough floor
       ).resolve_right keys with
     reads | evidence

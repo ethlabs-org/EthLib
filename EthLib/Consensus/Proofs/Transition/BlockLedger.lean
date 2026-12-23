@@ -1850,7 +1850,9 @@ At `m` each balance is the one before the step.
 
 Each validator of the first state still has its stored largest effective balance at `m`.
 
-The requests are the empty list when the parent is empty. -/
+The requests are the empty list when the parent is empty.
+
+There are at most as many as a payload can carry. -/
 theorem processParentExecutionPayload_before_thresholds (izar : .izar ≤ fork)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
@@ -1859,10 +1861,11 @@ theorem processParentExecutionPayload_before_thresholds (izar : .izar ≤ fork)
       (∀ (i : ℕ) (v : Validator), s.validators.data[i]? = some v →
         ∃ w, m.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance) ∧
       ∃ r, requests.foldlM (processSetSweepThresholdRequest · izar ·) m = .ok r ∧
-        t.validators = r.validators ∧ t.balances = r.balances := by
+        t.validators = r.validators ∧ t.balances = r.balances ∧
+        requests.length ≤ preset.MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD.toNat := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ | ⟨-, early, -⟩ |
     ⟨-, -, applied⟩
-  · exact ⟨_, [], rfl, fun _ v found => ⟨v, found, rfl⟩, _, rfl, rfl, rfl⟩
+  · exact ⟨_, [], rfl, fun _ v found => ⟨v, found, rfl⟩, _, rfl, rfl, rfl, Nat.zero_le _⟩
   · exact absurd izar (Nat.not_le.mpr early)
   obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, last, requested, _,
     settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, voluntaryOk,
@@ -1893,7 +1896,8 @@ theorem processParentExecutionPayload_before_thresholds (izar : .izar ≤ fork)
         exact held.trans (.of_eq same.1 same.2.1)
     · have same := processDepositRequest_registry_balances ok
       exact held.trans (.of_eq same.1 same.2)
-  exact ⟨last, _, kept.1, kept.2, requested, thresholdsOk, rfl, rfl⟩
+  exact ⟨last, _, kept.1, kept.2, requested, thresholdsOk, rfl, rfl,
+    ((body.parentExecutionRequests gloas).sweepThresholds izar).bound⟩
 
 /-- The sync aggregate step keeps the registry and the current sync committee. -/
 theorem processSyncAggregate_kept {altair : .altair ≤ fork ∧ fork < .izar}

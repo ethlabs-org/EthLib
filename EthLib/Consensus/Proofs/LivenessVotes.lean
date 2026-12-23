@@ -674,7 +674,8 @@ private theorem of_processBlock {fork : Fork} {state after : BeaconState preset 
         (fun ok => by
           rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, initiated⟩
           · exact refl _
-          · exact laws.initiateValidatorExit initiated) ok)
+          · exact laws.initiateValidatorExit initiated)
+        (fun ok => laws.toEpochCoreLaws.processSetSweepThresholdRequest ok) ok)
       (fun ok => ?_)
       (fun _ ok => processBlockExecution_step_of _ refl (fun one two => one.trans two) keep
         (fun ok => laws.processWithdrawals keep ok) ok)

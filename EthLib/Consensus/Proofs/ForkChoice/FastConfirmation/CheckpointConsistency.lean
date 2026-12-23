@@ -59,10 +59,10 @@ def JustifiedPinnedAt (anchorEpoch : Epoch) (margin first last : ℕ) (u : Valid
     (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
     -- At PQ only the current core votes; before PQ every active validator can vote.
     (∀ v ∈ voters, v ∈ J ∧ v ∈ (justificationVoters state (getCurrentEpoch state)).toFinset) →
-    -- In the pulled-up head state, `total + (margin + pinReserve) < 3 * stake` holds for the set.
+    -- In the pulled-up head state, `total + (margin + callReserve) < 3 * stake` holds for the set.
     --
     -- So its stake exceeds a third of the sum of the total, the margin and the call's pin reserve.
-    total.toNat + (margin + pinReserve config state anc fin) <
+    total.toNat + (margin + callReserve config checks state anc fin) <
       3 * stake (fun v => balanceAt state v.toNat) voters →
     -- Take an up-to-date honest store in the interval.
     --
@@ -113,7 +113,7 @@ def ReservedTargetVotes (margin : ℕ) (u : ValidatorIndex) (n : ℕ) (head : Ro
     (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
       ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
     (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
-    HonestTargetVotes e (margin + pinReserve config pulled anc fin) u n head
+    HonestTargetVotes e (margin + callReserve config checks pulled anc fin) u n head
 
 /-- An earlier call checked the target of a block's epoch.
 
@@ -194,7 +194,7 @@ private theorem Execution.target_eq_or_unseen_signer (slots : 0 < config.SLOT_DU
     (afterAnchor : anchorEpoch < epoch) (targetEpoch : target.epoch = epoch)
     (members : ∀ v ∈ voters, v ∈ J ∧ v ∈ (justificationVoters state (getCurrentEpoch state)).toFinset ∧
       (SignsTarget e v target (e.world n).time ∨ v ∉ participants))
-    (quorum : total.toNat + (margin + pinReserve config state anc fin) <
+    (quorum : total.toNat + (margin + callReserve config checks state anc fin) <
       3 * stake (fun v => balanceAt state v.toNat) voters)
     {w : ValidatorIndex} (receiver : w ∈ J) {k : ℕ} {slot : Slot}
     (kFirst : first ≤ (e.world k).time) (kLast : (e.world k).time ≤ last)
@@ -321,7 +321,7 @@ private theorem targetVotes_of_reserved {u : ValidatorIndex} {n margin : ℕ} {h
     (finRead : getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
       ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin)
     (finAnchor : anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) :
-    HonestTargetVotes e (margin + pinReserve config pulled anc fin) u n head := by
+    HonestTargetVotes e (margin + callReserve config checks pulled anc fin) u n head := by
   exact reserved pulled anc fin target pulledOk targetOk ancOk finRead finAnchor
 
 /-- The call's count with its pin reserve, as one margin `M`.
@@ -343,7 +343,7 @@ private theorem pinned_count {u : ValidatorIndex} {n margin : ℕ} {head : Root}
         (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
           ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
         (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
-        M = margin + pinReserve config pulled anc fin := by
+        M = margin + callReserve config checks pulled anc fin := by
   cases pulledOk : ((e.world n).state u).getPulledUpHeadState config head with
   | error _ =>
     refine ⟨0, fun _ _ _ _ _ _ stateOk => ?_, fun stateOk => ?_⟩ <;>
@@ -357,7 +357,7 @@ private theorem pinned_count {u : ValidatorIndex} {n margin : ℕ} {head : Root}
       obtain ⟨anc, ancOk⟩ := exists_blockState_of_currentTarget reachable targetOk
       obtain ⟨fin, finRead, finAnchor, -⟩ :=
         Store.Reachable.finalizedState_of_blockState reachable sound anchorSlot params nonzero ancOk
-      refine ⟨margin + pinReserve config pulled anc fin,
+      refine ⟨margin + callReserve config checks pulled anc fin,
         targetVotes_of_reserved reserved pulledOk targetOk ancOk finRead finAnchor, ?_⟩
       intro pulled' anc' fin' target' pulledOk' targetOk' ancOk' finRead' finAnchor'
       simp only [Except.ok.injEq] at pulledOk' targetOk'
@@ -474,13 +474,13 @@ private theorem eq_target_or_later_duty_of_pin
       (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
         ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
       (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
-      M = margin + pinReserve config state anc fin)
+      M = margin + callReserve config checks state anc fin)
     (pin : ∀ anc fin : BeaconState preset fork,
       ((e.world n).state u).blockStates[target.root]? = some anc →
       (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
         ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
       (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
-      total.toNat + (margin + pinReserve config state anc fin) <
+      total.toNat + (margin + callReserve config checks state anc fin) <
         3 * stake (fun v => balanceAt state v.toNat) voters →
       ((e.world k).state w).justifiedCheckpoint = target ∨ ∃ v ∈ voters, v ∉ participants ∧
         ∃ i, ∃ m ∈ (e.world i).sent, ∃ data,
@@ -583,7 +583,7 @@ private theorem justified_comparable_of_pin {anchor : Store preset fork} {Δ tim
       anchorEpoch < callerEpoch → target.epoch = callerEpoch →
       (∀ v ∈ voters, v ∈ J ∧ v ∈ (justificationVoters state (getCurrentEpoch state)).toFinset ∧
         (SignsTarget e v target (e.world n).time ∨ v ∉ participants)) →
-      total.toNat + (margin + pinReserve config state anc fin) <
+      total.toNat + (margin + callReserve config checks state anc fin) <
         3 * stake (fun v => balanceAt state v.toNat) voters →
       ((e.world k).state w).getCurrentSlot config = .ok slot →
       ((e.world k).state w).justifiedCheckpoint.epoch = callerEpoch →
@@ -849,6 +849,8 @@ theorem Execution.justified_comparable_of_checked {anchor : Store preset fork} {
     (roots : HeldBlockStateRootsNonzero (e := e) time)
     (absent : AnchorParentAbsent (e := e) time) (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
@@ -891,7 +893,7 @@ theorem Execution.justified_comparable_of_checked {anchor : Store preset fork} {
   swap
   · exact .inr (.inl collision)
   rcases (e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots absent params
-      genesis pre heldEarly enough terminal).resolve_right keys with selected | evidence
+      genesis pre possessed heldEarly enough terminal).resolve_right keys with selected | evidence
   swap
   · exact .inr (.inr evidence)
   exact .inl (justified_comparable_of_pin anchored sound anchorSlot anchorBoundary start
@@ -976,6 +978,8 @@ Otherwise two keys of the run to the anchor derive one legacy key at the upgrade
 
 That would be a collision of SHAKE256. -/
 theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (early : HeldStatesBeforeUpgrade (e := e) time)
     (pins : JustifiedPinnedAt (e := e) anchor.justifiedCheckpoint.epoch margin 0 time u n) :
     (((e.world k).state w).justifiedCheckpoint = target ∨ HonestCollision (e := e) time ∨
@@ -989,7 +993,7 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint
   swap
   · exact .inr (.inl collision)
   rcases (e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots absent params
-      genesis pre early enough terminal).resolve_right keys with selected | evidence
+      genesis pre possessed early enough terminal).resolve_right keys with selected | evidence
   swap
   · exact .inr (.inr evidence)
   left
