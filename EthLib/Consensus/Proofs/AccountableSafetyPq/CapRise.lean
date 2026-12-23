@@ -5,17 +5,15 @@ public import EthLib.Consensus.Proofs.HonestCoreQuorumRiseFall
 import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 
 /-!
-# Proofs: a raised cap costs a key no more than its credits and surplus
+# Proofs: the rise charge for existing and new validators
 
 This is pq-orbit-swarm task 500, for the caps that a validator stores from Izar.
 
-A sweep threshold request can raise or lower such a cap.
+From Izar, an existing validator keeps its stored cap by `Run.capAt_eq_of_izar`.
 
-A key whose cap is no higher at the end than at `x` rises within its cap at `x`.
+The general bound allows a higher cap and charges credits and opening surplus in that case.
 
-A key whose cap is higher can also use its credits and its opening surplus at `x`.
-
-No other charge is needed for the change of the cap.
+Only a validator absent at `x` pays its full effective balance at the end.
 -/
 
 @[expose] public section
@@ -43,9 +41,7 @@ theorem capAt_le_izar {g u : ForkedBeaconState preset} (genesis : Genesis config
     simpa [StakeFall.capAt, found, withdrawalMaxEffectiveBalance, izar] using
       UInt64.le_iff_toNat_le.mp bound
 
-/-- **From Izar, a cap at Izar's maximum is no higher at the end of a run.**
-
-It can be lower, since a sweep threshold request can lower it. -/
+/-- **From Izar, a cap at Izar's maximum is no higher at the end of a run.** -/
 theorem capAt_le_of_max {g x u : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (history : Run config checks g x) (tail : Run config checks x u) (caps : CapOrder preset)
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
@@ -68,9 +64,7 @@ A position present at `x` pays its headroom at `x` and its fall to its least pri
 
 Only if its cap is higher at `u` does it also pay its credits, a window term and its surplus at `x`.
 
-A position absent at `x` pays its effective balance at `u` in full.
-
-Its cap at `u` would not do, since a request can lower the cap below that balance. -/
+Only a position absent at `x` pays its effective balance at `u` in full. -/
 noncomputable def headroomRiseAt (x u : ForkedBeaconState preset) (i : Nat)
     (events : List (BalanceEvent preset)) : Nat :=
   if i < x.state.validators.data.size then

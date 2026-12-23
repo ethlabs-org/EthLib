@@ -1446,7 +1446,7 @@ From PQ within depth 4, a key's inflow reaches only the ends of the split's epoc
 
 The two branches' largest rise weights there sum to at most `6`.
 
-A drop to a lowered maximum can fall on any end, the counted branch's third included.
+The fall bound counts every end, including the counted branch's third.
 
 The two branches' largest fall weights over their ends sum to at most `9`. -/
 theorem jointKeyWeights_le (window : RingWindow preset)

@@ -265,7 +265,7 @@ def BridgeFitsJoint (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
 
 /-- The branches' drift from PQ within depth 4, as a condition.
 
-It has no charge for a drop to a lowered maximum, so a run from Izar need not satisfy it.
+From Izar, an existing validator keeps its stored maximum.
 
 Take the calls and the branches of `BridgeFits`, without the ledgers.
 

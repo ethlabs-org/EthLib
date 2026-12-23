@@ -427,7 +427,7 @@ The reason: the upgrade to Izar lowers exits and keeps the carried queues, so it
 | `Run.legacyKeys_eq_nil_of_pq`, `noLegacyKeyCollision_append_of_pq` | a tail from PQ | widened to a tail from Izar, as ruled |
 | `Step.legacyKeys`, `Run.legacyKeys_eq_nil`, `NoLegacyKeyCollision.of_lt_pq`, `upgradeNext_pubkeysDistinct_of_pq`, `UpgradeFrame.pubkeysPrefix`, `UpgradeFrame.pubkeysDistinct` | derived keys at the crossing into PQ | at the crossing into Izar |
 | BoundKeyProvenance: `Run.carriedLegacyDeposit_cases_of_contains`, `Run.carriedLegacyDeposit_refund_of_genesis` and their structures | anchored at the first PQ state | anchored at the first Izar state (`upgradeToIzar config pre = .ok p`), with the upgrade to PQ as a step; endpoints at Izar or PQ. `processUpgrades_reaches_pq` and `Step.upgradeToPq_of_lt_pq` become `processUpgrades_reaches_izar` and `Step.upgradeToIzar_of_lt_izar` |
-| BoundKeySteps deposit and block lemmas, `applySignedBlock_of_processBlock_pq`, `activeStep_processVoluntaryExitRequest`, `activatedLifecycle_processVoluntaryExitRequest` | from PQ | widened to from Izar |
+| BoundKeySteps deposit and block lemmas, `applySignedBlock_of_processBlock_pq`, `activeStep_processVoluntaryExitRequest`, `activatedLifecycle_processVoluntaryExitRequest` | from PQ | widened to from Izar; the port to `0a523c914` removed the two request lemmas |
 | The honest-block theorems in HonestBlock | proposer key premise before PQ, `inTree` from PQ | proposer key premise before Izar, `inTree` from Izar (the VRF reveal starts at Izar) |
 | `BlockCredits.block_balances` | no sync share from PQ | from Izar |
 | `upgradeToPq_heldCores_unexited` | from a Heze state | from an Izar state, with a new proof: the upgrade core takes only candidates that are not exiting |

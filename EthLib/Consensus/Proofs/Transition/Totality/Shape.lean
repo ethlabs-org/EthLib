@@ -51,8 +51,6 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 The balances, the flags and the scores have one entry for each validator.
 
-From Izar a sweep request can lower the stored maximum below the effective balance.
-
 From Electra, each queued consolidation is inside the registry. -/
 structure Shaped (state : BeaconState preset fork) : Prop where
   -- Each list indexed by the registry has one entry for each validator.
