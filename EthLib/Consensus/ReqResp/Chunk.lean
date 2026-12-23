@@ -52,13 +52,17 @@ def ReqRespProtocol.firstChunkFork : ReqRespProtocol → Fork
   | .dataColumnSidecarsByRange | .dataColumnSidecarsByRoot => .fusaka
   | .executionPayloadEnvelopesByRange | .executionPayloadEnvelopesByRoot => .glamsterdam
 
-/-- Gloas redefines `DataColumnSidecar`, and Heze and PQ inherit that container.
-
-Both data column sidecar protocols use it at version 1.
--/
+/-- Whether a protocol version has a response type for a chunk with a PQ digest. -/
 def ProtocolId.allowsPqDigest (id : ProtocolId) : Bool :=
   match id.protocol with
+  -- Blocks by range and by root have the signed block of PQ, at version 2.
+  | .beaconBlocksByRange | .beaconBlocksByRoot => id.version == 2
+  -- Blocks by head have it too, and payload envelopes have the signed envelope of PQ.
+  --
+  -- Gloas redefines the data column sidecar, and Heze and PQ inherit that container.
+  | .beaconBlocksByHead | .executionPayloadEnvelopesByRange | .executionPayloadEnvelopesByRoot
   | .dataColumnSidecarsByRange | .dataColumnSidecarsByRoot => id.version == 1
+  -- The light client protocols end at Izar, and no PQ block has blob sidecars.
   | _ => false
 
 /-- Why a response chunk does not decode. -/

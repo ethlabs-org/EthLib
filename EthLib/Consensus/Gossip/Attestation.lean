@@ -328,7 +328,7 @@ A target two epochs before the head state's is ignored first (20877fe42).
 
 The attester's leanXMSS signature is checked against `get_validator_xmss_pubkey`. -/
 def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (seen : Seen)
-    (store : Store preset fork) (statuses : PayloadStatuses) (pq : .pq ≤ fork)
+    (store : Store preset fork) (statuses : PayloadStatuses) (_pq : .pq ≤ fork)
     (attestation : SingleAttestationPq) (currentTimeMs subnetId : UInt64) :
     Except ForkChoiceError ValidationResult :=
   let data := attestation.data
@@ -378,10 +378,12 @@ def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (se
   -- REJECT unless the attester's XMSS key signed the data under `DOMAIN_BEACON_ATTESTER`.
   --
   -- The domain is that of the target epoch.
+  --
+  -- An attester with no validator is an error.
+  let attester ← (getValidator state attestation.attesterIndex).mapError .accessor
   let signingRoot ← signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER data.target.epoch data
-  let valid := checks.xmssVerify
-    (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) attestation.attesterIndex)
-    (pqSigningMessage signingRoot) attestation.signature
+  let valid := checks.xmssVerify attester.xmssPubkey (pqSigningMessage signingRoot)
+    attestation.signature
   (rejectUnless valid "invalid attestation signature").andThenM fun _ =>
   -- The checks of the target and of the finalized checkpoint, then of the payload.
   voteOutcome store statuses data

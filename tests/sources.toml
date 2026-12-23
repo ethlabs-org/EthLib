@@ -62,6 +62,11 @@ directories = ["tests/consensus/pq"]
 commit = "ca2ef0242a08c50e0cca85571d652130858fdae7"
 directories = ["tests/consensus/pq"]
 
+# The Izar cases of tests/consensus/pq/minimal/izar, from the merged Izar specification.
+[repositories."ethlabs-org/consensus-specs (Izar)"]
+commit = "1880af939139059909460d27ee8df15dc38fcb4a"
+directories = ["tests/consensus/pq"]
+
 # The Heze validator PQ registration cases of tests/consensus/pq/minimal/heze, generated at pq-orbit
 # 9950691c4, which carries consensus-specs PR 5987's consolidation registrations (pq-orbit-swarm task 526).
 # The three builder cases are byte-identical there.
