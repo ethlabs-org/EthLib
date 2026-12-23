@@ -41,7 +41,12 @@ theorem emptyGenesisState_invariant (before : fork < .altair) (genesisTime : UIn
   exitsOrdered := fun _ member => by simp [emptyGenesisState] at member
   ordered := ⟨UInt64.le_refl _, UInt64.le_refl _⟩
   settled := UInt64.zero_le
-  aligned _ _ member := by simp [emptyGenesisState] at member
+  aligned _ _ := by
+    constructor
+    · intro _ member
+      simp [emptyGenesisState] at member
+    · intro _ _ member
+      simp [emptyGenesisState] at member
   sweepStartInside capella := absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) capella))
   builderSweepStartInside gloas :=
     absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) gloas))
@@ -72,10 +77,11 @@ theorem EpochFrameLaws.activateAtGenesis
   simp only [Consensus.activateAtGenesis, bind_ok_iff, liftAccessor_ok] at computed
   obtain ⟨validator, found, _, _, set⟩ := computed
   refine laws.setValidatorAt set found (by split <;> rfl) (by split <;> rfl) (fun ordered => ?_)
-    fun maxAligned _ => ?_
+    fun maxAligned aligned => ?_
   · have le := ordered validator (mem_of_getValidatorAt found)
     split <;> exact le
-  · split <;> exact min_sub_mod_mod_self _ maxAligned.1
+  · have cap := fun izar => aligned.2 izar validator (mem_of_getValidatorAt found)
+    split <;> exact ⟨min_sub_mod_mod_self _ maxAligned.1, cap⟩
 
 theorem frame_genesisDeposit {before : fork < .hegota} {leaves : Array DepositData}
     {entry : Deposit × Nat}

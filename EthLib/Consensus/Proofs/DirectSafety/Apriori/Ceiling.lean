@@ -596,7 +596,11 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
       have uElectra : .pectra ≤ u.fork :=
         Nat.le_trans rElectra (fork_le_of_chainSteps inner.chainSteps)
       have rEpoch := congrArg UInt64.toNat same
-      have aligned := (run_justified_separated (shared.append toR) genesis).1.aligned maxAligned
+      have rEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) uEarly
+      have params : IzarAlignment preset r.fork := fun izar =>
+        absurd rEarly (Nat.not_lt_of_le (Nat.le_trans (by decide) izar))
+      have aligned :=
+        ((run_justified_separated (shared.append toR) genesis).1.aligned maxAligned params).1
       obtain ⟨issue, next⟩ :=
           epoch_issuance_actual inner same rElectra boundary lEarly crossing high
         duringOk addedOk aligned inc ((unit.trans (mono (Nat.zero_le _))))

@@ -408,12 +408,12 @@ private theorem getValidatorsSweepWithdrawals_loop_step {prior : Array Withdrawa
       getBalanceAfterWithdrawals state index (prior ++ withdrawals) = .ok left ∧
       SweepCap state index validator cap ∧
       ((isFullyWithdrawableValidator fork validator left epoch = true ∧
-          appendWithdrawal withdrawals next index (credentialAddress validator.withdrawalCredentials)
+          appendWithdrawal withdrawals next index (withdrawalAddress fork validator)
             left = .ok (appended, following)) ∨
         (isFullyWithdrawableValidator fork validator left epoch = false ∧
           (hasWithdrawalAddress fork validator && validator.effectiveBalance == cap &&
             decide (cap < left)) = true ∧
-          appendWithdrawal withdrawals next index (credentialAddress validator.withdrawalCredentials)
+          appendWithdrawal withdrawals next index (withdrawalAddress fork validator)
             (left - cap) = .ok (appended, following)) ∨
         (isFullyWithdrawableValidator fork validator left epoch = false ∧
           (hasWithdrawalAddress fork validator && validator.effectiveBalance == cap &&
@@ -429,14 +429,14 @@ private theorem getValidatorsSweepWithdrawals_loop_step {prior : Array Withdrawa
   obtain ⟨cap, capIs, computed⟩ : ∃ cap, SweepCap state index validator cap ∧
       (if isFullyWithdrawableValidator fork validator left epoch then do
           let paid ← liftAccessor (appendWithdrawal withdrawals next index
-            (credentialAddress validator.withdrawalCredentials) left)
+            (withdrawalAddress fork validator) left)
           let following ← liftAccessor (liftArith (addChecked index 1))
           getValidatorsSweepWithdrawals.loop state prior epoch count limit visits paid.1 paid.2
             (following.toNat % count).toUInt64 (processed + 1)
         else if (hasWithdrawalAddress fork validator && validator.effectiveBalance == cap &&
             decide (cap < left)) = true then do
           let paid ← liftAccessor (appendWithdrawal withdrawals next index
-            (credentialAddress validator.withdrawalCredentials) (left - cap))
+            (withdrawalAddress fork validator) (left - cap))
           let following ← liftAccessor (liftArith (addChecked index 1))
           getValidatorsSweepWithdrawals.loop state prior epoch count limit visits paid.1 paid.2
             (following.toNat % count).toUInt64 (processed + 1)
@@ -530,7 +530,7 @@ private theorem getValidatorsSweepWithdrawals_loop_pays {prior : Array Withdrawa
       rfl
     -- A withdrawal appended for this validator keeps what the loop keeps.
     have append : ∀ {appended : Array Withdrawal} {following : WithdrawalIndex} {amount : Gwei},
-        appendWithdrawal withdrawals next index (credentialAddress validator.withdrawalCredentials)
+        appendWithdrawal withdrawals next index (withdrawalAddress fork validator)
           amount = .ok (appended, following) →
         (isFullyWithdrawableValidator fork validator left epoch = true ∧ amount = left) ∨
           (isFullyWithdrawableValidator fork validator left epoch = false ∧ ∃ cap,

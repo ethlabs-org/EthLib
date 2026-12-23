@@ -1470,18 +1470,26 @@ theorem isFullyWithdrawableValidator_eq_true_iff {fork : Base.Fork} {validator :
         0 < balance := by
   simp [isFullyWithdrawableValidator, and_assoc]
 
-/-- Whether the credentials of a validator name an address depends on their first byte and the fork.
+/-- Before Izar, the first byte of the credentials and the fork say whether they name an address.
 
 The byte `0x01` names one before and after Electra, and the byte `0x02` only from Electra.
 
 No other byte names one. -/
-theorem hasWithdrawalAddress_eq_true_iff {validator : Validator} :
+theorem hasWithdrawalAddress_eq_true_iff (before : fork < .izar) {validator : Validator} :
     hasWithdrawalAddress fork validator = true ↔
       validator.withdrawalCredentials[0] = 0x01 ∨
         (.pectra ≤ fork ∧ validator.withdrawalCredentials[0] = 0x02) := by
   unfold hasWithdrawalAddress hasExecutionWithdrawalCredential hasEth1WithdrawalCredential
     hasCompoundingWithdrawalCredential isCompoundingWithdrawalCredential
+  have notIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+  simp only [notIzar, ↓reduceIte]
   split <;> simp_all [ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX]
+
+/-- From Izar, a validator has a withdrawal address exactly if its execution address is not zero. -/
+theorem hasWithdrawalAddress_eq_true_iff_of_izar (izar : .izar ≤ fork) {validator : Validator} :
+    hasWithdrawalAddress fork validator = true ↔
+      validator.executionAddress ≠ Validator.zeroAddress := by
+  simp [hasWithdrawalAddress, hasExecutionAddress, izar]
 
 /-- Before Electra, a validator whose credentials do not start with `0x01` is not withdrawable.
 
@@ -1491,22 +1499,38 @@ theorem not_withdrawable_of_lt_pectra (before : fork < .pectra) {validator : Val
     isFullyWithdrawableValidator fork validator balance epoch = false ∧
       isPartiallyWithdrawableValidator preset fork validator balance = false := by
   have noAddress : hasWithdrawalAddress fork validator = false := by
-    rw [Bool.eq_false_iff, ne_eq, hasWithdrawalAddress_eq_true_iff]
+    rw [Bool.eq_false_iff, ne_eq,
+      hasWithdrawalAddress_eq_true_iff (Nat.lt_trans before (by decide))]
     exact fun h => h.elim other fun h => absurd h.1 (Nat.not_le_of_lt before)
   simp [isFullyWithdrawableValidator, isPartiallyWithdrawableValidator, noAddress]
 
-/-- From Electra, a validator is partially withdrawable exactly when it can pay its excess.
+/-- A validator from Electra until Izar is partially withdrawable exactly if it can pay its excess.
 
 Its credentials start with `0x01` or `0x02`.
 
 Its effective balance is the largest one for the sweep, and its balance exceeds that one. -/
 theorem isPartiallyWithdrawableValidator_eq_true_iff_of_pectra (pectra : .pectra ≤ fork)
-    {validator : Validator} {balance : Gwei} :
+    (before : fork < .izar) {validator : Validator} {balance : Gwei} :
     isPartiallyWithdrawableValidator preset fork validator balance = true ↔
       (validator.withdrawalCredentials[0] = 0x01 ∨ validator.withdrawalCredentials[0] = 0x02) ∧
         validator.effectiveBalance = sweepMaxEffectiveBalance preset fork validator ∧
         sweepMaxEffectiveBalance preset fork validator < balance := by
-  simp [isPartiallyWithdrawableValidator, hasWithdrawalAddress_eq_true_iff, pectra, and_assoc]
+  simp [isPartiallyWithdrawableValidator, hasWithdrawalAddress_eq_true_iff before, pectra,
+    and_assoc]
+
+/-- From Izar, a validator is partially withdrawable exactly under three conditions.
+
+Its execution address is not zero.
+
+Its effective balance equals its stored maximum, and its balance exceeds that maximum. -/
+theorem isPartiallyWithdrawableValidator_eq_true_iff_of_izar (izar : .izar ≤ fork)
+    {validator : Validator} {balance : Gwei} :
+    isPartiallyWithdrawableValidator preset fork validator balance = true ↔
+      validator.executionAddress ≠ Validator.zeroAddress ∧
+        validator.effectiveBalance = validator.maxEffectiveBalance ∧
+        validator.maxEffectiveBalance < balance := by
+  simp [isPartiallyWithdrawableValidator, sweepMaxEffectiveBalance, withdrawalMaxEffectiveBalance,
+    hasWithdrawalAddress_eq_true_iff_of_izar, izar, and_assoc]
 
 /-! ## The latest block header -/
 

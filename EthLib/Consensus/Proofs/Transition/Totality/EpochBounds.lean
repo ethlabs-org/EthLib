@@ -485,22 +485,22 @@ theorem processEpoch_depositBalanceToConsume_le {config : Config} {checks : Sign
   rw [first] at bound
   exact bound
 
-/-- A step that keeps the balances matching the registry and the effective balances whole. -/
+/-- A step that keeps the balances matching the registry and preserves registry alignment. -/
 private def BalancesAligned (state after : BeaconState preset fork) : Prop :=
   (BalancesMatch state → BalancesMatch after) ∧
-    (MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
-      EffectiveBalancesAligned after)
+    (MaxEffectiveBalancesAligned preset → IzarAlignment preset fork → RegistryAligned state →
+      RegistryAligned after)
 
 /-- A state relates to itself. -/
 private theorem BalancesAligned.refl (state : BeaconState preset fork) :
     BalancesAligned state state :=
-  ⟨id, fun _ => id⟩
+  ⟨id, fun _ _ => id⟩
 
 /-- Two related steps in a row are related. -/
 private theorem BalancesAligned.trans {first second third : BeaconState preset fork}
     (one : BalancesAligned first second) (two : BalancesAligned second third) :
     BalancesAligned first third :=
-  ⟨two.1 ∘ one.1, fun maxAligned => two.2 maxAligned ∘ one.2 maxAligned⟩
+  ⟨two.1 ∘ one.1, fun caps params => two.2 caps params ∘ one.2 caps params⟩
 
 /-- A frame keeps the balances matching and the effective balances whole. -/
 private theorem BalancesAligned.of_frame (frame : Frame state after) :
@@ -519,7 +519,7 @@ private theorem BalancesAligned.of_action {config : Config} {checks : SignatureC
   · subst justification
     simp only [Edge] at edge
     rw [processJustificationAndFinalization_eq edge]
-    exact ⟨id, fun _ => id⟩
+    exact ⟨id, fun _ _ => id⟩
   by_cases deposits : stage = .pendingDeposits
   · subst deposits
     simp only [Edge] at edge
@@ -551,6 +551,7 @@ theorem effectiveBalanceSum_le_of_stages {config : Config} {checks : SignatureCh
     --
     -- The largest effective balances must be whole increments.
     (holds : Invariant state) (maxAligned : MaxEffectiveBalancesAligned preset)
+    (params : IzarAlignment preset fork)
     (head : EpochTrace (action config checks) (stagesBefore .effectiveBalances) state before)
     (updatedOk : action config checks .effectiveBalances before = .ok after) :
     effectiveBalanceSum after *
@@ -560,19 +561,20 @@ theorem effectiveBalanceSum_le_of_stages {config : Config} {checks : SignatureCh
     (fun one two => one.trans two) fun _ member _ _ ok =>
       .of_action (ne_of_mem_of_not_mem member (by decide)) ok
   exact processEffectiveBalanceUpdates_effectiveBalanceSum_le
-    (prior.1 holds.balancesMatch) (prior.2 maxAligned (holds.aligned maxAligned))
+    (prior.1 holds.balancesMatch) (prior.2 maxAligned params (holds.aligned maxAligned params)).1
     (action_cases.mp updatedOk)
 
 /-- No stage after the effective-balance update changes the registry or balances. -/
 theorem processEpoch_effectiveBalanceSum_le {config : Config} {checks : SignatureChecks}
     (holds : Invariant state) (maxAligned : MaxEffectiveBalancesAligned preset)
+    (params : IzarAlignment preset fork)
     (computed : processEpoch config checks state = .ok after) :
     effectiveBalanceSum after *
         (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
       balanceSum after * preset.HYSTERESIS_QUOTIENT.toNat := by
   obtain ⟨before, updated, head, updatedOk, tail⟩ := processEpoch_cut .effectiveBalances computed
   have kept := EpochTrace.records (by decide) tail
-  have bound := effectiveBalanceSum_le_of_stages holds maxAligned head updatedOk
+  have bound := effectiveBalanceSum_le_of_stages holds maxAligned params head updatedOk
   unfold effectiveBalanceSum balanceSum at bound ⊢
   rw [kept.1, kept.2.1]
   exact bound
@@ -585,6 +587,7 @@ theorem EffectiveWithinBalances.of_processEpoch {config : Config} {checks : Sign
     --
     -- The largest effective balances must be whole increments.
     (holds : Invariant state) (maxAligned : MaxEffectiveBalancesAligned preset)
+    (params : IzarAlignment preset fork)
     (computed : processEpoch config checks state = .ok after) : EffectiveWithinBalances after := by
   obtain ⟨before, updated, head, updatedOk, tail⟩ := processEpoch_cut .effectiveBalances computed
   have prior := head.transport BalancesAligned (fun _ => BalancesAligned.refl _)
@@ -592,7 +595,7 @@ theorem EffectiveWithinBalances.of_processEpoch {config : Config} {checks : Sign
       .of_action (ne_of_mem_of_not_mem member (by decide)) ok
   have kept := EpochTrace.records (by decide) tail
   have within := EffectiveWithinBalances.of_processEffectiveBalanceUpdates
-    (prior.1 holds.balancesMatch) (prior.2 maxAligned (holds.aligned maxAligned))
+    (prior.1 holds.balancesMatch) (prior.2 maxAligned params (holds.aligned maxAligned params)).1
     (action_cases.mp updatedOk)
   intro index
   rw [kept.1, kept.2.1]
