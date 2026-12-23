@@ -2071,7 +2071,7 @@ theorem depositRequestsStartIndex_processDepositRequest_of_fusaka {electra : .pe
 
 From Izar a request that names a legacy key changes nothing.
 
-Any other request records its index and appends to the queue. -/
+Any other request takes the append path. -/
 theorem processDepositRequest_fields {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     ∃ start pending, after = { state with
@@ -2081,7 +2081,7 @@ theorem processDepositRequest_fields {electra : .pectra ≤ fork} {request : Dep
   split at run
   -- A legacy key from Izar leaves the state unchanged.
   · exact ⟨_, _, run.symm⟩
-  -- Any other request writes the start index and appends to the queue.
+  -- Any other request may write the start index and appends to the queue.
   · obtain ⟨pending, _, rfl⟩ := run
     obtain ⟨start, recorded⟩ :=
       recordDepositRequestsStart_eq (state := state) (index := request.index)

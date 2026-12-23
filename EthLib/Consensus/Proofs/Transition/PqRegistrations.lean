@@ -25,7 +25,7 @@ variable {preset : Preset} {fork : Base.Fork} {state after : BeaconState preset 
 
 /-- From Izar a deposit request that names a legacy key leaves the state unchanged.
 
-Every other deposit request records its index and joins the pending deposits.
+Every other deposit request takes the append path.
 
 Only a successful append gives a post-state on that path. -/
 theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request : DepositRequest) :
