@@ -614,57 +614,55 @@ def unwithdrawnOneChargesPqAt (config : Config) (preset : Preset) (W : Nat) (A :
     2 * (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat + exitCapAt config preset A +
       consolidationCapAt config preset A)
 
-/-- The ceiling of a core of maximal members with a 32 ETH orbit. -/
+/-- The ceiling of a core of 8,192 ETH members with a 32 ETH orbit. -/
 def orbit32CeilingMainnet : Gwei :=
-  UInt64.ofNat (capCoreMainnet + Config.mainnet.ORBIT_SIZE.toNat * (32 * 10 ^ 9))
+  UInt64.ofNat (maxRingCore + Config.mainnet.ORBIT_SIZE.toNat * (32 * 10 ^ 9))
 
-/-- **With the exits at weight 1, the capped ring keeps 24.09% and the 32 ETH orbit 22.91%.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-**Arithmetic on the definitions only, not a guarantee for Izar runs.**
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-`directChargesPq` reads the churns of `pinCoreTotal`.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
 
-At Izar that total can reach 8,192 members of 8,192 ETH.
-
-So a run's churn can exceed the one read here.
-
-No theorem bounds an Izar run's churn at this level without a ceiling on its stake.
+**With the exits at weight 1, that ring keeps 24.16% at 860 epochs and 22.98% at 967.**
 
 The rows evaluate the bound's expression, not the accountable stake of any run.
 
-The capped ring's bound is above 23.33%. The 32 ETH orbit's is below it at the PQ churns.
+The bound at 860 epochs is above 23.33%. The one at 967 epochs is below it at the PQ churns.
 
 So 23.33% at 967 epochs is a property that this bound does not give at the PQ churns.
 
-At the orbit's ceiling of 14,712,832 ETH the churns are 449 and 224 ETH, and the bound is 24.17%.
+With a 32 ETH orbit the ceiling is 58,753,024 ETH and the churns are 1,793 and 896 ETH.
+
+The bound at 967 epochs is then 24.26%.
 
 That row needs a `WindowCeiling` premise on both tails, which this module's theorem does not take.
 
-The one-epoch term is 9,728 ETH at the PQ churns and 9,538 ETH at the ceiling. -/
+The one-epoch term is 38,912 ETH at the PQ churns and 38,146 ETH at the ceiling. -/
 theorem unwithdrawnOneShare_mainnet :
-    2409 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
+    2416 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
           wsWindowsMainnet.1) ∧
-      10000 * (capCoreMainnet - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.1) < 2410 * (3 * capCoreMainnet) ∧
-      7 * (3 * capCoreMainnet) < 30 * (capCoreMainnet - unwithdrawnOneChargesPq Config.mainnet
+      10000 * (maxRingCore - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.1) < 2417 * (3 * maxRingCore) ∧
+      7 * (3 * maxRingCore) < 30 * (maxRingCore - unwithdrawnOneChargesPq Config.mainnet
           Preset.mainnet wsWindowsMainnet.1) ∧
-      2291 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
+      2298 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
           wsWindowsMainnet.2) ∧
-      10000 * (capCoreMainnet - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.2) < 2292 * (3 * capCoreMainnet) ∧
-      30 * (capCoreMainnet - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.2) < 7 * (3 * capCoreMainnet) ∧
-      2417 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - unwithdrawnOneChargesPqAt Config.mainnet Preset.mainnet
+      10000 * (maxRingCore - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.2) < 2299 * (3 * maxRingCore) ∧
+      30 * (maxRingCore - unwithdrawnOneChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.2) < 7 * (3 * maxRingCore) ∧
+      2426 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - unwithdrawnOneChargesPqAt Config.mainnet Preset.mainnet
           wsWindowsMainnet.2 orbit32CeilingMainnet) ∧
-      10000 * (capCoreMainnet - unwithdrawnOneChargesPqAt Config.mainnet Preset.mainnet
-          wsWindowsMainnet.2 orbit32CeilingMainnet) < 2418 * (3 * capCoreMainnet) ∧
-      orbit32CeilingMainnet.toNat = 14712832 * 10 ^ 9 ∧
-      exitCapAt Config.mainnet Preset.mainnet orbit32CeilingMainnet = 449 * 10 ^ 9 ∧
-      consolidationCapAt Config.mainnet Preset.mainnet orbit32CeilingMainnet = 224 * 10 ^ 9 ∧
-      2 * boundaryExitPq Config.mainnet Preset.mainnet = 9728 * 10 ^ 9 := by
+      10000 * (maxRingCore - unwithdrawnOneChargesPqAt Config.mainnet Preset.mainnet
+          wsWindowsMainnet.2 orbit32CeilingMainnet) < 2427 * (3 * maxRingCore) ∧
+      orbit32CeilingMainnet.toNat = 58753024 * 10 ^ 9 ∧
+      exitCapAt Config.mainnet Preset.mainnet orbit32CeilingMainnet = 1793 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet orbit32CeilingMainnet = 896 * 10 ^ 9 ∧
+      2 * boundaryExitPq Config.mainnet Preset.mainnet = 38912 * 10 ^ 9 := by
   decide
 
 /-- **The rejoin control: with the drift read as its largest state, 3 is forced.**
