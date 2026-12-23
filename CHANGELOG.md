@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Queued partial withdrawals name a validator activated before they can be paid
+
+pq-orbit-swarm task 496, leaf 1. No existing statement changes.
+
+- New module `Proofs/Transition/PartialsActivatedBefore.lean`: `PartialLedger.PartialsActivatedBefore` (each queued partial withdrawal names a validator whose activation epoch is below the entry's withdrawable epoch), with `PartialsActivatedBefore.of_subset`, `PartialsActivatedBefore.of_filterM`, `processBlock_partialsActivatedBefore`, `advanceSlotAcross_partialsActivatedBefore`, `upgradeToPqMerged_partialsActivatedBefore`, `Step.partialsActivatedBefore`, `Run.partialsActivatedBefore_of` and `Run.partialsActivatedBefore` (every state reached from genesis).
+- New: `Base.Array.mem_of_filterM_ok`, the array form of `mem_of_filterM_ok`.
+
 ### Form B's rows at 256 and 1,575 epochs
 
 pq-orbit-swarm task 479, item 5. No existing statement changes.
