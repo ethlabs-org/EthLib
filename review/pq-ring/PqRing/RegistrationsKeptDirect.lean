@@ -65,7 +65,7 @@ private theorem registeredAt_setValidatorAt {position : Nat} {w : Validator}
   registeredAt_of_writes (writesRegistry_setValidatorAt write) registered
 
 private theorem registeredAt_initiateValidatorExit {index : ValidatorIndex}
-    (computed : initiateValidatorExit config state index = .ok after)
+    (computed : EthLib.Consensus.initiateValidatorExit config state index = .ok after)
     {i : ValidatorIndex} (registered : RegisteredAt state i) : RegisteredAt after i :=
   registeredAt_of_same (initiateValidatorExit_validatorPqRegistrations computed) registered
 
@@ -253,7 +253,7 @@ theorem processBlock_registeredAt {engine : ExecutionEngine preset fork}
 
 /-- Registry updates write validators, and ejection starts an exit: each keeps the list. -/
 private theorem registeredAt_registryUpdates (heze : .hegota ≤ fork ∧ fork < .izar)
-    (ok : processRegistryUpdates config state = .ok after)
+    (ok : EthLib.Consensus.processRegistryUpdates config state = .ok after)
     {i : ValidatorIndex} (registered : RegisteredAt state i) : RegisteredAt after i := by
   refine processRegistryUpdates_invariant_of_electra (Nat.le_trans (by decide) heze.1)
     (RegisteredAt · i) ?_ registered ok

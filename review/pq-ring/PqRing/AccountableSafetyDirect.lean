@@ -40,7 +40,9 @@ Each common signer is A3's, and it does not hold its own derived key after the u
 
 The stake bound is A3's.
 
-`persist₁` and `persist₂` keep a signer that is slashed at `x` slashed at each end state.
+`persist₁` and `_persist₂` keep a signer that is slashed at `x` slashed at each end state.
+
+The proof reads only `persist₁`; `_persist₂` keeps the statement symmetric.
 
 `ordered` covers a validator the upgrade leaves with its dates because it was withdrawable early.
 
@@ -56,7 +58,7 @@ theorem accountable_safety_from_upgradeDirect {config : Config}
     (branch₁ : KChain x s₁.beacon (directLegacy pre x) L₁)
     (branch₂ : KChain x s₂.beacon (directLegacy pre x) L₂)
     -- A validator slashed at `x` is still slashed at each end state.
-    (persist₁ : SlashedPersistence x s₁.beacon) (persist₂ : SlashedPersistence x s₂.beacon)
+    (persist₁ : SlashedPersistence x s₁.beacon) (_persist₂ : SlashedPersistence x s₂.beacon)
     (late : (getCurrentEpoch pre).toNat ≤ e₁.toNat)
     (inX : ∀ i ∈ f₁.signers ∩ f₂.signers, i.toNat < x.validators.data.size)
     (conflict : ∀ i ∈ f₁.signers ∩ f₂.signers, SlashablePair (f₁.vote i) (f₂.vote i)) :
