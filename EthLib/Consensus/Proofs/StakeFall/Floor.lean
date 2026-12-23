@@ -85,7 +85,7 @@ theorem parent_floor {fork : Fork} (izar : .izar ≤ fork) {s t : BeaconState pr
     t.balances = s.balances ∧
       min (actualBalanceAt ⟨fork, s⟩ i) (capAt ⟨fork, s⟩ i) ≤
         min (actualBalanceAt ⟨fork, t⟩ i) (capAt ⟨fork, t⟩ i) := by
-  obtain ⟨m, requests, balances, kept, r, batch, validators, result⟩ :=
+  obtain ⟨m, requests, balances, kept, r, batch, validators, result, -⟩ :=
     BlockLedger.processParentExecutionPayload_before_thresholds izar paid
   refine ⟨result.trans ((IzarCapChange.balances_of_requests batch).trans balances), ?_⟩
   cases found : s.validators.data[i]? with
