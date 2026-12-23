@@ -39,9 +39,9 @@ def xmssSeed (i : Nat) : Bytes32 := Vector.replicate 32 (20 + i).toUInt8
 /-- The VRF seed of validator `i`. -/
 def vrfSeed (i : Nat) : Bytes32 := Vector.replicate 32 (40 + i).toUInt8
 
-/-- The XMSS key of validator `i`: the root of its tree, then its public parameter. -/
+/-- The XMSS key of validator `i`: its public parameter, then the root of its tree. -/
 def xmssKey (i : Nat) : XMSSPubkey :=
-  (publicKey (xmssSeed i) leaves).root ++ (publicKey (xmssSeed i) leaves).publicParam
+  (publicKey (xmssSeed i) leaves).publicParam ++ (publicKey (xmssSeed i) leaves).root
 
 /-- The key bytes are the encoding of the public key. -/
 theorem packBytes_xmssKey (i : Nat) :
@@ -73,19 +73,18 @@ def paramList : List (List UInt8) :=
     [132, 29, 239, 66, 3, 204, 33, 47, 163, 13, 85, 106, 79, 89, 42, 203, 16, 18, 172, 156],
     [223, 129, 220, 97, 219, 164, 127, 95, 124, 16, 104, 131, 84, 101, 49, 166, 32, 143, 50, 29]]
 
-/-- The derived keys of the eight validators of `BoundaryControl.heze`, after their root bytes. -/
+/-- The first 20 bytes of the derived keys of the eight validators of `BoundaryControl.heze`. -/
 def legacyList : List (List UInt8) :=
-  [[162, 63, 197, 190, 108, 90, 206, 209, 102, 217, 234, 128, 202, 118, 250, 26, 17, 137, 94, 41],
-    [23, 243, 146, 253, 218, 63, 205, 29, 17, 1, 29, 114, 41, 52, 19, 150, 70, 197, 148, 62],
-    [184, 125, 48, 137, 223, 140, 128, 240, 16, 166, 11, 91, 18, 45, 235, 63, 189, 131, 25, 74],
-    [22, 197, 10, 38, 214, 13, 155, 76, 233, 228, 150, 206, 71, 10, 22, 186, 30, 178, 20, 69],
-    [67, 184, 36, 48, 105, 218, 217, 179, 53, 133, 239, 172, 82, 2, 81, 208, 117, 186, 252, 223],
-    [203, 39, 205, 131, 71, 59, 11, 225, 163, 205, 214, 91, 137, 163, 143, 64, 95, 72, 201, 44],
-    [16, 229, 227, 71, 118, 52, 178, 241, 145, 45, 119, 20, 81, 57, 82, 11, 243, 9, 251, 218],
-    [165, 207, 145, 90, 173, 67, 236, 239, 126, 247, 100, 214, 112, 195, 76, 174, 248, 205, 13,
-      144]]
+  [[135, 189, 250, 135, 49, 201, 137, 14, 72, 190, 166, 98, 186, 239, 210, 87, 15, 29, 94, 233],
+    [50, 92, 22, 138, 168, 52, 158, 228, 130, 43, 59, 109, 221, 128, 60, 239, 167, 128, 153, 205],
+    [223, 180, 199, 19, 36, 97, 235, 85, 90, 39, 231, 152, 184, 109, 89, 143, 248, 200, 140, 137],
+    [9, 219, 134, 78, 136, 14, 221, 202, 165, 3, 209, 252, 11, 51, 212, 146, 136, 28, 35, 66],
+    [74, 179, 91, 244, 110, 45, 119, 22, 53, 138, 230, 79, 217, 43, 126, 194, 46, 1, 204, 215],
+    [80, 253, 137, 7, 69, 252, 24, 24, 226, 106, 24, 221, 165, 244, 195, 241, 136, 183, 167, 179],
+    [19, 33, 166, 182, 180, 68, 222, 175, 92, 238, 189, 140, 3, 114, 187, 147, 178, 126, 26, 167],
+    [233, 124, 149, 213, 136, 13, 242, 72, 131, 169, 101, 181, 11, 56, 229, 223, 228, 66, 153, 128]]
 
-/-- No public parameter is the tail of a derived key. -/
+/-- No public parameter begins a derived key. -/
 theorem paramList_ne : ∀ i < 8, ∀ j < 8, paramList[i]! ≠ legacyList[j]! := by decide
 
 /-- The public parameters of the eight seeds, as the kernel computes them. -/
@@ -93,10 +92,10 @@ theorem params : (List.range 8).map (fun i => (keyValues (xmssSeed i) leaves).1.
     paramList := by
   decide +kernel
 
-/-- The derived keys of the eight validators of `BoundaryControl.heze`, after their root bytes. -/
-theorem legacyTails : (List.range 8).map (fun j =>
+/-- The first 20 bytes of the derived keys of the eight validators of `BoundaryControl.heze`. -/
+theorem legacyHeads : (List.range 8).map (fun j =>
     ((computeLegacyXmssPubkey
-      (BoundaryControl.member (j + 1).toUInt8).pubkey.bytes).toList.drop 20)) =
+      (BoundaryControl.member (j + 1).toUInt8).pubkey.bytes).toList.take 20)) =
     legacyList := by
   decide +kernel
 
@@ -104,19 +103,19 @@ theorem legacyTails : (List.range 8).map (fun j =>
 theorem legacy_ne_xmssKey {i j : Nat} (hi : i < 8) (hj : j < 8) :
     computeLegacyXmssPubkey (BoundaryControl.member (j + 1).toUInt8).pubkey.bytes ≠ xmssKey i := by
   intro same
-  have tail := congrArg (fun v : XMSSPubkey => v.toList.drop 20) same
-  have keyTail : (xmssKey i).toList.drop 20 = (keyValues (xmssSeed i) leaves).1.toList := by
+  have head := congrArg (fun v : XMSSPubkey => v.toList.take 20) same
+  have keyHead : (xmssKey i).toList.take 20 = (keyValues (xmssSeed i) leaves).1.toList := by
     simp only [xmssKey, publicKey, Vector.toList, Vector.toArray_append, Array.toList_append]
-    exact List.drop_left' (by simp)
+    exact List.take_left' (by simp)
   have param : (keyValues (xmssSeed i) leaves).1.toList = paramList[i]! := by
     have := congrArg (·[i]!) params
     simpa [List.getElem!_eq_getElem?_getD, hi] using this
   have legacy : ((computeLegacyXmssPubkey
-      (BoundaryControl.member (j + 1).toUInt8).pubkey.bytes).toList.drop 20) = legacyList[j]! := by
-    have := congrArg (·[j]!) legacyTails
+      (BoundaryControl.member (j + 1).toUInt8).pubkey.bytes).toList.take 20) = legacyList[j]! := by
+    have := congrArg (·[j]!) legacyHeads
     simpa [List.getElem!_eq_getElem?_getD, hj] using this
-  rw [keyTail, param, legacy] at tail
-  exact paramList_ne i hi j hj tail.symm
+  rw [keyHead, param, legacy] at head
+  exact paramList_ne i hi j hj head.symm
 
 /-! ## The Heze state and its upgrade -/
 
