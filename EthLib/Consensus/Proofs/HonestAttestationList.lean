@@ -186,17 +186,17 @@ private theorem sum_map_const {α : Type} (l : List α) (c : Nat) :
 
 /-- A shaped state reads the orbit facts of the first: its attesting sets and slot are the same. -/
 private theorem Shaped.orbit {other : BeaconState preset fork} (shaped : Shaped state other)
-    {scale ceiling : Nat}
+    {scale : Nat}
     (orbit : ∀ pq : .pq ≤ fork,
       (∃ set, getAttestingSet state pq (getPreviousEpoch state) = .ok set) ∧
       OrbitScaleFitAt state pq (getPreviousEpoch state) scale ∧
       OrbitScaleFitAt state pq (getCurrentEpoch state) scale ∧
-      ceiling * 2 ^ 26 < 2 ^ 64) :
+      preset.baseRewardCeilingAt fork * 2 ^ 26 < 2 ^ 64) :
     ∀ pq : .pq ≤ fork,
       (∃ set, getAttestingSet other pq (getPreviousEpoch other) = .ok set) ∧
       OrbitScaleFitAt other pq (getPreviousEpoch other) scale ∧
       OrbitScaleFitAt other pq (getCurrentEpoch other) scale ∧
-      ceiling * 2 ^ 26 < 2 ^ 64 := by
+      preset.baseRewardCeilingAt fork * 2 ^ 26 < 2 ^ 64 := by
   obtain ⟨_, _, _, _, rfl⟩ := shaped
   exact orbit
 
@@ -224,7 +224,7 @@ Each attester earns at most `B` before PQ.
 From PQ it earns at most `max B (B * C / K) ≤ B * max 1 scale`.
 
 There `OrbitScaleFitAt` bounds the orbit scaling of the target set. -/
-private theorem processAttestation_raise {budget scoreBound weight scale ceiling : Nat}
+private theorem processAttestation_raise {budget scoreBound weight scale : Nat}
     {checks : SignatureChecks}
     {after : BeaconState preset fork} {attestation : Attestation preset fork} {parentSlot : Slot}
     (altair : .altair ≤ fork)
@@ -234,8 +234,6 @@ private theorem processAttestation_raise {budget scoreBound weight scale ceiling
     -- From Izar each stored maximum is at most the largest one that a request can set.
     (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    -- The ceiling `B` bounds the base reward of the fork.
-    (ceilingLe : preset.baseRewardCeilingAt fork ≤ ceiling)
     (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
     (activeSets : AttestingSetsActive state)
     (participation : ParticipationMatches state)
@@ -246,16 +244,16 @@ private theorem processAttestation_raise {budget scoreBound weight scale ceiling
       (∃ set, getAttestingSet state pq (getPreviousEpoch state) = .ok set) ∧
       OrbitScaleFitAt state pq (getPreviousEpoch state) scale ∧
       OrbitScaleFitAt state pq (getCurrentEpoch state) scale ∧
-      ceiling * 2 ^ 26 < 2 ^ 64)
+      preset.baseRewardCeilingAt fork * 2 ^ 26 < 2 ^ 64)
     (counted : ∀ attesters, getAttestingIndices state attestation = .ok attesters →
       attesters.length ≤ weight)
-    (room : budget + weight * (64 * (ceiling * max 1 scale)) < 2 ^ 64)
+    (room : budget + weight * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) < 2 ^ 64)
     (computed : processAttestation config checks state parentSlot attestation = .ok after) :
     ∃ current updated proposer reward raised,
       increaseBalance (setEpochParticipation state current updated) proposer reward = .ok raised ∧
       after = { raised with builderPendingPayments := after.builderPendingPayments } ∧
       updated.data.size = state.validators.data.size ∧
-      reward.toNat ≤ weight * (64 * (ceiling * max 1 scale)) / 448 := by
+      reward.toNat ≤ weight * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448 := by
   rw [processAttestation_of_altair altair] at computed
   -- The proposer reward comes last but for the payments.
   obtain ⟨⟨recent, -⟩, earned, -, total, attesters, updated, numerator, proposer, raised, -, -,
@@ -274,20 +272,21 @@ private theorem processAttestation_raise {budget scoreBound weight scale ceiling
   -- Each attester earns at most `B * max 1 scale`.
   have rewards : ∀ attester ∈ attesters, ∃ base,
       attesterRewardAt state total attester attestation.data.target.epoch = .ok base ∧
-        base.toNat ≤ ceiling * max 1 scale := by
+        base.toNat ≤ preset.baseRewardCeilingAt fork * max 1 scale := by
     intro attester member
     -- An attester exists, so the weight is positive and the ceiling fits.
     have one : 0 < weight := Nat.lt_of_lt_of_le (List.length_pos_of_mem member) counts
-    have widened : ceiling ≤ ceiling * max 1 scale :=
+    have widened :
+        preset.baseRewardCeilingAt fork ≤ preset.baseRewardCeilingAt fork * max 1 scale :=
       Nat.le_mul_of_pos_right _ (by omega)
-    have fits : ceiling < 2 ^ 64 := by
-      have : ceiling * max 1 scale ≤
-          weight * (64 * (ceiling * max 1 scale)) :=
+    have fits : preset.baseRewardCeilingAt fork < 2 ^ 64 := by
+      have : preset.baseRewardCeilingAt fork * max 1 scale ≤
+          weight * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) :=
         (Nat.le_mul_of_pos_left _ (by decide)).trans (Nat.le_mul_of_pos_left _ one)
       omega
     obtain ⟨base, based, baseLe⟩ := getBaseReward_exists_le altair holds storedBound increment
-      scaled (Nat.lt_of_le_of_lt ceilingLe fits) baseLow attester (inside attester member)
-    replace baseLe := baseLe.trans ceilingLe
+      scaled fits
+      baseLow attester (inside attester member)
     by_cases pq : .pq ≤ fork
     · -- From PQ the reward is at most `max B (B * C / K)` for the target set.
       obtain ⟨⟨previousSet, previousRead⟩, previousFit, currentFit, wide⟩ := orbit pq
@@ -304,7 +303,7 @@ private theorem processAttestation_raise {budget scoreBound weight scale ceiling
     · -- Before PQ the reward is the base reward.
       rw [attesterRewardAt_of_lt_pq (Nat.lt_of_not_le pq)]
       exact ⟨base, based, baseLe.trans widened⟩
-  have grown := Nat.mul_le_mul_right (64 * (ceiling * max 1 scale)) counts
+  have grown := Nat.mul_le_mul_right (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) counts
   obtain ⟨previousSize, currentSize⟩ := participation altair
   have sized : (if (attestation.data.target.epoch == getCurrentEpoch state) = true then
       state.currentEpochParticipation altair
@@ -332,16 +331,16 @@ The state it reaches keeps the registry and the flag sizes.
 If the state before differs from the first only in balances, flags and payments, so does the next.
 
 The budget must leave room for the share before the division. -/
-private theorem processAttestation_budgetStep {budget scoreBound spent weight scale ceiling : Nat}
+private theorem processAttestation_budgetStep {budget scoreBound spent weight scale : Nat}
     {checks : SignatureChecks} {parentSlot : Slot} {attestation : Attestation preset fork}
     {first middle : BeaconState preset fork} (altair : .altair ≤ fork)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (validators : first.validators = state.validators)
     (holds : WithinBudget (budget + spent) scoreBound first)
+    -- From Izar each stored maximum is at most the largest one that a request can set.
     (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (ceilingLe : preset.baseRewardCeilingAt fork ≤ ceiling)
     (inRange : AttestingSetsInRange first) (held : AttestingSetHeld first (getCurrentEpoch first))
     (activeSets : AttestingSetsActive first)
     (participation : ParticipationMatches first)
@@ -349,26 +348,29 @@ private theorem processAttestation_budgetStep {budget scoreBound spent weight sc
       (∃ set, getAttestingSet first pq (getPreviousEpoch first) = .ok set) ∧
       OrbitScaleFitAt first pq (getPreviousEpoch first) scale ∧
       OrbitScaleFitAt first pq (getCurrentEpoch first) scale ∧
-      ceiling * 2 ^ 26 < 2 ^ 64)
+      preset.baseRewardCeilingAt fork * 2 ^ 26 < 2 ^ 64)
     (counted : ∀ attesters, getAttestingIndices first attestation = .ok attesters →
       attesters.length ≤ weight)
-    (room : budget + spent + weight * (64 * (ceiling * max 1 scale)) < 2 ^ 64)
+    (room : budget + spent +
+      weight * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) < 2 ^ 64)
     (processed : processAttestation config checks first parentSlot attestation = .ok middle) :
     middle.validators = state.validators ∧
       WithinBudget (budget + (spent +
-        weight * (64 * (ceiling * max 1 scale)) / 448)) scoreBound middle ∧
+        weight * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448)) scoreBound middle ∧
       ParticipationMatches middle ∧ (Shaped state first → Shaped state middle) ∧
         Shaped first middle := by
   -- The step writes flags and pays the proposer one share at most, then writes only payments.
   obtain ⟨written, updated, payee, reward, raised, raisedOk, final, sized, rewardLe⟩ :=
-    processAttestation_raise altair increment scaled holds (validators ▸ storedBound) ceilingLe
+    processAttestation_raise altair increment scaled holds
+      (fun izar v member => storedBound izar v (by rw [← validators]; exact member))
       inRange held activeSets participation
       orbit counted room processed
   have raisedValidators : raised.validators = state.validators := by
     obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raisedOk
     cases written <;> exact validators
   have raisedHolds := withinBudget_raise holds raisedOk
-    (raised := budget + (spent + weight * (64 * (ceiling * max 1 scale)) / 448))
+    (raised := budget +
+      (spent + weight * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448))
     (by omega)
   have raisedParticipation := participationMatches_raise participation sized raisedOk
   refine ⟨?_, ?_, ?_, fun shaped => shaped_raise shaped raisedOk final,
@@ -395,20 +397,20 @@ It then flags the validators that it marks, in the flags of its epoch.
 Each step spends its share `weight * 64 * (B * max 1 scale) / 448` of the budget.
 
 The budget must leave room for every share and a reserve of at least one undivided share. -/
-private theorem foldlM_processAttestation_of_accepted_from {budget scoreBound scale ceiling : Nat}
+private theorem foldlM_processAttestation_of_accepted_from {budget scoreBound scale : Nat}
     (altair : .altair ≤ fork)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    -- From Izar each stored maximum is at most the largest one that a request can set.
     (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (ceilingLe : preset.baseRewardCeilingAt fork ≤ ceiling)
     (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
     (activeSets : AttestingSetsActive state)
     (orbit : ∀ pq : .pq ≤ fork,
       (∃ set, getAttestingSet state pq (getPreviousEpoch state) = .ok set) ∧
       OrbitScaleFitAt state pq (getPreviousEpoch state) scale ∧
       OrbitScaleFitAt state pq (getCurrentEpoch state) scale ∧
-      ceiling * 2 ^ 26 < 2 ^ 64)
+      preset.baseRewardCeilingAt fork * 2 ^ 26 < 2 ^ 64)
     (slots : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (slotsFit : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64) {parentSlot : Slot} {ι : Type}
     (weight : ι → Nat) (marked : ι → ValidatorIndex → Prop) (isCurrent : ι → Bool)
@@ -416,7 +418,7 @@ private theorem foldlM_processAttestation_of_accepted_from {budget scoreBound sc
     (accepted : List.Forall₂ (fun item attestation =>
       ∀ (funds : Nat) (first : BeaconState preset fork), Shaped state first →
         WithinBudget funds scoreBound first → ParticipationMatches first → PaymentRoom first →
-        funds + weight item * (64 * (ceiling * max 1 scale)) < 2 ^ 64 →
+        funds + weight item * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) < 2 ^ 64 →
         ∃ middle, processAttestation config .bls first parentSlot attestation = .ok middle ∧
           (∀ attesters, getAttestingIndices first attestation = .ok attesters →
             attesters.length ≤ weight item) ∧
@@ -427,12 +429,13 @@ private theorem foldlM_processAttestation_of_accepted_from {budget scoreBound sc
     (holds : WithinBudget (budget + spent) scoreBound first)
     (participation : ParticipationMatches first) (paid : PaymentRoom first)
     (reserveLe : ∀ item ∈ items,
-      weight item * (64 * (ceiling * max 1 scale)) ≤ reserve)
+      weight item * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) ≤ reserve)
     (room : budget + spent + (items.map fun item =>
-      weight item * (64 * (ceiling * max 1 scale)) / 448).sum + reserve < 2 ^ 64) :
+      weight item * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448).sum +
+        reserve < 2 ^ 64) :
     ∃ after, attestations.foldlM (processAttestation config .bls · parentSlot ·) first = .ok after ∧
       WithinBudget (budget + spent + (items.map fun item =>
-        weight item * (64 * (ceiling * max 1 scale)) / 448).sum) scoreBound
+        weight item * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448).sum) scoreBound
           after ∧
       ParticipationMatches after ∧
       ∀ item ∈ items, ∀ index, marked item index →
@@ -444,7 +447,7 @@ private theorem foldlM_processAttestation_of_accepted_from {budget scoreBound sc
   | @cons item attestation items attestations head tail ih =>
     simp only [List.map_cons, List.sum_cons] at room ⊢
     have headRoom : budget + spent +
-        weight item * (64 * (ceiling * max 1 scale)) < 2 ^ 64 := by
+        weight item * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) < 2 ^ 64 := by
       exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (reserveLe item List.mem_cons_self) _)
         (Nat.lt_of_le_of_lt (by omega) room)
     -- The first attestation passes on the state the list starts from.
@@ -453,8 +456,7 @@ private theorem foldlM_processAttestation_of_accepted_from {budget scoreBound sc
     -- The step spends its share of the budget, and the rest of the list runs on its state.
     obtain ⟨-, raisedHolds, raisedParticipation, raisedShape, -⟩ :=
       processAttestation_budgetStep altair increment scaled shaped.validators holds storedBound
-        ceilingLe (shaped.inRange inRange) (shaped.held held) (shaped.active activeSets)
-        participation
+        (shaped.inRange inRange) (shaped.held held) (shaped.active activeSets) participation
         (shaped.orbit orbit) counted headRoom processed
     obtain ⟨after, folded, kept, keptParticipation, rest⟩ := ih middle _ (raisedShape shaped)
       raisedHolds raisedParticipation
@@ -495,6 +497,9 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (holds : WithinBudget budget scoreBound state)
+    -- From Izar each stored maximum is at most the largest one that a request can set.
+    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (participation : ParticipationMatches state)
     (paymentRoom : ∀ gloas : .glamsterdam ≤ fork,
       ∀ payment ∈ (state.builderPendingPayments gloas).elements.toList,
@@ -504,8 +509,8 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
     --
     -- The budget must also leave room for that bound before the division.
     (room : budget + votes.length * (state.validators.data.size *
-      (64 * preset.baseRewardCeiling) / 448) +
-        state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
+      (64 * preset.baseRewardCeilingAt fork) / 448) +
+        state.validators.data.size * (64 * preset.baseRewardCeilingAt fork) < 2 ^ 64)
     (recent : ∀ vote ∈ votes, vote.1.target.epoch = getPreviousEpoch state ∨
       vote.1.target.epoch = getCurrentEpoch state)
     (slotEpoch : ∀ vote ∈ votes, vote.1.target.epoch = computeEpochAtSlot preset vote.1.slot)
@@ -562,9 +567,7 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
   --
   -- Each attestation passes on every state like the first, which has spent no budget.
   obtain ⟨after, folded, -, -, flagged⟩ := foldlM_processAttestation_of_accepted_from (scale := 1)
-    (ceiling := preset.baseRewardCeiling) altair increment scaled
-    (fun izar => absurd izar (Nat.not_le_of_lt before))
-    (preset.baseRewardCeilingAt_of_lt_izar before).le (AttestingSetsInRange.of_lt beforePq state)
+    altair increment scaled storedBound (AttestingSetsInRange.of_lt beforePq state)
     (AttestingSetHeld.of_lt beforePq state _) (AttestingSetsWellFormed.of_lt beforePq state).active
     (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) (by omega) (by omega)
     (fun _ => state.validators.data.size)
@@ -611,7 +614,7 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
           balances := balances, previousEpochParticipation := previous,
           currentEpochParticipation := current, builderPendingPayments := payments }) altair
         parentSlot roots gloasRoots slotRoom increment scaled holds participation paid
-        (by simpa using room) recent
+        (by simpa [preset.baseRewardCeilingAt_of_lt_izar before] using room) recent
         slotEpoch past early deadline
         indexed
         below committeeOk (fun gloas => bounded gloas committee committeeOk) source
@@ -661,6 +664,9 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (holds : WithinBudget budget scoreBound state)
+    -- From Izar each stored maximum is at most the largest one that a request can set.
+    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (participation : ParticipationMatches state)
     (paymentRoom : ∀ gloas : .glamsterdam ≤ fork,
       ∀ payment ∈ (state.builderPendingPayments gloas).elements.toList,
@@ -670,8 +676,8 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
     --
     -- The budget must also leave room for that bound before the division.
     (room : budget + datas.length * (state.validators.data.size *
-      (64 * preset.baseRewardCeiling) / 448) +
-        state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
+      (64 * preset.baseRewardCeilingAt fork) / 448) +
+        state.validators.data.size * (64 * preset.baseRewardCeilingAt fork) < 2 ^ 64)
     (recent : ∀ data ∈ datas, data.target.epoch = getPreviousEpoch state ∨
       data.target.epoch = getCurrentEpoch state)
     (slotEpoch : ∀ data ∈ datas, data.target.epoch = computeEpochAtSlot preset data.slot)
@@ -726,9 +732,7 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
   have fitsRoots := preset.SLOTS_PER_HISTORICAL_ROOT.toNat_lt
   -- Each aggregate passes on every state like the first, which has spent no budget.
   obtain ⟨after, folded, -, -, flagged⟩ := foldlM_processAttestation_of_accepted_from (scale := 1)
-    (ceiling := preset.baseRewardCeiling) altair increment scaled
-    (fun izar => absurd izar (Nat.not_le_of_lt before))
-    (preset.baseRewardCeilingAt_of_lt_izar before).le (AttestingSetsInRange.of_lt beforePq state)
+    altair increment scaled storedBound (AttestingSetsInRange.of_lt beforePq state)
     (AttestingSetHeld.of_lt beforePq state _) (AttestingSetsWellFormed.of_lt beforePq state).active
     (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) (by omega) (by omega)
     (fun _ => state.validators.data.size)
@@ -757,7 +761,7 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
           balances := balances, previousEpochParticipation := previous,
           currentEpochParticipation := current, builderPendingPayments := payments }) electra
         parentSlot roots gloasRoots slotRoom increment scaled holds participation paid
-        (by simpa using room) recent
+        (by simpa [preset.baseRewardCeilingAt_of_lt_izar before] using room) recent
         slotEpoch past early
         indexed
         (by rw [← slotEpoch]; exact committeesOk)
@@ -795,7 +799,8 @@ theorem foldlM_processAttestation_withinBudget {budget scoreBound : Nat}
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     -- From Izar each stored maximum is at most the largest one that a request can set.
     (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
-      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    :
     ∀ {attestations : List (Attestation preset fork)} {after : BeaconState preset fork}
       {spent : Nat} {first : BeaconState preset fork},
       first.validators = state.validators →
@@ -819,16 +824,15 @@ theorem foldlM_processAttestation_withinBudget {budget scoreBound : Nat}
     rw [List.foldlM_cons, bind_ok_iff] at computed
     obtain ⟨middle, processed, computed⟩ := computed
     rw [List.length_cons] at room
-    have spentLe :
-        spent * (state.validators.data.size * (64 * preset.baseRewardCeilingAt fork) / 448) ≤
+    have spentLe : spent *
+        (state.validators.data.size * (64 * preset.baseRewardCeilingAt fork) / 448) ≤
         (spent + (rest.length + 1)) *
           (state.validators.data.size * (64 * preset.baseRewardCeilingAt fork) / 448) :=
       Nat.mul_le_mul_right _ (by omega)
     -- Before PQ the step reads no attesting set, and each attester earns at most a ceiling.
     obtain ⟨middleValidators, raisedHolds, raisedParticipation, -, -⟩ :=
       processAttestation_budgetStep (scale := 1) (weight := state.validators.data.size) altair
-        increment scaled validators holds storedBound (Nat.le_refl _)
-        (AttestingSetsInRange.of_lt early first)
+        increment scaled validators holds storedBound (AttestingSetsInRange.of_lt early first)
         (AttestingSetHeld.of_lt early first _) (AttestingSetsWellFormed.of_lt early first).active
         participation (fun pq => absurd pq (Nat.not_le_of_lt early))
         (fun _ attestersOk => by
@@ -919,8 +923,8 @@ theorem foldlM_processAttestation_collected {budget scoreBound scale : Nat}
     (collected : CollectedGroups config .bls state singles attesterSlashings groups out)
     (room : budget + (groups.map (·.2.length)).sum *
       (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) / 448 +
-        (groups.map (·.2.length)).sum * (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) <
-          2 ^ 64)
+        (groups.map (·.2.length)).sum *
+          (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) < 2 ^ 64)
     (recent : ∀ g ∈ groups, g.1.target.epoch = getPreviousEpoch state ∨
       g.1.target.epoch = getCurrentEpoch state)
     (slotEpoch : ∀ g ∈ groups, g.1.target.epoch = computeEpochAtSlot preset g.1.slot)
@@ -955,7 +959,7 @@ theorem foldlM_processAttestation_collected {budget scoreBound scale : Nat}
   -- Each group passes on every state like the first, with room for its signers' rewards.
   obtain ⟨after, folded, kept, keptParticipation, flagged⟩ :=
     foldlM_processAttestation_of_accepted_from (scale := scale) (by decide)
-    increment scaled (fun _ => storedBound) (Nat.le_refl _) inRange held activeSets
+    increment scaled (fun _ => storedBound) inRange held activeSets
     (fun _ => ⟨previousHeld (by decide), fitPrevious, fitCurrent, wide⟩) (by omega) (by omega)
     (fun (g : AttestationData × List SingleAttestationPq) => g.2.length)
     (fun (g : AttestationData × List SingleAttestationPq) index =>
