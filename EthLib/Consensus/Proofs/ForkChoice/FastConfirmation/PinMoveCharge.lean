@@ -217,15 +217,19 @@ def pinSharedRise (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState
     ends * (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + preset.SLOTS_PER_EPOCH.toNat +
       (pinLandings state fin).length) * preset.upwardBand
 
-/-- What outside validators owe at `fin`, or can still move from credits and debts before it.
+/-- How far credits from before `fin` can still lift validators outside its cores.
 
-It counts the active validators outside the cores that `fin` holds.
+It counts the validators active in the window, each past its upward band. -/
+def pinOutsideRise (pq : .pq ≤ fork) (state fin : BeaconState preset fork) : ℕ :=
+  ∑ i ∈ (pinWindowActive state fin).filter (fun i => UInt64.ofNat i ∉ heldCoreSets fin pq),
+    (pinReachedBalance fin i - balanceAt fin i - preset.upwardBand)
 
-Each counts its due withdrawals and how far its balance is past either band. -/
-def pinOutsideGaps (pq : .pq ≤ fork) (state fin : BeaconState preset fork) : ℕ :=
+/-- What the same validators can still lose to due withdrawals and to losses from before `fin`.
+
+Each loss from before `fin` counts past the downward band. -/
+def pinOutsideFall (pq : .pq ≤ fork) (state fin : BeaconState preset fork) : ℕ :=
   ∑ i ∈ (pinWindowActive state fin).filter (fun i => UInt64.ofNat i ∉ heldCoreSets fin pq),
     (pinDueByCall state fin i +
-      (pinReachedBalance fin i - balanceAt fin i - preset.upwardBand) +
       (balanceAt fin i - actualBalanceAt ⟨fork, fin⟩ i - preset.downwardBand))
 
 /-- The smallest balance that an unslashed active validator can have at the end of the window. -/
@@ -270,7 +274,8 @@ def pinEntrantStake (config : Config) (pq : .pq ≤ fork) (state fin : BeaconSta
   let one := pinVoteMoves config pq state fin ends preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
   pinEntryBudget config pq fin ends + pinPaid config pq state fin ends +
     pinSlashingRise config pq state fin ends + pinLandingMass state fin +
-    pinOutsideGaps pq state fin + pinEntrantCount config pq state fin ends *
+    pinOutsideRise pq state fin + pinOutsideFall pq state fin +
+    pinEntrantCount config pq state fin ends *
       (one.1 + one.2 + preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.upwardBand +
         preset.downwardBand + preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
           (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat)
@@ -284,8 +289,8 @@ def pinEntrantMoves (config : Config) (pq : .pq ≤ fork) (state fin : BeaconSta
     let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
     let votes := pinVoteMoves config pq state fin ends (pinEntrantStake config pq state fin ends)
     let count := pinEntrantCount config pq state fin ends
-    (votes.1 + count * (ends * inc + preset.upwardBand) + pinOutsideGaps pq state fin,
-      votes.2 + count * (ends * inc + preset.downwardBand) + pinOutsideGaps pq state fin)
+    (votes.1 + count * (ends * inc + preset.upwardBand) + pinOutsideRise pq state fin,
+      votes.2 + count * (ends * inc + preset.downwardBand) + pinOutsideFall pq state fin)
 
 /-- The weights at depth `depth`: a member's fall, a shared rise and an entrant's fall.
 
