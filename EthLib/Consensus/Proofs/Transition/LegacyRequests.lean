@@ -48,7 +48,7 @@ theorem requestPubkey_requestXmssPubkey {key : BLSPubkey}
 theorem Validator.not_legacy_of_keysAt {validator : Validator} (pq : .izar ≤ fork)
     (keys : validator.KeysAt fork) : isLegacyPubkey validator.pubkey.bytes = false := by
   simp only [Validator.KeysAt, pq, ↓reduceIte] at keys
-  rw [keys]
+  rw [keys.1]
   exact isLegacyPubkey_requestPubkey _
 
 /-- From Izar, a legacy key names no validator of a registry in request form. -/
@@ -72,7 +72,7 @@ theorem Validator.pubkey_beq_of_keysAt {validator : Validator} (pq : .izar ≤ f
     (validator.pubkey == pubkey) = (validator.xmssPubkey == requestXmssPubkey pubkey.bytes) := by
   simp only [Validator.KeysAt, pq, ↓reduceIte] at keys
   have form := requestPubkey_requestXmssPubkey current
-  rw [keys]
+  rw [keys.1]
   conv => lhs; rw [← form]
   exact Bool.eq_iff_iff.mpr ⟨fun same => beq_iff_eq.mpr (requestPubkey_injective (beq_iff_eq.mp
     same)), fun same => beq_iff_eq.mpr (congrArg requestPubkey (beq_iff_eq.mp same))⟩
