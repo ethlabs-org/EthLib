@@ -19,7 +19,7 @@ Only a deposit that adds a validator and the upgrade into Izar write a stored ma
 
 So every stored maximum stays at most `MAX_EFFECTIVE_BALANCE_IZAR`.
 
-The bound is on the stored maximum alone, not on the effective balance.
+No step from Izar raises an effective balance above the stored maximum of its validator.
 -/
 
 @[expose] public section
@@ -37,32 +37,46 @@ namespace StoredBound
 private abbrev Bounded (state : BeaconState preset fork) : Prop :=
   ∀ v ∈ state.validators.data, v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR
 
-/-- A step that keeps each stored maximum, and bounds that of each validator it adds. -/
-private def Keeps (state after : BeaconState preset fork) : Prop :=
-  (∀ (i : Nat) (v : Validator), state.validators.data[i]? = some v →
-    ∃ w, after.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance) ∧
-  ∀ (i : Nat) (w : Validator), after.validators.data[i]? = some w →
-    state.validators.data[i]? = none → w.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR
+/-- From Izar, every effective balance is at most the stored maximum of its validator.
 
-/-- Equal validator arrays keep each stored maximum. -/
+Before Izar this asks nothing, since no state stores a maximum. -/
+private abbrev Within (state : BeaconState preset fork) : Prop :=
+  .izar ≤ fork → ∀ v ∈ state.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance
+
+/-- What each step keeps of the stored maxima. -/
+private structure Keeps (state after : BeaconState preset fork) : Prop where
+  -- Each validator already in the registry keeps its stored maximum.
+  stored : ∀ (i : Nat) (v : Validator), state.validators.data[i]? = some v →
+    ∃ w, after.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance
+  -- Each validator that the step adds has a stored maximum within the bound.
+  added : ∀ (i : Nat) (w : Validator), after.validators.data[i]? = some w →
+    state.validators.data[i]? = none → w.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR
+  -- Each effective balance stays within the stored maximum.
+  within : Within state → Within after
+
+/-- Equal validator arrays keep the stored maxima. -/
 private theorem Keeps.of_data
-    (same : after.validators.data = state.validators.data := by rfl) : Keeps state after :=
-  ⟨fun _ v found => ⟨v, same ▸ found, rfl⟩, fun _ _ found none => by simp [same, none] at found⟩
+    (same : after.validators.data = state.validators.data := by rfl) : Keeps state after where
+  stored _ v found := ⟨v, same ▸ found, rfl⟩
+  added _ _ found none := by simp [same, none] at found
+  within held izar := same ▸ held izar
 
 private theorem Keeps.refl (state : BeaconState preset fork) : Keeps state state := .of_data
 
 private theorem Keeps.trans {first second third : BeaconState preset fork}
-    (one : Keeps first second) (two : Keeps second third) : Keeps first third := by
-  refine ⟨fun i v found => ?_, fun i w found new => ?_⟩
-  · obtain ⟨u, middle, first⟩ := one.1 i v found
-    obtain ⟨w, last, second⟩ := two.1 i u middle
+    (one : Keeps first second) (two : Keeps second third) : Keeps first third where
+  stored i v found := by
+    obtain ⟨u, middle, first⟩ := one.stored i v found
+    obtain ⟨w, last, second⟩ := two.stored i u middle
     exact ⟨w, last, second.trans first⟩
-  · cases middle : second.validators.data[i]? with
-    | none => exact two.2 i w found middle
+  added i w found new := by
+    cases middle : second.validators.data[i]? with
+    | none => exact two.added i w found middle
     | some u =>
-      obtain ⟨w', last, same⟩ := two.1 i u middle
+      obtain ⟨w', last, same⟩ := two.stored i u middle
       cases Option.some.inj (found.symm.trans last)
-      exact same ▸ one.2 i u middle new
+      exact same ▸ one.added i u middle new
+  within := two.within ∘ one.within
 
 /-- Such a step keeps every stored maximum at most `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 private theorem Keeps.bounded (kept : Keeps state after) (held : Bounded state) :
@@ -70,9 +84,9 @@ private theorem Keeps.bounded (kept : Keeps state after) (held : Bounded state) 
   intro w member
   obtain ⟨i, found⟩ := Array.mem_iff_getElem?.mp member
   cases before : state.validators.data[i]? with
-  | none => exact kept.2 i w found before
+  | none => exact kept.added i w found before
   | some v =>
-    obtain ⟨w', last, same⟩ := kept.1 i v before
+    obtain ⟨w', last, same⟩ := kept.stored i v before
     cases Option.some.inj (found.symm.trans last)
     exact same ▸ held v (Array.mem_of_getElem? before)
 
@@ -83,34 +97,42 @@ private theorem Keeps.foldlM {α ε : Type} {step : BeaconState preset fork → 
   foldlM_ok_invariant (Keeps state) (fun _ _ _ before ok => before.trans (keeps _ _ _ ok))
     (Keeps.refl state) computed
 
-/-- A write that keeps the stored maximum of the validator it replaces keeps them all. -/
+/-- A write that keeps the stored maximum and the effective balance keeps the stored maxima. -/
 private theorem Keeps.setValidatorAt {index : Nat} {validator old : Validator}
     (found : getValidatorAt state index = .ok old)
     (set : state.setValidatorAt index validator = .ok after)
-    (cap : validator.maxEffectiveBalance = old.maxEffectiveBalance) :
+    (cap : validator.maxEffectiveBalance = old.maxEffectiveBalance)
+    (effective : validator.effectiveBalance = old.effectiveBalance) :
     Keeps state after := by
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
   have read := getValidatorAt_eq_ok_iff.mp found
-  simp only [Keeps, BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-    Array.getElem?_set]
-  refine ⟨fun i v before => ?_, fun i w written new => ?_⟩
-  · split
+  constructor <;> simp only [Within, BeaconState.putValidator,
+    Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set]
+  · intro i v before
+    split
     · subst i
       cases Option.some.inj (read.symm.trans before)
       exact ⟨_, rfl, cap⟩
     · exact ⟨v, before, rfl⟩
-  · split at written
+  · intro i w written new
+    split at written
     · subst i
       simp [read] at new
     · simp [new] at written
+  · intro held izar v member
+    rcases Array.mem_or_eq_of_mem_set member with old | rfl
+    · exact held izar v old
+    · rw [cap, effective]
+      exact held izar old (Array.mem_of_getElem? read)
 
 private theorem Keeps.setValidator {index : ValidatorIndex} {validator old : Validator}
     (found : getValidator state index = .ok old)
     (set : state.setValidator index validator = .ok after)
-    (cap : validator.maxEffectiveBalance = old.maxEffectiveBalance) :
+    (cap : validator.maxEffectiveBalance = old.maxEffectiveBalance)
+    (effective : validator.effectiveBalance = old.effectiveBalance) :
     Keeps state after :=
   Keeps.setValidatorAt (by rwa [← getValidator_eq_getValidatorAt])
-    (by rwa [← setValidator_eq_setValidatorAt]) cap
+    (by rwa [← setValidator_eq_setValidatorAt]) cap effective
 
 /-- The validator of a deposit stores at most the bound: from Izar by its checks, before as 0. -/
 private theorem getValidatorFromDeposit_bounded {pubkey : Cryptography.Bls.BLSPubkey}
@@ -122,18 +144,33 @@ private theorem getValidatorFromDeposit_bounded {pubkey : Cryptography.Bls.BLSPu
   · simp only [getValidatorFromDeposit, izar, ↓reduceIte]
     exact UInt64.zero_le
 
-/-- Appending a validator whose stored maximum meets the bound keeps each stored maximum. -/
+/-- From Izar, the validator of a deposit has an effective balance within its stored maximum. -/
+private theorem getValidatorFromDeposit_within {pubkey : Cryptography.Bls.BLSPubkey}
+    {credentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
+    (izar : .izar ≤ fork) :
+    let v := getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot
+    v.effectiveBalance ≤ v.maxEffectiveBalance := by
+  simp only [getValidatorFromDeposit, withdrawalMaxEffectiveBalance, izar, ↓reduceIte]
+  exact Std.min_le_right
+
+/-- Appending a validator that meets both bounds keeps the stored maxima. -/
 private theorem Keeps.push {validator : Validator}
-    (added : after.validators.data = state.validators.data.push validator)
-    (own : validator.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
+    (pushed : after.validators.data = state.validators.data.push validator)
+    (own : validator.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (effective : .izar ≤ fork → validator.effectiveBalance ≤ validator.maxEffectiveBalance) :
     Keeps state after := by
-  simp only [Keeps, added, Array.getElem?_push]
-  refine ⟨fun i v before => ?_, fun i w written new => ?_⟩
-  · have inside := (Array.getElem?_eq_some_iff.mp before).1
+  constructor <;> simp only [Within, pushed, Array.getElem?_push]
+  · intro i v before
+    have inside := (Array.getElem?_eq_some_iff.mp before).1
     exact ⟨v, by simp [Nat.ne_of_lt inside, before], rfl⟩
-  · split at written
+  · intro i w written new
+    split at written
     · exact Option.some.inj written ▸ own
     · simp [new] at written
+  · intro held izar v member
+    rcases Array.mem_push.mp member with old | rfl
+    · exact held izar v old
+    · exact effective izar
 
 /-! ## The steps of a block -/
 
@@ -155,7 +192,7 @@ private theorem keeps_initiateValidatorExit {index : ValidatorIndex}
     have found : getValidator queued index = .ok old :=
       (getValidator_of_validators_eq same index).trans read
     exact (Keeps.of_data (congrArg (·.data) same) : Keeps state queued).trans
-      (Keeps.setValidator found set rfl)
+      (Keeps.setValidator found set rfl rfl)
 
 private theorem keeps_slashValidator {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}
@@ -165,14 +202,14 @@ private theorem keeps_slashValidator {slashedIndex : ValidatorIndex}
   refine (keeps_initiateValidatorExit run.exitedOk).trans <|
     (Keeps.setValidator
       (validator := { run.validator with slashed := true, withdrawableEpoch := _ })
-      run.validatorOk run.markedOk rfl).trans <|
+      run.validatorOk run.markedOk rfl rfl).trans <|
     (Keeps.of_data :
       Keeps run.marked { run.marked with slashings := run.slashings }).trans <|
     (keeps_decreaseBalance run.loweredOk).trans <|
     (keeps_increaseBalance run.raisedOk).trans <|
     (keeps_increaseBalance run.lastOk).trans ?_
   rw [done, run.result_writes]
-  exact Keeps.refl _
+  exact Keeps.of_data
 
 private theorem keeps_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
@@ -236,17 +273,17 @@ private theorem keeps_processConsolidationRequest {electra : .pectra ≤ fork}
   · exact Keeps.refl _
   · rcases switchToCompoundingValidator_run_or_credentials switched with
         ⟨run, rfl⟩ | ⟨rv, rc, rRead, rWrite⟩
-    case inr => exact Keeps.setValidator rRead rWrite rfl
+    case inr => exact Keeps.setValidator rRead rWrite rfl rfl
     obtain ⟨_, queued⟩ := queueExcessActiveBalance_writes run.queuedOk
     have queuedStep : Keeps run.switched run.queued := by
       rw [queued]
       exact Keeps.of_data
-    exact (Keeps.setValidator run.validatorOk run.switchedOk rfl).trans queuedStep
+    exact (Keeps.setValidator run.validatorOk run.switchedOk rfl rfl).trans queuedStep
   · obtain ⟨run, rfl⟩ := queueConsolidation_steps queued
     exact (Keeps.of_data : Keeps state run.churn.result.1).trans <|
       (Keeps.setValidator (state := run.churn.result.1) (old := source)
         (getValidator_eq_ok_iff.mpr (by exact accepted.sourceAt)) run.writtenOk
-        rfl).trans Keeps.of_data
+        rfl rfl).trans Keeps.of_data
 
 private theorem keeps_processBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
     {request : BuilderDepositRequest}
@@ -380,7 +417,7 @@ private theorem keeps_processBlsToExecutionChange {signed : SignedBLSToExecution
     (computed : processBlsToExecutionChange config checks state signed = .ok after) :
     Keeps state after := by
   obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok computed
-  exact Keeps.setValidator run.validatorOk run.nextOk rfl
+  exact Keeps.setValidator run.validatorOk run.nextOk rfl rfl
 
 private theorem keeps_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
@@ -389,6 +426,7 @@ private theorem keeps_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubke
       = .ok after) :
     Keeps state after :=
   Keeps.push (addValidatorToRegistry_validators_eq_push computed) getValidatorFromDeposit_bounded
+    getValidatorFromDeposit_within
 
 /-- A deposit keeps each stored maximum. -/
 private theorem keeps_processDeposit {before : fork < .hegota} {deposit : Deposit}
@@ -518,13 +556,13 @@ private theorem keeps_processRegistryUpdates (electra : .pectra ≤ fork)
   split at step
   · simp only [bind_ok_iff, liftAccessor_ok] at step
     obtain ⟨_, _, written⟩ := step
-    exact Keeps.setValidatorAt found written rfl
+    exact Keeps.setValidatorAt found written rfl rfl
   split at step
   · simp only [bind_ok_iff, liftAccessor_ok] at step
     obtain ⟨_, _, exited⟩ := step
     exact keeps_initiateValidatorExit exited
   split at step
-  · exact Keeps.setValidatorAt found (liftAccessor_ok.mp step) rfl
+  · exact Keeps.setValidatorAt found (liftAccessor_ok.mp step) rfl rfl
   · simp only [pure, Except.pure, Except.ok.injEq] at step
     exact step ▸ .refl _
 
@@ -542,18 +580,17 @@ private theorem keeps_processPendingDeposits {electra : .pectra ≤ fork}
   · exact keeps_increaseBalance raised
   · exact keeps_addValidatorToRegistry addedOk
   -- An exit at once writes only the exit fields of the validator added.
-  · exact (keeps_addValidatorToRegistry addedOk).trans (Keeps.setValidator read written rfl)
+  · exact (keeps_addValidatorToRegistry addedOk).trans (Keeps.setValidator read written rfl rfl)
 
-/-- From PQ, the pending consolidations keep each record but its effective balance. -/
+/-- The pending consolidations move balances only. -/
 private theorem keeps_processPendingConsolidations {electra : .pectra ≤ fork}
     (computed : processPendingConsolidations state electra = .ok after) : Keeps state after := by
-  have kept := (processPendingConsolidations_kept computed).1
-  refine ⟨fun i v found => ?_, fun i w found new => ?_⟩
-  · obtain ⟨w, read, same⟩ := kept.lookup found
-    have cap := congrArg Validator.maxEffectiveBalance same
-    exact ⟨w, read, cap⟩
-  · have inside := (Array.getElem?_eq_some_iff.mp found).1
-    exact absurd (kept.size_eq ▸ inside) (Nat.not_lt_of_le (Array.getElem?_eq_none_iff.mp new))
+  simp only [processPendingConsolidations, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
+    at computed
+  obtain ⟨_, -, _, passed, rfl⟩ := computed
+  exact (passPendingConsolidations_of Keeps .refl (fun one two => one.trans two) (fun _ => True)
+    (fun _ _ _ lowered raised => (keeps_decreaseBalance lowered).trans
+      (keeps_increaseBalance raised)) (fun _ _ => trivial) passed).2.trans .of_data
 
 /-- From Izar, each stage of an epoch keeps each stored maximum. -/
 private theorem keeps_epochStage (izar : .izar ≤ fork) {k : EpochStage}
@@ -570,12 +607,16 @@ private theorem keeps_epochStage (izar : .izar ≤ fork) {k : EpochStage}
     exact keeps_processPendingDeposits edge
   case effectiveBalances =>
     obtain ⟨_, each⟩ := IzarEffectiveBalance.processEffectiveBalanceUpdates_ok edge
-    refine ⟨fun i v found => ?_, fun i w found new => ?_⟩
+    refine ⟨fun i v found => ?_, fun i w found new => ?_, fun held _ => ?_⟩
     · obtain ⟨_, _, _, _, _, read, -⟩ := each i v found
       exact ⟨_, read, rfl⟩
     · have inside := (Array.getElem?_eq_some_iff.mp found).1
       have size := (sameSizes_processEffectiveBalanceUpdates edge).1
       exact absurd (size ▸ inside) (Nat.not_lt_of_le (Array.getElem?_eq_none_iff.mp new))
+    -- The update keeps an effective balance or sets one at most the stored maximum.
+    · exact processEffectiveBalanceUpdates_keeps izar
+        (fun v => v.effectiveBalance ≤ v.maxEffectiveBalance)
+        (fun _ _ choice kept => choice.elim (fun same => same ▸ kept) id) (held izar) edge
   case pendingConsolidations =>
     simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
     exact keeps_processPendingConsolidations edge
@@ -608,7 +649,7 @@ private theorem keeps_advanceSlot (izar : .izar ≤ fork)
 /-! ## Upgrades -/
 
 /-- No upgrade starts at Izar or later: the next fork of PQ is not specified. -/
-private theorem upgradeNext_ne_ok_of_izar {s : ForkedBeaconState preset}
+theorem upgradeNext_ne_ok_of_izar {s : ForkedBeaconState preset}
     (izar : .izar ≤ s.fork) {t : {t : ForkedBeaconState preset // s.fork < t.fork}} :
     upgradeNext config checks s ≠ .ok t := by
   obtain ⟨fork, state⟩ := s
@@ -629,7 +670,7 @@ theorem maxEffectiveBalance_eq_processBlock {f : Fork} {s t : BeaconState preset
     (ok : processBlock config checks engine s block = .ok t)
     {i : Nat} {v : Validator} (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance :=
-  (keeps_processBlock ok).1 i v found
+  (keeps_processBlock ok).stored i v found
 
 /-- **From Izar, a slot keeps the stored maximum of each validator already in the registry.**
 
@@ -638,7 +679,7 @@ theorem maxEffectiveBalance_eq_advanceSlot {f : Fork} {s t : BeaconState preset 
     (izar : .izar ≤ f) (ok : advanceSlot config checks s = .ok t)
     {i : Nat} {v : Validator} (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance :=
-  (keeps_advanceSlot izar ok).1 i v found
+  (keeps_advanceSlot izar ok).stored i v found
 
 /-- From Izar, a block keeps every stored maximum at most `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 theorem maxEffectiveBalance_le_izar_processBlock {f : Fork} {s t : BeaconState preset f}
@@ -702,6 +743,22 @@ theorem Run.maxEffectiveBalance_eq {s t : ForkedBeaconState preset}
       obtain ⟨_, slottedOk, rfl⟩ := advanceSlotAcross_of_izar late ok
       obtain ⟨w, last, second⟩ := maxEffectiveBalance_eq_advanceSlot late slottedOk middle
       exact ⟨late, w, last, second.trans first⟩
+
+/-- From Izar, a block keeps every effective balance at most its validator's stored maximum. -/
+theorem effectiveBalance_le_maxEffectiveBalance_processBlock {f : Fork}
+    {s t : BeaconState preset f} {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
+    (izar : .izar ≤ f) (ok : processBlock config checks engine s block = .ok t)
+    (within : ∀ v ∈ s.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance) :
+    ∀ v ∈ t.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance :=
+  (keeps_processBlock ok).within (fun _ => within) izar
+
+/-- From Izar, a slot keeps every effective balance at most its validator's stored maximum. -/
+theorem effectiveBalance_le_maxEffectiveBalance_advanceSlot {f : Fork}
+    {s t : BeaconState preset f} (izar : .izar ≤ f)
+    (ok : advanceSlot config checks s = .ok t)
+    (within : ∀ v ∈ s.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance) :
+    ∀ v ∈ t.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance :=
+  (keeps_advanceSlot izar ok).within (fun _ => within) izar
 
 /-- From Izar, a slot across forks keeps the fork and the bound on every stored maximum. -/
 theorem maxEffectiveBalance_le_izar_advanceSlotAcross {s t : ForkedBeaconState preset}

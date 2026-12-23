@@ -10,8 +10,7 @@ import EthLib.Consensus.Proofs.Transition.Requests
 
 A deposit can set a maximum at a new position only.
 
-For a block or a run from Izar, see `maxEffectiveBalance_eq_processBlock` and
-`Run.maxEffectiveBalance_eq`.
+`Run.maxEffectiveBalance_eq` states the same for a run from Izar.
 -/
 
 @[expose] public section

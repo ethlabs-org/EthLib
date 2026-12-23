@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.ValidatorStep
+import EthLib.Consensus.Proofs.Transition.StoredBound
 import all EthLib.Consensus.Proofs.Transition.ValidatorStep
 
 /-!
@@ -11,6 +12,8 @@ Each validator's effective balance is at most its bound, `capBoundAt`.
 Before Izar the bound is the cap of its withdrawal credentials.
 
 From Izar it is `MAX_EFFECTIVE_BALANCE_IZAR`, for every validator.
+
+From Izar the effective balance is also at most the validator's own stored maximum.
 
 Genesis gives it, and every step keeps it.
 -/
@@ -71,7 +74,7 @@ theorem Run.effectiveBalance_capped {g x : ForkedBeaconState preset}
 
 /-- Before Izar, each validator reached from genesis has an effective balance at most its cap.
 
-From Izar a sweep threshold request can lower the cap below the effective balance. -/
+From Izar, see `Run.effectiveBalance_le_maxEffectiveBalance`. -/
 theorem Run.effectiveBalance_capped_of_lt_pq {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) (early : x.fork < .izar) :
@@ -242,5 +245,54 @@ theorem processBlock_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
     ∃ w, t.validators.data[i]? = some w ∧
       capBoundAt preset f v ≤ capBoundAt preset f w :=
   (CapStep.block caps ok).1.monotone i v found
+
+/-- **From Izar, every effective balance is at most the validator's own stored maximum.**
+
+This holds for every validator of a state that a run from genesis reaches, exited or not.
+
+The upgrade into Izar stores at least the effective balance.
+
+A deposit caps the balance of the validator it adds, and an epoch caps each balance it updates.
+
+No later step writes a stored maximum. The caps of the preset are assumed in order. -/
+theorem Run.effectiveBalance_le_maxEffectiveBalance {g x : ForkedBeaconState preset}
+    (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) (izar : .izar ≤ x.fork) :
+    ∀ v ∈ x.state.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance := by
+  induction run with
+  | nil => exact absurd (genesis.phase0 ▸ izar) (by decide)
+  | @snoc m l pre step ih =>
+    cases step with
+    | block engine signed due ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      exact effectiveBalance_le_maxEffectiveBalance_processBlock izar blockRun.processedOk (ih izar)
+    | slot ok =>
+      obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+      -- Before Izar each balance is within its cap, and from Izar within the stored maximum.
+      let Law (s : ForkedBeaconState preset) : Prop :=
+        (s.fork < .izar → EffectiveBalancesCapped s.state) ∧
+          (.izar ≤ s.fork → ∀ v ∈ s.state.validators.data,
+            v.effectiveBalance ≤ v.maxEffectiveBalance)
+      suffices law : Law l from law.2 izar
+      refine processUpgrades_induction (property := Law) ?_ ?_ upgrades
+      · intro s t law upgraded
+        have early : s.fork < .izar :=
+          Nat.lt_of_not_le fun late => StoredBound.upgradeNext_ne_ok_of_izar late upgraded
+        refine ⟨fun before => upgradeNext_capped caps
+          (fun _ late => absurd late (Nat.not_le_of_lt before)) upgraded (law.1 early),
+          fun late => ?_⟩
+        obtain ⟨state, post, rfl, reached, upgradeOk⟩ :=
+          upgradeNext_toPq upgraded (upgradeNext_pq_of_izar_le upgraded late)
+        rw [reached]
+        refine upgradeToIzar1880_effectiveBalance_le (fun v member => ?_) upgradeOk
+        have heze : Fork.hegota < .izar := by decide
+        have capped := law.1 heze v member
+        rw [capBoundAt_of_lt_izar heze] at capped
+        exact capped
+      · refine ⟨fun early => ?_, fun late => ?_⟩
+        · exact advanceSlot_capped slotOk (fun late => absurd late (Nat.not_le_of_lt early))
+            (pre.effectiveBalance_le_capBoundAt genesis caps
+              (fun late => absurd late (Nat.not_le_of_lt early)))
+        · exact effectiveBalance_le_maxEffectiveBalance_advanceSlot late slotOk (ih late)
 
 end EthLib.Consensus
