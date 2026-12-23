@@ -298,14 +298,14 @@ theorem bidParentHash_of_onBlock (gloas : .glamsterdam ≤ fork) {after : Store 
   rw [parentHash, (payloadInputs_processWithdrawals withdrawnOk).latestBlockHash,
     (payloadInputs_processBlockHeader headedOk).latestBlockHash]
 
-/-- **At Izar, a head state from before `IZAR_FORK_EPOCH` is read at the Izar epoch.**
+/-- **From Izar, a head state from before `IZAR_FORK_EPOCH` is read at the Izar epoch.**
 
 The head's checkpoint at `IZAR_FORK_EPOCH` is stored and read, as Izar's `get_head_state` does.
 
-That is izar p2p:107-118 at pq-orbit 9950691c4.
+That is izar/p2p-interface.md:266-277 at 1880af939, and Izar's states have the tag `.pq`.
 
 The store with the new checkpoint state is discarded; only the state read from it is returned. -/
-theorem Store.getHeadState_of_izar (izar : .izar ≤ fork) (before : fork < .pq)
+theorem Store.getHeadState_of_izar (izar : .pq ≤ fork)
     {head : ForkChoiceNode} {state : BeaconState preset fork}
     (headOk : store.getHead config = .ok head) (stateOk : store.blockState head.root = .ok state)
     (early : getCurrentEpoch state < config.IZAR_FORK_EPOCH) :
@@ -313,10 +313,8 @@ theorem Store.getHeadState_of_izar (izar : .izar ≤ fork) (before : fork < .pq)
       let stored ← store.storeTargetCheckpointState config .bls
         ⟨config.IZAR_FORK_EPOCH, head.root⟩
       stored.checkpointState ⟨config.IZAR_FORK_EPOCH, head.root⟩) := by
-  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
-  simp only [Store.getHeadState, headOk, notPq, izar, true_and, ↓reduceIte, bind, Except.bind]
-  rw [stateOk]
-  simp only [early, ↓reduceIte]
+  simp only [Store.getHeadState, headOk, stateOk, izar, early, and_self, ↓reduceIte, bind,
+    Except.bind, Store.getCheckpointState]
 
 /-- The head state is a state that the store keeps. -/
 theorem Store.exists_blockStates_of_headState {state : BeaconState preset fork}
@@ -410,9 +408,8 @@ theorem validateBeaconBlock_reject_of_onBlock_of_lt_gloas (before : fork < .glam
     all_goals simp at rejected
   have headPlain : store.headState config = .ok state := by
     have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
-    have notIzar : ¬ Fork.izar ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
     have lazy : store.getHeadState config = store.headState config := by
-      simp [Store.getHeadState, Store.headState, notPq, notIzar, false_and, ↓reduceIte]
+      simp [Store.getHeadState, Store.headState, notPq]
     exact lazy.symm.trans head
   obtain ⟨_, headKept⟩ := Store.exists_blockStates_of_headState headPlain
   rcases outcome : payloadOutcome config state (Nat.lt_of_not_le gloas) signed.message
