@@ -217,7 +217,7 @@ def CoreBalanceLawMin (checks : SignatureChecks) (balance : ForkedBeaconState pr
   preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
   1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
   ∀ horizon : Epoch, AnchorRegistryRoom preset x.state horizon → high + 1 ≤ horizon.toNat →
-  ¬ LegacyKeyCollision shared.legacyKeys →
+  shared.RegistrationsPossessed → ¬ LegacyKeyCollision shared.legacyKeys →
   PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreBalanceDrift tail ≤ balance x high + balanceChargesMin tail high
 
@@ -227,10 +227,10 @@ It is the law by headroom with each rise charged by `riseMinAt`, through `heldKe
 theorem coreBalanceLawMin {checks : SignatureChecks} :
     CoreBalanceLawMin (preset := preset) (config := config) checks coreBalanceBudget := by
   intro g x u shared tail high genesis caps ring bands delays withdrawDelay twoSlots horizon room
-    inHorizon keys upgraded within
+    inHorizon possessed keys upgraded within
   classical
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -332,6 +332,7 @@ theorem derivedDrift_le_coreDriftJointMin {balance : ForkedBeaconState preset �
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
     derivedDrift high tail ≤
@@ -348,9 +349,9 @@ theorem derivedDrift_le_coreDriftJointMin {balance : ForkedBeaconState preset �
   -- The fall partials leave the balance charges and ride in the membership law's departure term.
   have split := stateDrift_le_coreMembershipDrift_add pre
   have member := coreMembershipLawPqJoint (config := config) shared pre high genesis caps ring
-    order fits twoSlots keys upgraded within
+    order fits twoSlots possessed keys upgraded within
   have balanced := balances shared pre high genesis caps ring bands delays withdrawDelay twoSlots
-    horizon room inHorizon keys upgraded within
+    horizon room inHorizon possessed keys upgraded within
   have weights := balanceChargesMin_eq_noPartials pre high
   have charged := balanceChargesMinNoPartials_le_derived high pre within
   omega
@@ -363,6 +364,7 @@ Those partials ride in the departure term, with twice the entries at `x` due by 
 theorem accountableDriftBoundPqJointMin {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
@@ -402,10 +404,12 @@ theorem accountableDriftBoundPqJointMin {g x a b : ForkedBeaconState preset}
           (b.state.finalizedCheckpoint.epoch + 1).toNat := by
         rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
       have onLeft := derivedDrift_le_coreDriftJointMin coreBalanceLawMin shared left _ genesis
-        caps window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded
+        caps window order fits bands delays withdrawDelay twoSlots room inHorizon
+          possessed keys upgraded
         start
       have onRight := derivedDrift_le_coreDriftJointMin coreBalanceLawMin shared right _ genesis
-        caps window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded
+        caps window order fits bands delays withdrawDelay twoSlots room inHorizon
+          possessed keys upgraded
         start
       have chargesLe := le_max_left
         (derivedBalanceChargesMinNoPartials b.state.finalizedCheckpoint.epoch.toNat left)
@@ -440,6 +444,7 @@ Its tail charge meets the W = 860 row only as arithmetic; its six observations a
 theorem accountable_share_direct_jointMin {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
@@ -464,11 +469,12 @@ theorem accountable_share_direct_jointMin {g x a b : ForkedBeaconState preset}
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountableDriftBoundPqJointMin (config := config) (checks := checks) shared left right
-    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    parameters genesis possessed
+      caps window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
-      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.

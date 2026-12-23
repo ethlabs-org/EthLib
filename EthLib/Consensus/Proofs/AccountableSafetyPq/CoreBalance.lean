@@ -908,10 +908,10 @@ theorem coreBalanceLaw :
     CoreBalanceLaw (preset := preset) (config := config) (checks := checks)
       coreBalanceBudget := by
   intro g x u shared tail high genesis caps ring bands delays withdrawDelay twoSlots horizon room
-    inHorizon keys upgraded within
+    inHorizon possessed keys upgraded within
   classical
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]

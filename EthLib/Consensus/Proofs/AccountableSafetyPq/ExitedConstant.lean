@@ -51,6 +51,7 @@ theorem votingDrift_le_prefix {g : ForkedBeaconState preset} {fork : Fork} (pq :
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
     (room : AnchorRegistryRoom preset x horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (within : (getCurrentEpoch u).toNat ≤ high + 1) (acc V : Finset BLSPubkey)
     (extra : Finset ValidatorIndex)
@@ -68,12 +69,12 @@ theorem votingDrift_le_prefix {g : ForkedBeaconState preset} {fork : Fork} (pq :
           derivedBalanceCharges high (pre.append post) := by
   have split := votingDrift_le_membership_add acc V pre
   have balanced := coreBalanceLaw shared pre high genesis caps window bands delays withdrawDelay
-    twoSlots horizon room inHorizon keys pq within
+    twoSlots horizon room inHorizon possessed keys pq within
   have charged := balanceChargesAt_le_derived high pre within
   have mono := derivedBalanceCharges_le_append high pre post
   have clear := noLegacyKeyCollision_append_of_pq shared pre (Nat.le_trans (by decide) pq) keys
   obtain ⟨booked, okE, law⟩ := votingMembershipDrift_le_with window caps order fits twoSlots
-    genesis pq shared pre post clear high within acc V extra chargedExtra apartExtra
+    genesis pq shared pre post possessed clear high within acc V extra chargedExtra apartExtra
   exact ⟨booked, okE, by omega⟩
 
 /-! ## When an exited key is a boundary key at the left quorum state -/
@@ -161,6 +162,7 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys) :
     (Models.stake (effectiveWeight x.state) (refKeys x.state) +
         2 * ∑ k ∈ exitedAccountableKeys shared left right b.state.finalizedCheckpoint.epoch.toNat,
@@ -229,10 +231,12 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
   have chargesR : derivedBalanceCharges E right = derivedBalanceCharges E (preR.append postR) :=
     rfl
   -- Keys are distinct at `x`, at the left quorum state and at `a`.
-  have uniqueX := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+  have uniqueX := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
   have uniqueU := Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append preL) genesis
+    (registrationsPossessed_append_of_izar shared preL (Nat.le_trans (by decide) pq) possessed)
     (noLegacyKeyCollision_append_of_pq shared preL (Nat.le_trans (by decide) pq) keys)
   have uniqueA := Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append left) genesis
+    (registrationsPossessed_append_of_izar shared left (Nat.le_trans (by decide) pq) possessed)
     (noLegacyKeyCollision_append_of_pq shared left (Nat.le_trans (by decide) pq) keys)
   have sets := (Run.attestingSetsWellFormed window.seedRoom shared
     (.of_lt (by rw [genesis.phase0]; decide) _)).active
@@ -251,10 +255,11 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
   by_cases empty : X = ∅
   · -- With no exited key, this is the pair bound with an empty extra set on each tail.
     obtain ⟨bookedL, -, leftLe⟩ := votingDrift_le_prefix pq shared preL postL E genesis caps window
-      order fits bands delays withdrawDelay twoSlots room inHorizon keys epochL acc VL ∅
+      order fits bands delays withdrawDelay twoSlots room inHorizon possessed keys epochL acc VL ∅
       (by simp) (by simp)
     obtain ⟨bookedR, -, rightLe⟩ := votingDrift_le_prefix pq shared preR postR E genesis caps
-      window order fits bands delays withdrawDelay twoSlots room inHorizon keys epochR acc VR ∅
+      window order fits bands delays withdrawDelay twoSlots room inHorizon
+        possessed keys epochR acc VR ∅
       (by simp) (by simp)
     refine .inl ?_
     rw [empty, Finset.sum_empty]
@@ -298,7 +303,8 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
   have subF0 : F0 ⊆ B := Finset.filter_subset _ _
   -- The left drift with the free bookings as its extra set.
   obtain ⟨bookedL, pricedL, leftLe⟩ := votingDrift_le_prefix pq shared preL postL E genesis caps
-    window order fits bands delays withdrawDelay twoSlots room inHorizon keys epochL acc VL
+    window order fits bands delays withdrawDelay twoSlots room inHorizon
+      possessed keys epochL acc VL
     (F.image pos)
     (fun v mem => by
       obtain ⟨k, inF, rfl⟩ := Finset.mem_image.mp mem
@@ -324,7 +330,8 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
         (index.trans (chgIndex k inB).symm)
       exact (Finset.mem_filter.mp inF).2 ⟨keyEq ▸ inLeaving, same ▸ due⟩)
   obtain ⟨bookedR, -, rightLe⟩ := votingDrift_le_prefix pq shared preR postR E genesis caps
-    window order fits bands delays withdrawDelay twoSlots room inHorizon keys epochR acc VR ∅
+    window order fits bands delays withdrawDelay twoSlots room inHorizon
+      possessed keys epochR acc VR ∅
     (by simp) (by simp)
   have freeEq := priceOf F subF bookedL pricedL
   -- The spent ones land in the left quorum state's epoch: they were active the epoch before.
@@ -441,6 +448,7 @@ The charges are those of `accountable_share_direct_net`. -/
 theorem accountable_unwithdrawn_share_one_net {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
@@ -474,7 +482,7 @@ theorem accountable_unwithdrawn_share_one_net {g x a b : ForkedBeaconState prese
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases refStake_add_exited_le shared left right parameters genesis caps window order fits bands
-    delays withdrawDelay twoSlots room upgraded enoughA enoughB ordered conflict keys with
+    delays withdrawDelay twoSlots room upgraded enoughA enoughB ordered conflict possessed keys with
     bound | hashes
   rotate_left
   · exact .inl (.inr hashes)
@@ -490,7 +498,7 @@ theorem accountable_unwithdrawn_share_one_net {g x a b : ForkedBeaconState prese
     have := UInt64.le_iff_toNat_le.mp finalized
     omega
   have exits := exitedAccountable_le shared left right genesis caps window order fits delays
-    twoSlots upgraded keys E below
+    twoSlots upgraded possessed keys E below
   -- At `x` the accountable keys weigh at most the unwithdrawn ones, the exit prices and the fall.
   have covered := (Models.stake_mono (w := effectiveWeight x.state)
     (accountableKeys_subset shared left right upgraded E)).trans (Models.stake_union_le _ _)
@@ -501,7 +509,7 @@ theorem accountable_unwithdrawn_share_one_net {g x a b : ForkedBeaconState prese
     rw [← Finset.sum_add_distrib]
     exact Finset.sum_le_sum fun k _ => by omega
   -- The total, the entry bank and the reference keys, as in `accountable_share_direct_net`.
-  have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+  have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
   have totalLe := totalCore_le_refKeys upgraded unique core
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
@@ -533,6 +541,7 @@ It is `accountable_unwithdrawn_share_one_net` with `directChargesPqNet_le`, over
 theorem accountable_unwithdrawn_share_one {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
@@ -563,7 +572,8 @@ theorem accountable_unwithdrawn_share_one {g x a b : ForkedBeaconState preset}
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     LegacyKeyCollision shared.legacyKeys := by
   have le := directChargesPqNet_le (config := config) x b.state.finalizedCheckpoint.epoch.toNat
-  rcases accountable_unwithdrawn_share_one_net shared left right parameters genesis caps window
+  rcases accountable_unwithdrawn_share_one_net shared left right parameters genesis possessed
+    caps window
     order fits bands delays withdrawDelay twoSlots room upgraded enoughA enoughB ordered
     conflict core with bound | collision
   · rcases bound with net | hashes

@@ -324,7 +324,7 @@ def CoreBalanceLaw (balance : ForkedBeaconState preset → Nat → Nat) : Prop :
   -- The registry at `x` has room up to a horizon past the window.
   ∀ horizon : Epoch, AnchorRegistryRoom preset x.state horizon → high + 1 ≤ horizon.toNat →
   -- A random-oracle (hash) premise: no two keys of the run derive one legacy key (SHAKE256).
-  ¬ LegacyKeyCollision shared.legacyKeys →
+  shared.RegistrationsPossessed → ¬ LegacyKeyCollision shared.legacyKeys →
   -- The upgrade is in the shared prefix, and the tail ends in the window.
   PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreBalanceDrift tail ≤ balance x high + balanceChargesAt tail high
