@@ -215,7 +215,7 @@ Further alternatives are core stake slashed near a state that an honest store re
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
-The anchor is past the PQ fork epoch, and the run gives the quorum drift bound.
+The anchor is past the Izar fork epoch, and the run gives the quorum drift bound.
 
 The pin of each call's justification follows within depth 4 from one more assumption.
 
@@ -241,10 +241,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     {Δ limit : ℕ} {horizon : Epoch} {anchor : Store preset fork} {g : ForkedBeaconState preset}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the anchor: its epoch is after the PQ fork epoch.
+    -- An assumption on the anchor: its epoch is after the Izar fork epoch.
     --
     -- So no call's boundary state is the upgrade slot, where a stored cap can rise.
-    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The withdrawability delays fit the upgrade to PQ, as on mainnet and minimal.
     (delays : config.UpgradeDelayFits)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
@@ -372,7 +372,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
-  -- From PQ the run gives the quorum drift bound, since the anchor is past the PQ fork epoch.
+  -- From PQ the run gives the quorum drift bound, since the anchor is past the Izar fork epoch.
   have drift : QuorumDriftWithin (e := e) horizon limit :=
     e.quorumDriftWithin_of_pq pq anchored initial anchorSlot slots fit.positive genesis pre room
       upgraded forkWindow bounded
@@ -462,7 +462,7 @@ Further alternatives are core stake slashed near a state that an honest store re
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
-The anchor is past the PQ fork epoch, and the run gives the quorum drift bound.
+The anchor is past the Izar fork epoch, and the run gives the quorum drift bound.
 
 The pin of each call's justification follows within depth 4 from one more assumption.
 
@@ -489,10 +489,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the anchor: its epoch is after the PQ fork epoch.
+    -- An assumption on the anchor: its epoch is after the Izar fork epoch.
     --
     -- So no call's boundary state is the upgrade slot, where a stored cap can rise.
-    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The withdrawability delays fit the upgrade to PQ, as on mainnet and minimal.
     (delays : config.UpgradeDelayFits)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
@@ -658,8 +658,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     (scheduled : config.ScheduledFrom Config.mainnet)
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the anchor: its epoch is after the PQ fork epoch.
-    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    -- An assumption on the anchor: its epoch is after the Izar fork epoch.
+    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
@@ -806,8 +806,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     (scheduled : config.ScheduledFrom Config.mainnet)
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the anchor: its epoch is after the PQ fork epoch.
-    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    -- An assumption on the anchor: its epoch is after the Izar fork epoch.
+    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
@@ -956,8 +956,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     (scheduled : config.ScheduledFrom Config.minimal)
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the anchor: its epoch is after the PQ fork epoch.
-    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    -- An assumption on the anchor: its epoch is after the Izar fork epoch.
+    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
@@ -1104,8 +1104,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     (scheduled : config.ScheduledFrom Config.minimal)
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the anchor: its epoch is after the PQ fork epoch.
-    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    -- An assumption on the anchor: its epoch is after the Izar fork epoch.
+    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
