@@ -700,6 +700,16 @@ def exitOnlyChargesPq (config : Config) (preset : Preset) (c W : Nat) : Nat :=
 
 /-- **At c = 3 the lower bound on the unwithdrawn share falls below 23.33% at both states.**
 
+**Arithmetic on the definitions only, not a guarantee for Izar runs.**
+
+`directChargesPq` reads the churns of `pinCoreTotal`.
+
+At Izar that total can reach 8,192 members of 8,192 ETH.
+
+So a run's churn can exceed the one read here.
+
+No theorem bounds an Izar run's churn at this level without a ceiling on its stake.
+
 At a capped ring, 860 window epochs leave at least 22.01% of the core's 14,680,064 ETH.
 
 With a 32 ETH orbit, 967 epochs leave at least 20.45%. Both bounds are below 7/30.
@@ -732,6 +742,16 @@ theorem unwithdrawnShare_mainnet :
 
 /-- **At a hypothetical c = 1, the capped ring's bound would stay above 23.33%.**
 
+**Arithmetic on the definitions only, not a guarantee for Izar runs.**
+
+`directChargesPq` reads the churns of `pinCoreTotal`.
+
+At Izar that total can reach 8,192 members of 8,192 ETH.
+
+So a run's churn can exceed the one read here.
+
+No theorem bounds an Izar run's churn at this level without a ceiling on its stake.
+
 The 32 ETH orbit's would not.
 
 The a priori form at c = 1 adds a one-epoch term (pq-orbit-swarm task 490).
@@ -755,6 +775,16 @@ theorem unwithdrawnShare_c1_mainnet :
   decide
 
 /-- **The exit-only reading at c = 3, which is not sound: 23.05% and 21.68%.**
+
+**Arithmetic on the definitions only, not a guarantee for Izar runs.**
+
+`directChargesPq` reads the churns of `pinCoreTotal`.
+
+At Izar that total can reach 8,192 members of 8,192 ETH.
+
+So a run's churn can exceed the one read here.
+
+No theorem bounds an Izar run's churn at this level without a ceiling on its stake.
 
 It leaves out the consolidation churn, through which a consolidation's source also exits. -/
 theorem exitOnlyShare_mainnet :

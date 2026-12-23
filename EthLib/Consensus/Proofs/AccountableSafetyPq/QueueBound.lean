@@ -442,7 +442,7 @@ theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : 
     (rise : ∀ v ∈ queuedCorePositions pq x high, ∀ charge ∈ shared.departureCharges,
       charge.index = v.toNat → positionWeight x v.toNat ≤ charge.amount + r v) :
     windowQueuedCoreExitStake ⟨fork, x⟩ high ≤
-      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         (max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
             (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat -
           (getCurrentEpoch x).toNat) * (exitCap + consolidationCap) +
@@ -579,7 +579,7 @@ theorem Run.windowQueuedCoreExitStake_le_ceiling {g : ForkedBeaconState preset} 
     (rise : ∀ v ∈ queuedCorePositions pq x high, ∀ charge ∈ shared.departureCharges,
       charge.index = v.toNat → positionWeight x v.toNat ≤ charge.amount + r v) :
     windowQueuedCoreExitStake ⟨fork, x⟩ high ≤
-      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         (max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
             (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat -
           (getCurrentEpoch x).toNat) *
@@ -609,7 +609,7 @@ theorem Run.windowQueuedCoreExitStake_le_pin {g : ForkedBeaconState preset} {for
     (rise : ∀ v ∈ queuedCorePositions pq x high, ∀ charge ∈ shared.departureCharges,
       charge.index = v.toNat → positionWeight x v.toNat ≤ charge.amount + r v) :
     windowQueuedCoreExitStake ⟨fork, x⟩ high ≤
-      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         (max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
             (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat -
           (getCurrentEpoch x).toNat) *
@@ -627,7 +627,7 @@ theorem Run.windowQueuedCoreExitStake_le_pin {g : ForkedBeaconState preset} {for
 
 The held epochs are read to the later queue opening, which is no earlier than its stored epoch. -/
 def queueBoundAt (x : ForkedBeaconState preset) (A : Gwei) (X R : Nat) : Nat :=
-  2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+  2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     (max (openExitEpoch x) (openConsolidationEpoch x) - (getCurrentEpoch x.state).toNat) *
       (exitCapAt config preset A + consolidationCapAt config preset A) + X + R
 
