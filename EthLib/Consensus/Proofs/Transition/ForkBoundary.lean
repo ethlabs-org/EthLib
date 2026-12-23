@@ -322,10 +322,16 @@ private theorem updated_flags {s t : BeaconState preset .pq}
     rfl
   · rw [Array.getElem?_eq_none (by omega), Array.getElem?_eq_none (by omega)]
 
+private def AttestingSetsCall (config : Config) (after : BeaconState preset .pq) : Prop :=
+  ∃ p q : BeaconState preset .pq, upgradeAttestingSets config p = .ok q ∧
+    p.attestingSets (by decide) = Vector.replicate _ default ∧
+    after = { q with proposerLookahead := after.proposerLookahead, ptcWindow := after.ptcWindow }
+
 /-- The direct upgrade keeps the registry length and the fields read at a fork boundary. -/
 private theorem direct_upgrade_fields {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToIzar1880 config pre = .ok after) :
-    after.validators.data.size = pre.validators.data.size ∧ UpgradeFrame config pre after := by
+    after.validators.data.size = pre.validators.data.size ∧ UpgradeFrame config pre after ∧
+      AttestingSetsCall config after := by
   unfold upgradeToIzar1880 at computed
   obtain ⟨epoch, -, ok⟩ := bind_ok_iff.mp computed
   obtain ⟨vs, converted, ok⟩ := bind_ok_iff.mp ok
@@ -340,9 +346,16 @@ private theorem direct_upgrade_fields {pre : BeaconState preset .hegota}
   obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, -, result⟩ := bind_ok_iff.mp ok
   cases result
-  have drawnFrame := upgradeAttestingSets_frame (mapError_ok_iff.mp drawn)
-  rw [drawnFrame]
   obtain ⟨movedFrame, count⟩ := transfer_fields (mapError_ok_iff.mp transfers)
+  have finalFields := processEffectiveBalanceUpdates_frame balances
+  have empty : updated.attestingSets (by decide) = Vector.replicate _ default := by
+    rw [finalFields, movedFrame]
+    unfold initial at built
+    dsimp only at built
+    split at built
+    · cases built
+      rfl
+    · contradiction
   have registry : moved.validators.data = vs.map record := by
     rw [movedFrame]
     unfold initial at built
@@ -356,10 +369,14 @@ private theorem direct_upgrade_fields {pre : BeaconState preset .hegota}
   obtain ⟨size, each⟩ := exit_fields converted exits
   have n := upgradeValidatorsToIzar_size converted
   have finalSize := (sameSizes_processEffectiveBalanceUpdates balances).1.trans size
-  refine ⟨finalSize, ?_⟩
+  replace drawn := mapError_ok_iff.mp drawn
+  have drawnFrame := upgradeAttestingSets_frame drawn
+  refine ⟨?_, ?_, _, sets, drawn, empty, rfl⟩
+  · rw [drawnFrame]
+    exact finalSize
+  rw [drawnFrame]
   have update := frame_processEffectiveBalanceUpdates balances
   have finalFlags := updated_flags balances
-  have finalFields := processEffectiveBalanceUpdates_frame balances
   have bs := builders_size paid
   have kept := filtered_partials filtered
   have ordered : ∀ v ∈ out, ExitsOrdered pre → v.exitEpoch ≤ v.withdrawableEpoch := by
@@ -441,11 +458,20 @@ private theorem direct_upgrade_fields {pre : BeaconState preset .hegota}
     rw [bs]
     exact h (by decide)
 
+/-- The upgrade starts with an empty ring. Only the two lookaheads change after it fills it. -/
+theorem upgradeToIzar1880_attestingSets {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (computed : upgradeToIzar1880 config pre = .ok after) :
+    ∃ p q : BeaconState preset .pq, upgradeAttestingSets config p = .ok q ∧
+      p.attestingSets (by decide) = Vector.replicate _ default ∧
+      after = { q with proposerLookahead := after.proposerLookahead,
+                       ptcWindow := after.ptcWindow } :=
+  (direct_upgrade_fields computed).2.2
+
 /-- The complete Izar state has tag `pq`. No intermediate state is exposed. -/
-private theorem upgradeFrame_upgradeToIzar1880 {pre : BeaconState preset .hegota}
+theorem upgradeFrame_upgradeToIzar1880 {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToIzar1880 config pre = .ok after) :
     UpgradeFrame config pre after :=
-  (direct_upgrade_fields computed).2
+  (direct_upgrade_fields computed).2.1
 
 /-- Each upgrade is an upgrade frame. -/
 theorem upgradeFrame_upgradeNext {pre : ForkedBeaconState preset}
