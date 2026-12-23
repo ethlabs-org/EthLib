@@ -208,8 +208,8 @@ private theorem getPendingPartialWithdrawals_loop_ok {prior : Array Withdrawal} 
       simp only [isEligibleForPartialWithdrawals, Bool.and_eq_true, decide_eq_true_eq]
         at eligible
       have appended := appendWithdrawal_eq (withdrawals := withdrawals) (next := next) (index :=
-        pending.validatorIndex) (address := credentialAddress
-          state.validators.data[pending.validatorIndex.toNat].withdrawalCredentials)
+        pending.validatorIndex) (address := withdrawalAddress fork
+          state.validators.data[pending.validatorIndex.toNat])
         (amount := min (left - preset.MIN_ACTIVATION_BALANCE) pending.amount) (by omega)
       rw [liftAccessor_ok.mpr appended, ok_bind]
       exact getPendingPartialWithdrawals_loop_ok balancesMatch rest _ _ _ later (by simp; omega)
@@ -360,7 +360,7 @@ private theorem getValidatorsSweepWithdrawals_loop_ok {prior : Array Withdrawal}
     by_cases full : isFullyWithdrawableValidator fork validator left epoch = true
     · rw [ite_eq_left full]
       have appended := appendWithdrawal_eq (withdrawals := withdrawals) (next := next)
-        (index := index) (address := credentialAddress validator.withdrawalCredentials)
+        (index := index) (address := withdrawalAddress fork validator)
         (amount := left) (by omega)
       rw [liftAccessor_ok.mpr appended, ok_bind, addChecked_one_ok (by omega), ok_bind]
       exact getValidatorsSweepWithdrawals_loop_ok balancesMatch validatorsFit visits _ _ _ _
@@ -373,7 +373,7 @@ private theorem getValidatorsSweepWithdrawals_loop_ok {prior : Array Withdrawal}
     · rw [ite_eq_left excess]
       simp only [Bool.and_eq_true, decide_eq_true_eq] at excess
       have appended := appendWithdrawal_eq (withdrawals := withdrawals) (next := next)
-        (index := index) (address := credentialAddress validator.withdrawalCredentials)
+        (index := index) (address := withdrawalAddress fork validator)
         (amount := left - cap) (by omega)
       rw [liftAccessor_ok.mpr appended, ok_bind, addChecked_one_ok (by omega), ok_bind]
       exact getValidatorsSweepWithdrawals_loop_ok balancesMatch validatorsFit visits _ _ _ _
@@ -1121,19 +1121,19 @@ private theorem processParentExecutionPayload_fields {gloas : .glamsterdam ≤ f
     have queue := settleParentPayment_queue settledOk
     rw [settleParentPayment_eq settledOk] at queue ⊢
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, queue⟩
-  · -- From PQ the preregistrations and the voluntary exits are empty too.
-    obtain ⟨settled, _, _, _, _, _, _, _, _, _, settledOk, one, two, three, four, five, six,
-      seven, eight, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+  · -- From Izar the voluntary exits and the sweep thresholds are empty too.
+    obtain ⟨settled, _, _, _, _, _, _, _, _, settledOk, one, two, three, four, five, six,
+      seven, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
     have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
     simp only [ExecutionRequests.isEmpty, ExecutionRequests.pqCount, heze, pq, ↓reduceDIte,
       Bool.and_eq_true, Array.isEmpty_iff, beq_iff_eq, Nat.add_eq_zero_iff,
       Array.size_eq_zero_iff] at empty
     obtain ⟨⟨⟨⟨⟨deposits, withdrawals⟩, consolidations⟩, builderDeposits⟩, exits⟩,
-      ⟨-, -⟩, ⟨voluntary, preregistrations⟩, builderPreregistrations⟩ := empty
+      ⟨-, -⟩, voluntary, thresholds⟩ := empty
     simp only [deposits, withdrawals, consolidations, builderDeposits, exits, voluntary,
-      preregistrations, builderPreregistrations, Array.toList_empty, List.foldlM_nil, pure,
-      Except.pure, Except.ok.injEq] at one two three four five six seven eight
-    subst one two three four five six seven eight
+      thresholds, Array.toList_empty, List.foldlM_nil, pure, Except.pure,
+      Except.ok.injEq] at one two three four five six seven
+    subst one two three four five six seven
     have queue := settleParentPayment_queue settledOk
     rw [settleParentPayment_eq settledOk] at queue ⊢
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, queue⟩

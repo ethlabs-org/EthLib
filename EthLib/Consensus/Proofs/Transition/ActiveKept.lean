@@ -1641,7 +1641,7 @@ theorem upgradeDue_izar_epoch {heze : BeaconState preset .hegota}
 It also gives the slashed flag and the epochs of each validator.
 
 `upgradeNext_validators_of_pq` explains them. -/
-private theorem upgradeToIzar1880_validators {pre : BeaconState preset .hegota}
+theorem upgradeToIzar1880_validators {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
     (getCurrentEpoch pre).toNat + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
         2 ^ 64 ∧
