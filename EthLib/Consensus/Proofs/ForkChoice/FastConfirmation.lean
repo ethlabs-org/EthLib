@@ -67,6 +67,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinChargedEarl
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinChargedBookingInterval
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinChargedTightWindow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinChargedWindowWidth
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinChargedWindowRates
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinIdleEnd
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepEnds
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepTransport
