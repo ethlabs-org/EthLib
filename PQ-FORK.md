@@ -42,6 +42,34 @@ Let F be the first Izar epoch. `EnoughRegistered` covers F and F+1. A booked exi
 
 The [historical floor check](scripts/xmss-review/README.md) and [two-step boundary control](review/pq-ring/README.md) do not cover this model. Their direct replacements are [pending](https://github.com/ethlabs-org/pq-orbit-swarm/issues/582).
 
+## The reserve no longer charges the exposed validators twice
+
+**Status: approved, subject to a build and a source review.**
+
+Within depth 4 the call's allowance had two terms that its proof never used, `pinBridgeBound` and `pinSeparatorTerm`.
+Both charged validators with a partial withdrawal due in the window, and the first also those with a balance shortfall.
+The weighted epoch ends already pay for the falls that such payments cause.
+
+```text
+old: max (quorumReserve …) (pinWeightedEnds …) + pinBridgeBound + pinCohortCoeff d · pinCohort
+       + pinSeparatorTerm + pinConsolidationInflow … + 9 · pinCorrelation
+new: max (quorumReserve …) (pinWeightedEnds …) + pinCohortCoeff d · pinCohort
+       + pinConsolidationInflow … + 9 · pinCorrelation
+```
+
+`pinSeparatorTerm` cost six times a validator's whole effective balance, even for a tiny payment.
+In the mainnet queue at finalized epoch 498,005, the largest four-epoch window had 235 validators with a payment due.
+It would have cost 299,520 ETH, against 1,231 ETH for `pinBridgeBound`.
+Four of five windows had no payment due.
+
+No headline text changes.
+`CallObligations` asks less of each call, so the headlines are stronger.
+`BridgeFits`, `BridgeFitsJoint` and `PinBalanceDriftWithin` read the allowance too, so they say more than before.
+The headlines prove `PinBalanceDriftWithin`, and nothing proves or assumes the other two.
+
+`pinBridgeBound` is deleted, with the lemmas that only compared it with the ledgers.
+`pinSeparatorTerm` stays for `pinDeepAllowance`, past depth 4, which no call reaches while `pinDeepLimit` is 4.
+
 ## Fast confirmation charges for slashed core members
 
 **Status: approved, built and reviewed.**
@@ -104,7 +132,7 @@ The charge is gone.
 The pin still bounds the falls of unslashed risers at each epoch end: it reads the balance less penalties and due partial withdrawals, then applies the band and the rounding.
 
 The call's allowance and its reserve are unchanged, so the rule tolerates the same Byzantine share as before.
-`pinBridgeBound` stays in the allowance, although the proof of the headlines no longer needs it.
+`pinBridgeBound` stayed in the allowance then. It [has since gone](#the-reserve-no-longer-charges-the-exposed-validators-twice).
 The headlines assume `PinDeepBalanceDriftWithin`, which this change makes stronger.
 It says nothing, because it only covers calls past depth 4 up to `pinDeepLimit`, which is 4.
 

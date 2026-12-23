@@ -62,6 +62,14 @@ From Izar no stored maximum changes, so no epoch end drops an effective balance 
 - Changed: `pinBalanceDriftWithin_of_transport`, `pinJointWithin_of_run`, `PinBranchDrift.end_bounds` and `PinBranchDrift.pinEndFall_le_falls` lose `quarter`, `aligned` and `params`. The last two also lose the gap and the premise `known`.
 - Removed: the files `PinCapGap.lean` and `StakeFall/CapDrop.lean`, with `PinJointRun.gapTerm_le` and `PinJointRun.gap_fall`.
 
+### Breaking change: a fast-confirmation call reserves nothing extra for due partial withdrawals
+
+The proof of the pin never used two terms of the reserve, so within depth 4 they are gone. Each call now needs less, and no headline text changes. A validator with a partial withdrawal due soon no longer costs six times its effective balance.
+
+- Changed: `pinCallAllowance` loses `pinBridgeBound` and `pinSeparatorTerm`. So `CallObligations` is weaker, and `PinBalanceDriftWithin`, `BridgeFits` and `BridgeFitsJoint` are stronger.
+- Removed: `pinBridgeBound`, `pinBridgeTerms_of_no_exposure`, `PinBridge.chargedKeys` and `PinBridge.restricted_sum_le`, which had no other readers.
+- Unchanged: `pinDeepAllowance` still reads `pinSeparatorTerm`. No call reaches it while `pinDeepLimit` is 4.
+
 ### Breaking change: fast confirmation charges for slashed core members
 
 The six PQ headlines used to say nothing about a run with one slashed core member near an honest store's state. Now each call can leave a margin for such members. On mainnet and minimal nothing is lost: `Execution.confirmedWalk_mainnet_uncharged`, `confirmedWalk_minimal_uncharged` and their `windowsRead` forms keep the earlier statements.
