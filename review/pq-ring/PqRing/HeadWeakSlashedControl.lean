@@ -84,8 +84,8 @@ def body : BeaconBlockBody Preset.minimal .pq where
 noncomputable def headBlock : BeaconBlock Preset.minimal .pq :=
   ⟨7, 0, Vector.replicate 32 2, Vector.replicate 32 0, body⟩
 
-/-- The minimal configuration with PQ from epoch 0. -/
-def config : Config := { Config.minimal with PQ_FORK_EPOCH := 0 }
+/-- The minimal configuration with Izar, and so PQ, from epoch 0. -/
+def config : Config := { Config.minimal with IZAR_FORK_EPOCH := 0 }
 
 /-- A store with the head block, whose state and the justified state are `state`.
 

@@ -1382,7 +1382,7 @@ The guard keeps the window below half that vector. -/
 private theorem retained_slashed_bound {x s : ForkedBeaconState preset} {high : Nat}
     (pre : Run config checks x s) (caps : CapOrder preset)
     (guard : aprioriGuardAt config x high) (cutoff : Epoch) (cutoffLe : cutoff.toNat ≤ high + 1)
-    (activated : SlashedActivated x.state) (xEarly : x.fork < .hegota) :
+    (activated : SlashedActivated x.state) :
     ∀ (i : Nat) (v : Validator), (x.state.validators.data[i]?).any (fun old =>
         isActiveValidator old (getCurrentEpoch x.state) && !old.slashed) = true →
       s.state.validators.data[i]? = some v → v.slashed = true → cutoff < v.withdrawableEpoch := by
@@ -1392,9 +1392,8 @@ private theorem retained_slashed_bound {x s : ForkedBeaconState preset} {high : 
   | none => simp [old] at cohort
   | some u =>
     simp only [old, Option.any_some, Bool.and_eq_true, Bool.not_eq_true'] at cohort
-    have lower := pre.newly_slashed_withdrawableEpoch caps (by omega)
-      ⟨activated, fun heze => absurd heze (Nat.not_le_of_lt xEarly)⟩ i u v old found cohort.2
-          slashed
+    have lower := pre.newly_slashed_withdrawableEpoch caps (by omega) activated i u v old found
+      cohort.2 slashed
     rw [UInt64.lt_iff_toNat_lt]
     unfold driftHorizon at short
     omega
@@ -1422,8 +1421,7 @@ private theorem retained_block_reachable {g x : ForkedBeaconState preset} {high 
     (retained_slashed_bound pre caps guard cutoff
       ((UInt64.le_iff_toNat_le.mp cutoffLe).trans endEpoch)
       (shared.slashedActivated genesis caps
-        (by obtain ⟨-, -, -, -, -, -, -, -, -, d, -⟩ := guard; omega))
-      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) (Nat.lt_trans early (by decide))))
+        (by obtain ⟨-, -, -, -, -, -, -, -, -, d, -⟩ := guard; omega)))
 
 end
 
@@ -1555,7 +1553,7 @@ private theorem eligible_le_retained_anchor {g x r z y : ForkedBeaconState prese
   have exits := (run_justified_separated (shared.append pre) genesis).1.exitsOrdered
   have slashedBound := retained_slashed_bound pre caps guard (getCurrentEpoch r.state)
     (by omega) (shared.slashedActivated genesis caps
-      (by obtain ⟨-, -, -, -, -, -, -, -, -, d, -⟩ := guard; omega)) xEarly
+      (by obtain ⟨-, -, -, -, -, -, -, -, -, d, -⟩ := guard; omega))
   have inside : ∀ i ∈ penaltyCohort x, i < r.state.validators.data.size := fun i member =>
     Nat.lt_of_lt_of_le (penaltyCohort_inside member) sizes
   apply retainedFundingPotential_eligible_le x z.state r.state _ _ _ inside
@@ -2369,8 +2367,8 @@ private theorem floorProducer_pre {g x y : ForkedBeaconState preset}
   · have cap := shared.effectiveBalance_capped_of_lt_pq genesis caps
       (Nat.lt_trans before (by decide)) v (Array.mem_of_getElem? initial)
     have notAfter : ¬ .pectra ≤ x.fork := Nat.not_le_of_gt before
-    have notPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
-    simp only [withdrawalMaxEffectiveBalance, notAfter,
+    have notIzar : ¬ Fork.izar ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
+    simp only [withdrawalMaxEffectiveBalance, notAfter, notIzar,
       ↓reduceIte] at cap
     have numeric := UInt64.le_iff_toNat_le.mp cap
     have atStart : effectiveAt x i = v.effectiveBalance.toNat := by simp [effectiveAt, initial]
@@ -2459,7 +2457,8 @@ private theorem issuance_of_endpoint_floor {g x y : ForkedBeaconState preset}
     have lower := floor pre rEarly (by rw [same]) total totalOk
     exact ratio.trans (Nat.mul_le_mul_left _ lower)
   have all := prefix_witness_issuance_actual tail pre inner split rElectra early same
-    ((run_justified_separated (shared.append pre) genesis).1.aligned aligned) guard.1
+    ((run_justified_separated (shared.append pre) genesis).1.aligned aligned
+      fun late => absurd late (Nat.not_le_of_lt (Nat.lt_trans rEarly (by decide)))).1 guard.1
     (stakeCeilingAt config x high) (unit.trans (mono (Nat.zero_le _))) previous current
     ratioActual high replayed beforeOk duringOk issued
   have within : ix x y + 1 ≤ driftHorizon x high + 1 := by
@@ -2761,8 +2760,8 @@ private theorem pre_validator_cap (shared : Run config checks g x)
   have bound := (shared.append tail).effectiveBalance_capped_of_lt_pq supported.1 caps
     (Nat.lt_trans early (by decide)) v member
   have notElectra : ¬ Fork.pectra ≤ y.fork := Nat.not_le_of_lt early
-  have notPq : ¬ Fork.pq ≤ y.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
-  simpa [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, notElectra, notPq] using
+  have notIzar : ¬ Fork.izar ≤ y.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+  simpa [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, notElectra, notIzar] using
     UInt64.le_iff_toNat_le.mp bound
 
 /-- The current active stake is bounded independently of the endpoint floor. -/
@@ -2813,7 +2812,7 @@ private theorem pre_cohort_cap (shared : Run config checks g x)
       (fork_le_of_chainSteps tail.chainSteps) early) (by decide)
     exact indices.trans (activeCount_le_refCount shared genesis
       (AttestingSetsWellFormed.of_lt (Nat.lt_trans xEarly (by decide)) _).nodup
-          (.of_lt_pq shared xEarly))
+          (shared.registrationsPossessed_of_uncrossed (.inl xEarly)) (.of_lt_pq shared xEarly))
   have path := pre_refCount_le_path config x t
   calc _ ≤ (penaltyCohort x).card * preset.MAX_EFFECTIVE_BALANCE.toNat := by
           simpa using Finset.sum_le_sum each
@@ -2980,9 +2979,13 @@ private theorem pre_increment_le_ceiling (shared : Run config checks g x)
     (tail : Run config checks x y) (high : Nat) (supported : Supported shared tail high)
     (early : y.fork < .pectra) {t : Nat} (within : t ≤ driftHorizon x high + 1) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high t := by
+  have before : x.fork < .izar := Nat.lt_trans
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) (by decide)
   exact (increment_le_reference shared supported.1
-    (.of_lt_pq shared (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
-      early) (by decide))) supported.2.2.2.1 supported.2.2.2.2.2.2).trans
+    (shared.registrationsPossessed_of_uncrossed (.inl before)) (.of_lt_pq shared before)
+    supported.2.2.2.1
+    (izarAlignment_of_run_of_lt_pq shared supported.1 (Nat.lt_trans before (by decide)))
+    supported.2.2.2.2.2.2).trans
     (pre_reference_le_ceiling shared tail high supported early within)
 
 end

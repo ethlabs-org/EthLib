@@ -20,22 +20,22 @@ namespace EthLib.Consensus.ScheduledConfigControl
 
 open Base Uint64
 
-/-- No state's epoch is past minimal's PQ fork epoch, `FAR_FUTURE_EPOCH = 2^64 - 1`. -/
+/-- No state's epoch is past minimal's Izar fork epoch, `FAR_FUTURE_EPOCH = 2^64 - 1`. -/
 theorem minimal_never_upgraded {fork : Fork} (state : BeaconState Preset.minimal fork) :
-    ¬ Config.minimal.PQ_FORK_EPOCH < getCurrentEpoch state := by
+    ¬ Config.minimal.IZAR_FORK_EPOCH < getCurrentEpoch state := by
   intro past
   have := UInt64.lt_iff_toNat_lt.mp past
   have := (getCurrentEpoch state).toNat_lt
-  have far : Config.minimal.PQ_FORK_EPOCH.toNat = 2 ^ 64 - 1 := by decide
+  have far : Config.minimal.IZAR_FORK_EPOCH.toNat = 2 ^ 64 - 1 := by decide
   omega
 
-/-- No state's epoch is past mainnet's PQ fork epoch. -/
+/-- No state's epoch is past mainnet's Izar fork epoch. -/
 theorem mainnet_never_upgraded {fork : Fork} (state : BeaconState Preset.mainnet fork) :
-    ¬ Config.mainnet.PQ_FORK_EPOCH < getCurrentEpoch state := by
+    ¬ Config.mainnet.IZAR_FORK_EPOCH < getCurrentEpoch state := by
   intro past
   have := UInt64.lt_iff_toNat_lt.mp past
   have := (getCurrentEpoch state).toNat_lt
-  have far : Config.mainnet.PQ_FORK_EPOCH.toNat = 2 ^ 64 - 1 := by decide
+  have far : Config.mainnet.IZAR_FORK_EPOCH.toNat = 2 ^ 64 - 1 := by decide
   omega
 
 /-- Minimal with Altair to Heze at epochs 1 to 8 and PQ at epoch 10. -/
