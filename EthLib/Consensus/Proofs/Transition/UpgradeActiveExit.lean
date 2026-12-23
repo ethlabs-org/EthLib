@@ -19,9 +19,9 @@ So a validator active at the first PQ state keeps its exit epoch across the upgr
 
 That exit can be assigned: a registered validator keeps its registration when its exit starts.
 
-The upgrade lowers a later exit only for an unregistered validator that is unslashed.
+The upgrade lowers the later exit of an unregistered validator to the upgrade epoch.
 
-It must also not be withdrawable before the upgrade epoch.
+It keeps the dates of a slashed one, and of one already withdrawable before the fork.
 
 A departure charge books a validator's exit at the epoch its step assigns.
 
@@ -256,15 +256,11 @@ theorem Run.chargesExact_of_active {x R y : ForkedBeaconState preset}
 
 /-! ## The exits the upgrade lowers -/
 
-/-- A control: the upgrade lowers an unregistered validator's assigned exit to the upgrade epoch.
+/-- A control for one call of `legacyValidatorExit`: at epoch 5 it lowers an exit from 10 to 5.
 
-It checks only the local lowering, from 10 to 5, of one `legacyValidatorExit` call.
+It checks the function alone, on a validator that is unslashed and not yet withdrawable.
 
-It is neither a booking nor a crossing run.
-
-For a booking the upgrade lowers, the endpoint disjunction of `Run.departureCharge_endpoint` holds.
-
-`Run.ChargesExact` fails there, and `noCrossing` is false, so the exact endpoint and cutoff fail. -/
+It has no state and no run, so it is not an example of a run that crosses into Izar. -/
 theorem legacyValidatorExit_lowers_control (v : Validator) (booked : v.exitEpoch = 10)
     (unslashed : v.slashed = false) (held : ¬v.withdrawableEpoch < 5) :
     (legacyValidatorExit 5 261 v v).exitEpoch = 5 := by
