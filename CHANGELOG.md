@@ -9,7 +9,7 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, a frame of the state transition keeps the current and the previous epoch, and 60 proofs read that in place of their own walk through the slot ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+- In Lean, a frame of the state transition keeps the current and the previous epoch, and 63 proofs read that in place of their own walk through the slot ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
   `Frame.epochs` (new, `Consensus/Proofs/Transition/Invariants.lean`) states it for every frame, and so for every block, pending, epoch, mutator and vote frame.
   These proofs read the current-epoch equality, and where needed the previous-epoch equality, from the frame.
   No existing statement changes.
