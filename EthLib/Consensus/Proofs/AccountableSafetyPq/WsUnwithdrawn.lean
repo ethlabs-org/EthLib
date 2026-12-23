@@ -6,17 +6,17 @@ public import EthLib.Consensus.Proofs.Transition.RegistryKept
 import EthLib.Consensus.Proofs.Transition.DepartureQueue.PreElectra
 
 /-!
-# The accountable stake still unwithdrawable when a conflict appears at PQ
+# Accountable keys weighed at `x` and classified at the left end `a`
 
-`accountable_share_direct` counts every accountable key at its weight at `x`.
+The bounds use each key's effective weight at the shared state `x`.
 
-A returning client needs the part still slashed or not yet withdrawable at the later finalization.
+At `a`, a key counts as unwithdrawn if its validator is slashed or withdrawable only after `E`.
 
-That bounds a withdrawable epoch: a slashing also needs the validator unslashed before that epoch.
+`E` is the later finalized epoch, read at the right end `b`.
 
-An accountable key that exited after its votes may be withdrawable by then.
+From Izar, validators can hold much less as the sweep pays out excess above a lowered maximum.
 
-The exit and consolidation churns bound those keys at their booked prices (pq-orbit-swarm task 488).
+The exit and consolidation churns bound the booked prices of unslashed keys withdrawable by `E`.
 -/
 
 @[expose] public section
@@ -86,11 +86,11 @@ theorem accountableKeys_subset {g x a b : ForkedBeaconState preset}
     · exact .inr ⟨member, current, listed, key, flag, by omega⟩
   · exact .inl ⟨member, current, listed, key, .inl flag⟩
 
-/-- **The core total is at most three times the unwithdrawn and three times the exited stake.**
+/-- **The bound counts both groups of accountable keys at three times their weight at `x`.**
 
-This is `accountable_share_direct`, with the accountable keys split at the left end `a`.
+At the left end `a`, the unwithdrawn keys are slashed or withdrawable only after `E`.
 
-`E` is the later finalized epoch: exited keys are unslashed and withdrawable by `E` there.
+The exited keys are unslashed and withdrawable by `E`, the later finalized epoch.
 
 The two sets cover the accountable keys, by `accountableKeys_subset`. -/
 theorem accountable_unwithdrawn_share {g x a b : ForkedBeaconState preset}
@@ -589,11 +589,11 @@ noncomputable def exitedFall {g x a b : ForkedBeaconState preset}
     (right : Run config checks x b) (E : Nat) : Nat :=
   ∑ k ∈ exitedAccountableKeys shared left right E, (effectiveWeight x.state k - exitPrice left k)
 
-/-- **The core total is at most three times the unwithdrawn stake, the charges and the exits.**
+/-- **The bound weighs the unwithdrawn keys at `x` and charges exits at their booked prices.**
 
-This is `accountable_unwithdrawn_share`, with the exited stake read at the weight at `x`.
+The unwithdrawn keys are slashed or withdrawable only after `E` at the left end `a`.
 
-That weight is at most the exit prices and `exitedFall`.
+The exited keys' weight at `x` is at most the exit prices plus `exitedFall`.
 
 `exitedAccountable_le` bounds the prices by both churns from `x`'s lookahead to `E` less the delay.
 

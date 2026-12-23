@@ -7,7 +7,13 @@ import EthLib.Consensus.Proofs.Transition.DepartureQueue.PreElectra
 /-!
 # The exited accountable keys at weight 1 in the a priori bound at PQ
 
-Task 488 charges each exited accountable key three times its stake.
+The bounds weigh accountable keys at the shared state `x`.
+
+At `a`, unwithdrawn keys are slashed or withdrawable only after the later finalized epoch.
+
+From Izar, validators can hold much less as the sweep pays out excess above a lowered maximum.
+
+`accountable_unwithdrawn_share` charges each exited accountable key three times its weight at `x`.
 
 In the a priori bound the left quorum state's departures and the exits share the window's churns.
 
@@ -429,7 +435,9 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
 
 /-! ## The headline at weight 1 -/
 
-/-- **The core total is at most three times the unwithdrawn stake and the exits once, net form.**
+/-- **The net bound counts the unwithdrawn keys at three times their weight at `x`.**
+
+At the left end `a`, these keys are slashed or withdrawable only after the later finalized epoch.
 
 The exited keys' booked prices count once, with `x`'s carry, and the exits `x` queued three times.
 
@@ -527,7 +535,9 @@ theorem accountable_unwithdrawn_share_one_net {g x a b : ForkedBeaconState prese
       4 * (nC * pinConsolidationChurn config preset) := by ring
   omega
 
-/-- **The core total is at most three times the unwithdrawn stake and the exits once.**
+/-- **The bound counts the unwithdrawn keys at three times their weight at `x`.**
+
+At the left end `a`, these keys are slashed or withdrawable only after the later finalized epoch.
 
 It is `accountable_unwithdrawn_share_one_net` with `directChargesPqNet_le`, over any window. -/
 theorem accountable_unwithdrawn_share_one {g x a b : ForkedBeaconState preset}
