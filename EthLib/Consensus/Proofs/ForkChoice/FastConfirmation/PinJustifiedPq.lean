@@ -184,7 +184,7 @@ def PinCoreLedgerLaw (config : Config) (checks : SignatureChecks) (g : ForkedBea
     (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
     ∃ updates, PinBranchUpdates config checks pq split last updates ∧
       PinBranchLedger config pq split last updates
-        (3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        (3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
           pinDepth pulled fin * pinCoreChurn config preset)
 
 /-- The ledger bridge: from the event prices of the two branch ledgers to the pin's prices.
@@ -307,7 +307,7 @@ def PinRunLedgerLaw (config : Config) (checks : SignatureChecks) (g : ForkedBeac
     (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
     ∃ updates, PinBranchUpdates config checks pq split last updates ∧
       PinRunBranchLedger config checks pq split last updates
-        (3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        (3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
           pinDepth pulled fin * pinCoreChurn config preset)
 
 /-- Keys whose exits a branch booked after the split, each at the price it booked.
@@ -913,7 +913,7 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
     shallow near depB departedB
   set price := pinPrice split pulled fin
   set budget :=
-    3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
       pinDepth pulled fin * pinCoreChurn config preset
   -- No slashed member is removed, since none is slashed.
   have noSlashA : slA = ∅ := Finset.eq_empty_of_forall_notMem fun v member => by
@@ -1064,7 +1064,7 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
     omega
   set price := pinPrice split pulled fin
   set budget :=
-    3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
       pinDepth pulled fin * pinCoreChurn config preset
   -- No slashed member is removed, since none is slashed.
   have noSlashA : slA = ∅ := Finset.eq_empty_of_forall_notMem fun v member => by
@@ -1792,53 +1792,53 @@ theorem pinExitEnvelope_eq_exitReserveBoundWithin (pq : .pq ≤ fork) (config : 
       exitReserveBoundWithin config preset fork (pinCoreTotal config preset) epochs := by
   simp only [pinExitEnvelope, exitReserveBoundWithin, capMaxAt_of_pq pq]
 
-/-- On mainnet the core entry churn is 512 ETH per epoch.
+/-- On mainnet the core entry churn is 2,048 ETH per epoch.
 
-It is the exit churn of 16,777,216 ETH, the largest PQ total (pq-orbit 5f07d0fe8 and c49bb00df).
--/
-theorem pinCoreChurn_mainnet : pinCoreChurn Config.mainnet Preset.mainnet = 512 * 10 ^ 9 := by
+It is the exit churn of 67,108,864 ETH, the largest PQ total: 8,192 members at 8,192 ETH. -/
+theorem pinCoreChurn_mainnet : pinCoreChurn Config.mainnet Preset.mainnet = 2048 * 10 ^ 9 := by
   decide
 
-/-- On mainnet the envelope over four epochs is 7,168 ETH.
+/-- On mainnet the envelope over four epochs is 28,672 ETH.
 
-Each epoch lands 512 ETH of exits and 256 ETH of consolidations; two overshoots add 4,096 ETH.
+Each epoch lands 2,048 ETH of exits and 1,024 ETH of consolidations.
+
+Two overshoots add 16,384 ETH.
 -/
 theorem pinExitEnvelope_mainnet_four :
-    pinExitEnvelope Config.mainnet Preset.mainnet 4 = 7168 * 10 ^ 9 := by
+    pinExitEnvelope Config.mainnet Preset.mainnet 4 = 28672 * 10 ^ 9 := by
   decide
 
-/-- On mainnet at depth 4, with an empty cohort, the core charge is 91,136 ETH.
+/-- On mainnet at depth 4, with an empty cohort, the core charge is 364,544 ETH.
 
-That is `5 * (3 * 2,048 + 4 * 512) + 7 * 7,168` ETH, before the call's turnover. -/
+That is `5 * (3 * 8,192 + 4 * 2,048) + 7 * 28,672` ETH, before the call's turnover. -/
 theorem pinCoreCharge_mainnet_four :
-    pinCoreCharge Config.mainnet Preset.mainnet 4 0 = 91136 * 10 ^ 9 := by
+    pinCoreCharge Config.mainnet Preset.mainnet 4 0 = 364544 * 10 ^ 9 := by
   decide
 
-/-- On mainnet at depth 4, the control cohort of 32 members at the 2,048 ETH cap costs 549,888 ETH.
+/-- On mainnet at depth 4, the charge with 32 departing members of 2,048 ETH is 823,296 ETH.
 
 The cohort's caps sum to 65,536 ETH, charged seven times. -/
 theorem pinCoreCharge_mainnet_control :
-    pinCoreCharge Config.mainnet Preset.mainnet 4 (32 * 2048 * 10 ^ 9) = 549888 * 10 ^ 9 := by
+    pinCoreCharge Config.mainnet Preset.mainnet 4 (32 * 2048 * 10 ^ 9) = 823296 * 10 ^ 9 := by
   decide
 
 /-- For a 12.3M ETH core at 80% participation, the control charge is below the margin.
 
-The margin is 4,920,000 ETH, and the charge is 11.2% of it. -/
+The margin is 4,920,000 ETH, and the charge is 16.7% of it. -/
 theorem pinCoreCharge_mainnet_control_lt_margin :
     5 * pinCoreCharge Config.mainnet Preset.mainnet 4 (32 * 2048 * 10 ^ 9) <
       2 * (12300000 * 10 ^ 9) := by
   decide
 
-/-- For the stress core of 7,168 members at 32 ETH, the charge is below the margin to depth 4.
+/-- For a core of 7,168 members at 32 ETH, no depth has a charge below the margin.
 
 The margin at 80% participation is 91,750.4 ETH.
 
-The charge is 91,136 ETH at depth 4, below it, and 99,072 ETH at depth 5, above it.
+The charge is already 237,568 ETH at depth 0, since it prices each member at the 8,192 ETH cap.
 
-With the 8,192 ETH cap it was 237,568 ETH at depth 0, so no depth confirmed there. -/
+So the theorems on justification say nothing about calls on such a small core. -/
 theorem pinCoreCharge_mainnet_stress :
-    5 * pinCoreCharge Config.mainnet Preset.mainnet 4 0 < 2 * (7168 * 32 * 10 ^ 9) ∧
-      2 * (7168 * 32 * 10 ^ 9) < 5 * pinCoreCharge Config.mainnet Preset.mainnet 5 0 := by
+    2 * (7168 * 32 * 10 ^ 9) < 5 * pinCoreCharge Config.mainnet Preset.mainnet 0 0 := by
   decide
 
 end EthLib.Consensus.Models.Network

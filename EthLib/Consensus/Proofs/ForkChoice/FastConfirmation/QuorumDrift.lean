@@ -782,7 +782,10 @@ theorem Execution.quorumDriftWithin_of_pq
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     -- The preset has the ring window, an epoch has two slots, and a full set fits 64 bits.
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
     -- The withdrawability delays fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits) :
     QuorumDriftWithin (e := e) horizon limit := by
@@ -808,7 +811,7 @@ theorem Execution.quorumDriftWithin_of_pq
   have within := Run.registryWithinLimit_of_room (toMiddle.append toState) inside fun _ => room
   rw [← pulledEpoch] at counted later near
   exact quorumDrift_le_quorumReserve_of_pq pq genesis toBoundary edge tail toState within bands
-    withdrawDelay caps maxLookahead window twoSlots fits delays banded single counted queue
+    withdrawDelay caps maxLookahead window twoSlots izarCap fits delays banded single counted queue
     (middleEpoch.trans boundaryEpoch.symm) (pulledEpoch.trans boundaryEpoch.symm) later near
     voting totalOk pulledTotalOk
 

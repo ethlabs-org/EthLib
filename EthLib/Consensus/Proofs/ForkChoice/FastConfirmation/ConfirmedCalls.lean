@@ -1418,7 +1418,10 @@ structure StepCtx {g : ForkedBeaconState preset}
   caps : CapOrder preset
   -- Four attesting sets at the PQ cap fit the window weight in a Gwei value.
   pqFits : .pq ≤ fork →
-    4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64
+    4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64
+  -- From Izar the cap of Izar is at least that of Electra.
+  izarCap : .izar ≤ fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR
   -- From PQ the near receivers' committee windows read, an open assumption on the run.
   --
   -- It is asked only for a parent at or after the slot of the anchor block.
@@ -2157,7 +2160,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     by_cases pq : .pq ≤ fork
     · have window := ctx.ringWindow pq
       exact (Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq ctx.anchored ctx.start
-        ctx.genesis pre pq window ctx.caps twoSlots
+        ctx.genesis pre pq window ctx.caps ctx.izarCap twoSlots
         (ctx.pqFits pq) ctx.caller sourceOk).resolve_right noCollision
     · have before : fork < .pq := Nat.lt_of_not_le pq
       exact (Execution.sourceWindowReadsAbove_of_sourceOnParentChain ctx.anchored ctx.start

@@ -309,8 +309,11 @@ No assumption on the carries is needed: from PQ the queues drain (`Run.pinCarrie
 On the call's branch the pulled cohort holds every departure. -/
 theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset) (order : ExitChurnOrder config)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (slots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) :
     PinRunExitLaw (fork := fork) config checks g := by
@@ -417,7 +420,7 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
     change 2^64-1 ≤ _ at hi
     omega
   obtain ⟨booked, bookedOk, bookedLe⟩ :=
-    Run.pinPostBookings_le genesis caps order fits pq toFin toSplit toLast post fresh
+    Run.pinPostBookings_le genesis caps order izarCap fits pq toFin toSplit toLast post fresh
   refine ⟨post, Finset.filter_subset _ _, booked, bookedOk,
     fun i member => (Finset.mem_filter.mp member).2.1, ?_, ?_, ?_⟩
   · -- On the call's branch every departure exits by the pulled state, in its cohort.
