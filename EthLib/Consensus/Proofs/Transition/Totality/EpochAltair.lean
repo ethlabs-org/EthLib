@@ -142,13 +142,14 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
   have notGloas : ¬Fork.glamsterdam ≤ fork := fun gloas =>
     notElectra (Nat.le_trans (by decide) gloas)
   have notFulu : ¬Fork.fusaka ≤ fork := fun fulu => notElectra (Nat.le_trans (by decide) fulu)
+  have notIzar : ¬Fork.izar ≤ fork := fun izar => notElectra (Nat.le_trans (by decide) izar)
   have hegota : fork < .hegota := Nat.lt_trans before (by decide)
   have next : state.slot.toNat + 1 < 2 ^ 64 := by
     have := roots.reach
     have := roots.twoSlots
     omega
   have drawIs : drawCap preset fork = preset.MAX_EFFECTIVE_BALANCE.toNat := by
-    simp only [drawCap, notElectra, ↓reduceIte]
+    simp only [drawCap, notIzar, notElectra, ↓reduceIte]
   have capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ cap := by
     intro validator member
@@ -380,9 +381,7 @@ theorem processEpoch_total_of_altair_of_lt_electra {config : Config} {checks : S
         exact drawCapped first firstMember
       · rw [drawIs]
         have := UInt64.le_iff_toNat_le.mp le
-        have notPq : ¬ Fork.pq ≤ fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
-        simpa only [withdrawalMaxEffectiveBalance, notElectra, notPq, decide_false,
-          Bool.false_and, Bool.false_eq_true, ↓reduceIte] using this
+        simpa only [withdrawalMaxEffectiveBalance, notIzar, notElectra, ↓reduceIte] using this
     have fewFlagged : flagged.validators.data.size ≤ 2 ^ 40 := by
       rw [size]
       exact few boundary

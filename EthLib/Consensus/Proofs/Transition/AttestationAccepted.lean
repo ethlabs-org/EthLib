@@ -175,17 +175,23 @@ theorem foldlM_addAttesterFlags_exists_ok {total : Gwei} {earned : List UInt64} 
 The total must be at least one positive increment, and the ceiling must fit in 64 bits. -/
 theorem getBaseReward_exists_le {budget scoreBound : Nat} (altair : .altair ≤ fork)
     (holds : WithinBudget budget scoreBound state)
+    -- From Izar each stored maximum is at most the largest one that a request can set.
+    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
-    (fits : preset.baseRewardCeiling < 2 ^ 64) {total : Gwei}
+    (fits : preset.baseRewardCeilingAt fork < 2 ^ 64) {total : Gwei}
     (low : preset.EFFECTIVE_BALANCE_INCREMENT ≤ total) (index : ValidatorIndex)
     (inside : index.toNat < state.validators.data.size) :
-    ∃ base, getBaseReward state total index = .ok base ∧ base.toNat ≤ preset.baseRewardCeiling := by
+    ∃ base, getBaseReward state total index = .ok base ∧
+      base.toNat ≤ preset.baseRewardCeilingAt fork := by
   obtain ⟨per, perOk, perLe⟩ := getBaseRewardPerIncrement_le increment scaled low
-  have capped := holds.capped _ (Array.getElem_mem inside)
+  have member := Array.getElem_mem inside
+  have capped := holds.capped _ member
   exact getBaseReward_le altair perOk perLe fits (Array.getElem?_eq_getElem inside)
     ((UInt64.le_iff_toNat_le.mp capped).trans
-      (withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork _))
+      (withdrawalMaxEffectiveBalance_le_largestCapAt preset fork fun izar =>
+        storedBound izar _ member))
 
 /-- Before PQ a valid indexed attestation names only validators of the registry.
 
@@ -1094,10 +1100,13 @@ theorem processAttestation_exists_ok_of_lt {budget scoreBound : Nat}
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     -- The state is within a budget.
     (holds : WithinBudget budget scoreBound state)
+    -- From Izar each stored maximum is at most the largest one that a request can set.
+    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- Each list of participation flags has one entry for each validator.
     (participation : ParticipationMatches state)
     -- The budget plus 64 times the base reward ceiling for each validator must fit in 64 bits.
-    (room : budget + state.validators.data.size * (64 * preset.baseRewardCeiling) < 2 ^ 64)
+    (room : budget + state.validators.data.size * (64 * preset.baseRewardCeilingAt fork) < 2 ^ 64)
     -- At PQ the reserve plus the floored active balance must fit the reward denominator.
     (pqRoom : .pq ≤ fork → BaseRewardRoom state)
     -- The target is the current or the previous epoch of the state.
@@ -1148,7 +1157,7 @@ theorem processAttestation_exists_ok_of_lt {budget scoreBound : Nat}
   have rewards : ∀ total attesters, getBaseRewardTotal config state = .ok total →
       getAttestingIndices state attestation = .ok attesters → ∀ attester ∈ attesters,
         ∃ reward, attesterRewardAt state total attester attestation.data.target.epoch =
-          .ok reward ∧ reward.toNat ≤ preset.baseRewardCeiling := by
+          .ok reward ∧ reward.toNat ≤ preset.baseRewardCeilingAt fork := by
     intro total attesters totalOk attestersOk attester member
     have summed := Nat.lt_of_le_of_lt holds.effectiveBalanceSum_le
       (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) room)
@@ -1158,15 +1167,15 @@ theorem processAttestation_exists_ok_of_lt {budget scoreBound : Nat}
     rw [attesterRewardAt_of_lt_pq before]
     have positive : 0 < state.validators.data.size :=
       Nat.lt_of_le_of_lt (Nat.zero_le _) (inside attestersOk attester member)
-    have ceilingLe : 64 * preset.baseRewardCeiling ≤
-        state.validators.data.size * (64 * preset.baseRewardCeiling) :=
+    have ceilingLe : 64 * preset.baseRewardCeilingAt fork ≤
+        state.validators.data.size * (64 * preset.baseRewardCeilingAt fork) :=
       Nat.le_mul_of_pos_left _ positive
-    exact getBaseReward_exists_le altair holds increment scaled (by omega) low attester
+    exact getBaseReward_exists_le altair holds storedBound increment scaled (by omega) low attester
       (inside attestersOk attester member)
   refine processAttestation_exists_ok altair parentSlot roots gloasRoots slotRoom holds inRange
-    participation preset.baseRewardCeiling rewards (fun attesters attestersOk => ?_) pqRoom recent
-    slotEpoch past early deadline committees source payloadIndex paid valid proposer
-  have counted := Nat.mul_le_mul_right (64 * preset.baseRewardCeiling)
+    participation (preset.baseRewardCeilingAt fork) rewards (fun attesters attestersOk => ?_) pqRoom
+    recent slotEpoch past early deadline committees source payloadIndex paid valid proposer
+  have counted := Nat.mul_le_mul_right (64 * preset.baseRewardCeilingAt fork)
     (length_le_of_toNat_nodup (getAttestingIndices_nodup attestersOk) (inside attestersOk))
   omega
 
@@ -1255,6 +1264,9 @@ theorem processAttestation_exists_ok_of_pq_inside {budget scoreBound : Nat}
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     -- The state is within a budget.
     (holds : WithinBudget budget scoreBound state)
+    -- Each stored maximum is at most the largest one that a request can set.
+    (storedBound : ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- Each list of participation flags has one entry for each validator.
     (participation : ParticipationMatches state)
     -- The attesters of the attestation are validators of the registry.
@@ -1262,7 +1274,7 @@ theorem processAttestation_exists_ok_of_pq_inside {budget scoreBound : Nat}
       ∀ attester ∈ attesters, attester.toNat < state.validators.data.size)
     -- The reserve plus the floored active balance must fit the reward denominator.
     (pqRoom : BaseRewardRoom state)
-    -- Take the target's set `(C, K)` and `B = baseRewardCeiling`.
+    -- Take the target's set `(C, K)` and `B = baseRewardCeilingAt fork`.
     --
     -- If an attester is in the orbit, `B * C` fits.
     --
@@ -1271,13 +1283,13 @@ theorem processAttestation_exists_ok_of_pq_inside {budget scoreBound : Nat}
       getAttestingSet state pq attestation.data.target.epoch = .ok attestingSet →
       getAttestingIndices state attestation = .ok attesters →
       (∃ attester ∈ attesters, attestingSet.orbit.data.contains attester = true) →
-      preset.baseRewardCeiling * attestingSet.orbitCandidateCount.toNat < 2 ^ 64)
+      preset.baseRewardCeilingAt fork * attestingSet.orbitCandidateCount.toNat < 2 ^ 64)
     -- The budget plus 64 times `max B (B * C / K)` for each actual attester fits in 64 bits.
     (room : ∀ attestingSet attesters,
       getAttestingSet state pq attestation.data.target.epoch = .ok attestingSet →
       getAttestingIndices state attestation = .ok attesters →
-      budget + attesters.length * (64 * max preset.baseRewardCeiling
-        (preset.baseRewardCeiling * attestingSet.orbitCandidateCount.toNat /
+      budget + attesters.length * (64 * max (preset.baseRewardCeilingAt fork)
+        (preset.baseRewardCeilingAt fork * attestingSet.orbitCandidateCount.toNat /
           attestingSet.orbit.data.size)) < 2 ^ 64)
     -- The target is the current or the previous epoch of the state.
     (recent : attestation.data.target.epoch = getPreviousEpoch state ∨
@@ -1336,22 +1348,24 @@ theorem processAttestation_exists_ok_of_pq_inside {budget scoreBound : Nat}
   -- Base rewards are at most the ceiling, as the total is at least one increment.
   have baseOk : ∀ total, getBaseRewardTotal config state = .ok total → ∀ attester ∈ attesters,
       ∃ base, getBaseReward state total attester = .ok base ∧
-        base.toNat ≤ preset.baseRewardCeiling := by
+        base.toNat ≤ preset.baseRewardCeilingAt fork := by
     intro total totalOk attester member
     have summed := Nat.lt_of_le_of_lt holds.effectiveBalanceSum_le budgetFits
     obtain ⟨total', ok, low⟩ := (getBaseRewardTotal_ok_iff_room pq holds.within summed).mpr pqRoom
     rw [ok, Except.ok.injEq] at totalOk
     subst totalOk
-    have one : 64 * preset.baseRewardCeiling ≤ attesters.length * (64 * max preset.baseRewardCeiling
-        (preset.baseRewardCeiling * set.orbitCandidateCount.toNat / set.orbit.data.size)) :=
+    have one : 64 * preset.baseRewardCeilingAt fork ≤
+        attesters.length * (64 * max (preset.baseRewardCeilingAt fork)
+          (preset.baseRewardCeilingAt fork * set.orbitCandidateCount.toNat /
+            set.orbit.data.size)) :=
       Nat.le_trans (Nat.mul_le_mul_left 64 (Nat.le_max_left _ _))
         (Nat.le_mul_of_pos_left _ positive)
-    exact getBaseReward_exists_le altair holds increment scaled (by omega) low attester
-      (inside attester member)
+    exact getBaseReward_exists_le altair holds (fun _ => storedBound) increment scaled (by omega)
+      low attester (inside attester member)
   refine processAttestation_exists_ok_of_inside altair parentSlot roots gloasRoots slotRoom holds
     attestersInside
-    participation (max preset.baseRewardCeiling
-      (preset.baseRewardCeiling * set.orbitCandidateCount.toNat / set.orbit.data.size))
+    participation (max (preset.baseRewardCeilingAt fork)
+      (preset.baseRewardCeilingAt fork * set.orbitCandidateCount.toNat / set.orbit.data.size))
     (fun total named totalOk namedOk attester member => ?_) (fun named namedOk => ?_)
     (fun _ => pqRoom) recent slotEpoch past early deadline committees source payloadIndex paid
     ⟨indexed, indexedOk, validOk⟩ proposer
@@ -1383,13 +1397,16 @@ theorem processAttestation_exists_ok_of_pq {budget scoreBound : Nat}
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     -- The state is within a budget.
     (holds : WithinBudget budget scoreBound state)
+    -- Each stored maximum is at most the largest one that a request can set.
+    (storedBound : ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- Each list of participation flags has one entry for each validator.
     (participation : ParticipationMatches state)
     -- The members of each attesting set are in the registry.
     (inRange : AttestingSetsInRange state)
     -- The reserve plus the floored active balance must fit the reward denominator.
     (pqRoom : BaseRewardRoom state)
-    -- Take the target's set `(C, K)` and `B = baseRewardCeiling`.
+    -- Take the target's set `(C, K)` and `B = baseRewardCeilingAt fork`.
     --
     -- If an attester is in the orbit, `B * C` fits.
     --
@@ -1398,13 +1415,13 @@ theorem processAttestation_exists_ok_of_pq {budget scoreBound : Nat}
       getAttestingSet state pq attestation.data.target.epoch = .ok attestingSet →
       getAttestingIndices state attestation = .ok attesters →
       (∃ attester ∈ attesters, attestingSet.orbit.data.contains attester = true) →
-      preset.baseRewardCeiling * attestingSet.orbitCandidateCount.toNat < 2 ^ 64)
+      preset.baseRewardCeilingAt fork * attestingSet.orbitCandidateCount.toNat < 2 ^ 64)
     -- The budget plus 64 times `max B (B * C / K)` for each actual attester fits in 64 bits.
     (room : ∀ attestingSet attesters,
       getAttestingSet state pq attestation.data.target.epoch = .ok attestingSet →
       getAttestingIndices state attestation = .ok attesters →
-      budget + attesters.length * (64 * max preset.baseRewardCeiling
-        (preset.baseRewardCeiling * attestingSet.orbitCandidateCount.toNat /
+      budget + attesters.length * (64 * max (preset.baseRewardCeilingAt fork)
+        (preset.baseRewardCeilingAt fork * attestingSet.orbitCandidateCount.toNat /
           attestingSet.orbit.data.size)) < 2 ^ 64)
     -- The target is the current or the previous epoch of the state.
     (recent : attestation.data.target.epoch = getPreviousEpoch state ∨
@@ -1445,8 +1462,8 @@ theorem processAttestation_exists_ok_of_pq {budget scoreBound : Nat}
           (recentParticipation after (Nat.le_trans (by decide) pq)
             (attestation.data.target.epoch == getCurrentEpoch state)) attester.toNat :=
   processAttestation_exists_ok_of_pq_inside pq parentSlot roots gloasRoots slotRoom increment
-    scaled holds participation (fun _ ok _ member => lt_size_of_mem_getActiveValidatorIndices
-    inRange
+    scaled holds storedBound participation (fun _ ok _ member =>
+      lt_size_of_mem_getActiveValidatorIndices inRange
       (mem_getActiveValidatorIndices_of_getAttestingIndices ok member)) pqRoom fits room recent
       slotEpoch past early deadline committees source payloadIndex paid valid proposer
 
