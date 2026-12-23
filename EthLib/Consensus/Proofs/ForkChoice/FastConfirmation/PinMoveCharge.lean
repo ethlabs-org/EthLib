@@ -28,11 +28,12 @@ def pinSteady (fin : BeaconState preset fork) : Finset ℕ :=
     isActiveAt fin (getCurrentEpoch fin) i &&
       (fin.validators.data[i]?).any fun v => !v.slashed && v.exitEpoch == FAR_FUTURE_EPOCH
 
-/-- A bound on the base reward of validator `i` in one epoch, when at least `floor` is active. -/
-def pinBase (fin : BeaconState preset fork) (floor i : ℕ) : ℕ :=
-  PinTerms.capAt ⟨fork, fin⟩ i / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
-    (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
-      max 1 floor.sqrt)
+/-- What votes of weight `weight` are worth in one epoch, for a validator with balance `balance`.
+
+`floor` is a lower bound on the active stake, and `weight` counts in parts of 64. -/
+def pinVotePrice (preset : Preset) (weight balance floor : ℕ) : ℕ :=
+  weight * preset.BASE_REWARD_FACTOR.toNat * balance /
+    (WEIGHT_DENOMINATOR.toNat * (max 1 floor).sqrt)
 
 /-- A bound on the orbit factor of validator `i`, over the three sets that `fin` holds. -/
 def pinScale (pq : .pq ≤ fork) (fin : BeaconState preset fork) (i : ℕ) : ℕ :=
@@ -47,7 +48,7 @@ def pinScale (pq : .pq ≤ fork) (fin : BeaconState preset fork) (i : ℕ) : ℕ
 
 Votes earn at most `56 / 64` of the base reward, and missing them costs `41 / 64`. -/
 def pinOwnGain (pq : .pq ≤ fork) (fin : BeaconState preset fork) (floor ends i : ℕ) : ℕ :=
-  ends * (pinBase fin floor i * pinScale pq fin i * 56 / 64)
+  ends * (pinScale pq fin i * pinVotePrice preset 56 (PinTerms.capAt ⟨fork, fin⟩ i) floor)
 
 /-- The inactivity score of validator `i` in `fin`. -/
 def pinScore (pq : .pq ≤ fork) (fin : BeaconState preset fork) (i : ℕ) : ℕ :=
@@ -55,7 +56,7 @@ def pinScore (pq : .pq ≤ fork) (fin : BeaconState preset fork) (i : ℕ) : ℕ
 
 def pinOwnLoss (config : Config) (pq : .pq ≤ fork) (fin : BeaconState preset fork)
     (floor ends i : ℕ) : ℕ :=
-  ends * (pinBase fin floor i * pinScale pq fin i * 41 / 64 +
+  ends * (pinScale pq fin i * pinVotePrice preset 41 (PinTerms.capAt ⟨fork, fin⟩ i) floor +
     PinTerms.capAt ⟨fork, fin⟩ i * (pinScore pq fin i + ends * config.INACTIVITY_SCORE_BIAS.toNat) /
       (config.INACTIVITY_SCORE_BIAS.toNat *
         (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat))
@@ -171,9 +172,9 @@ def pinPaid (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState prese
   let stake := ∑ i ∈ pinWindowActive state fin, PinTerms.capAt ⟨fork, fin⟩ i +
     (pinTopScale config pq state fin - 1) * config.ORBIT_SIZE.toNat *
       preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
-  -- At each end the votes for two target epochs pay proposers, each `56 / 448` of its base reward.
+  -- Each vote pays its proposer once per target epoch, and `ends + 1` targets count.
   pinDepositCarry fin + ends * config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat +
-    2 * ends * (stake / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+    (ends + 1) * (stake / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
       pinRate config pq state fin) * 56 / 448
 
 /-- Slashing rewards on one branch.
@@ -248,11 +249,11 @@ def pinEntrantMoves (config : Config) (pq : .pq ≤ fork) (state fin : BeaconSta
     let stake := budget + pinSharedRise config pq state fin ends +
       ((pinLandings state fin).map fun c => pinInflowMass fin c.sourceIndex.toNat).sum +
       pinOutsideDebts pq state fin
-    let scaled := ends * (stake / inc * pinRate config pq state fin *
-      pinTopScale config pq state fin)
+    let votes (weight : ℕ) := ends * (pinTopScale config pq state fin *
+      pinVotePrice preset weight stake (pinFloor config pq state fin))
     let score := (pinWindowActive state fin).sup (pinScore pq fin) + ends * bias
-    (scaled * 56 / 64 + count * (ends + 1) * preset.upwardBand,
-      scaled * 41 / 64 + count * (ends + 1) * (inc + preset.downwardBand) +
+    (votes 56 + count * (ends + 1) * preset.upwardBand,
+      votes 41 + count * (ends + 1) * (inc + preset.downwardBand) +
         ends * (stake * score /
           (bias * (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)) +
         pinOutsideDebts pq state fin)
@@ -268,9 +269,21 @@ def pinLateLandings (state fin : BeaconState preset fork) : List PendingConsolid
   (pinLandings state fin).filter fun c =>
     decide (pinDepth state fin ≤ 2) || !pinInflowDue state fin c
 
+/-- What slashings that the call already shows can take from core members, on one branch.
+
+Each costs its initial penalty at the largest balance, and two increments for the rounding.
+
+A slashing before the two branches split is on both of them, so the call shows it. -/
+def pinShownSlashings (pq : .pq ≤ fork) (state fin : BeaconState preset fork) : ℕ :=
+  ((heldCoreSets fin pq ∪ heldCoreSets state pq).filter fun v =>
+      (state.validators.data[v.toNat]?).any (·.slashed)).card *
+    (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
+        (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat +
+      2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+
 /-- All rises and falls of effective balance that both branches can have since `fin`.
 
-It reads the finalized state, and only the epoch of the call's state.
+It reads the finalized state, and from the call's state its epoch and its slashed core members.
 
 The reward rate needs a floor on the active stake.
 
@@ -300,7 +313,8 @@ def pinMoveCharge (config : Config) (state fin : BeaconState preset fork) : ℕ 
     3 * (∑ v ∈ core, pinMemberRise config pq state fin ends v.toNat +
         ((pinLateLandings state fin).map fun c => pinInflowMass fin c.sourceIndex.toNat).sum) +
       sharedRise * (pinSharedRise config pq state fin ends + entrants.1) +
-      memberFall * ∑ v ∈ core, pinMemberFall config pq state fin ends v.toNat +
+      memberFall * (∑ v ∈ core, pinMemberFall config pq state fin ends v.toNat +
+        pinShownSlashings pq state fin) +
       entrantFall * entrants.2
   else 0
 
