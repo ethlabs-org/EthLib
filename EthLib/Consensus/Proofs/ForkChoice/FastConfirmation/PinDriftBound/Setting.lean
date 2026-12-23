@@ -202,6 +202,12 @@ theorem Setting.beforeIzar {g : ForkedBeaconState preset}
     (h : Setting config checks g split fin pulled anc counted V) : fork < .izar :=
   Nat.lt_trans h.early (by decide)
 
+/-- The setting ends before Izar, so alignment needs no Izar preset facts. -/
+theorem Setting.izarAlignment {g : ForkedBeaconState preset}
+    {split fin pulled anc counted : BeaconState preset fork} {V : Finset ValidatorIndex}
+    (h : Setting config checks g split fin pulled anc counted V) : IzarAlignment preset fork :=
+  fun late => (Nat.not_le_of_lt h.beforeIzar late).elim
+
 /-- Each position of the registry of the finalized state fits a 64-bit index. -/
 theorem Setting.finIndexable {g : ForkedBeaconState preset}
     {split fin pulled anc counted : BeaconState preset fork} {V : Finset ValidatorIndex}
