@@ -29,36 +29,22 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-- The upgrade to Izar keeps each pending payment, or clears it.
 
-The registration filter keeps the payments.
-
-`computeBuilderPendingPayments` clears only a nonzero payment of an unregistered builder. -/
-private theorem paymentAt_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok post)
+It clears only a nonzero payment of an unregistered builder. -/
+private theorem paymentAt_upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (computed : upgradeToIzar1880 config pre = .ok post)
     (position : Nat) :
     paymentAt post (by decide) position = paymentAt pre (by decide) position ∨
       paymentAt post (by decide) position = .empty := by
-  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged computed
-  obtain ⟨-, -, -, payments, -, -⟩ := upgradeToIzar_builderFields computed mergeOk
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape mergeOk
-  unfold computeBuilderPendingPayments at payments
-  obtain ⟨mapped, mappedOk, written⟩ := bind_ok_iff.mp payments
-  simp only [pure, Except.pure, Except.ok.injEq] at written
-  unfold paymentAt
-  rw [← written]
-  by_cases inside : position < 2 * preset.SLOTS_PER_EPOCH.toNat
-  · have each := vector_mapM_ok_getElem mappedOk position inside
-    simp only [Serialization.Ssz.RootedVector.ofVector, Vector.getElem?_eq_getElem inside,
-      Option.getD_some]
-    simp only [bind, Except.bind, pure, Except.pure] at each
-    split at each
-    · exact .inl (Except.ok.inj each).symm
-    split at each
-    · cases each
-    split at each
-    · exact .inl (Except.ok.inj each).symm
-    · exact .inr (Except.ok.inj each).symm
-  · left
-    simp [Serialization.Ssz.RootedVector.ofVector, inside]
+  obtain ⟨-, -, paid, -⟩ := upgradeToIzar1880_builderFields computed
+  obtain ⟨_, -, -, payments, -⟩ := buildersAndPayments_ok paid
+  simp only [paymentAt, ← Vector.getElem?_toList, payments, List.getElem?_map]
+  cases (pre.builderPendingPayments (by decide)).elements.toList[position]? with
+  | none => exact .inl rfl
+  | some payment =>
+    simp only [Option.map_some, Option.getD_some]
+    split
+    · exact .inr rfl
+    · exact .inl rfl
 
 /-! ## The latest bid -/
 
@@ -78,13 +64,12 @@ theorem ValuedBidAtLatestBlock.upgradeToHeze {pre : BeaconState preset .glamster
   exact holds
 
 /-- The upgrade to Izar keeps a latest bid with a value at the slot of the latest block. -/
-theorem ValuedBidAtLatestBlock.upgradeToIzar {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (holds : ValuedBidAtLatestBlock pre (by decide))
-    (computed : upgradeToIzar config pre = .ok post) :
+theorem ValuedBidAtLatestBlock.upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : ValuedBidAtLatestBlock pre (by decide))
+    (computed : upgradeToIzar1880 config pre = .ok post) :
     ValuedBidAtLatestBlock post (by decide) := by
   -- The upgrade keeps the header and the bid, up to the bound of its commitments.
-  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged computed
-  obtain ⟨-, header, -, -, -, bid⟩ := upgradeToIzar_builderFields computed mergeOk
+  obtain ⟨-, header, -, bid⟩ := upgradeToIzar1880_builderFields computed
   unfold ValuedBidAtLatestBlock at *
   rw [header, bid]
   exact holds
@@ -221,13 +206,13 @@ theorem WeightedPaymentsFunded.upgradeToHeze {pre : BeaconState preset .glamster
   exact holds
 
 /-- The upgrade to Izar keeps an amount for each payment with weight. -/
-theorem WeightedPaymentsFunded.upgradeToIzar {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (holds : WeightedPaymentsFunded pre (by decide))
-    (computed : upgradeToIzar config pre = .ok post) :
+theorem WeightedPaymentsFunded.upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : WeightedPaymentsFunded pre (by decide))
+    (computed : upgradeToIzar1880 config pre = .ok post) :
     WeightedPaymentsFunded post (by decide) := by
   -- The upgrade keeps each pending payment, or clears it to one of no weight.
   intro position weighted
-  rcases paymentAt_upgradeToPq computed position with same | cleared
+  rcases paymentAt_upgradeToIzar1880 computed position with same | cleared
   · rw [same] at weighted ⊢
     exact holds position weighted
   · rw [cleared] at weighted
@@ -307,15 +292,14 @@ theorem GenesisFirstHalfEmpty.upgradeToHeze {pre : BeaconState preset .glamsterd
   exact holds
 
 /-- The upgrade to Izar keeps the first half of the genesis window empty. -/
-theorem GenesisFirstHalfEmpty.upgradeToIzar {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (holds : GenesisFirstHalfEmpty pre (by decide))
-    (computed : upgradeToIzar config pre = .ok post) :
+theorem GenesisFirstHalfEmpty.upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : GenesisFirstHalfEmpty pre (by decide))
+    (computed : upgradeToIzar1880 config pre = .ok post) :
     GenesisFirstHalfEmpty post (by decide) := by
   -- The upgrade keeps the slot, so the epoch, and keeps or clears each pending payment.
-  obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged computed
-  obtain ⟨slot, -, -, -, -, -⟩ := upgradeToIzar_builderFields computed mergeOk
+  obtain ⟨slot, -, -, -⟩ := upgradeToIzar1880_builderFields computed
   intro genesis position early
-  rcases paymentAt_upgradeToPq computed position with same | cleared
+  rcases paymentAt_upgradeToIzar1880 computed position with same | cleared
   · rw [same]
     exact holds (by simpa only [getCurrentEpoch, slot] using genesis) position early
   · exact cleared
