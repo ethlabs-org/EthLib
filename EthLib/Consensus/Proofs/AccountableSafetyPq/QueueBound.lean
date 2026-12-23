@@ -635,7 +635,8 @@ theorem Run.windowQueuedCoreExitStake_le_pin {g : ForkedBeaconState preset} {for
     (pinCoreTotal config preset)
     (fun step member late => by
       obtain ⟨pre, -, -⟩ := shared.contains_split step member
-      exact fun _ ok => pinCoreTotal_bounds genesis caps fits late pre ok)
+      exact fun _ ok => pinCoreTotal_bounds genesis caps
+        (fun _ => raised (Nat.le_trans (by decide) pq)) fits late pre ok)
     XE XC inherited high r rise
 
 /-- The bound on the core exits queued at `x`, at a ceiling `A`, a carry `X` and a rise `R`.
