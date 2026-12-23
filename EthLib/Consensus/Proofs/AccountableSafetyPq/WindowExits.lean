@@ -5552,6 +5552,8 @@ theorem coreMembershipLawPqNet :
     have entries := Run.CoreLedger.entries_le_budget genesis caps raised order fits shared
       ledgerTail
       high within
+    -- The entry bound names `x` by a nested fork projection; the goal names it by `uf`.
+    dsimp only at entries
     unfold coreMembershipBudgetPqNet
     omega
   · exact coreMembershipDrift_le_of_later_net window caps raised order fits twoSlots genesis pq
