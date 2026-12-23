@@ -440,15 +440,15 @@ theorem ChainStep.flagsAttesting {forked after : ForkedBeaconState preset}
         obtain ⟨fork, _⟩ := pre
         cases fork <;> first | exact absurd latePre (by dsimp only; decide) |
           simp [upgradeDue, Config.nextFork])
-    -- Only the upgrade from Izar reaches PQ.
+    -- Only the upgrade from Heze reaches Izar, whose states have the tag `.pq`.
     obtain ⟨fork, state⟩ := pre
     cases fork
-    case izar =>
+    case hegota =>
+      have slot := (upgradeFrame_upgradeNext stepOk).slot
       simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
       obtain ⟨_, upgradedOk, rfl⟩ := stepOk
-      obtain ⟨-, -, forkEpoch, slot⟩ := upgradeToPq_flagsFork upgradedOk
-      simp only [getCurrentEpoch, slot] at forkEpoch ⊢
-      exact forkEpoch
+      simp only [upgradeToIzar1880_forkVersions upgradedOk, getCurrentEpoch] at slot ⊢
+      rw [slot]
     all_goals first
       | exact absurd latePre (by dsimp only; decide)
       | (simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
