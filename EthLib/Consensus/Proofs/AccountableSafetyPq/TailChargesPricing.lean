@@ -1350,7 +1350,7 @@ A key present at `x` rises from its least price by at most its headroom and its 
 
 Its headroom is its cap at the end less its effective balance at `x`.
 
-A key absent at `x` rises by at most its cap at the end.
+A key absent at `x` rises by at most its effective balance at the end.
 
 So a deposit raises a key by at most its own headroom, whatever the churn. -/
 
@@ -1360,15 +1360,23 @@ open DirectSafety Cryptography.Bls
 
 /-- The rise charge of position `i` by headroom, for a key held at `u`.
 
-It is the smaller of the term of `riseChargesAt` and the headroom form. -/
+It is the smaller of the term of `riseChargesAt` and the headroom form.
+
+The headroom form also pays the sweep excess at `x`.
+
+From Izar an effective balance can lie above its cap.
+
+So a fall can start there, and a position absent at `x` pays its effective balance at `u`. -/
 noncomputable def riseCapAt (x u : ForkedBeaconState preset) (i : Nat)
     (events : List (BalanceEvent preset)) : Nat :=
   min (StakeFall.credits i events + StakeFall.windowTerm preset + openingSurplusAt x i +
-      min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i))
+      (if .izar ≤ x.fork then 0 else
+        min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i)))
     (if i < x.state.validators.data.size then
       (StakeFall.capAt u i - effectiveAt x i) + StakeFall.penalties i events +
-        StakeFall.partials i events + StakeFall.windowTerm preset + openingDeficitAt x i
-    else StakeFall.capAt u i)
+        StakeFall.partials i events + StakeFall.windowTerm preset + openingDeficitAt x i +
+        StakeFall.openingSweepExcessAt x i
+    else effectiveAt u i)
 
 /-- The rise charges by headroom of the keys `S` held at `u`, each at its first position at `u`. -/
 noncomputable def riseChargesCap (x u : ForkedBeaconState preset) (S : Finset BLSPubkey)
@@ -1385,11 +1393,41 @@ theorem riseChargesCap_le (x u : ForkedBeaconState preset) (S : Finset BLSPubkey
 
 The credit form is `key_rise`.
 
-Its effective balance at `u` is at most its cap there (`effectiveAt_le_capAt`).
+From Izar the effective balance at `u` can lie above the cap at `u`.
 
-A key present at `x` falls from there to its least price by at most its charged fall.
+The headroom form still covers a key present at `x`.
 
-That is `key_fall_of_run`. -/
+A request lowers a cap only to the balance or above it.
+
+So the balance first dips below the effective balance, by at least as much as the cap ends below it.
+
+A dip after `x` is a penalty, which includes slashings, or a queued partial withdrawal.
+
+`penalties` and `partials` charge it, since `events` replays the whole tail from `x`.
+
+An earlier dip shows at `x`, as the opening deficit or as the sweep excess.
+
+No other debit lowers the smaller of the balance and the cap.
+
+The sweep stops at the cap.
+
+A full withdrawal or a consolidation out needs a validator that can withdraw.
+
+A key held at `u` cannot (`unwithdrawn_of_held`).
+
+Say a key has 32 ETH at `x` and 8,000 ETH later, and withdraws 7,900 ETH.
+
+Its cap is lowered to 100 ETH, and a deposit refills its balance to 8,000 ETH.
+
+It rose by 7,968 ETH: 68 ETH of headroom and 7,900 ETH of partials.
+
+The proof splits the tail at the state `m` that holds the least price.
+
+From `x` to `m` the key falls by at most its charges there (`key_fall_of_run`).
+
+From `m` to `u` it rises to at most its cap at `u` and its charges after `m`.
+
+So the penalties and partials of the tail count once. -/
 theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g)
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
@@ -1407,20 +1445,20 @@ theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState prese
       riseCapAt x u (keyPosition u.state k) events := by
   have wide := key_rise genesis history tail pq caps bands unique held cover replayed
   unfold riseCapAt
-  refine le_min wide ?_
+  refine le_min (by omega) ?_
   set j := keyPosition u.state k
-  -- The key sits at its position at `u`, with its effective balance there at most its cap.
+  have izar : Fork.izar ≤ Fork.pq := by decide
+  -- The key sits at its position at `u`.
   have uniqueU :=
     (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le (Nat.le_trans
-      (by decide) pq))).2 unique
+      izar pq))).2 unique
   obtain ⟨i', v', found', key'⟩ := present_of_held held
   obtain ⟨vk, readK, keyK⟩ := keyPosition_spec (s := u.state) (k := k)
     ⟨v', by simpa using Array.mem_of_getElem? found', key'⟩
-  have atU := effectiveWeight_eq_effectiveAt_of_run
-    (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)) (Run.nil : Run config checks u u)
+  have pqU := Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)
+  have atU := effectiveWeight_eq_effectiveAt_of_run pqU (Run.nil : Run config checks u u)
     uniqueU readK
   rw [keyK] at atU
-  have capU := StakeFall.effectiveAt_le_capAt genesis (history.append tail) caps j
   have etaU : effectiveAt (⟨u.fork, u.state⟩ : ForkedBeaconState preset) j = effectiveAt u j := rfl
   rw [etaU] at atU
   split
@@ -1431,22 +1469,71 @@ theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState prese
   obtain ⟨vx, foundX⟩ : ∃ vx, x.state.validators.data[j]? = some vx :=
     ⟨_, Array.getElem?_eq_getElem inside⟩
   obtain ⟨kept, -⟩ := validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le
-    (Nat.le_trans (by decide) pq))
+    (Nat.le_trans izar pq))
   obtain ⟨vu, foundU, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix kept foundX
   have keyX : vx.pubkey = k := by
     rw [foundU, Option.some.injEq] at readK
     rw [← sameKey, readK, keyK]
+  -- The least price is held at `m`, where the key has the same position.
   obtain ⟨w, least⟩ := minWeight_isSome_of_held_end tail held
-  have fall := key_fall_of_run genesis history tail pq caps bands fits withdrawDelay twoSlots
-    lookahead unique room inHorizon foundX (keyX ▸ least) cover replayed
+  obtain ⟨m, pre, rest, split, heldM, price⟩ := minWeight_attained tail least
+  have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  obtain ⟨keptM, distinctM⟩ := validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps
+    (.of_izar_le (Nat.le_trans izar pq))
+  obtain ⟨vm, foundM, sameM⟩ := validators_getElem?_of_validatorKeys_prefix keptM foundX
+  have atM := effectiveWeight_eq_effectiveAt_of_run pqM (Run.nil : Run config checks m m)
+    (distinctM unique) foundM
+  rw [sameM, keyX] at atM
+  have etaM : effectiveAt (⟨m.fork, m.state⟩ : ForkedBeaconState preset) j = effectiveAt m j := rfl
+  rw [etaM] at atM
+  -- The events before `m` and after it.
+  have mLe := currentEpoch_le_of_chainSteps rest.chainSteps
+  have coverM : (getCurrentEpoch m.state).toNat ≤ high + 1 :=
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp mLe) cover
+  obtain ⟨first, firstOk, -⟩ := history.balanceEvents_bounded pre genesis high
+  obtain ⟨last, lastOk, -⟩ := (history.append pre).balanceEvents_bounded rest genesis high
+  have joined := Apriori.Internal.balanceEvents_append pre rest high firstOk lastOk
+  rw [split, replayed, Except.ok.injEq] at joined
+  subst joined
+  -- From `x` to `m`, the key falls by at most the charges before `m`.
+  obtain ⟨least', leastM⟩ := minWeight_isSome_of_held_end pre heldM
+  have below := minWeight_le_end pre heldM
+  rw [leastM, Option.getD_some] at below
+  have fall := key_fall_of_run genesis history pre pq caps bands fits withdrawDelay twoSlots
+    lookahead unique room (UInt64.le_trans mLe inHorizon) foundX (keyX ▸ leastM) coverM firstOk
     (d := openingDeficitAt x j) (by unfold openingDeficitAt; omega)
   have atX := effectiveWeight_eq_effectiveAt_of_run pq (Run.nil : Run config checks x x) unique
     foundX
   rw [keyX] at fall atX
-  rw [least, Option.getD_some, atU]
   rw [atX] at fall
   have eta : effectiveAt (⟨x.fork, x.state⟩ : ForkedBeaconState preset) j = effectiveAt x j := rfl
   rw [eta] at fall
+  -- From PQ the fork stays, so the registry grows by at most the deposits of each epoch.
+  have forkLe : u.fork ≤ x.fork := by
+    have atEnd := pqU
+    revert atEnd pq
+    cases u.fork <;> cases x.fork <;> decide
+  have size := (run_validators_size_le_of_gloas (Nat.le_trans (by decide) pq) tail forkLe).2
+  have more : preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+      ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat) ≤
+      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+        (horizon.toNat - (getCurrentEpoch x.state).toNat) :=
+    Nat.mul_le_mul_left _ (Nat.sub_le_sub_right (UInt64.le_iff_toNat_le.mp inHorizon) _)
+  have withinU : u.state.RegistryWithinLimit := by
+    unfold AnchorRegistryRoom at room
+    show u.state.validators.data.size ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat
+    omega
+  -- From `m` to `u`, the key keeps its effective balance or ends within its cap and the charges.
+  have unwithdrawnU := unwithdrawn_of_held genesis (history.append tail) .nil pqU rfl fits
+    withdrawDelay twoSlots lookahead uniqueU readK (keyK ▸ held)
+  have level := StakeFall.run_effective_le_level_of_withdrawable genesis (history.append pre) rest
+    .nil pqM caps withinU (Array.getElem?_eq_some_iff.mp foundM).1 unwithdrawnU cover lastOk
+  -- The charges before `m` and after it are those of the whole tail.
+  have whole := StakeFall.charged_eq j (first ++ last)
+  have before := StakeFall.charged_eq j first
+  have parts := StakeFall.charged_append j first last
+  rw [least, Option.getD_some, atU, ← price, atM]
+  rw [atM] at below
   omega
 
 /-- **From PQ, keys held at `u` rise from their least held prices by their headroom charges.**
@@ -2309,15 +2396,18 @@ noncomputable def partialsOf (s : ForkedBeaconState preset) (K : Finset BLSPubke
 
 /-- The headroom of the keys `K` held at `u`, each at its first position there.
 
-A key present at `x` has its cap at `u` less its effective balance at `x`; another, its cap. -/
+A key present at `x` has its cap at `u` less its effective balance at `x`.
+
+Another key has its effective balance at `u`. -/
 noncomputable def headroomOf (x u : ForkedBeaconState preset) (K : Finset BLSPubkey) : Nat :=
   ∑ k ∈ K, if keyPosition u.state k < x.state.validators.data.size then
     StakeFall.capAt u (keyPosition u.state k) - effectiveAt x (keyPosition u.state k)
-  else StakeFall.capAt u (keyPosition u.state k)
+  else effectiveAt u (keyPosition u.state k)
 
-/-- The opening deficit at `x` of the keys `K`, each at its first position at `u`. -/
+/-- The opening deficit and the sweep excess at `x` of the keys `K`, at their positions at `u`. -/
 noncomputable def deficitOf (x u : ForkedBeaconState preset) (K : Finset BLSPubkey) : Nat :=
-  ∑ k ∈ K, openingDeficitAt x (keyPosition u.state k)
+  ∑ k ∈ K, (openingDeficitAt x (keyPosition u.state k) +
+    StakeFall.openingSweepExcessAt x (keyPosition u.state k))
 
 /-- The penalty price of `n` keys' positions over a tail, at its leak epochs, before slashings.
 
@@ -2508,8 +2598,9 @@ theorem Run.balanceChargesCap_le_priced_of_orbit {checks : SignatureChecks}
         StakeFall.partials (keyPosition u.state k) events + StakeFall.windowTerm preset +
         (if keyPosition u.state k < x.state.validators.data.size then
             StakeFall.capAt u (keyPosition u.state k) - effectiveAt x (keyPosition u.state k)
-          else StakeFall.capAt u (keyPosition u.state k)) +
-        openingDeficitAt x (keyPosition u.state k) := by
+          else effectiveAt u (keyPosition u.state k)) +
+        (openingDeficitAt x (keyPosition u.state k) +
+          StakeFall.openingSweepExcessAt x (keyPosition u.state k)) := by
     intro k _
     refine (Nat.min_le_right _ _).trans ?_
     by_cases here : keyPosition u.state k < x.state.validators.data.size
@@ -2548,7 +2639,7 @@ theorem Run.balanceChargesCap_le_priced_of_orbit {checks : SignatureChecks}
   unfold balanceChargesCap
   rw [tailEv]
   unfold riseChargesCap at boundary ⊢
-  simp only [partialsOf, headroomOf, deficitOf] at fallEq riseSum ⊢
+  simp only [partialsOf, headroomOf, deficitOf, Finset.sum_add_distrib] at fallEq riseSum ⊢
   omega
 
 /-- **The headline, from PQ: a tail's balance charges by headroom, at its leak epochs.**
@@ -2807,6 +2898,10 @@ open DirectSafety in
 /-- The tail's mainnet row at T = 34,000,000 ETH, U = 10 and at most 7,168 / 14,336 keys.
 
 Scores, newly slashed count, partials, headroom and deficit are 0 by hypothesis.
+
+From Izar the deficit includes the sweep excess at `x` (`deficitOf`).
+
+So no recent key has a balance above its cap at `x` while its effective balance is above it too.
 
 The tail crosses at most `n` epochs, at most `L` of them in a leak. -/
 theorem Run.balanceChargesCap_le_mainnet {checks : SignatureChecks}
