@@ -138,7 +138,7 @@ private theorem syncParticipantReward_exists {budget scoreBound : Nat}
     · rw [Nat.div_self positiveE]
       omega
     · -- The cap is less than one increment more than its whole increments.
-      have capLt := Nat.lt_mul_div_succ preset.largestCapAt fork positiveE
+      have capLt := Nat.lt_mul_div_succ (preset.largestCapAt fork) positiveE
       have below : state.validators.data.size * preset.largestCapAt fork /
           preset.EFFECTIVE_BALANCE_INCREMENT.toNat < state.validators.data.size *
             (preset.largestCapAt fork / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) :=
