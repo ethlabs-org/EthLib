@@ -372,7 +372,7 @@ theorem quorum_two_epochs_top (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
 
 This is `quorum_of_genesis` with the excluded stake read from the source weights.
 
-In place of `N · MAX_EFFECTIVE_BALANCE_ELECTRA` the margin charges `L`.
+In place of `N · MAX_EFFECTIVE_BALANCE_IZAR` the margin charges `L`.
 
 `L` is the largest stake of `N` members of `x`'s core of `e + 1`, read at `x`.
 

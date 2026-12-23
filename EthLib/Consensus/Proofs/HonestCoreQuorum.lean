@@ -1013,7 +1013,15 @@ theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.within {checks : Sig
 
 This is `quorum_of_x` at a PQ state `x` that a run from genesis reaches.
 
-Each weight is at most `MAX_EFFECTIVE_BALANCE_ELECTRA` there.
+Each weight is at most `MAX_EFFECTIVE_BALANCE_IZAR` there.
+
+This is the simple form: it charges the last slot's committees at that maximum.
+
+On mainnet, take a core whose members all hold 2,048 ETH, with no rise, fall or entry carry.
+
+The margin then holds with about 19% of the core's stake outside the honest set.
+
+For a real core use `quorum_of_genesis_top`, which charges the stake that the core holds.
 
 A slot's committees hold at most `⌈(CORE_SIZE + ORBIT_SIZE) / SLOTS_PER_EPOCH⌉` members.
 
@@ -1053,7 +1061,7 @@ theorem quorum_of_genesis (caps : CapOrder preset)
           Models.Network.coreEntryChurnCap config preset) + (2 * R + 3 * F) +
         (2 * R + 3 * F + 3 * ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
           (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat *
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) ≤
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)) ≤
       3 * stake (fun v => balanceAt x v.toNat)
         (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
     ∀ (t : BeaconState preset .pq) (_ : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
