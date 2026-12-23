@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.StakeFall.Opening
 public import EthLib.Consensus.Proofs.StakeFall.Ledger
-import EthLib.Consensus.Proofs.StakeFall.SlotCap
+import EthLib.Consensus.Proofs.Transition.SlotCap
 import EthLib.Consensus.Proofs.Transition.BlockLedger
 import EthLib.Consensus.Proofs.Transition.IzarCapChange
 import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
