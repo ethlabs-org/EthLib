@@ -186,7 +186,7 @@ theorem leavingBookedPartials_le (window : RingWindow preset) (caps : CapOrder p
       (((x.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList.filter
           fun entry => entry.withdrawableEpoch.toNat ≤ (getCurrentEpoch y).toNat).map
             (·.amount.toNat)).sum +
-        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         ((getCurrentEpoch y).toNat + 1 -
           ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)) *
           pinExitChurn config preset +
@@ -376,7 +376,7 @@ theorem coreMembershipDrift_le_of_later_joint (window : RingWindow preset) (caps
               (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
                 wy.pubkey ∈ heldRefKeys ms), (minWeight tail k).getD 0 +
         partialsOf ⟨fork, x⟩ (refKeys x) (tailEvents tail high) ≤
-      dueQueuedPartials ⟨fork, x⟩ high + 2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      dueQueuedPartials ⟨fork, x⟩ high + 2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         windowEpochs ⟨fork, x⟩ high * pinExitChurn config preset +
         windowEpochs ⟨fork, x⟩ high * pinConsolidationChurn config preset +
         pinCarryExcess (config := config) x := by
@@ -441,7 +441,7 @@ theorem coreMembershipDrift_le_of_sameEpoch_joint (window : RingWindow preset)
   have seed := window.seedRoom
   have epochs : (getCurrentEpoch y).toNat = (getCurrentEpoch x).toNat := by rw [same]
   have partialsLe : partialsOf ⟨fork, x⟩ (refKeys x) (tailEvents tail high) ≤
-      dueQueuedPartials ⟨fork, x⟩ high + preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      dueQueuedPartials ⟨fork, x⟩ high + preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         pinCarryExcess (config := config) x := by
     cases replay : tail.balanceEvents high with
     | error => simp [partialsOf, tailEvents, replay, StakeFall.partials, Except.toOption]
@@ -671,7 +671,7 @@ theorem accountable_share_direct_joint {g x a b : ForkedBeaconState preset}
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]
@@ -1026,7 +1026,7 @@ theorem accountable_share_direct_jointCap {g x a b : ForkedBeaconState preset}
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]

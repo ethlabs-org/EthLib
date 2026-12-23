@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.StakeCeiling
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 public import EthLib.Consensus.Proofs.WeakSubjectivity
 
@@ -105,7 +106,7 @@ noncomputable def wsChargesPq (x : ForkedBeaconState preset) (high churn : Nat)
     {a b : ForkedBeaconState preset} (left : Run config checks x a)
     (right : Run config checks x b) : Nat :=
   windowEpochs x high * churnShortfall config preset churn +
-    2 * coreEntryBankAt x + 8 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    2 * coreEntryBankAt x + 8 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * windowQueuedCoreExitStake x high + 2 * coreBalanceBudget x high +
     2 * openingRotation x + 4 * pinCarryExcess (config := config) x.state +
     2 * max (derivedBalanceCharges high left) (derivedBalanceCharges high right) +
@@ -262,7 +263,7 @@ They add the window term of a full core, counted four times, and one increment.
 `accountable_share_direct` proves the reading; the mainnet shares evaluate it. -/
 def directChargesPq (config : Config) (preset : Preset) (W : Nat) : Nat :=
   W * (6 * pinExitChurn config preset + 4 * pinConsolidationChurn config preset) +
-    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    14 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
@@ -288,7 +289,7 @@ def directChargesPqNet (config : Config) (x : ForkedBeaconState preset) (high : 
   windowEpochs x high * (2 * pinExitChurn config preset) +
     (high + 2 - openExitEpoch x) * (4 * pinExitChurn config preset) +
     (high + 2 - openConsolidationEpoch x) * (4 * pinConsolidationChurn config preset) +
-    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    14 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
@@ -320,7 +321,7 @@ This is `accountableDriftBoundPqNet`, read directly, with each departure churn f
 The entry bank is at its bound from genesis, and the core holds at most `CORE_SIZE` keys.
 
 The core total meets the reference stake by `totalCore_le_refKeys`. -/
-theorem accountable_share_direct_net {g x a b : ForkedBeaconState preset}
+private theorem accountable_share_direct_net_pinCoreTotal {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
@@ -355,7 +356,7 @@ theorem accountable_share_direct_net {g x a b : ForkedBeaconState preset}
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]
@@ -383,8 +384,8 @@ theorem accountable_share_direct_net {g x a b : ForkedBeaconState preset}
 
 This is `accountableDriftBoundPq` over any window of `W` epochs, read directly.
 
-It is `accountable_share_direct_net` with `directChargesPqNet_le`. -/
-theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
+It uses the full ring capacity for the fixed-window certificates. -/
+theorem accountable_share_direct_pinCoreTotal {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
@@ -409,8 +410,9 @@ theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     LegacyKeyCollision shared.legacyKeys := by
   have le := directChargesPqNet_le (config := config) x b.state.finalizedCheckpoint.epoch.toNat
-  rcases accountable_share_direct_net shared left right parameters genesis caps window order fits
-    bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
+  rcases accountable_share_direct_net_pinCoreTotal shared left right parameters genesis caps window
+    order fits bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered
+    conflict core
     with bound | collision
   · rcases bound with drift | hashes
     · exact .inl (.inl (by omega))
@@ -420,7 +422,7 @@ theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
 /-- The fixed charges of the direct reading over `W` epochs, with the churns at a ceiling `A`. -/
 def directChargesPqAt (config : Config) (preset : Preset) (W : Nat) (A : Gwei) : Nat :=
   W * (6 * exitCapAt config preset A + 4 * consolidationCapAt config preset A) +
-    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    14 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
@@ -489,7 +491,7 @@ theorem accountable_share_directAt {g x a b : ForkedBeaconState preset}
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]
@@ -516,7 +518,7 @@ def directChargesPqNetAt (config : Config) (x : ForkedBeaconState preset) (high 
   windowEpochs x high * (2 * exitCapAt config preset A) +
     (high + 2 - openExitEpoch x) * (4 * exitCapAt config preset A) +
     (high + 2 - openConsolidationEpoch x) * (4 * consolidationCapAt config preset A) +
-    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    14 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
@@ -567,7 +569,7 @@ theorem accountable_share_direct_netAt {g x a b : ForkedBeaconState preset}
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]
@@ -591,6 +593,72 @@ theorem accountable_share_direct_netAt {g x a b : ForkedBeaconState preset}
     · exact .inl (.inr hashes)
   · exact .inr collision
 
+
+/-- Price both tails at the same ceiling from the shared state and the later finalization epoch.
+
+`stakeCeilingAt` uses the full ring capacity if no stake up to that capacity covers its own growth.
+
+This can happen when the opening stake fills the ring or the window is too long. -/
+theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (room : AnchorRegistryRoom preset x.state (b.state.finalizedCheckpoint.epoch + 1))
+    (upgraded : PqInSharedPrefix x)
+    (start : (getCurrentEpoch x.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1)
+    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
+    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
+    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
+    (conflict : Conflict (shared.append left) (shared.append right)
+      a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    {total : UInt64} (core : getTotalCoreBalance x.state upgraded = .ok total) :
+    (total.toNat ≤
+        3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
+          directChargesPqAt config preset (windowEpochs x b.state.finalizedCheckpoint.epoch.toNat)
+            (stakeCeilingAt config x b.state.finalizedCheckpoint.epoch.toNat) +
+          directObservedPqAt (config := config) x b.state.finalizedCheckpoint.epoch.toNat
+            (stakeCeilingAt config x b.state.finalizedCheckpoint.epoch.toNat) left right ∨
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
+    LegacyKeyCollision shared.legacyKeys :=
+  accountable_share_directAt shared left right parameters genesis caps window order fits bands
+    delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core _
+    (windowCeiling_stakeCeilingAt genesis caps fits upgraded shared left _)
+    (windowCeiling_stakeCeilingAt genesis caps fits upgraded shared right _)
+
+/-- Use the same stake ceiling on both tails and charge each departure queue from its opening. -/
+theorem accountable_share_direct_net {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (room : AnchorRegistryRoom preset x.state (b.state.finalizedCheckpoint.epoch + 1))
+    (upgraded : PqInSharedPrefix x)
+    (start : (getCurrentEpoch x.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1)
+    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
+    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
+    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
+    (conflict : Conflict (shared.append left) (shared.append right)
+      a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    {total : UInt64} (core : getTotalCoreBalance x.state upgraded = .ok total) :
+    (total.toNat ≤
+        3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
+          directChargesPqNetAt config x b.state.finalizedCheckpoint.epoch.toNat
+            (stakeCeilingAt config x b.state.finalizedCheckpoint.epoch.toNat) +
+          directObservedPqAt (config := config) x b.state.finalizedCheckpoint.epoch.toNat
+            (stakeCeilingAt config x b.state.finalizedCheckpoint.epoch.toNat) left right ∨
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
+    LegacyKeyCollision shared.legacyKeys :=
+  accountable_share_direct_netAt shared left right parameters genesis caps window order fits bands
+    delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core _
+    (windowCeiling_stakeCeilingAt genesis caps fits upgraded shared left _)
+    (windowCeiling_stakeCeilingAt genesis caps fits upgraded shared right _)
 
 /-! ## Mainnet figures of the two readings
 

@@ -472,7 +472,7 @@ theorem accountable_share_direct_jointMin {g x a b : ForkedBeaconState preset}
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]

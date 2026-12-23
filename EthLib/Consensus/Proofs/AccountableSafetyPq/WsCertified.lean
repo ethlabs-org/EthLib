@@ -92,9 +92,9 @@ theorem accountable_of_certifiedWindowPq {g x a b : ForkedBeaconState preset}
         300 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) ∨
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     LegacyKeyCollision shared.legacyKeys := by
-  rcases accountable_share_direct shared left right parameters genesis caps window order fits
-    bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
-    core with bound | collision
+  rcases accountable_share_direct_pinCoreTotal shared left right parameters genesis caps window
+    order fits bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered
+    conflict core with bound | collision
   · rcases bound with direct | hashes
     · set high := b.state.finalizedCheckpoint.epoch.toNat
       refine .inl (.inl (certified_of_charges
@@ -392,10 +392,10 @@ def certifiedNetRowCharges (config : Config) (preset : Preset) (W : Nat) (A : Gw
   W * (2 * exitCapAt config preset A) +
     (W - preset.MAX_SEED_LOOKAHEAD.toNat) * (4 * exitCapAt config preset A) +
     (W - preset.MAX_SEED_LOOKAHEAD.toNat) * (4 * consolidationCapAt config preset A) +
-    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    14 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
-    4 * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    4 * (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
       (1 + preset.MAX_SEED_LOOKAHEAD.toNat) *
         (exitCapAt config preset A + consolidationCapAt config preset A) + 0 + 0)
 

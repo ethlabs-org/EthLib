@@ -125,8 +125,9 @@ theorem accountable_unwithdrawn_share {g x a b : ForkedBeaconState preset}
   have covered := (Models.stake_mono (w := effectiveWeight x.state)
     (accountableKeys_subset shared left right upgraded
       b.state.finalizedCheckpoint.epoch.toNat)).trans (Models.stake_union_le _ _)
-  rcases accountable_share_direct shared left right parameters genesis caps window order fits
-    bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
+  rcases accountable_share_direct_pinCoreTotal shared left right parameters genesis caps window
+    order fits bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered
+    conflict core
     with bound | collision
   · rcases bound with direct | hashes
     · exact .inl (.inl (by omega))
@@ -254,7 +255,7 @@ noncomputable def exitPrice {x a : ForkedBeaconState preset} (left : Run config 
 
 /-- The fixed part of the exited bound: two maximal balances and both PQ churns for `n` epochs. -/
 def exitedChurnPq (config : Config) (preset : Preset) (n : Nat) : Nat :=
-  2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+  2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     n * (pinExitChurn config preset + pinConsolidationChurn config preset)
 
 /-- The epochs in which an exit can land after `x`'s lookahead and still be withdrawable by `E`. -/
@@ -376,8 +377,6 @@ theorem exitedKey_cases (window : RingWindow preset) (twoSlots : 2 ≤ preset.SL
   refine ⟨j, old, found, key, ?_⟩
   have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   have room := getCurrentEpoch_succ_lt_farFuture twoSlots x
-  have pqEpoch := UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
-  change config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at pqEpoch
   have izarEpoch := UInt64.le_iff_toNat_le.mp
     (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
   change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at izarEpoch
@@ -688,7 +687,7 @@ def unwithdrawnChargesPq (config : Config) (preset : Preset) (c W : Nat) : Nat :
 
 A consolidation's source also becomes withdrawable, through the consolidation churn. -/
 def exitOnlyChargesPq (config : Config) (preset : Preset) (c W : Nat) : Nat :=
-  directChargesPq config preset W + c * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+  directChargesPq config preset W + c * (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     (W - 1 - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat - preset.MAX_SEED_LOOKAHEAD.toNat) *
       pinExitChurn config preset)
 
