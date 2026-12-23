@@ -713,6 +713,27 @@ theorem upgradeNext_eq_pq_of_crossing {pre : ForkedBeaconState preset}
     all_goals subst target <;> first | exact ⟨rfl, rfl⟩ | exact absurd late (by decide)
   exact scheduled _ _ early late (upgradeNext_fork computed)
 
+/-- An upgrade that ends at Izar or later ends at PQ, the tag of the complete Izar state. -/
+theorem upgradeNext_pq_of_izar_le {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (late : .izar ≤ post.val.fork) :
+    .pq ≤ post.val.fork := by
+  have scheduled (source target : Fork) (late : .izar ≤ target)
+      (next : (config.nextFork source).map Prod.fst = some target) : .pq ≤ target := by
+    cases source
+    all_goals simp only [Config.nextFork, Option.map, Option.some.injEq, reduceCtorEq] at next
+    all_goals subst target <;> first | exact Nat.le_refl _ | exact absurd late (by decide)
+  exact scheduled _ _ late (upgradeNext_fork computed)
+
+/-- No upgrade ends at the tag `.izar`. -/
+theorem upgradeNext_fork_ne_izar {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) : post.val.fork ≠ .izar := by
+  intro izar
+  have pq := upgradeNext_pq_of_izar_le computed (by rw [izar]; exact Nat.le_refl _)
+  rw [izar] at pq
+  exact absurd pq (by decide)
+
 /-- A span from fork `first` to fork `last` does not cross into Izar.
 
 It ends before Izar, or it starts at Izar. -/

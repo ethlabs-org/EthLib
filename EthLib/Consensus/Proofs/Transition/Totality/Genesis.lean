@@ -484,9 +484,9 @@ theorem initializeBeaconStateFromEth1_withinBudget {eth1BlockHash : Hash32}
       unfold BalancesMatch at depositedMatch
       rw [balances]
       omega
-    have notPq : ¬Fork.pq ≤ fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
-    simp only [withdrawalMaxEffectiveBalance,
-      notElectra, ↓reduceIte]
+    -- Genesis comes before Izar too, so the cap is not a stored maximum.
+    have notIzar : ¬Fork.izar ≤ fork := fun izar => notElectra (Nat.le_trans (by decide) izar)
+    simp only [withdrawalMaxEffectiveBalance, notIzar, notElectra, ↓reduceIte]
     exact (bounded i inside _ (Array.getElem?_eq_getElem balanceInside)).1
   · change stakeSum activated + pendingDepositSum activated ≤ budget
     have zero : pendingDepositSum activated = 0 := by
