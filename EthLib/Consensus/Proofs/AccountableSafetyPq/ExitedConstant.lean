@@ -198,7 +198,7 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
       (b.state.finalizedCheckpoint.epoch + 1).toNat := by
     rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
   rcases accountable_safety_voting shared left right parameters genesis (fun _ => upgraded)
-    enoughA enoughB ordered conflict with
+    possessed enoughA enoughB ordered conflict with
     (⟨uL, preL, postL, VL, uR, preR, postR, VR, splitL, splitR, epochL, epochR, pair⟩ | hashes) |
       collision
   rotate_left
@@ -247,8 +247,6 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
   have sets := (Run.attestingSetsWellFormed window.seedRoom shared
     (.of_lt (by rw [genesis.phase0]; decide) _)).active
   have nodup := departureCharges_run_indices left
-  have pqEpoch := UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
-  change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at pqEpoch
   have izarEpoch := UInt64.le_iff_toNat_le.mp
     (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
   change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at izarEpoch
@@ -522,6 +520,8 @@ theorem accountable_unwithdrawn_share_one_net {g x a b : ForkedBeaconState prese
   have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
   have totalLe := totalCore_le_refKeys upgraded unique core
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
+  -- The shared run is past Izar, so Electra's maximum is at most Izar's.
+  have maxima := UInt64.le_iff_toNat_le.mp (raised (Nat.le_trans (by decide) upgraded))
   have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
     have pq : .pq ≤ x.fork := upgraded
     unfold coreEntryBankAt
