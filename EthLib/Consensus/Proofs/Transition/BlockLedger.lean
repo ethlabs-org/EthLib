@@ -1732,29 +1732,26 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
   exact ⟨conv, ((ledger.zero_right voluntaryLedger).zero_right thresholdsLedger).zero_right
     (Ledger.of_eq rfl rfl), card⟩
 
-/-- Every balance stays, and each validator keeps its stored largest effective balance. -/
+/-- Each validator keeps its place and its stored largest effective balance. -/
 private def MaximaKept (s t : BeaconState preset fork) : Prop :=
-  t.balances = s.balances ∧
-    ∀ (i : ℕ) (v : Validator), s.validators.data[i]? = some v →
-      ∃ w, t.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance
+  ∀ (i : ℕ) (v : Validator), s.validators.data[i]? = some v →
+    ∃ w, t.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance
 
-private theorem MaximaKept.of_eq (validators : t.validators = s.validators)
-    (balances : t.balances = s.balances) : MaximaKept s t :=
-  ⟨balances, fun _ v found => ⟨v, by rw [validators]; exact found, rfl⟩⟩
+private theorem MaximaKept.of_eq (validators : t.validators = s.validators) : MaximaKept s t :=
+  fun _ v found => ⟨v, by rw [validators]; exact found, rfl⟩
 
 private theorem MaximaKept.trans {u : BeaconState preset fork}
-    (one : MaximaKept s u) (two : MaximaKept u t) : MaximaKept s t :=
-  ⟨two.1.trans one.1, fun i v found => by
-    obtain ⟨w, atU, first⟩ := one.2 i v found
-    obtain ⟨z, atT, second⟩ := two.2 i w atU
-    exact ⟨z, atT, second.trans first⟩⟩
+    (one : MaximaKept s u) (two : MaximaKept u t) : MaximaKept s t := fun i v found => by
+  obtain ⟨w, atU, first⟩ := one i v found
+  obtain ⟨z, atT, second⟩ := two i w atU
+  exact ⟨z, atT, second.trans first⟩
 
 private theorem MaximaKept.setValidator {i : ValidatorIndex} {old new : Validator}
     (found : s.validators.data[i.toNat]? = some old)
     (set : s.setValidator i new = .ok t)
     (same : new.maxEffectiveBalance = old.maxEffectiveBalance) : MaximaKept s t := by
   obtain ⟨inside, rfl⟩ := setValidator_ok set
-  refine ⟨rfl, fun j v located => ?_⟩
+  intro j v located
   by_cases eq : j = i.toNat
   · subst j
     rw [found, Option.some.injEq] at located
@@ -1766,19 +1763,73 @@ private theorem MaximaKept.exit {i : ValidatorIndex}
     (computed : initiateValidatorExit config s i = .ok t) : MaximaKept s t := by
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
-  · exact .of_eq rfl rfl
+  · exact .of_eq rfl
   · have same := exitQueue_validators queue
-    refine (MaximaKept.of_eq same.1 same.2).trans (.setValidator (old := validator) ?_ set rfl)
+    refine (MaximaKept.of_eq same.1).trans (.setValidator (old := validator) ?_ set rfl)
     rw [same.1]
     exact getValidator_eq_ok_iff.mp found
+
+private theorem MaximaKept.slash {index : ValidatorIndex} {whistleblower : Option ValidatorIndex}
+    (computed : slashValidator config s index whistleblower = .ok t) : MaximaKept s t := by
+  obtain ⟨run, done⟩ := slashValidator_ok computed
+  have registry : t.validators = run.marked.validators := by
+    rw [done, run.validators_result, increaseBalance_validators run.lastOk,
+      increaseBalance_validators run.raisedOk, decreaseBalance_validators run.loweredOk]
+  exact ((MaximaKept.exit run.exitedOk).trans
+    (.setValidator (getValidator_eq_ok_iff.mp run.validatorOk) run.markedOk rfl)).trans
+      (.of_eq registry)
+
+/-- From Gloas, the operations of a block keep the stored largest effective balance.
+
+Each validator of the state before them keeps its place too. -/
+theorem processOperations_maxEffectiveBalance (gloas : .glamsterdam ≤ fork)
+    {body : BeaconBlockBody preset fork} {parentSlot : Slot}
+    (computed : processOperations config checks s body parentSlot = .ok t)
+    {i : ℕ} {v : Validator} (found : s.validators.data[i]? = some v) :
+    ∃ w, t.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance := by
+  obtain ⟨run, rfl⟩ := processOperations_steps_of_gloas gloas computed
+  rw [run.result_eq_changed]
+  have proposers := foldlM_ok_rel MaximaKept (fun _ => .of_eq rfl) .trans
+    (fun _ _ _ ok => .slash (slashValidator_of_processProposerSlashing ok)) run.proposerSlashedOk
+  have attesters := foldlM_ok_rel MaximaKept (fun _ => .of_eq rfl) .trans
+    (fun _ _ _ ok => foldlM_slashIfSlashable_rel MaximaKept (fun _ => .of_eq rfl) .trans
+      (fun _ _ slashed => MaximaKept.slash slashed)
+      (foldlM_slashIfSlashable_of_processAttesterSlashing ok))
+    run.attesterSlashedOk
+  have attested := foldlM_ok_rel MaximaKept (fun _ => .of_eq rfl) .trans
+    (fun _ _ _ ok => .of_eq (processAttestation_registry ok).1) run.attestedOk
+  have exited := foldlM_ok_rel MaximaKept (fun _ => .of_eq rfl) .trans
+    (fun _ _ _ ok => .exit (processVoluntaryExit_initiates ok)) run.exitedOk
+  have changed := foldlM_ok_rel MaximaKept (fun _ => .of_eq rfl) .trans
+    (fun _ _ _ ok => by
+      obtain ⟨change, rfl⟩ := processBlsToExecutionChange_ok ok
+      exact .setValidator (getValidator_eq_ok_iff.mp change.validatorOk) change.nextOk rfl)
+    run.changedOk
+  exact (((proposers.trans attesters).trans attested).trans exited).trans changed i v found
+
+/-- Every balance stays, and so does each stored largest effective balance. -/
+private def BalancesMaximaKept (s t : BeaconState preset fork) : Prop :=
+  t.balances = s.balances ∧ MaximaKept s t
+
+private theorem BalancesMaximaKept.trans {u : BeaconState preset fork}
+    (one : BalancesMaximaKept s u) (two : BalancesMaximaKept u t) : BalancesMaximaKept s t :=
+  ⟨two.1.trans one.1, one.2.trans two.2⟩
+
+private theorem BalancesMaximaKept.of_eq (validators : t.validators = s.validators)
+    (balances : t.balances = s.balances) : BalancesMaximaKept s t :=
+  ⟨balances, .of_eq validators⟩
+
+private theorem BalancesMaximaKept.exit {i : ValidatorIndex}
+    (computed : initiateValidatorExit config s i = .ok t) : BalancesMaximaKept s t :=
+  ⟨(initiateValidatorExit_balances_eq_and_pendingConsolidations_eq computed).1, .exit computed⟩
 
 /-- From Izar no consolidation request switches a validator to compounding.
 
 So a request only queues the exit of its source, and moves no balance. -/
-private theorem MaximaKept.consolidationRequest (izar : .izar ≤ fork) {electra : .pectra ≤ fork}
-    {request : ConsolidationRequest}
+private theorem BalancesMaximaKept.consolidationRequest (izar : .izar ≤ fork)
+    {electra : .pectra ≤ fork} {request : ConsolidationRequest}
     (computed : processConsolidationRequest config s electra request = .ok t) :
-    MaximaKept s t := by
+    BalancesMaximaKept s t := by
   rcases consolidationRequest_cases computed with rfl | ⟨_, _, switch, -⟩ |
     ⟨_, _, _, _, accepted, queued⟩
   · exact .of_eq rfl rfl
@@ -1787,7 +1838,11 @@ private theorem MaximaKept.consolidationRequest (izar : .izar ≤ fork) {electra
   · obtain ⟨run, rfl⟩ := queueConsolidation_steps queued
     have written := MaximaKept.setValidator (s := run.churn.result.1) accepted.sourceAt
       run.writtenOk rfl
-    exact ((MaximaKept.of_eq rfl rfl).trans written).trans (.of_eq rfl rfl)
+    refine ⟨?_, ((MaximaKept.of_eq rfl).trans written).trans (.of_eq rfl)⟩
+    obtain ⟨_, same⟩ := setValidator_ok run.writtenOk
+    show run.written.balances = s.balances
+    rw [same]
+    rfl
 
 /-- From Izar, the parent payload step reaches some state `m` and then runs threshold requests.
 
@@ -1812,14 +1867,14 @@ theorem processParentExecutionPayload_before_thresholds (izar : .izar ≤ fork)
   obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, last, requested, _,
     settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, voluntaryOk,
     thresholdsOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq izar applied
-  have kept : MaximaKept s last := by
+  have kept : BalancesMaximaKept s last := by
     have settledEq := settleParentPayment_eq settledOk
-    refine foldlM_ok_invariant (MaximaKept s) (fun _ _ _ held ok => ?_)
-      (foldlM_ok_invariant (MaximaKept s) (fun _ _ _ held ok => ?_)
-        (foldlM_ok_invariant (MaximaKept s) (fun _ _ _ held ok => ?_)
-          (foldlM_ok_invariant (MaximaKept s) (fun _ _ _ held ok => ?_)
-            (foldlM_ok_invariant (MaximaKept s) (fun _ _ _ held ok => ?_)
-              (foldlM_ok_invariant (MaximaKept s) (fun _ _ _ held ok => ?_)
+    refine foldlM_ok_invariant (BalancesMaximaKept s) (fun _ _ _ held ok => ?_)
+      (foldlM_ok_invariant (BalancesMaximaKept s) (fun _ _ _ held ok => ?_)
+        (foldlM_ok_invariant (BalancesMaximaKept s) (fun _ _ _ held ok => ?_)
+          (foldlM_ok_invariant (BalancesMaximaKept s) (fun _ _ _ held ok => ?_)
+            (foldlM_ok_invariant (BalancesMaximaKept s) (fun _ _ _ held ok => ?_)
+              (foldlM_ok_invariant (BalancesMaximaKept s) (fun _ _ _ held ok => ?_)
                 (.of_eq (by rw [settledEq]) (by rw [settledEq])) depositsOk)
               withdrawalsOk) consolidationsOk) buildersOk) exitsOk) voluntaryOk
     -- The voluntary exits come first here, and the deposits last.
