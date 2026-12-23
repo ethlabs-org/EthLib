@@ -201,8 +201,9 @@ noncomputable def stakeCeiling (config : Config) (preset : Preset) (o : StakeObs
 
 The parts are the opening core with a full orbit and the rise without funding.
 
-They are also the entries into the core, the credits of deposits and consolidations, and the
-rewards.
+They are also the entries into the core and the credits of deposits and consolidations.
+
+The last part is the rewards.
 
 The growth at `A` reads the churn limits at `A`, so it needs `A` to bound each earlier total.
 
