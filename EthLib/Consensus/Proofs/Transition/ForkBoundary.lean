@@ -244,6 +244,36 @@ private theorem transfer_fields {pre : BeaconState preset .hegota} {epoch : Epoc
   · cases applied
     exact ⟨same, size⟩
 
+/-- The transfers of the consolidations keep the sum of the balances.
+
+Each moves at most the balance of its source, and the target gains what the source loses. -/
+private theorem transfer_sum {pre : BeaconState preset .hegota} {epoch : Epoch}
+    {party : BeaconState preset .pq → ValidatorIndex → Except AccessorError ConsolidationParty}
+    {cap : BeaconState preset .pq → ValidatorIndex → Except AccessorError Gwei}
+    {s t : BeaconState preset .pq} (ok : processConsolidations pre epoch party cap s = .ok t) :
+    balanceSum t = balanceSum s := by
+  unfold processConsolidations at ok
+  obtain ⟨_, -, fold⟩ := bind_ok_iff.mp ok
+  unfold processConsolidationsWith at fold
+  refine foldlM_ok_invariant (fun a : BeaconState preset .pq => balanceSum a = balanceSum s)
+    ?_ rfl fold
+  rintro a ⟨source, target⟩ b held step
+  simp only [bind_ok_iff] at step
+  obtain ⟨_, -, _, -, applied⟩ := step
+  split at applied
+  · simp only [applyConsolidation, bind_ok_iff] at applied
+    obtain ⟨limit, -, held', -, balance, read, pending, -, lowered, lowerOk, raised⟩ := applied
+    have le : (min (Uint64.saturatingSub limit held')
+        (Uint64.saturatingSub balance pending)) ≤ balance := by
+      refine UInt64.le_trans (Std.min_le_right) ?_
+      rw [UInt64.le_iff_toNat_le, Uint64.toNat_saturatingSub]
+      omega
+    have down := balanceSum_decreaseBalance read le lowerOk
+    have up := balanceSum_increaseBalance raised
+    omega
+  · cases applied
+    exact held
+
 private theorem filtered_partials {xs ys : Array PendingPartialWithdrawal}
     {test : PendingPartialWithdrawal → Except TransitionError Bool}
     (ok : xs.filterM test = .ok ys) : ∀ w ∈ ys, w ∈ xs := by
@@ -664,6 +694,39 @@ theorem upgradeToIzar1880_update {pre : BeaconState preset .hegota}
     dsimp only
     simp only [Serialization.Ssz.RootedForkList.data_ofData, Array.getElem?_eq_getElem hi,
       Array.getElem?_eq_getElem inside, Option.map_some, Option.getD_some, keep]
+
+/-- **The direct upgrade creates and destroys no balance.**
+
+The consolidations move a balance from source to target.
+
+The updates of the effective balances, the exits and the draws leave the balances as they are. -/
+theorem upgradeToIzar1880_balanceSum {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    balanceSum post = balanceSum pre := by
+  unfold upgradeToIzar1880 at ok
+  obtain ⟨epoch, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨vs, converted, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨⟨builders, payments, withdrawals⟩, paid, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨start, built, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨moved, transfers, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨partials, filtered, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨out, exits, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨updated, balances, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨sets, drawn, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, result⟩ := bind_ok_iff.mp ok
+  cases result
+  have drawnFrame := upgradeAttestingSets_frame (liftAccessor_ok.mp drawn)
+  obtain ⟨balanceKept, -⟩ := IzarEffectiveBalance.processEffectiveBalanceUpdates_ok balances
+  obtain ⟨first, registry, amounts, -⟩ := initial_carried (builders_size paid) built
+  have sum := transfer_sum (liftAccessor_ok.mp transfers)
+  unfold balanceSum at sum ⊢
+  rw [drawnFrame]
+  dsimp only
+  rw [balanceKept]
+  simp only at *
+  rw [sum, amounts]
 
 /-- The complete Izar state has tag `pq`. No intermediate state is exposed. -/
 theorem upgradeFrame_upgradeToIzar1880 {pre : BeaconState preset .hegota}

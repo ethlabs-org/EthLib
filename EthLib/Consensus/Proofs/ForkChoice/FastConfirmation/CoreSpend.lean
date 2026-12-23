@@ -52,13 +52,16 @@ The admitted stake, plus twice the displaced stake, plus the carry left, is at m
 
 They are the carry at `source` and the sum of the `d` churn limits read.
 
-The carry at `source` is below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, or zero.
+The carry at `source` is below `3 * MAX_EFFECTIVE_BALANCE_IZAR`, or zero.
 
 The limits sum to at most `d` times `coreEntryChurnCap`; no departures term enters. -/
 theorem Run.coreSpend_of_genesis {config : Config} {checks : SignatureChecks}
     (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (pq : .pq ≤ fork) {g : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) {source state : BeaconState preset fork}
+    (genesis : Genesis config checks g)
+    (order : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {source state : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩)
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) :
     ∃ updates, Run.CoreLedger pq run state (coreEntryChurnCap config preset) updates ∧
@@ -68,8 +71,8 @@ theorem Run.coreSpend_of_genesis {config : Config} {checks : SignatureChecks}
       CoreEntryWithin source ∧
       coreEntryLimitSum config updates ≤ updates.length * coreEntryChurnCap config preset := by
   obtain ⟨updates, ledger, -, -⟩ :=
-    Run.coreLedger_of_genesis caps lookahead three pq genesis pre run
-  exact ⟨updates, ledger, ledger.spent, pre.coreEntryWithin caps genesis, ledger.limits⟩
+    Run.coreLedger_of_genesis caps lookahead three pq genesis order pre run
+  exact ⟨updates, ledger, ledger.spent, pre.coreEntryWithin caps genesis order, ledger.limits⟩
 
 /-! ## One holder -/
 
@@ -183,104 +186,104 @@ theorem endPriceGain_exceeds (c : ℕ) :
     Finset.sum_pair (show (0 : ValidatorIndex) ≠ 1 by decide)]
   simp
 
-/-- The effective balance of a full mainnet core at the cap: 14,680,064 ETH. -/
+/-- The effective balance of a full mainnet core at the cap: 58,720,256 ETH. -/
 theorem fullCore_mainnet :
-    Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat =
-      14680064000000000 := by
+    Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat =
+      58720256000000000 := by
   decide
 
 /-- The price of a seat in a full mainnet core at the cap: the entrant and twice the one popped.
 -/
-theorem seatPrice_mainnet : 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat =
-    6144000000000 := by
+theorem seatPrice_mainnet : 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat =
+    24576000000000 := by
   decide
 
-/-- The fewest epochs whose 449 ETH budget covers a third of a full mainnet core: 32,691.
+/-- The fewest epochs whose 449 ETH budget covers a third of a full mainnet core: 130,762.
 
-It applies when the update limits sum to at most 449 ETH an epoch, as below 65,536 ETH of orbit.
+The 449 and 512 ETH budgets below are assumptions, not bounds on Izar exit churn.
 
 The carry at the start is below three caps.
 
 A third, the smallest set whose loss blocks justification, is `CORE_SIZE / 3 + 1`: 2,390 seats. -/
 theorem displacementThird_449_mainnet (carry d : ℕ)
-    (within : carry < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (within : carry < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (spent : (Config.mainnet.CORE_SIZE.toNat / 3 + 1) *
-        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
+        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) ≤
       carry + d * 449000000000) :
-    32691 ≤ d := by
+    130762 ≤ d := by
   rw [seatPrice_mainnet] at within spent
   have size : Config.mainnet.CORE_SIZE.toNat = 7168 := by decide
   rw [size] at spent
   omega
 
-/-- 32,691 epochs at 449 ETH cover a third with the largest carry: tight for the inequality. -/
+/-- 130,762 epochs at 449 ETH cover a third with the largest carry: tight for the inequality. -/
 theorem displacementThird_449_tight :
     (Config.mainnet.CORE_SIZE.toNat / 3 + 1) *
-        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
-      (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 1) + 32691 * 449000000000 := by
+        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) ≤
+      (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat - 1) + 130762 * 449000000000 := by
   decide
 
-/-- The fewest epochs whose 512 ETH budget covers a third of a full mainnet core: 28,669.
+/-- The fewest epochs whose 512 ETH budget covers a third of a full mainnet core: 114,673.
 
 The 512 ETH case divides exactly, so the carry's strict bound adds the last epoch. -/
 theorem displacementThird_512_mainnet (carry d : ℕ)
-    (within : carry < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (within : carry < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (spent : (Config.mainnet.CORE_SIZE.toNat / 3 + 1) *
-        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
+        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) ≤
       carry + d * 512000000000) :
-    28669 ≤ d := by
+    114673 ≤ d := by
   rw [seatPrice_mainnet] at within spent
   have size : Config.mainnet.CORE_SIZE.toNat = 7168 := by decide
   rw [size] at spent
   omega
 
-/-- 28,669 epochs at 512 ETH cover a third with the largest carry: tight for the inequality. -/
+/-- 114,673 epochs at 512 ETH cover a third with the largest carry: tight for the inequality. -/
 theorem displacementThird_512_tight :
     (Config.mainnet.CORE_SIZE.toNat / 3 + 1) *
-        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
-      (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 1) + 28669 * 512000000000 := by
+        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) ≤
+      (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat - 1) + 114673 * 512000000000 := by
   decide
 
-/-- The fewest epochs whose 449 ETH budget covers two thirds of a full mainnet core: 65,381.
+/-- The fewest epochs whose 449 ETH budget covers two thirds of a full mainnet core: 261,524.
 
 Two thirds is the smallest set that justifies alone, `(2 * CORE_SIZE + 2) / 3`: 4,779 seats. -/
 theorem displacementTwoThirds_449_mainnet (carry d : ℕ)
-    (within : carry < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (within : carry < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (spent : ((2 * Config.mainnet.CORE_SIZE.toNat + 2) / 3) *
-        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
+        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) ≤
       carry + d * 449000000000) :
-    65381 ≤ d := by
+    261524 ≤ d := by
   rw [seatPrice_mainnet] at within spent
   have size : Config.mainnet.CORE_SIZE.toNat = 7168 := by decide
   rw [size] at spent
   omega
 
-/-- 65,381 epochs at 449 ETH cover two thirds with the largest carry: tight for the inequality.
+/-- 261,524 epochs at 449 ETH cover two thirds with the largest carry: tight for the inequality.
 -/
 theorem displacementTwoThirds_449_tight :
     ((2 * Config.mainnet.CORE_SIZE.toNat + 2) / 3) *
-        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
-      (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 1) + 65381 * 449000000000 := by
+        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) ≤
+      (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat - 1) + 261524 * 449000000000 := by
   decide
 
-/-- The fewest epochs whose 512 ETH budget covers two thirds of a full mainnet core: 57,337. -/
+/-- The fewest epochs whose 512 ETH budget covers two thirds of a full mainnet core: 229,345. -/
 theorem displacementTwoThirds_512_mainnet (carry d : ℕ)
-    (within : carry < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (within : carry < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (spent : ((2 * Config.mainnet.CORE_SIZE.toNat + 2) / 3) *
-        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
+        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) ≤
       carry + d * 512000000000) :
-    57337 ≤ d := by
+    229345 ≤ d := by
   rw [seatPrice_mainnet] at within spent
   have size : Config.mainnet.CORE_SIZE.toNat = 7168 := by decide
   rw [size] at spent
   omega
 
-/-- 57,337 epochs at 512 ETH cover two thirds with the largest carry: tight for the inequality.
+/-- 229,345 epochs at 512 ETH cover two thirds with the largest carry: tight for the inequality.
 -/
 theorem displacementTwoThirds_512_tight :
     ((2 * Config.mainnet.CORE_SIZE.toNat + 2) / 3) *
-        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
-      (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 1) + 57337 * 512000000000 := by
+        (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) ≤
+      (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat - 1) + 229345 * 512000000000 := by
   decide
 
 end EthLib.Consensus.Models.Network

@@ -1296,7 +1296,6 @@ private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     repeat' split
     all_goals first
       | exact Nat.le_refl _
-      | exact absurd ‹validator.exitEpoch = FAR_FUTURE_EPOCH› set
       | -- A legacy validator with an exit exits at the earlier of it and the upgrade epoch.
         change (min validator.exitEpoch _).toNat ≤ _
         rw [UInt64.min_def]

@@ -572,7 +572,7 @@ The upgrade to Electra is due only at its fork epoch, and the upgrade to Izar on
 epoch.
 
 So no slot runs both. -/
-private theorem crossing_before_izar {u w : ForkedBeaconState preset}
+theorem crossing_before_izar {u w : ForkedBeaconState preset}
     (step : Step config checks u w) (before : u.fork < .pectra)
     (separate : config.ELECTRA_FORK_EPOCH < config.IZAR_FORK_EPOCH) : w.fork < .izar := by
   cases step with
@@ -1183,7 +1183,8 @@ Every such exit is at most the current epoch, so it is never in the window.
 
 `ForkEpochsSeparated` keeps the crossing into Electra before PQ.
 
-A slot that upgrades to both Electra and PQ fails at the upgrade to PQ (`Step.hegota_le_of_pq`).
+A slot that upgrades to both Electra and PQ would need the two fork epochs to be equal
+(`crossing_before_izar`).
 
 The further terms:
 - Exits assigned before Electra land at most `max 1 (cohortCap size)` per epoch.
@@ -1860,7 +1861,8 @@ theorem Run.upgradeCarries_le_of_separated {g x p : ForkedBeaconState preset}
 
 /-- **`Run.upgradeCarries_le` with no `electra` premise.**
 
-A successful step into PQ starts at Heze (`Step.hegota_le_of_pq`), so `x` is from Electra. -/
+With Electra before Izar, the step that reaches PQ does not reach Electra
+(`crossing_before_izar`), so `x` is from Electra. -/
 theorem Run.upgradeCarries_le_of_run {g x p : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (order : ExitChurnOrder config)
     (separate : config.ELECTRA_FORK_EPOCH < config.IZAR_FORK_EPOCH)
@@ -1873,6 +1875,8 @@ theorem Run.upgradeCarries_le_of_run {g x p : ForkedBeaconState preset}
     (p.state.exitBalanceToConsume ep).toNat ≤ exitCapAt config preset T ∧
       (p.state.consolidationBalanceToConsume ep).toNat ≤ consolidationCapAt config preset T :=
   Run.upgradeCarries_le genesis order separate toX
-    (Nat.le_trans (by decide) (step.hegota_le_of_pq early pq)) early step pq totals
+    (Nat.le_of_not_lt fun before => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le
+      (Nat.lt_trans (crossing_before_izar step before separate) (by decide)) pq))
+    early step pq totals
 
 end Bound

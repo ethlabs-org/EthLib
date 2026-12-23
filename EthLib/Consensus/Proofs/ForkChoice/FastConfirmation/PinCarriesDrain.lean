@@ -357,8 +357,9 @@ theorem Run.upgradeCarryExcess_le_of_run {checks : SignatureChecks}
       (exitCapAt config preset T - exitCap) +
         (consolidationCapAt config preset T - consolidationCap) :=
   Run.upgradeCarryExcess_le genesis order separate toX
-    (Nat.le_trans (by decide) (step.hegota_le_of_pq early pq)) early step pq totals
-    exitCap consolidationCap
+    (Nat.le_of_not_lt fun before => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le
+      (Nat.lt_trans (crossing_before_izar step before separate) (by decide)) pq))
+    early step pq totals exitCap consolidationCap
 
 /-- The mainnet preset has 32 slots an epoch, so it meets `twoSlots`. -/
 theorem twoSlots_mainnet : 2 ≤ Preset.mainnet.SLOTS_PER_EPOCH.toNat := by decide

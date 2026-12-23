@@ -2013,7 +2013,7 @@ theorem resolveValidatorId_apiKey {state : BeaconState preset fork}
       have ownKeys := keys validator inside'
       simp only [Validator.KeysAt, pq, ↓reduceIte] at otherKeys ownKeys
       simp only [Validator.apiKey, pq, ↓reduceIte, ValidatorKey.xmss.injEq] at same
-      rw [otherKeys, ownKeys, same]
+      rw [otherKeys.1, ownKeys.1, same]
     · simpa [Validator.apiKey, pq] using same
   have := unique.index_eq otherFound found pubkeys
   omega

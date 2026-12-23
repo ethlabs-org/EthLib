@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The direct Izar upgrade preserves total balance
+
+`upgradeToIzar1880_balanceSum` proves that consolidations transfer balance between validators without changing the total. The rest of the upgrade leaves balances unchanged. `upgradeToIzar1880_depositLedger` includes this result.
+
+### Breaking change: one activation epoch for Izar
+
+`Config.PQ_FORK_EPOCH` was removed. Set `IZAR_FORK_EPOCH` instead. The last Beacon API schedule entry now takes Heze directly to the Izar version. Remove any separate PQ epoch override. Older entries below describe the schedules in use at the time.
+
+The Heze crossing proofs require enough registered validators to remain active and unslashed for the draws targeting F+2 through F+4. The [general candidate-floor interface](PQ-FORK.md#one-epoch-controls-the-direct-upgrade) still accepts the floor directly.
+
 ### Izar known answers
 
 `lake exe known-answers` exits 0 again. Its states of the earlier PQ specification no longer decoded, so they gave no check.

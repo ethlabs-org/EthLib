@@ -347,16 +347,13 @@ end PayloadAttestation
 
 /-- **From Izar the floor of payload attestations is `IZAR_FORK_EPOCH`, also at PQ.**
 
-With `IZAR_FORK_EPOCH = 1` and `PQ_FORK_EPOCH = 2` on mainnet the floor is epoch 1 at both forks.
+With `IZAR_FORK_EPOCH = 1` on mainnet the floor is epoch 1 at both forks.
 
 At Heze it stays `GLOAS_FORK_EPOCH`. -/
 theorem payloadAttestationEpochFloor_mainnet :
-    payloadAttestationEpochFloor { Config.mainnet with IZAR_FORK_EPOCH := 1, PQ_FORK_EPOCH := 2 }
-        .pq = 1 ∧
-      payloadAttestationEpochFloor
-        { Config.mainnet with IZAR_FORK_EPOCH := 1, PQ_FORK_EPOCH := 2 } .izar = 1 ∧
-      payloadAttestationEpochFloor
-        { Config.mainnet with IZAR_FORK_EPOCH := 1, PQ_FORK_EPOCH := 2 } .hegota =
+    payloadAttestationEpochFloor { Config.mainnet with IZAR_FORK_EPOCH := 1 } .pq = 1 ∧
+      payloadAttestationEpochFloor { Config.mainnet with IZAR_FORK_EPOCH := 1 } .izar = 1 ∧
+      payloadAttestationEpochFloor { Config.mainnet with IZAR_FORK_EPOCH := 1 } .hegota =
         Config.mainnet.GLOAS_FORK_EPOCH := by
   decide
 
