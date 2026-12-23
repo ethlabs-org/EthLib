@@ -711,7 +711,9 @@ theorem recordsKept_processSlot {state after : BeaconState preset fork}
 
 It adds one exactly when it reaches no validator and its credentials are not BLS ones.
 
-That validator holds the key that the deposit searched for, and its credentials. -/
+That validator holds the key that the deposit searched for.
+
+It stores no credentials, and its execution address comes from those of the deposit. -/
 theorem applyPendingDeposit_registry_izar (izar : .izar ≤ fork)
     {state after : BeaconState preset fork}
     {deposit : PendingDeposit}
@@ -723,7 +725,8 @@ theorem applyPendingDeposit_registry_izar (izar : .izar ≤ fork)
         ∃ v : Validator, after.validators.data = state.validators.data.push v ∧
           v.pubkey =
             validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials ∧
-          v.withdrawalCredentials = deposit.withdrawalCredentials) := by
+          v.withdrawalCredentials = Validator.zeroCredentials ∧
+          v.executionAddress = depositExecutionAddress deposit.withdrawalCredentials) := by
   cases located : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials with
   | some position =>
     exact .inl ⟨(applyPendingDeposit_known located computed).2, nofun⟩
@@ -735,8 +738,10 @@ theorem applyPendingDeposit_registry_izar (izar : .izar ≤ fork)
       exact .inl ⟨rfl, fun _ => bls⟩
     obtain ⟨added, addedOk, ⟨-, rfl⟩ | ⟨-, index, validator, withdrawable, position, read, -,
       written⟩⟩ := applyPendingDeposit_new_pq izar located bls computed
-    · exact .inr ⟨rfl, _, addValidatorToRegistry_validators_eq_push addedOk, rfl, rfl⟩
-    · exact .inr ⟨rfl, _, (exitAtOnce_spec addedOk position read written).1, rfl, rfl⟩
+    · exact .inr ⟨rfl, _, addValidatorToRegistry_validators_eq_push addedOk, rfl,
+        by simp only [getValidatorFromDeposit, izar, ↓reduceIte, and_self]⟩
+    · exact .inr ⟨rfl, _, (exitAtOnce_spec addedOk position read written).1, rfl,
+        by simp only [getValidatorFromDeposit, izar, ↓reduceIte, and_self]⟩
 
 /-- A walk along the deposits that a pass reads.
 
