@@ -152,7 +152,7 @@ If it is slashed at `y`, it must also exit after the epoch of `y`. -/
 theorem run_floor_of_withdrawable {g R z y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (pre : Run config checks R z) (after : Run config checks z y)
-    (pq : .pq ≤ R.fork) (caps : CapOrder preset) (within : y.state.RegistryWithinLimit)
+    (pq : .pq ≤ R.fork) (_caps : CapOrder preset) (within : y.state.RegistryWithinLimit)
     {i : Nat} (inside : i < R.state.validators.data.size)
     (unwithdrawn : ∀ w, y.state.validators.data[i]? = some w →
       getCurrentEpoch y.state < w.withdrawableEpoch ∧
@@ -221,6 +221,9 @@ theorem run_floor_of_withdrawable {g R z y : ForkedBeaconState preset}
       have block := block_floor_of_withdrawable fork blockWithin holds.exitsOrdered processed
         blockReplay foundV later (capAt ⟨f, s⟩ i) limitM unwithdrawnT
       rw [small] at block
+      change min (actualBalanceAt ⟨f, s⟩ i) (capAt ⟨f, s⟩ i) ≤
+        min (actualBalanceAt ⟨f, blockRun.result⟩ i) (capAt ⟨f, blockRun.result⟩ i) +
+          charged i added at block
       omega
     | slot ok =>
       have capLe := slot_cap_le forkM ok i
@@ -375,6 +378,7 @@ theorem stayer_fall {g R y : ForkedBeaconState preset}
       (pre.snoc (Step.slot ok : Step config checks z n)).chainSteps))
   rw [effOld] at boundary
   rw [keptY]
+  change effectiveAt R i ≤ effectiveAt n i + _
   omega
 
 /-- The validators active at `R` and no longer active at `y`: they leave the active set. -/
