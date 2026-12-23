@@ -30,13 +30,16 @@ uv run python <EthLib>/scripts/izar_deposit_spec_check/generate.py --out /tmp/iz
 
 The script asserts each spec outcome above, so a failing assert means the reading was wrong.
 
-Model side, in EthLib with the Python bindings built:
+Model side, in EthLib with the Python bindings built for each commit named.
+`701bccb1b` on `izar-base` lets `deposit_request` and `pending_deposits` accept the `pq` tag.
 
 ```bash
-uv run --no-project --python 3.12 python scripts/izar_deposit_spec_check/replay.py /tmp/izar-586
+# With the bindings of a 5934f106e build, this script from the branch records the Gloas digests.
+uv run --no-project --python 3.12 python scripts/izar_deposit_spec_check/replay.py record /tmp/izar-586-gloas.json
+# On a build of 701bccb1b, or of this branch:
+uv run --no-project --python 3.12 python scripts/izar_deposit_spec_check/replay.py fixtures /tmp/izar-586
+uv run --no-project --python 3.12 python scripts/izar_deposit_spec_check/replay.py compare /tmp/izar-586-gloas.json
+uv run --no-project --python 3.12 python scripts/izar_deposit_spec_check/replay.py churn /tmp/izar-586
 ```
 
-**The model side is blocked at the base.**
-The exports decode a state named `izar` as the retired `.izar` layout, which has no `attesting_sets` (Containers/State.lean:221, :254).
-They accept `pq`, the tag of the complete Izar state, only for `withdrawals`, `attestation` and three epoch handlers (Exports/Transition.lean:265, :292–293).
-So `deposit_request` and `pending_deposits` need `pq` accepted there before the replay can run.
+`fixtures` must match every `post`, `compare` must find the same digests, and `churn` must see a rejection.
