@@ -89,10 +89,10 @@ structure BlockStep.Covers (preset : Preset) (step : BlockStep) (limits : BlockL
   quotient : ∀ fork, 512 ≤ (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
   /-- 511 times the whistle bound covers the top of the potential and what one block can slash. -/
   whistle : start.potentialTop preset step budget epochs +
-      limits.slashings * preset.largestEffectiveBalance ≤ 511 * step.whistle
+      limits.slashings * preset.largestCapAt fork ≤ 511 * step.whistle
   /-- The slashed bound covers the top of the potential, the whistle bound and one block. -/
   slashed : start.potentialTop preset step budget epochs + step.whistle +
-      limits.slashings * preset.largestEffectiveBalance ≤ step.slashed
+      limits.slashings * preset.largestCapAt fork ≤ step.slashed
   /-- The effective step covers the new validators, at `MAX_EFFECTIVE_BALANCE` for each deposit.
 
   From Electra a deposit of a block adds a validator with no effective balance. -/
@@ -129,7 +129,7 @@ structure BlockStep.Covers (preset : Preset) (step : BlockStep) (limits : BlockL
   ceiling : 1 + budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
       (start.chainTop preset step epochs).load +
       limits.joins *
-        (preset.largestEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) +
+        (preset.largestCapAt fork / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) +
       limits.withdrawals * (budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) ≤
     step.ceiling
 
@@ -192,23 +192,27 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
       PqEpochSupplyOpen config checks budget step.epochOrbit forked count →
       -- An upgrade to Izar on the way needs the delays to fit, so only a run reaching Izar does.
       (.izar ≤ next.fork → config.UpgradeDelayFits) →
+      -- A run that reaches Izar needs Izar's largest effective balance in whole increments.
+      IzarAlignment preset next.fork →
       advanceSlotsAcross config checks count forked = .ok next →
       ChainHolds config start step budget startEpoch blocks next.state
-  | 0, forked, next, holds, _, _, _, _, computed => by
+  | 0, forked, next, holds, _, _, _, _, _, computed => by
     simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
     exact holds
-  | count + 1, forked, next, holds, within, signers, pqOpen, delays, computed => by
+  | count + 1, forked, next, holds, within, signers, pqOpen, delays, izarAligned, computed => by
     obtain ⟨reached, reachedOk, rest⟩ := bind_ok_iff.mp computed
     -- The rest of the run does not move the fork back, so a slot at PQ ends the run at PQ.
     have reachedDelays : .izar ≤ reached.fork → config.UpgradeDelayFits := fun pq =>
       delays (Nat.le_trans pq (fork_le_of_chainSteps (advanceSlotsAcross_chainSteps rest)))
+    have stepAligned : IzarAlignment preset forked.fork := fun izar => izarAligned
+      (Nat.le_trans izar (fork_le_of_chainSteps (advanceSlotsAcross_chainSteps computed)))
     have stepWithin : (forked.state.slot.toNat + 1) / preset.SLOTS_PER_EPOCH.toNat ≤
         startEpoch + epochs :=
       (Nat.div_le_div_right (by omega)).trans within
     have reachedHolds := ChainHolds.of_advanceSlotAcross conditions fits holds stepWithin
       (signers 0 (Nat.succ_pos _) forked rfl) (pqOpen 0 (Nat.succ_pos _) forked rfl)
-      reachedDelays reachedOk
+      (fun _ => stepAligned) reachedDelays reachedOk
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp reachedOk
     have reachedSlot : reached.state.slot.toNat = forked.state.slot.toNat + 1 := by
       rw [processUpgrades_slot upgraded]
@@ -222,7 +226,7 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
       (by rwa [reachedSlot, Nat.add_right_comm, Nat.add_assoc])
       (fun steps below after afterOk => signers (steps + 1) (by omega) after (shifted afterOk))
       (fun steps below after afterOk => pqOpen (steps + 1) (by omega) after (shifted afterOk))
-      delays rest
+      delays izarAligned rest
 
 /-! ## The bounds across one block -/
 
@@ -258,17 +262,17 @@ The cost counts the largest cap in increments, plus one. -/
 private theorem exitCostFrom_le {fork : Fork} {state : BeaconState preset fork}
     (capped : EffectiveBalancesCapped state) (count : Nat) :
     exitCostFrom preset state count ≤ (state.validators.data.size - count) *
-      (preset.largestEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) := by
+      (preset.largestCapAt fork / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) := by
   unfold exitCostFrom
   have bound := Base.sum_map_le (xs := state.validators.data.toList.drop count)
     (f := fun validator =>
       validator.effectiveBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1)
-    (high := preset.largestEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1)
+    (high := preset.largestCapAt fork / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1)
     fun validator inside => by
       have registered := Array.mem_toList_iff.mp (List.mem_of_mem_drop inside)
       exact Nat.add_le_add_right (Nat.div_le_div_right
         ((UInt64.le_iff_toNat_le.mp (capped validator registered)).trans
-          (capBoundAt_le_largestEffectiveBalance preset fork validator))) 1
+          (capBoundAt_le_largestCapAt preset fork validator))) 1
   simpa only [List.length_drop, Array.length_toList] using bound
 
 /-- A bound that a block or a prefix of it reaches, plus a cost, is at most the next exit ceiling.
@@ -286,7 +290,7 @@ private theorem reached_le_ceilingAt {fork : Fork} {start : RunStart} {step : Bl
     (coversCeiling : 1 + budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
       (start.chainTop preset step epochs).load +
       limits.joins *
-        (preset.largestEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) +
+        (preset.largestCapAt fork / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) +
       limits.withdrawals * (budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) ≤
     step.ceiling)
     (effectiveLe : effectiveBalanceSum state ≤ budget)
@@ -296,7 +300,7 @@ private theorem reached_le_ceilingAt {fork : Fork} {start : RunStart} {step : Bl
       (start.afterChain step blocks paid).ceilingAt preset budget elapsed + 1 +
         exitCost preset state + joined + withdrawn)
     (joinedLe : joined ≤ limits.joins *
-      (preset.largestEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1))
+      (preset.largestCapAt fork / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1))
     (partialLe : withdrawn ≤ limits.withdrawals *
       (budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1))
     (spent : ChainSpend) :
@@ -464,9 +468,9 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
   have fromLe := exitCostFrom_le cappedAfter state.validators.data.size
   have partialLe := partialExitCost_le budget block.body
   have joinsCost : (after.validators.data.size - state.validators.data.size) *
-        (preset.largestEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) ≤
+        (preset.largestCapAt fork / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) ≤
       limits.joins *
-        (preset.largestEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) :=
+        (preset.largestCapAt fork / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) :=
     Nat.mul_le_mul_right _ (by omega)
   have withdrawalsCost : (blockWithdrawalRequests block.body).length *
         (budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) ≤
@@ -521,26 +525,11 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
     · exact ((processBlock_lists gloas computed).1.partials electra)
         (holds.partialWithdrawals electra)
     · exact (after.pendingPartialWithdrawals electra).bound (Nat.lt_of_not_le gloas)
-  have validatorPreregistrationsField : ∀ pq : .izar ≤ fork,
-      (after.validatorPreregistrations pq).data.size ≤
-        max ((start.afterChain step (blocks + 1) elapsed).spend
-            (blockSpend block.body)).validatorPreregistrations.toNat
-          preset.PREREGISTRATIONS_LIMIT.toNat := fun pq =>
-    (processBlock_lists (Nat.le_trans (by decide) pq) computed).1.validatorPreregistrations
-      pq _ (le_max_right _ _) (holds.validatorPreregistrations pq)
-  have builderPreregistrationsField : ∀ pq : .izar ≤ fork,
-      (after.builderPreregistrations pq).data.size ≤
-        max ((start.afterChain step (blocks + 1) elapsed).spend
-            (blockSpend block.body)).builderPreregistrations.toNat
-          preset.PREREGISTRATIONS_LIMIT.toNat := fun pq =>
-    (processBlock_lists (Nat.le_trans (by decide) pq) computed).1.builderPreregistrations
-      pq _ (le_max_right _ _) (holds.builderPreregistrations pq)
   refine ⟨?_, effectiveField, loadField, ?_, fun validator member set =>
     (exitsLe validator member set).trans reachedLe,
     fun electra => ((queuesLe electra).1.trans reachedLe).trans (Nat.le_succ _),
     fun electra => (queuesLe electra).2.trans reachedLe, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    holds.coreEntry.of_processBlock computed, withdrawalsField, buildersField, partialsField,
-    validatorPreregistrationsField, builderPreregistrationsField⟩
+    holds.coreEntry.of_processBlock computed, withdrawalsField, buildersField, partialsField⟩
   · exact supplied effectiveAfterLe
   · -- A block keeps each inactivity score or sets it to zero.
     intro altair score member
@@ -858,6 +847,8 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     -- Only for a block from Izar, the upgrade on its slots needs the delays to fit.
     (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    -- A block from Izar needs Izar's largest effective balance in whole increments.
+    (izarAligned : IzarAlignment preset fork)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     -- A PQ block pays the orbit's uplift, which the orbit bound of the step must cover.
     (orbitCharge : PqBlockCharge config checks step.orbit forked signed after)
@@ -884,7 +875,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   -- The slots before the block keep the facts, with the same count of blocks.
   have advancedHolds : ChainHolds config start step budget startEpoch blocks advanced :=
     ChainHolds.of_advanceSlotsAcross conditions fits _ holds
-      (by rwa [Nat.add_sub_cancel' laterNat.le]) signers pqOpen delays advancedOk
+      (by rwa [Nat.add_sub_cancel' laterNat.le]) signers pqOpen delays izarAligned advancedOk
   -- The block keeps the slot, so the epoch too.
   have afterSlot : after.slot = advanced.slot := (frame_processBlock blockOk).slot
   have epochEq : getCurrentEpoch after = getCurrentEpoch advanced := by
@@ -928,7 +919,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   -- The block raises the slashed balances by at most the largest cap of each named validator.
   have slashedLe := processBlock_slashedBalanceSum_le_count advancedHolds.shaped.capped blockOk
   have mono := processBlock_slashedBalanceSum_mono blockOk
-  have names := Nat.mul_le_mul_right preset.largestEffectiveBalance bounded.slashings
+  have names := Nat.mul_le_mul_right (preset.largestCapAt fork) bounded.slashings
   have whistle := covers.whistle_le fork (slashedBalanceSum after - slashedBalanceSum advanced)
   have whistleCover := covers.whistle
   have slashedCover := covers.slashed
@@ -1013,7 +1004,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     (Internal.CapStep.processBlock conditions.run.caps blockOk).slashed_exit_assigned withdrawable
       advancedHolds.exiting, advancedHolds.queued.processBlock withdrawable blockOk,
     flagsAfter, fun heze before =>
-      processBlock_registeredEligible blockOk (advancedHolds.registrations heze before),
+      processBlock_registrationsReachable blockOk (advancedHolds.registrations heze before),
     advancedHolds.sets.of_kept conditions.run.ring.seedRoom (setsKept_processBlock blockOk)
       (frame_processBlock blockOk).registryGrows
       (UInt64.le_of_eq (by simp only [getCurrentEpoch, afterSlot]))
@@ -1021,7 +1012,8 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     advancedHolds.orbitSizes.kept (setsKept_processBlock blockOk)
       (frame_processBlock blockOk).registryGrows,
     RingHolds.window_eq (by rw [epochEq])
-      (advancedHolds.ring.of_setsKept (setsKept_processBlock blockOk))⟩
+      (advancedHolds.ring.of_setsKept (setsKept_processBlock blockOk)),
+    advancedHolds.scheduled⟩
   rw [epochEq]
   exact afterBounded
 
@@ -1127,10 +1119,10 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
   have effectiveSame := effectiveTurn index.toNat insideAdvanced
   simp only [effectiveAt, found, Array.getElem?_eq_getElem insideAdvanced, Option.map_some,
     Option.getD_some] at effectiveSame
-  have capLe : validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance :=
+  have capLe : validator.effectiveBalance.toNat ≤ preset.largestCapAt fork :=
     effectiveSame.trans_le ((UInt64.le_iff_toNat_le.mp (advancedHolds.shaped.capped _
       (Array.getElem_mem insideAdvanced))).trans
-        (capBoundAt_le_largestEffectiveBalance preset fork _))
+        (capBoundAt_le_largestCapAt preset fork _))
   have sumTurn : effectiveBalanceSum turn = effectiveBalanceSum advanced :=
     effectiveBalanceSum_eq_of_effectiveKept sizeTurn effectiveTurn
   have effectiveLe := runBounded.effective_le baseRun le
@@ -1166,8 +1158,8 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
       slashing.attestation1.attestingIndices.data.size).sum = before at slashedTurn
   have oneName : before + 1 ≤ limits.slashings := by
     omega
-  have namesCap : before * preset.largestEffectiveBalance + preset.largestEffectiveBalance ≤
-      limits.slashings * preset.largestEffectiveBalance := by
+  have namesCap : before * preset.largestCapAt fork + preset.largestCapAt fork ≤
+      limits.slashings * preset.largestCapAt fork := by
     rw [← Nat.succ_mul]
     exact Nat.mul_le_mul_right _ oneName
   -- What the slashings charged before the block stays within the top of the potential.
@@ -1271,16 +1263,16 @@ private theorem slashingTurn_exitRoom {start : RunStart} {step : BlockStep}
     -- The epochs of the chain end by its last epoch.
     (fits : startEpoch + epochs ≤ lastEpoch)
     -- The ceiling step covers the exits.
-    (coversCeiling : 1 + budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
+    {fork : Fork} (coversCeiling : 1 + budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
       (start.chainTop preset step epochs).load +
       limits.joins *
-        (preset.largestEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) +
+        (preset.largestCapAt fork / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) +
       limits.withdrawals * (budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) ≤
     step.ceiling)
     -- The withdrawal delay is positive, and an increment is at most the least balance to activate.
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
-    {fork : Fork} {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {advanced turn : BeaconState preset fork} {j : Nat}
     -- The facts of the chain hold at `advanced`, after advancing the slots and before the block.
     (advancedHolds : ChainHolds config start step budget startEpoch blocks advanced)
@@ -1401,6 +1393,8 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     {block : BeaconBlock preset fork} {advanced turn : BeaconState preset fork} {j : Nat}
     -- Only for a block from Izar, the upgrade on its slots needs the delays to fit.
     (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    -- A block from Izar needs Izar's largest effective balance in whole increments.
+    (izarAligned : IzarAlignment preset fork)
     (advancedOk : advanceSlotsAcross config checks
       (block.slot.toNat - forked.state.slot.toNat) forked = .ok ⟨fork, advanced⟩)
     (later : forked.state.slot.toNat < block.slot.toNat)
@@ -1422,7 +1416,7 @@ theorem slashValidator_total_of_block [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
   -- The slots keep the facts of the chain, and one more block fits its count.
   have advancedHolds : ChainHolds config start step budget startEpoch blocks advanced :=
     ChainHolds.of_advanceSlotsAcross conditions fits _ holds
-      (by rwa [Nat.add_sub_cancel' later.le]) signers pqOpen delays advancedOk
+      (by rwa [Nat.add_sub_cancel' later.le]) signers pqOpen delays izarAligned advancedOk
   have advancedSlot : advanced.slot.toNat = block.slot.toNat := by
     have := advanceSlotsAcross_slot _ advancedOk
     dsimp only at this
