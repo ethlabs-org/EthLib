@@ -788,11 +788,14 @@ private theorem size_lt_of_addValidatorToRegistry {pubkey : BLSPubkey}
 /-- A validator from a deposit has a whole number of increments as effective balance. -/
 private theorem getValidatorFromDeposit_aligned (maxAligned : MaxEffectiveBalancesAligned preset)
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
-    (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) (amount : Gwei) :
+    (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) (amount : Gwei)
+    (cap : .izar ≤ fork → (getValidatorFromDeposit preset fork pubkey withdrawalCredentials
+      amount xmssPubkey vrfRoot).maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     (getValidatorFromDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey
       vrfRoot).effectiveBalance %
       preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
-  exact min_sub_mod_mod_self _ (withdrawalMaxEffectiveBalance_aligned maxAligned _)
+  refine min_sub_mod_mod_self _ (withdrawalMaxEffectiveBalance_aligned maxAligned _ ?_)
+  exact cap
 
 /-- Adding a validator with a key that no validator has forms a mutator frame.
 
@@ -951,9 +954,6 @@ structure EpochStepLaws (R : BeaconState preset fork → BeaconState preset fork
     extends EpochBaseLaws R where
   randaoMixes : ∀ state randaoMixes, R state { state with randaoMixes }
   proposerLookahead : ∀ state lookahead, R state { state with proposerLookahead := lookahead }
-  -- PQ expiry only removes registrations due at the parent bid epoch.
-  preregistrationExpiry :
-    ∀ state (pq : .izar ≤ fork), R state (processPreregistrationExpiry state pq)
 
 /-- The base laws of the epoch steps, with new validators and the queue of pending deposits.
 
@@ -1007,7 +1007,6 @@ theorem mutatorEpochFrameLaws : EpochFrameLaws (@MutatorFrame preset fork) where
   syncCommittees _ _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   proposerLookahead _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   ptcWindow _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
-  preregistrationExpiry _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   bookConsolidation _ _ _ _ _ _ _ _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
 
 /-- The block frame satisfies the frame laws of the epoch steps, since each mutator frame is one. -/
@@ -1041,8 +1040,6 @@ theorem blockEpochFrameLaws : EpochFrameLaws (@BlockFrame preset fork) where
   proposerLookahead state lookahead :=
     (mutatorEpochFrameLaws.proposerLookahead state lookahead).toBlockFrame
   ptcWindow state window := (mutatorEpochFrameLaws.ptcWindow state window).toBlockFrame
-  preregistrationExpiry state pq :=
-    (mutatorEpochFrameLaws.preregistrationExpiry state pq).toBlockFrame
   bookConsolidation s pq _ _ _ _ _ first booked :=
     (mutatorEpochFrameLaws.bookConsolidation s pq first booked).toBlockFrame
 
@@ -1079,8 +1076,6 @@ theorem EpochStepLaws.and {R S : BeaconState preset fork → BeaconState preset 
   randaoMixes state mixes := ⟨one.randaoMixes state mixes, two.randaoMixes state mixes⟩
   proposerLookahead state lookahead :=
     ⟨one.proposerLookahead state lookahead, two.proposerLookahead state lookahead⟩
-  preregistrationExpiry state pq :=
-    ⟨one.preregistrationExpiry state pq, two.preregistrationExpiry state pq⟩
   bookConsolidation s pq _ _ _ _ _ first booked :=
     ⟨one.bookConsolidation s pq first booked, two.bookConsolidation s pq first booked⟩
 
@@ -1306,7 +1301,7 @@ theorem frame_processVoluntaryExit {signed : SignedVoluntaryExit}
 theorem frame_processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     BlockFrame state after := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields computed
   exact BlockFrame.of_validators ⟨rfl, rfl⟩
 
 theorem frame_computeExitEpochAndUpdateChurn {electra : .pectra ≤ fork} {exitBalance : Gwei}
@@ -1870,16 +1865,16 @@ theorem frame_processBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     BlockFrame state after := by
   have grows := processBuilderDepositRequest_buildersGrow computed
-  obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders computed
-  exact (frame_setBuilders state _ fun _ => grows).trans (BlockFrame.of_validators ⟨rfl, rfl⟩)
+  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders computed
+  exact frame_setBuilders state _ fun _ => grows
 
 theorem frame_processBuilderExitRequest {gloas : .glamsterdam ≤ fork}
     {request : BuilderExitRequest}
     (computed : processBuilderExitRequest config state gloas request = .ok after) :
     BlockFrame state after := by
   have grows := processBuilderExitRequest_buildersGrow computed
-  obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders computed
-  exact (frame_setBuilders state _ fun _ => grows).trans (BlockFrame.of_validators ⟨rfl, rfl⟩)
+  obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders computed
+  exact frame_setBuilders state _ fun _ => grows
 
 theorem frame_settleParentPayment {gloas : .glamsterdam ≤ fork}
     (computed : settleParentPayment state gloas = .ok after) : BlockFrame state after := by
@@ -1904,11 +1899,42 @@ theorem sameSizes_processVoluntaryExitRequest {pq : .izar ≤ fork} {request : V
   · exact SameSizes.refl _
   · exact sameSizes_initiateValidatorExit exited
 
+/-- A sweep threshold request changes at most one stored maximum. -/
+theorem EpochCoreLaws.processSetSweepThresholdRequest
+    {R : BeaconState preset fork → BeaconState preset fork → Prop} (laws : EpochCoreLaws R)
+    {izar : .izar ≤ fork} {request : SetSweepThresholdRequest}
+    (computed : Consensus.processSetSweepThresholdRequest state izar request = .ok after) :
+    R state after := by
+  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
+  · exact laws.refl _
+  · exact laws.setValidatorAt_of_sameBalance (position := position.val)
+      (old := state.validators.data[position])
+      (validator := { state.validators.data[position] with
+        maxEffectiveBalance := request.threshold })
+      (by simp [BeaconState.setValidatorAt]) (by simp [getValidatorAt]) rfl rfl
+      (fun ordered => ordered state.validators.data[position] (Array.getElem_mem position.isLt))
+
+/-- From Izar, a sweep threshold request forms a block frame. -/
+theorem frame_processSetSweepThresholdRequest {izar : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
+    BlockFrame state after :=
+  blockEpochFrameLaws.processSetSweepThresholdRequest computed
+
+/-- A sweep threshold request keeps the sizes of the registry and the balances. -/
+theorem sameSizes_processSetSweepThresholdRequest {izar : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
+    SameSizes state after := by
+  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
+  · exact SameSizes.refl _
+  · exact sameSizes_putValidator state position.isLt _
+
 /-- A relation holds across the payload of the parent when it holds across each validator request.
 
 The validator requests are the withdrawal requests and the consolidation requests.
 
-From Izar they also include the voluntary exit requests. -/
+From Izar they also include voluntary exits followed by sweep threshold requests. -/
 theorem processParentExecutionPayload_step_of
     (step : BeaconState preset fork → BeaconState preset fork → Prop)
     -- The relation must hold of each state to itself, and chain.
@@ -1920,7 +1946,7 @@ theorem processParentExecutionPayload_step_of
     --
     -- They pay the builder, queue the deposits and serve the builders.
     --
-    -- They also take the preregistrations and record the payload.
+    -- They also process Heze registrations and record the payload.
     (keep : ∀ {state after}, BlockFrame state after → after.validators = state.validators →
       step state after)
     (withdrawal : ∀ {state after} {electra : .pectra ≤ fork} {request : WithdrawalRequest},
@@ -1929,6 +1955,8 @@ theorem processParentExecutionPayload_step_of
       processConsolidationRequest config state electra request = .ok after → step state after)
     (exit : ∀ {state after} {pq : .izar ≤ fork} {request : VoluntaryExitRequest},
       processVoluntaryExitRequest config state pq request = .ok after → step state after)
+    (sweep : ∀ {state after} {izar : .izar ≤ fork} {request : SetSweepThresholdRequest},
+      processSetSweepThresholdRequest state izar request = .ok after → step state after)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     step state after := by
@@ -1961,10 +1989,10 @@ theorem processParentExecutionPayload_step_of
         consolidationsOk) <|
       trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
         (frame_processBuilderDepositRequest ok)
-        (by obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok; rfl)) buildersOk) <|
+        (by obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok; rfl)) buildersOk) <|
       foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
         (frame_processBuilderExitRequest ok)
-        (by obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) exitsOk
+        (by obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) exitsOk
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
     ⟨-, -, _, _, _, _, _, _, _, _, _,
       settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
@@ -1972,20 +2000,14 @@ theorem processParentExecutionPayload_step_of
   · exact refl _
   · exact trans (upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk) (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
-  -- From PQ the preregistrations and the voluntary exits follow the builder exits.
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-    buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
+  -- An exit in this payload can prevent a later threshold change.
+  obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+    buildersOk, exitsOk, voluntaryOk, sweepsOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   exact trans (upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk) <|
-    -- A preregistration writes only the preregistrations.
-    trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
-      exact keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl) preregisteredOk) <|
-    trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-      exact keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl) builderPreregisteredOk) <|
-    trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => exit ok) requestedOk)
+    trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => exit ok) voluntaryOk) <|
+    trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => sweep ok) sweepsOk)
       (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
 
 theorem frame_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
@@ -1994,7 +2016,7 @@ theorem frame_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     BlockFrame state after :=
   processParentExecutionPayload_step_of BlockFrame BlockFrame.refl BlockFrame.trans
     (fun frame _ => frame) frame_processWithdrawalRequest frame_processConsolidationRequest
-    frame_processVoluntaryExitRequest computed
+    frame_processVoluntaryExitRequest frame_processSetSweepThresholdRequest computed
 
 theorem frame_processExecutionPayloadBid {gloas : .glamsterdam ≤ fork}
     {signed : SignedExecutionPayloadBid preset fork}
@@ -2424,7 +2446,8 @@ theorem OperationsInput.validators_size_eq {engine : ExecutionEngine preset fork
       (fun one two => two.trans one) (fun _ same => by rw [same])
       (fun ok => (sameSizes_processWithdrawalRequest ok).1)
       (fun ok => (sameSizes_processConsolidationRequest ok).1)
-      (fun ok => (sameSizes_processVoluntaryExitRequest ok).1) paid)
+      (fun ok => (sameSizes_processVoluntaryExitRequest ok).1)
+      (fun ok => (sameSizes_processSetSweepThresholdRequest ok).1) paid)
     (fun ok => (sameSizes_processBlockHeader ok).1)
     (fun _ ok => processBlockExecution_step_of
       (fun a b => b.validators.data.size = a.validators.data.size) (fun _ => rfl)
@@ -2785,6 +2808,8 @@ theorem processEth1DataReset {before : fork < .hegota}
   exact laws.eth1DataVotes _ _
 
 theorem updateEffectiveBalance {index : Nat}
+    (caps : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     (computed : Consensus.updateEffectiveBalance state index = .ok after) : R state after := by
   simp only [Consensus.updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at computed
   obtain ⟨validator, found, balance, _, rest⟩ := computed
@@ -2800,6 +2825,7 @@ theorem updateEffectiveBalance {index : Nat}
     exact updatedEffectiveBalance_aligned (aligned maxAligned holds)
       (holds validator (mem_of_getValidatorAt found)) updated
   exact write rest fun maxAligned _ => withdrawalMaxEffectiveBalance_aligned maxAligned validator
+    fun izar => caps izar validator (mem_of_getValidatorAt found)
 
 theorem processEffectiveBalanceUpdates
     (computed : Consensus.processEffectiveBalanceUpdates state = .ok after) : R state after := by
@@ -2977,7 +3003,6 @@ theorem epochEdge {stage : EpochStage}
          | exact laws.processProposerLookahead edge
          | exact laws.processAttestingSetUpdate edge
          | exact laws.processPtcWindow edge
-         | exact edge ▸ laws.preregistrationExpiry _ _
        · first
          | exact laws.processHistoricalRootsUpdate edge
          | exact edge ▸ laws.refl _)
