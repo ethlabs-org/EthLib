@@ -1312,8 +1312,7 @@ theorem operationReplay_deposit {x : ForkedBeaconState preset} {high : Nat}
           -- The registry of `b` grew from that of `x`, keeping indices and assigned epochs.
           RegistryLifecycle x.state b) := by
   have step := frame_processDeposit ok
-  have epoch : getCurrentEpoch b = getCurrentEpoch a := by
-    simp only [getCurrentEpoch, step.slot]
+  have epoch : getCurrentEpoch b = getCurrentEpoch a := step.epochs.1
   have lifeStep := registryLifecycle_processDeposit ok
   refine ⟨?_, epoch, fun matched exits life =>
     ⟨step.balancesMatch matched, step.exitsOrdered exits, life.trans lifeStep⟩⟩

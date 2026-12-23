@@ -1175,8 +1175,7 @@ private theorem BeforeVotes.refl (state : BeaconState preset fork) : BeforeVotes
 private theorem BeforeVotes.trans {first second third : BeaconState preset fork}
     (one : BeforeVotes first second) (two : BeforeVotes second third) :
     BeforeVotes first third := by
-  have epoch : getCurrentEpoch second = getCurrentEpoch first := by
-    simp only [getCurrentEpoch, one.frame.slot]
+  have epoch : getCurrentEpoch second = getCurrentEpoch first := one.frame.epochs.1
   exact ⟨one.frame.trans two.frame, one.step.trans two.step,
     fun other apart => (two.mixes other (epoch ▸ apart)).trans (one.mixes other apart)⟩
 

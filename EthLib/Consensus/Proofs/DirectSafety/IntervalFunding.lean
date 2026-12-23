@@ -4623,7 +4623,7 @@ private theorem funding_pass_potential {fork : Fork} {stop : PendingDeposit → 
       rename_i result passed
       cases ok
       have frame := frame_applyPendingDeposit credited
-      have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp [getCurrentEpoch, frame.slot]
+      have epoch : getCurrentEpoch t = getCurrentEpoch s := frame.epochs.1
       have ih := funding_pass_potential queue indices (deposits := rest) passed
         (frame.balancesMatch matched) (frame.exitsOrdered ordered)
         (ActivationExitOrder.applyPendingDeposit activation credited) (epoch ▸ nextEq)
@@ -4665,7 +4665,7 @@ private theorem funding_pass_potential {fork : Fork} {stop : PendingDeposit → 
     rename_i result passed
     cases ok
     have frame := frame_applyPendingDeposit credited
-    have epoch : getCurrentEpoch t = getCurrentEpoch s := by simp [getCurrentEpoch, frame.slot]
+    have epoch : getCurrentEpoch t = getCurrentEpoch s := frame.epochs.1
     have ih := funding_pass_potential queue indices (deposits := rest) passed
       (frame.balancesMatch matched) (frame.exitsOrdered ordered)
       (ActivationExitOrder.applyPendingDeposit activation credited) (epoch ▸ nextEq)

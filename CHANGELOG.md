@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, a frame of the state transition keeps the current and the previous epoch, and 28 proofs read that in place of their own walk through the slot ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+  `Frame.epochs` (new, `Consensus/Proofs/Transition/Invariants.lean`) states it for every frame, and so for every block, pending, epoch, mutator and vote frame.
+  The proofs in 18 files under `Consensus/Proofs` read it in place of unfolding `getCurrentEpoch` and `getPreviousEpoch` with the slot of the frame.
+  No existing statement changes.
+
 - In Lean, before Altair, the Beacon API ideal attestation rewards compute at the last slot of an epoch past the first ([#7211](https://github.com/ethereum/EthLib/pull/7211)).
   `idealAttestationRewards_ok_of_lt_altair` (new, `Consensus/Proofs/BeaconApi/Rewards.lean`) states it with `RewardsFitBeforeAltair`, which holds on mainnet and minimal for a budget of `2^57` Gwei (`rewardsFitBeforeAltair_mainnet`, `rewardsFitBeforeAltair_minimal`).
   Its other hypotheses are those of `processRewardsAndPenalties_total_of_lt_altair`, or follow from them.

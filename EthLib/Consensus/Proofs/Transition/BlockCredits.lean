@@ -1425,8 +1425,7 @@ theorem block_balances {engine : ExecutionEngine preset fork}
   · exact lifeVoted.trans (ops.kept.lifecycle.trans syncKept.lifecycle)
   · intro v member
     obtain ⟨old, found, eligible⟩ := ops.eligible v member
-    have epoch : getCurrentEpoch run.input.result = getCurrentEpoch s := by
-      simp only [getCurrentEpoch, frameVoted.slot]
+    have epoch : getCurrentEpoch run.input.result = getCurrentEpoch s := frameVoted.epochs.1
     rw [epoch] at eligible
     exact livesVoted.back lifeVoted (.of_frame frameVoted) found eligible
 
