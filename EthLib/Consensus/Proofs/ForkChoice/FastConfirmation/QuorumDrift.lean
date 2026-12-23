@@ -431,8 +431,6 @@ private theorem runs_of_call
     getCurrentEpoch pulled = target.epoch ∧
       -- The boundary state is at the start of the target's epoch, and genesis reaches it.
       ∃ boundary middle : BeaconState preset fork,
-        -- The middle state is the checkpoint state of the target.
-        targetStart config .bls anc target.epoch = middle ∧
         getCurrentEpoch boundary = target.epoch ∧ getCurrentEpoch middle = target.epoch ∧
         -- The boundary state is right after the epoch transition.
         --
@@ -491,19 +489,7 @@ private theorem runs_of_call
     epochBefore _ (by rw [middleSlot, startNat, Nat.mul_div_cancel _ positive])
   obtain ⟨ancToMiddle⟩ :=
     (RunsTo.ofReach (checks := .bls) (reach_of_lookahead lookOk)).2 middleBefore
-  have startsAt : targetStart config .bls anc target.epoch = middle := by
-    unfold targetStart
-    rw [startOk]
-    unfold lookaheadState at lookOk
-    dsimp only
-    split at lookOk
-    · rename_i before
-      rw [mapError_ok_iff] at lookOk
-      simp [before, lookOk, Except.toOption]
-    · rename_i before
-      cases lookOk
-      simp [before]
-  exact ⟨pulledEpoch, boundary, middle, startsAt, epochAt boundarySlot, epochAt middleSlot, banded, first,
+  exact ⟨pulledEpoch, boundary, middle, epochAt boundarySlot, epochAt middleSlot, banded, first,
     queue, edge, tail, single, counted, ⟨toStateRun⟩, ⟨ancRun.append ancToMiddle⟩⟩
 
 /-! ## Runs of the pin's window -/
@@ -725,7 +711,7 @@ theorem Execution.quorumDriftWithin
   swap
   · exact .inr collision
   left
-  obtain ⟨pulledEpoch, boundary, middle, startsAt, boundaryEpoch, middleEpoch, banded, ⟨toBoundary⟩,
+  obtain ⟨pulledEpoch, boundary, middle, boundaryEpoch, middleEpoch, banded, ⟨toBoundary⟩,
     queue, edge, tail, single, counted, ⟨toState⟩, ⟨toMiddle⟩⟩ :=
     runs_of_call anchored start anchorSlot slots positive genesis history altair
       forkWindow bounded agree bands caps activation caller callTime pulledOk targetOk held
@@ -733,11 +719,11 @@ theorem Execution.quorumDriftWithin
   -- The counting state ends a run from the anchor within the horizon, so its registry fits.
   have within := Run.registryWithinLimit_of_room (toMiddle.append toState) inside room
   rw [← pulledEpoch] at counted later near
-  exact (quorumDrift_le_quorumReserve genesis toBoundary edge tail toState within altair early
+  exact quorumDrift_le_quorumReserve genesis toBoundary edge tail toState within altair early
     delays bands
     withdrawDelay caps maxLookahead banded single counted queue
     (middleEpoch.trans boundaryEpoch.symm) (pulledEpoch.trans boundaryEpoch.symm) later near
-    voting totalOk pulledTotalOk).trans (Nat.add_le_add_left (Nat.le_add_right _ _) _)
+    voting totalOk pulledTotalOk
 
 /-! ## The drift from PQ -/
 
@@ -800,9 +786,6 @@ theorem Execution.quorumDriftWithin_of_pq
     (izarCap : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
-    -- Four downward bands fit an increment, and the caps are whole numbers of increments.
-    (quarter : 4 * preset.downwardBand ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-    (maxAligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset fork)
     -- The withdrawability delays fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits) :
     QuorumDriftWithin (e := e) horizon limit := by
@@ -819,17 +802,16 @@ theorem Execution.quorumDriftWithin_of_pq
   have settled : config.IZAR_FORK_EPOCH < target.epoch :=
     UInt64.lt_of_lt_of_le upgraded (anchorEpoch_le_target anchored start anchorSlot positive
       forkWindow bounded caller callTime pulledOk targetOk held)
-  obtain ⟨pulledEpoch, boundary, middle, startsAt, boundaryEpoch, middleEpoch, banded, ⟨toBoundary⟩,
+  obtain ⟨pulledEpoch, boundary, middle, boundaryEpoch, middleEpoch, banded, ⟨toBoundary⟩,
     queue, edge, tail, single, counted, ⟨toState⟩, ⟨toMiddle⟩⟩ :=
     runs_of_call anchored start anchorSlot slots positive genesis history altair
       forkWindow bounded agree bands caps activation caller callTime pulledOk targetOk held
       receiver receiveTime stored read reach later inside (.inr settled)
   -- The counting state ends a run from the anchor within the horizon, so its registry fits.
   have within := Run.registryWithinLimit_of_room (toMiddle.append toState) inside fun _ => room
-  rw [← pulledEpoch] at counted later near startsAt
-  rw [startsAt]
+  rw [← pulledEpoch] at counted later near
   exact quorumDrift_le_quorumReserve_of_pq pq genesis toBoundary edge tail toState within bands
-    withdrawDelay caps maxLookahead window twoSlots izarCap fits quarter maxAligned params delays
+    withdrawDelay caps maxLookahead window twoSlots izarCap fits delays
     banded single counted queue
     (middleEpoch.trans boundaryEpoch.symm) (pulledEpoch.trans boundaryEpoch.symm) later near
     voting totalOk pulledTotalOk

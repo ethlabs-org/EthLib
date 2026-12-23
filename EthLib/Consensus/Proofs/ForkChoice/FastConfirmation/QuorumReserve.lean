@@ -2,7 +2,6 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinConsolidationInflow
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SweepReserve
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Bound
 public import EthLib.Consensus.Churn
 public import EthLib.Consensus.Participation
@@ -301,9 +300,13 @@ def PinTerms.exitedSlashable (anc pulled : BeaconState preset fork) (i : ℕ) : 
     ((pulled.validators.data[i]?).any fun v =>
       decide (anc.finalizedCheckpoint.epoch.toNat < v.withdrawableEpoch.toNat)) = true)
 
-/-- The largest initial slashing penalty at a fork.
+/-- The largest initial slashing penalty at a fork before Izar.
 
-It is the largest effective balance of the fork over its slashing quotient. -/
+It is the largest effective balance of the fork over its slashing quotient.
+
+From Izar a member can hold `MAX_EFFECTIVE_BALANCE_IZAR`, and this value still reads Electra's cap.
+
+No bound reads it there, as `pinTerms` explains. -/
 def PinTerms.slashPenaltyAt (preset : Preset) (fork : Fork) : ℕ :=
   (if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
     else preset.MAX_EFFECTIVE_BALANCE.toNat) /
@@ -408,7 +411,17 @@ def PinTerms.total (t : PinTerms preset) : ℕ :=
 
 The inputs include the pulled-up head state and the state of its target block.
 
-The target block's finalized state gives both branches a common starting point. -/
+The target block's finalized state gives both branches a common starting point.
+
+The terms price a member at Electra's cap, the largest one before Izar.
+
+From PQ a member can hold `MAX_EFFECTIVE_BALANCE_IZAR`, so they are no bound there.
+
+`pinReserve` reads them from PQ only for a call past `pinDeepLimit`.
+
+`pinCoreReserve` then adds three times the call's core, so no voter set meets the reserved count.
+
+So from PQ no theorem on a call depends on their value. -/
 def pinTerms (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
     PinTerms preset :=
   let epoch := getCurrentEpoch state
@@ -2207,28 +2220,9 @@ theorem quorumReserve_le_pinReserve (config : Config)
 variable {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
   genesisTimeMs) J}
 
-/-- What a call reserves: its pin reserve and what stored maxima can move.
-
-Before Izar it is the pin reserve.
-
-The pin reserve reads the target block's state only for its queue of partial withdrawals.
-
-Epoch updates keep that queue, so every term agrees with the target's checkpoint state. -/
-noncomputable def callReserve (config : Config) (checks : SignatureChecks)
-    (state ancestor finalizedState : BeaconState preset fork) : ℕ :=
-  pinReserve config state ancestor finalizedState +
-    sweepReserve (targetStart config checks ancestor (getCurrentEpoch state)) finalizedState
-
-/-- Before Izar a call reserves its pin reserve. -/
-theorem callReserve_of_lt_izar (early : fork < .izar) (config : Config) (checks : SignatureChecks)
-    (state ancestor finalizedState : BeaconState preset fork) :
-    callReserve config checks state ancestor finalizedState =
-      pinReserve config state ancestor finalizedState := by
-  rw [callReserve, sweepReserve_of_lt_izar early, Nat.add_zero]
-
 /-- An honest voter set of a call keeps its stake in each counting state, up to a reserve.
 
-The reserve is the quorum reserve, and from Izar also what stored maxima can move. -/
+The reserve is the quorum reserve of the call. -/
 def QuorumDriftWithin (horizon : Epoch) (last : ℕ) : Prop :=
   ∀ u ∈ J, ∀ n (head : Root) (pulled anc : BeaconState preset fork) (target : Checkpoint),
     (e.world n).time ≤ last →
@@ -2253,8 +2247,7 @@ def QuorumDriftWithin (horizon : Epoch) (last : ℕ) : Prop :=
     -- Then the stake of unslashed active voters of the call drifts by at most the call's reserve.
     2 * total.toNat + 3 * stake (fun v => balanceAt pulled v.toNat) voters ≤
         2 * pulledTotal.toNat + 3 * stake (fun v => balanceAt state v.toNat) voters +
-          (quorumReserve config pulled anc +
-            sweepDrift (targetStart config checks anc (getCurrentEpoch pulled))) ∨
+          quorumReserve config pulled anc ∨
       -- The reserve reads the call's block at the target root.
       --
       -- So two honest stores may collide instead.
