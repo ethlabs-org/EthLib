@@ -535,7 +535,8 @@ theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : 
   have startLe : (getCurrentEpoch ns).toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
   obtain ⟨openE, openC⟩ := inherited toM step rest split.symm mEarly nPq
-  obtain ⟨booked, priced, bound⟩ := Run.windowBookings_le_carry genesis caps pq (toM.snoc step) rest
+  obtain ⟨booked, priced, bound⟩ := Run.windowBookings_le_carry genesis caps raised pq (toM.snoc
+    step) rest
     exitCap consolidationCap
     (fun st member rate ok => exitRates st (inShared st member) (restPq st member) rate ok)
     (fun st member _ rate ok => consolidationRates st (inShared st member) (restPq st member)
@@ -634,7 +635,8 @@ theorem Run.windowQueuedCoreExitStake_le_pin {g : ForkedBeaconState preset} {for
     (pinCoreTotal config preset)
     (fun step member late => by
       obtain ⟨pre, -, -⟩ := shared.contains_split step member
-      exact fun _ ok => pinCoreTotal_bounds genesis caps fits late pre ok)
+      exact fun _ ok => pinCoreTotal_bounds genesis caps
+        (fun _ => raised (Nat.le_trans (by decide) pq)) fits late pre ok)
     XE XC inherited high r rise
 
 /-- The bound on the core exits queued at `x`, at a ceiling `A`, a carry `X` and a rise `R`.

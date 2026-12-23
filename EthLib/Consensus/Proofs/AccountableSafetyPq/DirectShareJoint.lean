@@ -150,9 +150,11 @@ The bookings and the partials book one exit counter (`Run.bookingsPartials_le_jo
 
 So the partials need no term of their own beyond the queue entries at `x` due by `y`. -/
 theorem leavingBookedPartials_le (window : RingWindow preset) (caps : CapOrder preset)
+    {fork : Fork} (raised : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
     (possessed : shared.RegistrationsPossessed)
@@ -284,8 +286,8 @@ theorem leavingBookedPartials_le (window : RingWindow preset) (caps : CapOrder p
     obtain ⟨k, inK, rfl⟩ := Finset.mem_image.mp member
     exact Nat.lt_of_lt_of_le (keyPosition_lt (present k inK)) indexable
   obtain ⟨booked, okUnion, ineq⟩ :=
-    Run.bookingsPartials_le_jointFrom genesis caps order fits pq shared tail (post1 ∪ post2)
-      charged replayed ((refKeys x).image (keyPosition x)) small
+    Run.bookingsPartials_le_jointFrom genesis caps raised order fits pq shared tail
+      (post1 ∪ post2) charged replayed ((refKeys x).image (keyPosition x)) small
   have le1 := bound1 booked fun v member => okUnion v (Finset.mem_union_left _ member)
   have le2 := bound2 booked fun v member => okUnion v (Finset.mem_union_right _ member)
   have sumEq : Models.stake booked (post1 ∪ post2) =
@@ -391,8 +393,8 @@ theorem coreMembershipDrift_le_of_later_joint (window : RingWindow preset) (caps
       -- With no replay the tail pays no partials, and the bookings fit alone.
       have none : partialsOf ⟨fork, x⟩ (refKeys x) (tailEvents tail high) = 0 := by
         simp [partialsOf, tailEvents, replay, StakeFall.partials, Except.toOption]
-      have alone := leavingBooked_le_open window caps order fits twoSlots genesis pq shared tail
-        possessed clear ledgerTail leaving
+      have alone := leavingBooked_le_open window caps raised order fits twoSlots genesis pq shared
+        tail possessed clear ledgerTail leaving
       have exitOpen := Nat.mul_le_mul_right (pinExitChurn config preset)
         (show (getCurrentEpoch y).toNat + 1 - max (x.earliestExitEpoch electra).toNat
             ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat + 1) ≤
@@ -412,8 +414,8 @@ theorem coreMembershipDrift_le_of_later_joint (window : RingWindow preset) (caps
     | ok events =>
       have same : tailEvents tail high = events := by simp [tailEvents, replay, Except.toOption]
       rw [same]
-      have joint := leavingBookedPartials_le window caps order fits twoSlots genesis pq shared tail
-        possessed clear ledgerTail leaving replay
+      have joint := leavingBookedPartials_le window caps raised order fits twoSlots genesis pq
+        shared tail possessed clear ledgerTail leaving replay
       omega
   have distrib : windowEpochs ⟨fork, x⟩ high *
       (pinExitChurn config preset + pinConsolidationChurn config preset) =
@@ -468,7 +470,7 @@ theorem coreMembershipDrift_le_of_sameEpoch_joint (window : RingWindow preset)
         exact Nat.lt_of_lt_of_le (keyPosition_lt (present k inK)) indexable
       -- With no post set, the joint bound prices the partials alone, in no window epoch.
       obtain ⟨booked, -, ineq⟩ :=
-        Run.bookingsPartials_le_jointFrom genesis caps order fits pq shared tail ∅
+        Run.bookingsPartials_le_jointFrom genesis caps raised order fits pq shared tail ∅
           (fun v member => absurd member (Finset.notMem_empty v)) replay
           ((refKeys x).image (keyPosition x)) small
       have keyed : partialsOf ⟨fork, x⟩ (refKeys x) events =

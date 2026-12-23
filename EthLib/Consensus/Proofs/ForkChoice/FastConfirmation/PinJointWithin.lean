@@ -202,8 +202,12 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
   have within : ∀ z : ForkedBeaconState preset, Nonempty (Run config checks ⟨.pq, fin⟩ z) →
       (getCurrentEpoch z.state).toNat ≤ (getCurrentEpoch pulled).toNat →
         z.state.RegistryWithinLimit :=
-    fun z ⟨run⟩ le => Run.registryWithinLimit_of_room (anchorToFin.append run)
-      (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr le) pulledInside) fun _ => room
+    fun ⟨f, z⟩ ⟨run⟩ le => by
+      -- The run from the finalized state stays at PQ, the anchor's fork.
+      obtain rfl : f = .pq :=
+        PinBranchDrift.eq_pq_of_le (fork_le_of_chainSteps run.chainSteps)
+      exact Run.registryWithinLimit_of_room (anchorState := anchorState) (anchorToFin.append run)
+        (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr le) pulledInside) fun _ => room
   exact PinJointRun.jointDrift_le_keptEnds genesis bands (by omega) caps activation ringWindow
     delays order quarter aligned params twoSlots toB toSplit banded startSlot epochB.symm fixedB
     fixedS fixedFin toFin fromFin (by unfold pinDepth; omega) finSplit pulledCounted near (by omega)

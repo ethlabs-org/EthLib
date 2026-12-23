@@ -536,8 +536,8 @@ theorem coreMembershipDrift_le_of_later_netAt (window : RingWindow preset) (caps
     possessed clear ledgerTail leaving hl
   have next := nextLeaving_sum_le window caps raised twoSlots genesis pq shared tail later
     ledgerTail leaving hl
-  obtain ⟨booked, -, bound⟩ := leavingBooked_le_open_with window caps twoSlots genesis pq shared
-    tail .nil possessed clear ledgerTail leaving (exitCapAt config preset A)
+  obtain ⟨booked, -, bound⟩ := leavingBooked_le_open_with window caps raised twoSlots genesis pq
+    shared tail .nil possessed clear ledgerTail leaving (exitCapAt config preset A)
     (consolidationCapAt config preset A) ((ceiling.rates order).1)
     (fun step member _ => (ceiling.rates order).2 step member) (high + 1) within ∅
     (fun _ member => absurd member (Finset.notMem_empty _))

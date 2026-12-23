@@ -217,6 +217,12 @@ The alternatives are a collision of two honest stores and four kinds of accounta
 
 Further alternatives are core stake slashed near a state that an honest store reads.
 
+The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
+
+The slashing must be in a state that an honest store reads by the limit.
+
+A single member with 32 ETH is enough, whatever the margin of the calls.
+
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
 The reserve prices each core member at up to 8,192 ETH, so it says nothing for a very small core.
@@ -488,6 +494,12 @@ The alternatives are a collision of two honest stores and four kinds of accounta
 
 Further alternatives are core stake slashed near a state that an honest store reads.
 
+The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
+
+The slashing must be in a state that an honest store reads by the limit.
+
+A single member with 32 ETH is enough, whatever the margin of the calls.
+
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
 The reserve prices each core member at up to 8,192 ETH, so it says nothing for a very small core.
@@ -700,6 +712,12 @@ The preset gives the ring window and the fit of four attesting sets at the PQ ca
 
 The configuration gives the fit of the head weights.
 
+The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
+
+The slashing must be in a state that an honest store reads by the limit.
+
+A single member with 32 ETH is enough, whatever the margin of the calls.
+
 The other premises and the alternatives are those of the `windowsRead` form at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     [DecidablePred (· ∈ J)]
@@ -851,6 +869,12 @@ The preset gives the ring window and the fit of four attesting sets at the PQ ca
 The configuration gives the fit of the head weights.
 
 Each near honest receiver reads its committee window, by the held-head advance.
+
+The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
+
+The slashing must be in a state that an honest store reads by the limit.
+
+A single member with 32 ETH is enough, whatever the margin of the calls.
 
 The other premises and the alternatives are those of the theorem at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (· ∈ J)]
@@ -1005,6 +1029,12 @@ The preset gives the ring window and the fit of four attesting sets at the PQ ca
 
 The configuration gives the fit of the head weights.
 
+The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
+
+The slashing must be in a state that an honest store reads by the limit.
+
+A single member with 32 ETH is enough, whatever the margin of the calls.
+
 The other premises and the alternatives are those of the `windowsRead` form at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     [DecidablePred (· ∈ J)]
@@ -1156,6 +1186,12 @@ The preset gives the ring window and the fit of four attesting sets at the PQ ca
 The configuration gives the fit of the head weights.
 
 Each near honest receiver reads its committee window, by the held-head advance.
+
+The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
+
+The slashing must be in a state that an honest store reads by the limit.
+
+A single member with 32 ETH is enough, whatever the margin of the calls.
 
 The other premises and the alternatives are those of the theorem at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (· ∈ J)]

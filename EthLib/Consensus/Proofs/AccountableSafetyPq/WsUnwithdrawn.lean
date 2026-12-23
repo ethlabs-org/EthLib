@@ -489,6 +489,8 @@ It needs no collision among the legacy keys of the shared run, and `E` below the
 theorem exitedAccountable_le {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (delays : config.UpgradeDelayFits)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (upgraded : PqInSharedPrefix x)
@@ -550,8 +552,8 @@ theorem exitedAccountable_le {g x a b : ForkedBeaconState preset}
   -- The booked keys cost their charges, which fit the churns of the window.
   have chargeOf := fun k (member : k ∈ X.filter P) => (Finset.mem_filter.mp member).2
   choose! chg chgMember chgIndex chgAfter chgBy chgPrice using chargeOf
-  obtain ⟨booked, priced, bound⟩ := Run.windowBookings_le_upTo genesis caps order fits pq shared
-    left (E - D) ((X.filter P).image pos) fun v member => by
+  obtain ⟨booked, priced, bound⟩ := Run.windowBookings_le_upTo genesis caps raised order fits pq
+    shared left (E - D) ((X.filter P).image pos) fun v member => by
       obtain ⟨k, inP, rfl⟩ := Finset.mem_image.mp member
       exact ⟨chg k, chgMember k inP, chgIndex k inP, chgAfter k inP, by
         have := chgBy k inP
