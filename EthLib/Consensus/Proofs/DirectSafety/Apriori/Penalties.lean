@@ -1378,13 +1378,11 @@ On it, a cohort key slashed by `s` is past any cutoff by `high + 1`.
 
 The key was unslashed at `x`, so its new slashing delays withdrawal by the slashings vector.
 
-The guard keeps the window below half that vector.
-
-The branch ends before Izar, so the slashing facts need no order of the Izar cap. -/
+The guard keeps the window below half that vector. -/
 private theorem retained_slashed_bound {x s : ForkedBeaconState preset} {high : Nat}
     (pre : Run config checks x s) (caps : CapOrder preset)
     (guard : aprioriGuardAt config x high) (cutoff : Epoch) (cutoffLe : cutoff.toNat ≤ high + 1)
-    (activated : SlashedActivated x.state) (sEarly : s.fork < .izar) :
+    (activated : SlashedActivated x.state) :
     ∀ (i : Nat) (v : Validator), (x.state.validators.data[i]?).any (fun old =>
         isActiveValidator old (getCurrentEpoch x.state) && !old.slashed) = true →
       s.state.validators.data[i]? = some v → v.slashed = true → cutoff < v.withdrawableEpoch := by
@@ -1394,9 +1392,8 @@ private theorem retained_slashed_bound {x s : ForkedBeaconState preset} {high : 
   | none => simp [old] at cohort
   | some u =>
     simp only [old, Option.any_some, Bool.and_eq_true, Bool.not_eq_true'] at cohort
-    have lower := pre.newly_slashed_withdrawableEpoch caps
-      (fun _ late => absurd late (Nat.not_le_of_lt sEarly)) (by omega) activated i u v old found
-        cohort.2 slashed
+    have lower := pre.newly_slashed_withdrawableEpoch caps (by omega) activated i u v old found
+      cohort.2 slashed
     rw [UInt64.lt_iff_toNat_lt]
     unfold driftHorizon at short
     omega
@@ -1424,10 +1421,7 @@ private theorem retained_block_reachable {g x : ForkedBeaconState preset} {high 
     (retained_slashed_bound pre caps guard cutoff
       ((UInt64.le_iff_toNat_le.mp cutoffLe).trans endEpoch)
       (shared.slashedActivated genesis caps
-        (fun late => absurd late (Nat.not_le_of_lt (Nat.lt_of_le_of_lt
-          (fork_le_of_chainSteps pre.chainSteps) (Nat.lt_trans early (by decide)))))
-        (by obtain ⟨-, -, -, -, -, -, -, -, -, d, -⟩ := guard; omega))
-      (Nat.lt_trans early (by decide)))
+        (by obtain ⟨-, -, -, -, -, -, -, -, -, d, -⟩ := guard; omega)))
 
 end
 
@@ -1559,9 +1553,7 @@ private theorem eligible_le_retained_anchor {g x r z y : ForkedBeaconState prese
   have exits := (run_justified_separated (shared.append pre) genesis).1.exitsOrdered
   have slashedBound := retained_slashed_bound pre caps guard (getCurrentEpoch r.state)
     (by omega) (shared.slashedActivated genesis caps
-      (fun late => absurd late (Nat.not_le_of_lt (Nat.lt_trans xEarly (by decide))))
       (by obtain ⟨-, -, -, -, -, -, -, -, -, d, -⟩ := guard; omega))
-    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) zBeforePq)
   have inside : ∀ i ∈ penaltyCohort x, i < r.state.validators.data.size := fun i member =>
     Nat.lt_of_lt_of_le (penaltyCohort_inside member) sizes
   apply retainedFundingPotential_eligible_le x z.state r.state _ _ _ inside
