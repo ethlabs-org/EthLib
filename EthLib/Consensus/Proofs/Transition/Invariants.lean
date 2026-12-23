@@ -788,11 +788,14 @@ private theorem size_lt_of_addValidatorToRegistry {pubkey : BLSPubkey}
 /-- A validator from a deposit has a whole number of increments as effective balance. -/
 private theorem getValidatorFromDeposit_aligned (maxAligned : MaxEffectiveBalancesAligned preset)
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
-    (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) (amount : Gwei) :
+    (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) (amount : Gwei)
+    (cap : .izar ≤ fork → (getValidatorFromDeposit preset fork pubkey withdrawalCredentials
+      amount xmssPubkey vrfRoot).maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     (getValidatorFromDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey
       vrfRoot).effectiveBalance %
       preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
-  exact min_sub_mod_mod_self _ (withdrawalMaxEffectiveBalance_aligned maxAligned _)
+  refine min_sub_mod_mod_self _ (withdrawalMaxEffectiveBalance_aligned maxAligned _ ?_)
+  exact cap
 
 /-- Adding a validator with a key that no validator has forms a mutator frame.
 
@@ -1909,7 +1912,7 @@ theorem EpochCoreLaws.processSetSweepThresholdRequest
       (validator := { state.validators.data[position] with
         maxEffectiveBalance := request.threshold })
       (by simp [BeaconState.setValidatorAt]) (by simp [getValidatorAt]) rfl rfl
-      (fun ordered => ordered _ (Array.getElem_mem position.isLt))
+      (fun ordered => ordered state.validators.data[position] (Array.getElem_mem position.isLt))
 
 /-- From Izar, a sweep threshold request forms a block frame. -/
 theorem frame_processSetSweepThresholdRequest {izar : .izar ≤ fork}
@@ -2805,6 +2808,8 @@ theorem processEth1DataReset {before : fork < .hegota}
   exact laws.eth1DataVotes _ _
 
 theorem updateEffectiveBalance {index : Nat}
+    (caps : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     (computed : Consensus.updateEffectiveBalance state index = .ok after) : R state after := by
   simp only [Consensus.updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at computed
   obtain ⟨validator, found, balance, _, rest⟩ := computed
@@ -2820,6 +2825,7 @@ theorem updateEffectiveBalance {index : Nat}
     exact updatedEffectiveBalance_aligned (aligned maxAligned holds)
       (holds validator (mem_of_getValidatorAt found)) updated
   exact write rest fun maxAligned _ => withdrawalMaxEffectiveBalance_aligned maxAligned validator
+    fun izar => caps izar validator (mem_of_getValidatorAt found)
 
 theorem processEffectiveBalanceUpdates
     (computed : Consensus.processEffectiveBalanceUpdates state = .ok after) : R state after := by
