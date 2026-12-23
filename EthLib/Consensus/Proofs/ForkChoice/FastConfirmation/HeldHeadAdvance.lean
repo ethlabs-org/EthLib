@@ -227,6 +227,7 @@ theorem HeldHeadAdvanceInputs.chainWitness {start : RunStart} {step : BlockStep}
     have budgeted := inputs.depositBudget s heldS run
     obtain ⟨count, chain⟩ := run.chainHolds_of_inputs inputs.conditions fits inputs.covers
       inputs.inclusion inputs.activationIncrement (fun _ => inputs.delays) inputs.params
+      (fun early izar => by exact absurd izar (Nat.not_le_of_lt early))
       inputs.consensus inputs.fresh anchorHolds
       (show s.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs by omega)
       budgeted (Run.signersAtEnds_of_pq pq run) opened
@@ -436,7 +437,8 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
     DrawsEnd.of_candidates lookahead positive inputs.orbit fill ofCandidates
   -- The states on the way are sized, from the run bounds of the chain.
   have sized : StatesSized config .bls ⟨fork, state⟩ count :=
-    ChainHolds.statesSized conditions fits inputs.delays holds pq
+    ChainHolds.statesSized conditions fits inputs.delays
+      (fun _ => inputs.params (Nat.le_trans (by decide) pq)) holds pq
       (by rw [endSlot, startEpochEq]; omega) fun steps below reached reachedOk boundary cached
         cachedOk pq' =>
       (epochsOpen count bound steps below reached reachedOk boundary cached cachedOk pq').supplyOpen

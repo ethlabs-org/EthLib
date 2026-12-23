@@ -52,13 +52,16 @@ The admitted stake, plus twice the displaced stake, plus the carry left, is at m
 
 They are the carry at `source` and the sum of the `d` churn limits read.
 
-The carry at `source` is below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, or zero.
+The carry at `source` is below `3 * MAX_EFFECTIVE_BALANCE_IZAR`, or zero.
 
 The limits sum to at most `d` times `coreEntryChurnCap`; no departures term enters. -/
 theorem Run.coreSpend_of_genesis {config : Config} {checks : SignatureChecks}
     (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (pq : .pq ≤ fork) {g : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) {source state : BeaconState preset fork}
+    (genesis : Genesis config checks g)
+    (order : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {source state : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩)
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) :
     ∃ updates, Run.CoreLedger pq run state (coreEntryChurnCap config preset) updates ∧
@@ -68,8 +71,8 @@ theorem Run.coreSpend_of_genesis {config : Config} {checks : SignatureChecks}
       CoreEntryWithin source ∧
       coreEntryLimitSum config updates ≤ updates.length * coreEntryChurnCap config preset := by
   obtain ⟨updates, ledger, -, -⟩ :=
-    Run.coreLedger_of_genesis caps lookahead three pq genesis pre run
-  exact ⟨updates, ledger, ledger.spent, pre.coreEntryWithin caps genesis, ledger.limits⟩
+    Run.coreLedger_of_genesis caps lookahead three pq genesis order pre run
+  exact ⟨updates, ledger, ledger.spent, pre.coreEntryWithin caps genesis order, ledger.limits⟩
 
 /-! ## One holder -/
 

@@ -53,6 +53,8 @@ theorem replacementCharge_pair_le
 From pq-orbit 5f07d0fe8 the opening credit is below three caps, not one. -/
 theorem safetyMargin_of_entryCarry {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (order : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pre : Run config checks g ⟨fork, source⟩)
     {left : Run config checks ⟨fork, source⟩ ⟨fork, a⟩}
     {right : Run config checks ⟨fork, source⟩ ⟨fork, b⟩}
@@ -70,15 +72,15 @@ theorem safetyMargin_of_entryCarry {g : ForkedBeaconState preset}
       6 * ((period.toNat - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) * churn.toNat) +
         excess) :
     (100 - 3 * SAFETY_DECAY.toNat) * total.toNat ≤
-      300 * (accountable + 6 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) + 100 * excess := by
+      300 * (accountable + 6 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) + 100 * excess := by
   obtain ⟨t, k, ht, hk, hp⟩ := computeWeakSubjectivityPeriodGloas_eq_ok_iff.mp computed
   simp only [wsBalance, pq, ↓reduceDIte, core, Except.ok.injEq] at ht
   rw [rate, Except.ok.injEq] at hk
   subst t k
   have decay := churn_le_of_balanceChurnPeriod_eq_ok hp
   have opening : (source.coreEntryBalance pq).toNat ≤
-    3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
-    (pre.coreEntryWithin caps genesis).le pq
+    3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat :=
+    (pre.coreEntryWithin caps genesis order).le pq
   have pair := replacementCharge_pair_le l r
   have ten : SAFETY_DECAY.toNat = 10 := rfl
   rw [ten] at decay ⊢

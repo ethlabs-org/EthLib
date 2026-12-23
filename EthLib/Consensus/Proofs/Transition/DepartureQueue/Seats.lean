@@ -6,25 +6,24 @@ import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Sites
 import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatBlock
--- The upgrade proofs use the private filter lemmas `mergeCap_merge` and `MergeCap`.
-import all EthLib.Consensus.Proofs.Transition.ValidatorStep
+import EthLib.Consensus.Proofs.Transition.IzarConsolidations
 
 /-!
 # The PQ trace of the departure queues
 
 A run's departures are each matched to a call of the queues, or to an exit outside the queue.
 
-The upgrade to PQ writes that exit: the PQ fork epoch, at most the epoch of the run's output.
+The upgrade to Izar writes that exit: the Izar fork epoch, at most the epoch of the run's output.
 
-The consolidation queue is traced from the start of the run to its end, through the PQ upgrade.
+The consolidation queue is traced from the start of the run to its end, through that upgrade.
 
-The PQ upgrade carries it.
+The upgrade carries it.
 
-A run that crosses the PQ upgrade has two exit traces.
+A run that crosses the upgrade has two exit traces.
 
-The first runs from the start of the run to the Izar state that the run upgrades.
+The first runs from the start of the run to the Heze state that the run upgrades.
 
-The second runs from the PQ state to the end of the run.
+The second runs from the upgraded state to the end of the run.
 
 The upgrade carries the exit queue, so the second trace starts where the first ends.
 -/
@@ -53,23 +52,19 @@ private theorem UpgradeLinks.fork_le {s t : ForkedBeaconState preset}
   | refl => exact Nat.le_refl _
   | link next _ _ _ ih => exact Nat.le_trans (Nat.le_of_lt next.property) ih
 
-/-- The run upgrades the Heze state `pre` to the Izar state `post` at one of its slots.
+/-- The run upgrades the Heze state `pre` to the upgraded state `post` at one of its slots.
 
 The slot advances its input, and its upgrade chain reaches `pre`, whose upgrade to Izar is due.
 
-The rest of the chain reaches the output of the slot.
-
-When the upgrade to PQ is due at the same slot, the rest is that upgrade.
-
-The upgrade to PQ carries the registry and both queues. -/
+The upgraded state has the tag `.pq`, and no upgrade follows it, so it is the output of the slot. -/
 def _root_.EthLib.Consensus.Run.IzarUpgrade {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
-    (pre : BeaconState preset .hegota) (post : BeaconState preset .izar) : Prop :=
+    (pre : BeaconState preset .hegota) (post : BeaconState preset .pq) : Prop :=
   ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
     ∃ advanced, advanceSlot config checks u.state = .ok advanced ∧
       UpgradeLinks config checks ⟨u.fork, advanced⟩ ⟨.hegota, pre⟩ ∧
-      upgradeDue config ⟨.hegota, pre⟩ = true ∧ upgradeToIzar config pre = .ok post ∧
-      UpgradeLinks config checks ⟨.izar, post⟩ w
+      upgradeDue config ⟨.hegota, pre⟩ = true ∧ upgradeToIzar1880 config pre = .ok post ∧
+      UpgradeLinks config checks ⟨.pq, post⟩ w
 
 /-- Each validator keeps its exit, or gets the Izar fork epoch as its exit, at most a bound. -/
 private structure ExitsLowered {f h : Fork} (bound : Nat) (s : BeaconState preset f)
@@ -102,44 +97,74 @@ private theorem ExitsLowered.trans {f g h : Fork} {s : BeaconState preset f}
 
 /-- The upgrade to Izar, due at the Izar fork epoch, keeps each exit or lowers it to that epoch.
 
-The registration filter keeps every exit.
-
-`upgradePqValidator` keeps it or lowers it to the current epoch. -/
+A legacy validator with no exit, or a later one, exits at that epoch. -/
 private theorem upgradeToIzar_exitsLowered {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post)
     (due : getCurrentEpoch pre = config.IZAR_FORK_EPOCH) :
     ExitsLowered (config := config) (getCurrentEpoch pre).toNat pre post := by
-  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToIzar_merged ok
-  have keeps := Internal.mergeCap_merge (Q := False) mergedOk
-  obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToIzar_validators ok mergedOk)
-  have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
-  refine ⟨Nat.le_of_eq (size.trans keeps.1).symm, fun i v found => ?_⟩
-  obtain ⟨m, read, keep⟩ := keeps.2 i v found
-  obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
-  have inPost : i < post.validators.data.size := size ▸ inMerged
-  refine ⟨post.validators.data[i], Array.getElem?_eq_getElem inPost, ?_⟩
-  obtain ⟨u, role, keys⟩ := roles i inMerged inPost
-  have written := upgradePqValidator_eq role
-  rw [readEq, mergedEpoch] at written
-  have merge : m.exitEpoch = v.exitEpoch ∨ m.exitEpoch = getCurrentEpoch pre := by
-    rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
-    · exact .inl same
-    · exact .inr atEpoch
-  have lowered : ∀ e : Epoch, (e = v.exitEpoch ∨ e = getCurrentEpoch pre) →
+  obtain ⟨-, size, dates⟩ := upgradeToIzar1880_validators ok
+  refine ⟨Nat.le_of_eq size.symm, fun i v found => ?_⟩
+  have inside : i < post.validators.data.size := by
+    rw [size]
+    exact (Array.getElem?_eq_some_iff.mp found).1
+  have read := Array.getElem?_eq_getElem inside
+  obtain ⟨-, -, -, exit, -⟩ := dates i v _ found read
+  refine ⟨_, read, ?_⟩
+  have atEpoch : ∀ e : Epoch, e = v.exitEpoch ∨ e = getCurrentEpoch pre →
       e = v.exitEpoch ∨ (e.toNat ≤ (getCurrentEpoch pre).toNat ∧ e = config.IZAR_FORK_EPOCH) :=
-    fun e cases => cases.imp_right fun atEpoch => ⟨by rw [atEpoch], atEpoch.trans due⟩
-  rw [keys, upgradePqKeys_exitEpoch, written]
+    fun e cases => cases.imp_right fun same => ⟨by rw [same], same.trans due⟩
+  refine atEpoch _ ?_
+  rw [exit]
   split
-  · exact lowered _ merge
-  · apply lowered
-    rcases Std.MinEqOr.min_eq_or m.exitEpoch (getCurrentEpoch pre) with kept | atEpoch
-    · rw [kept]
-      exact merge
-    · exact .inr atEpoch
+  · unfold legacyValidatorExit
+    split
+    · exact .inl rfl
+    split
+    · exact .inl rfl
+    split
+    · exact .inr rfl
+    · exact Std.MinEqOr.min_eq_or v.exitEpoch (getCurrentEpoch pre)
+  · exact .inl rfl
 
-/-- From Izar, the upgrades of a slot are at most the upgrade to PQ.
+/-- The upgrade to Izar carries both departure queues. -/
+private theorem upgradeToIzar_queues {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
+      post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
+      post.consolidationBalanceToConsume (by decide) =
+        pre.consolidationBalanceToConsume (by decide) ∧
+      post.earliestConsolidationEpoch (by decide) =
+        pre.earliestConsolidationEpoch (by decide) := by
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at ok
+  obtain ⟨_, -, _, -, _, -, first, firstOk, moved, movedOk, _, -, _, -, _, -, updated, updatedOk,
+    sets, setsOk, _, -, _, -, rfl⟩ := ok
+  -- The consolidations of the upgrade move only balances.
+  have movedEq : moved = { first with balances := moved.balances } := by
+    simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
+    obtain ⟨_, -, folded⟩ := movedOk
+    refine foldlM_ok_invariant (fun s => s = { first with balances := s.balances }) ?_ rfl folded
+    rintro s ⟨source, target⟩ t held step
+    simp only [bind_ok_iff] at step
+    obtain ⟨_, -, _, -, step⟩ := step
+    split at step
+    · simp only [applyConsolidation, bind_ok_iff] at step
+      obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := step
+      obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+      obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+      have swap : ∀ balances, { s with balances } = { first with balances } := fun _ => by rw [held]
+      exact swap _
+    · cases step
+      exact held
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk, movedEq]
+  unfold IzarUpgrade.initial at firstOk
+  dsimp only at firstOk
+  split at firstOk
+  · cases firstOk
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  · cases firstOk
 
-It carries the registry, the slot and both queues, so the upgrades keep them. -/
+/-- From Izar no upgrade follows, so the registry, the slot and both queues stay. -/
 private theorem upgrades_keep_of_izar {fork : Fork} {a : BeaconState preset fork}
     {t : ForkedBeaconState preset} (izar : .izar ≤ fork) (electra : .pectra ≤ fork)
     (ok : processUpgrades config checks ⟨fork, a⟩ = .ok t) :
@@ -152,22 +177,11 @@ private theorem upgrades_keep_of_izar {fork : Fork} {a : BeaconState preset fork
         a.consolidationBalanceToConsume electra := by
   rw [processUpgrades] at ok
   split at ok
-  · rename_i due
-    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
-    have later : Fork.izar < next.val.fork := Nat.lt_of_le_of_lt izar next.property
-    have pq : Fork.pq ≤ next.val.fork := by
-      revert later
-      generalize next.val.fork = f
-      cases f <;> decide
-    have restEq := processUpgrades_eq_of_pq pq rest
-    obtain ⟨state, upgraded, start, reached, upgradedOk⟩ := upgradeNext_toPq nextOk pq
-    cases start
-    obtain ⟨v, -, -, -, -, -, -, -, sl, -, -, -, -, -, -, -, -, -, -, -, -, ee, eb, -, ce, cb, -⟩ :=
-      upgradeToPq_carry upgradedOk
-    subst restEq
-    refine ⟨.link next due nextOk (.refl _), ?_⟩
-    rw [reached]
-    exact ⟨(by decide : Fork.pectra ≤ Fork.pq), v, sl, ee, eb, ce, cb⟩
+  · obtain ⟨next, nextOk, -⟩ := bind_ok_iff.mp ok
+    -- Neither tag from Izar has a next upgrade.
+    cases fork <;> first
+      | exact absurd izar (by decide)
+      | cases nextOk
   · cases ok
     exact ⟨.refl _, electra, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -181,7 +195,7 @@ Either they do not reach Izar from before it, and carry the exit queue.
 
 Or their chain reaches a Heze state `pre` with the exit queue of `s`.
 
-Then it upgrades `pre` to the Izar state `post`, and carries the exit queue of `post` to `t`. -/
+Then it upgrades `pre` to the upgraded state `post`, and carries the exit queue of `post` to `t`. -/
 private def UpgradesForm (config : Config) (checks : SignatureChecks)
     (s t : ForkedBeaconState preset) (electra : .pectra ≤ s.fork) : Prop :=
   ∃ targetElectra : .pectra ≤ t.fork,
@@ -193,9 +207,9 @@ private def UpgradesForm (config : Config) (checks : SignatureChecks)
       ((¬ (s.fork < .izar ∧ .izar ≤ t.fork) ∧
           t.state.earliestExitEpoch targetElectra = s.state.earliestExitEpoch electra ∧
           t.state.exitBalanceToConsume targetElectra = s.state.exitBalanceToConsume electra) ∨
-        ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .izar),
+        ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
           UpgradeLinks config checks s ⟨.hegota, pre⟩ ∧ upgradeDue config ⟨.hegota, pre⟩ = true ∧
-          upgradeToIzar config pre = .ok post ∧ UpgradeLinks config checks ⟨.izar, post⟩ t ∧
+          upgradeToIzar1880 config pre = .ok post ∧ UpgradeLinks config checks ⟨.pq, post⟩ t ∧
           pre.earliestExitEpoch (by decide) = s.state.earliestExitEpoch electra ∧
           pre.exitBalanceToConsume (by decide) = s.state.exitBalanceToConsume electra ∧
           t.state.earliestExitEpoch targetElectra = post.earliestExitEpoch (by decide) ∧
@@ -270,21 +284,19 @@ private theorem upgrades_crossing {s t : ForkedBeaconState preset}
       exact UpgradesForm.cons due link electra nextElectra (show Fork.hegota < .izar by decide)
         rfl rfl rfl rfl (ExitsLowered.of_data _ (upgradeHezeFields_lists _).1) epoch
         (ih _ nextElectra rest)
-    · -- The upgrade to Izar rewrites the registry, then the upgrade to PQ may carry it.
+    · -- The upgrade to Izar rewrites the registry, and no upgrade follows it.
       simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
       obtain ⟨post, upgraded, rfl⟩ := nextOk
       obtain ⟨postBalance, postEarliest, postConsolidationBalance, postConsolidationEpoch⟩ :=
-        upgradeToIzar_departureQueues upgraded
+        upgradeToIzar_queues upgraded
       obtain ⟨links, targetElectra, validators, slot, te, tb, tce, tcb⟩ :=
-        upgrades_keep_of_izar (Nat.le_refl _) (by decide) rest
+        upgrades_keep_of_izar (by decide) (by decide) rest
       have lowered := upgradeToIzar_exitsLowered upgraded (upgradeDue_izar_epoch due)
-      have postEpoch : getCurrentEpoch post = getCurrentEpoch state := by
-        simp only [getCurrentEpoch, upgradeToIzar_slot upgraded]
       refine ⟨targetElectra, tce.trans postConsolidationEpoch,
         tcb.trans postConsolidationBalance, lowered.trans ?_,
         .inr ⟨state, post, .refl _, due, upgraded, links, rfl, rfl, te, tb⟩⟩
       exact ExitsLowered.of_data _ validators
-    · -- From Izar the only upgrade is the one to PQ, which carries the registry and the queues.
+    · -- From Izar no upgrade follows.
       obtain ⟨-, targetElectra, validators, slot, te, tb, tce, tcb⟩ :=
         upgrades_keep_of_izar (config := config) (checks := checks) (a := state) (Nat.le_refl _)
           electra
@@ -424,24 +436,24 @@ private theorem seatStep_slot_lt {x y : ForkedBeaconState preset}
         (advanced.consolidationBalanceToConsume electra)
       rw [epochField, balanceField]
       exact .nil _ _
-  · exact absurd ⟨early, links.fork_le⟩ across
+  · exact absurd ⟨early, Nat.le_trans (by decide : Fork.izar ≤ .pq) links.fork_le⟩ across
 
 /-- A step that crosses to Izar.
 
 Its exits have their calls, which trace the exit queue to the Heze state that it upgrades.
 
-The upgrade to Izar, and the upgrade to PQ when due at the same slot, carry both queues. -/
+The upgrade to Izar carries both queues. -/
 private def CrossStep (exitCap : Nat) {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (electra : .pectra ≤ x.fork) : Prop :=
   ∃ exits : List (IndexedDepartureCall preset config),
     ChargesCovered step.departureCharges exits (getCurrentEpoch y.state).toNat ∧
     (∀ called ∈ exits, called.call.rate.toNat ≤ exitCap) ∧
-    ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .izar)
+    ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq)
       (targetElectra : .pectra ≤ y.fork),
       (∃ advanced, advanceSlot config checks x.state = .ok advanced ∧
         UpgradeLinks config checks ⟨x.fork, advanced⟩ ⟨.hegota, pre⟩ ∧
-        upgradeDue config ⟨.hegota, pre⟩ = true ∧ upgradeToIzar config pre = .ok post ∧
-        UpgradeLinks config checks ⟨.izar, post⟩ y) ∧
+        upgradeDue config ⟨.hegota, pre⟩ = true ∧ upgradeToIzar1880 config pre = .ok post ∧
+        UpgradeLinks config checks ⟨.pq, post⟩ y) ∧
       DepartureQueueTrace (x.state.earliestExitEpoch electra)
         (x.state.exitBalanceToConsume electra) (exits.map (·.call))
         (pre.earliestExitEpoch (by decide)) (pre.exitBalanceToConsume (by decide)) ∧
@@ -511,7 +523,7 @@ private theorem epochSeats_pq {fork : Fork} (pq : .izar ≤ fork) :
 
 The caching of the slot and the slot increment keep the registry and both queues.
 
-The upgrade to PQ, when due, carries them too. -/
+No upgrade follows. -/
 private theorem seatStep_slot_pq {x y : ForkedBeaconState preset}
     {advanced : BeaconState preset x.fork} (pq : .izar ≤ x.fork)
     (advancedOk : advanceSlot config checks x.state = .ok advanced)
@@ -624,7 +636,7 @@ private theorem seatStep_of_step {x y : ForkedBeaconState preset}
 /-- A run's upgrade to Izar is also one of a longer run. -/
 private theorem izarUpgrade_snoc {x middle last : ForkedBeaconState preset}
     {tail : Run config checks x middle} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (upgrade : tail.IzarUpgrade pre post)
+    {post : BeaconState preset .pq} (upgrade : tail.IzarUpgrade pre post)
     (step : Step config checks middle last) : (tail.snoc step).IzarUpgrade pre post := by
   obtain ⟨u, w, found, contained, rest⟩ := upgrade
   exact ⟨u, w, found, .earlier contained step, rest⟩
@@ -648,7 +660,7 @@ private theorem run_seats_of_steps {x y : ForkedBeaconState preset}
             (y.state.exitBalanceToConsume
               (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))) ∨
         (x.fork < .izar ∧ .izar ≤ y.fork ∧
-          ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .izar),
+          ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
             tail.IzarUpgrade pre post ∧
             DepartureQueueTrace (x.state.earliestExitEpoch electra)
               (x.state.exitBalanceToConsume electra) (before.map (·.call))
@@ -688,7 +700,7 @@ private theorem run_seats_of_steps {x y : ForkedBeaconState preset}
         ⟨advanced, advancedOk, links, due, upgraded, after⟩, exitTrace, te, tb, epochField,
         balanceField⟩ := forms.2 cross.1 cross.2
       rcases exitPart with ⟨-, rfl, beforeTrace⟩ | ⟨-, crossed, -⟩
-      · obtain ⟨postBalance, postEarliest, -, -⟩ := upgradeToIzar_departureQueues upgraded
+      · obtain ⟨postBalance, postEarliest, -, -⟩ := upgradeToIzar_queues upgraded
         have afterTrace : DepartureQueueTrace (post.earliestExitEpoch (by decide))
             (post.exitBalanceToConsume (by decide)) (([] : List (IndexedDepartureCall preset
               config)).map (·.call)) (last.state.earliestExitEpoch targetElectra)
@@ -786,13 +798,13 @@ A created-exited deposit from Izar adds a validator, and charges no departure.
 
 If the run does not cross the Izar upgrade, the exit calls trace the exit queue from `x` to `y`.
 
-If the run crosses it, it upgrades a Heze state `pre` to an Izar state `post` (`Run.IzarUpgrade`).
+If the run crosses it, it upgrades a Heze state `pre` to `post` (`Run.IzarUpgrade`).
 
 The exit calls before the upgrade, those of the crossing slot included, trace the queue to `pre`.
 
 The calls after it trace the queue from `post` to `y`.
 
-The upgrade to Izar carries the exit queue of `pre` to `post`, and the upgrade to PQ carries it on.
+The upgrade to Izar carries the exit queue of `pre` to `post`.
 
 The other calls trace the consolidation queue from `x` to `y`, which the upgrade carries. -/
 theorem Run.departureCallTraces_seatsLowered {x y : ForkedBeaconState preset}
@@ -819,7 +831,7 @@ theorem Run.departureCallTraces_seatsLowered {x y : ForkedBeaconState preset}
             (y.state.exitBalanceToConsume
               (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))) ∨
         (x.fork < .izar ∧ .izar ≤ y.fork ∧
-          ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .izar),
+          ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
             tail.IzarUpgrade pre post ∧
             DepartureQueueTrace (x.state.earliestExitEpoch electra)
               (x.state.exitBalanceToConsume electra) (before.map (·.call))
@@ -856,13 +868,13 @@ The upgrade lowered it to the Izar fork epoch.
 
 If the run does not cross the Izar upgrade, the exit calls trace the exit queue from `x` to `y`.
 
-If the run crosses it, it upgrades a Heze state `pre` to an Izar state `post` (`Run.IzarUpgrade`).
+If the run crosses it, it upgrades a Heze state `pre` to `post` (`Run.IzarUpgrade`).
 
 The exit calls before the upgrade, those of the crossing slot included, trace the queue to `pre`.
 
 The calls after it trace the queue from `post` to `y`.
 
-The upgrade to Izar carries the exit queue of `pre` to `post`, and the upgrade to PQ carries it on.
+The upgrade to Izar carries the exit queue of `pre` to `post`.
 
 The other calls trace the consolidation queue from `x` to `y`, which the upgrade carries. -/
 theorem Run.departureCallTraces_seats {x y : ForkedBeaconState preset}
@@ -888,7 +900,7 @@ theorem Run.departureCallTraces_seats {x y : ForkedBeaconState preset}
             (y.state.exitBalanceToConsume
               (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))) ∨
         (x.fork < .izar ∧ .izar ≤ y.fork ∧
-          ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .izar),
+          ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
             tail.IzarUpgrade pre post ∧
             DepartureQueueTrace (x.state.earliestExitEpoch electra)
               (x.state.exitBalanceToConsume electra) (before.map (·.call))
