@@ -13,10 +13,13 @@ The [historical floor check](scripts/xmss-review/README.md) and [two-step bounda
 **Status: approved, subject to the full build and a source review. `pinBalanceDriftWithin_of_transport` has not been built yet.**
 
 From Izar an owner can set a validator's maximum below its effective balance.
-The next epoch end that leaves the band then drops the effective balance to that maximum.
+The next epoch end that leaves the band then sets the effective balance to the smaller of the rounded balance and that maximum.
+So it drops at least to the maximum, and below it if the rounded balance is lower.
 The fall that the pin read at such an end came only from the balance, so it missed the drop.
 
-`PinCapGap.gapRead` is the part of such a drop that the due partial withdrawals do not pay.
+`PinCapGap.gapRead` is a conservative charge for the part of such a drop that the due partial withdrawals do not pay.
+It is the effective balance less the maximum, less the due partials.
+If the due partials are at most the downward band, it subtracts nothing for them.
 Along a run from the finalized state `fin`, at most one end reads it for each validator (`nine_runGap_le`).
 A validator's largest fall weights on the two branches sum to at most 9 (`jointKeyWeights_le`), and nine times its part is at most `12 · (excess + deficit)` at `fin`.
 The new term `12 · registrySweepExcess fin` pays the excess, and `pinBridgeBound`, already in the allowance, pays the deficit.
@@ -58,7 +61,7 @@ A version for runs before Izar would say nothing, because the statements hold on
   Replaced by `PinBranchDrift.end_bounds`, which subtracts `gapRead`, and `PinJointRun.jointDrift_le_ends`.
 - **`pinBranchDriftWithin_of_run`** proved `PinBranchDriftWithin`, whose only charges are the ends' reserves and the uplift.
   Take the Threshold row of `review/pq-ring-fcr-p-allowance/pin_allowance.py` at depth 2, where only the counted branch crosses an end.
-  That end's reserve is `3 · 11,802.036 + 2 · 55.172 = 35,516.454` ETH.
+  That end's reserve is `3 · 11,802.036342784 + 2 · 55.172259840 = 35,516.453548032` ETH.
   Let three validators of the counted core, outside the counted quorum's voters, drop from 8,192 to 100 ETH there.
   The drift weighs each fall twice, so it is `3 · 2 · 8,092 = 48,552` ETH, above the reserve.
   This is arithmetic on a model row, not a reached run.
