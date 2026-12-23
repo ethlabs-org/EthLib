@@ -12,7 +12,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
 `Run.blockCount_le_headerSlot` bounds the blocks of a run by the rise of the header slot.
 -/
 
--- From Gloas, EIP-7688 makes twelve lists of the state progressive, with no limit in their type.
+-- From Gloas, EIP-7688 makes ten lists of the state progressive, with no limit in their type.
 --
 -- A root mixes in the count of each one as a 256-bit word, so `Sized` asks each below `2^256`.
 
@@ -34,7 +34,7 @@ theorem commitmentSized_progressiveList {element : Desc} {limit : Option Nat}
     exact .progressiveList count fun value member =>
       commitmentSized_of_countsBounded bounded (each value member)
 
-/-- **From PQ, a state whose twelve progressive lists count below `2^256` is sized.**
+/-- **From PQ, a state whose ten progressive lists count below `2^256` is sized.**
 
 Its other fields have types that bound their counts. -/
 theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset fork)]
@@ -47,9 +47,7 @@ theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset for
       (state.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256 ∧
       (state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256 ∧
       (state.builders (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256 ∧
-      (state.builderPendingWithdrawals (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256 ∧
-      (state.validatorPreregistrations (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256 ∧
-      (state.builderPreregistrations (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256) :
+      (state.builderPendingWithdrawals (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256) :
     SszType.Sized state := by
   have gloas : Fork.glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) pq
@@ -66,7 +64,7 @@ theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset for
   have bound : ∀ x : UInt64, x.toNat <
       115792089237316195423570985008687907853269984665640564039457584007913129639936 :=
     fun x => Nat.lt_of_lt_of_le (UInt64.toNat_lt x) (by decide)
-  obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12⟩ := counts
+  obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9, c10⟩ := counts
   -- The state is a progressive container: each field is sized, by its type or by its count.
   have fit := LawfulSszProjection.fits state
   unfold SszType.Sized SszType.desc SszType.toValue BeaconState.instSszType
@@ -79,13 +77,13 @@ theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset for
     · exact commitmentSized_of_countsBounded bounded (each pair member)
     · have fitted := each pair member
       simp only [SszFields.descs, SszFields.toValues, gloas, heze, pq, altair, bellatrix, capella,
-        electra, fulu, izar, n1, n6, n7, n9, and_false, ↓reduceIte, ↓reduceDIte,
+        electra, fulu, n1, n6, n7, n9, and_false, ↓reduceIte, ↓reduceDIte,
         List.zip_cons_cons, List.mem_cons] at member
       rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
         rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
         rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | member
-      -- A field whose type bounds its counts contradicts `bounded`; the rest are the twelve lists.
+        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | member
+      -- A field whose type bounds its counts contradicts `bounded`; the rest are the ten lists.
       all_goals first
         | (exfalso; apply bounded; dsimp only
            first
@@ -103,7 +101,7 @@ theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset for
 
 /-- **From PQ, a state of a chain is sized.**
 
-Each of its twelve progressive lists has a count below `2^256`.
+Each of its ten progressive lists has a count below `2^256`.
 
 Its other fields have types that bound their counts. -/
 theorem ChainHolds.sized [LawfulSszProjection (BeaconState preset fork)] {start : RunStart}
@@ -129,7 +127,7 @@ theorem ChainHolds.sized [LawfulSszProjection (BeaconState preset fork)] {start 
   have bound : ∀ x : UInt64, x.toNat <
       115792089237316195423570985008687907853269984665640564039457584007913129639936 :=
     fun x => Nat.lt_of_lt_of_le (UInt64.toNat_lt x) (by decide)
-  -- The counts of the twelve progressive lists.
+  -- The counts of the ten progressive lists.
   --
   -- The registry has at most `2^64` validators.
   --
@@ -139,7 +137,7 @@ theorem ChainHolds.sized [LawfulSszProjection (BeaconState preset fork)] {start 
   --
   -- The pending partial withdrawals and consolidations are within their `UInt64` limits.
   --
-  -- The builders, their pending withdrawals and the preregistrations are within their run bounds.
+  -- The builders and their pending withdrawals are within their run bounds.
   --
   -- Those bounds are sums and products of `UInt64` values and the load.
   have wide : (2 : Nat) ^ 64 < 2 ^ 256 := by decide
@@ -163,8 +161,6 @@ theorem ChainHolds.sized [LawfulSszProjection (BeaconState preset fork)] {start 
   have spe := UInt64.toNat_lt preset.SLOTS_PER_EPOCH
   have builders := run.builders gloas
   have withdrawals := run.builderWithdrawals gloas
-  have validatorPreregistrations := run.validatorPreregistrations (Nat.le_trans (by decide) pq)
-  have builderPreregistrations := run.builderPreregistrations (Nat.le_trans (by decide) pq)
   have elapsed : (getCurrentEpoch state).toNat - startEpoch < 2 ^ 64 := by omega
   have released := Nat.mul_lt_mul_of_lt_of_lt elapsed spe
   have requested := Nat.mul_le_mul (Nat.le_of_lt (UInt64.toNat_lt
@@ -174,14 +170,7 @@ theorem ChainHolds.sized [LawfulSszProjection (BeaconState preset fork)] {start 
     ((getCurrentEpoch state).toNat - startEpoch)).builderWithdrawals
   have startBuilders := UInt64.toNat_lt (start.afterChain step blocks
     ((getCurrentEpoch state).toNat - startEpoch)).builders
-  have startValidatorPreregistrations := UInt64.toNat_lt (start.afterChain step blocks
-    ((getCurrentEpoch state).toNat - startEpoch)).validatorPreregistrations
-  have startBuilderPreregistrations := UInt64.toNat_lt (start.afterChain step blocks
-    ((getCurrentEpoch state).toNat - startEpoch)).builderPreregistrations
-  have preregistrationLimit := UInt64.toNat_lt preset.PREREGISTRATIONS_LIMIT
   simp only [show Fork.izar ≤ fork from Nat.le_trans (by decide) pq, ↓reduceIte] at withdrawals
-  have := Nat.max_lt.mpr ⟨startValidatorPreregistrations, preregistrationLimit⟩
-  have := Nat.max_lt.mpr ⟨startBuilderPreregistrations, preregistrationLimit⟩
   have counts : state.validators.data.size < 2 ^ 256 ∧ state.balances.data.size < 2 ^ 256 ∧
       (state.previousEpochParticipation altair).data.size < 2 ^ 256 ∧
       (state.currentEpochParticipation altair).data.size < 2 ^ 256 ∧
@@ -190,13 +179,11 @@ theorem ChainHolds.sized [LawfulSszProjection (BeaconState preset fork)] {start 
       (state.pendingPartialWithdrawals electra).data.size < 2 ^ 256 ∧
       (state.pendingConsolidations electra).data.size < 2 ^ 256 ∧
       (state.builders gloas).data.size < 2 ^ 256 ∧
-      (state.builderPendingWithdrawals gloas).data.size < 2 ^ 256 ∧
-      (state.validatorPreregistrations (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256 ∧
-      (state.builderPreregistrations (Nat.le_trans (by decide) pq)).data.size < 2 ^ 256 := by
+      (state.builderPendingWithdrawals gloas).data.size < 2 ^ 256 := by
     have := UInt64.toNat_lt preset.PENDING_PARTIAL_WITHDRAWALS_LIMIT
     have := UInt64.toNat_lt preset.PENDING_CONSOLIDATIONS_LIMIT
     unfold BeaconState.RegistryIndexable BalancesMatch at *
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
   exact BeaconState.sized_of_counts pq counts
 
 /-- From PQ, the slot advances of a state of a chain keep the facts of the chain.
@@ -205,7 +192,9 @@ The advances stay within the chain's epochs, and each epoch end meets the open s
 theorem ChainHolds.of_advanceSlotsAcross_pq {checks : SignatureChecks} {start : RunStart}
     {step : BlockStep} {budget epochs lastEpoch startEpoch blocks : Nat}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
-    (fits : startEpoch + epochs ≤ lastEpoch) (delays : config.UpgradeDelayFits) :
+    (fits : startEpoch + epochs ≤ lastEpoch) (delays : config.UpgradeDelayFits)
+    -- Each epoch end from Izar needs Izar's largest effective balance in whole increments.
+    (izarAligned : IzarAlignment preset .pq) :
     ∀ (count : Nat) {forked : ForkedBeaconState preset}, .pq ≤ forked.fork →
       ChainHolds config start step budget startEpoch blocks forked.state →
       (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
@@ -230,9 +219,10 @@ theorem ChainHolds.of_advanceSlotsAcross_pq {checks : SignatureChecks} {start : 
       (fun _ _ _ early => absurd pq (Nat.not_le_of_lt early))
       (fun boundary cached cachedOk pq' =>
         supply 0 (Nat.succ_pos _) forked rfl boundary cached cachedOk pq')
-      (fun _ => delays) nextOk
-    refine ChainHolds.of_advanceSlotsAcross_pq conditions fits delays count nextPq nextHolds
-      (by rw [nextSlot, Nat.add_assoc, Nat.add_comm 1 count]; exact within) ?_ reached rest
+      (fun _ _ => izarAligned (by decide)) (fun _ => delays) nextOk
+    refine ChainHolds.of_advanceSlotsAcross_pq conditions fits delays izarAligned count nextPq
+      nextHolds (by rw [nextSlot, Nat.add_assoc, Nat.add_comm 1 count]; exact within) ?_ reached
+      rest
     intro steps below later laterOk
     refine supply (steps + 1) (by omega) later ?_
     simp only [advanceSlotsAcross, nextOk, bind, Except.bind]
@@ -246,6 +236,8 @@ theorem ChainHolds.statesSized [∀ fork, LawfulSszProjection (BeaconState prese
     {budget epochs lastEpoch startEpoch blocks count : Nat} {state : BeaconState preset fork}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     (fits : startEpoch + epochs ≤ lastEpoch) (delays : config.UpgradeDelayFits)
+    -- Each epoch end from Izar needs Izar's largest effective balance in whole increments.
+    (izarAligned : IzarAlignment preset .pq)
     (holds : ChainHolds config start step budget startEpoch blocks state) (pq : .pq ≤ fork)
     (within : (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     (supply : PqEpochSupplyOpen config checks budget step.epochOrbit ⟨fork, state⟩ count) :
@@ -254,7 +246,7 @@ theorem ChainHolds.statesSized [∀ fork, LawfulSszProjection (BeaconState prese
   have reachedSlot := advanceSlotsAcross_slot steps reachedOk
   simp only at reachedSlot
   obtain ⟨reachedPq, reachedHolds⟩ := ChainHolds.of_advanceSlotsAcross_pq conditions fits delays
-    steps pq holds ((Nat.div_le_div_right
+    izarAligned steps pq holds ((Nat.div_le_div_right
       (show state.slot.toNat + steps ≤ state.slot.toNat + count by omega)).trans within)
     (fun later lower => supply later (by omega)) reached reachedOk
   refine reachedHolds.sized conditions ?_ reachedPq
@@ -278,10 +270,10 @@ theorem advanceSlotAcross_headerSlot {checks : SignatureChecks}
       split <;> rfl
     unfold epochIfLast at endedOk
     split at endedOk
-    · rw [(processEpoch_lists endedOk).2.2.2 (Nat.le_trans (by decide) gloas), cachedSlot]
+    · rw [(processEpoch_lists endedOk).2.2 (Nat.le_trans (by decide) gloas), cachedSlot]
     · simp only [pure, Except.pure, Except.ok.injEq] at endedOk
       rw [← endedOk, cachedSlot]
-  -- From Gloas the upgrades are to Heze, which carries the header, and to PQ.
+  -- From Gloas the upgrades are to Heze and to Izar, and both carry the header.
   refine processUpgrades_induction (property := fun upgrading =>
       .glamsterdam ≤ upgrading.fork ∧
         upgrading.state.latestBlockHeader.slot = forked.state.latestBlockHeader.slot)
@@ -299,13 +291,7 @@ theorem advanceSlotAcross_headerSlot {checks : SignatureChecks}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
     obtain ⟨_, upgradedOk, rfl⟩ := stepOk
-    exact (upgradeToIzar_lists upgradedOk).1.trans preSlot
-  case izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
-    obtain ⟨_, upgradedOk, rfl⟩ := stepOk
-    have carry := upgradeToPq_carry upgradedOk
-    simp only [carry]
-    exact preSlot
+    exact (congrArg (·.slot) (IzarUpgradeCarried.of_ok upgradedOk).header).trans preSlot
   all_goals first
     | (exfalso; revert preGloas; dsimp only; decide)
     | (simp only [upgradeNext] at stepOk; cases stepOk)
