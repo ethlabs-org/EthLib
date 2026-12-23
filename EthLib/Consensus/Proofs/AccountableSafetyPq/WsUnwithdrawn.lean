@@ -97,7 +97,10 @@ theorem accountable_unwithdrawn_share {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -127,7 +130,7 @@ theorem accountable_unwithdrawn_share {g x a b : ForkedBeaconState preset}
     (accountableKeys_subset shared left right upgraded
       b.state.finalizedCheckpoint.epoch.toNat)).trans (Models.stake_union_le _ _)
   rcases accountable_share_direct shared left right parameters genesis possessed
-    caps window order fits
+    caps raised window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
     with bound | collision
   · rcases bound with direct | hashes
@@ -254,9 +257,11 @@ noncomputable def exitPrice {x a : ForkedBeaconState preset} (left : Run config 
   ((left.departureCharges.find? (·.index == keyPosition x.state k)).map (·.amount)).getD
     (effectiveWeight x.state k)
 
-/-- The fixed part of the exited bound: two maximal balances and both PQ churns for `n` epochs. -/
+/-- The fixed part of the exited bound: two balances at Izar's maximum and `n` epochs of churn.
+
+The churn of an epoch is the sum of both PQ churns. -/
 def exitedChurnPq (config : Config) (preset : Preset) (n : Nat) : Nat :=
-  2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+  2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     n * (pinExitChurn config preset + pinConsolidationChurn config preset)
 
 /-- The epochs in which an exit can land after `x`'s lookahead and still be withdrawable by `E`. -/
@@ -610,7 +615,10 @@ theorem accountable_unwithdrawn_share_exited {g x a b : ForkedBeaconState preset
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -662,7 +670,7 @@ theorem accountable_unwithdrawn_share_exited {g x a b : ForkedBeaconState preset
     rw [← Finset.sum_add_distrib]
     exact Finset.sum_le_sum fun k _ => by omega
   rcases accountable_unwithdrawn_share shared left right parameters genesis possessed
-    caps window order fits
+    caps raised window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
     with bound | collision
   · rcases bound with split | hashes
@@ -694,7 +702,7 @@ def unwithdrawnChargesPq (config : Config) (preset : Preset) (c W : Nat) : Nat :
 
 A consolidation's source also becomes withdrawable, through the consolidation churn. -/
 def exitOnlyChargesPq (config : Config) (preset : Preset) (c W : Nat) : Nat :=
-  directChargesPq config preset W + c * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+  directChargesPq config preset W + c * (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     (W - 1 - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat - preset.MAX_SEED_LOOKAHEAD.toNat) *
       pinExitChurn config preset)
 
