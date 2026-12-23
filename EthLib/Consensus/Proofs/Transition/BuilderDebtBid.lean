@@ -217,21 +217,16 @@ private theorem builderFrame_requestPartialWithdrawal {electra : .pectra ≤ for
   · cases computed
     exact BuilderFrame.refl _
 
-/-- From Izar, a preregistration request keeps the builder fields and the two slots. -/
-theorem builderFrame_processValidatorPreregistrationRequest {pq : .izar ≤ fork}
-    {request : ValidatorPreregistrationRequest}
-    (computed : processValidatorPreregistrationRequest state pq request = .ok after) :
-    BuilderFrame state after := by
-  obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq computed
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+/-- From Izar, a sweep threshold request keeps the builder fields and the two slots.
 
-/-- A builder preregistration keeps the builder registry and payment fields. -/
-theorem builderFrame_processBuilderPreregistrationRequest {pq : .izar ≤ fork}
-    {request : BuilderPreregistrationRequest}
-    (computed : processBuilderPreregistrationRequest state pq request = .ok after) :
+It writes at most the stored maximum effective balance of one validator. -/
+theorem builderFrame_processSetSweepThresholdRequest {pq : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest state pq request = .ok after) :
     BuilderFrame state after := by
-  obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq computed
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨_, -, rfl⟩
+  · exact BuilderFrame.refl _
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- From Izar, a voluntary exit request keeps the builder fields and the two slots. -/
 theorem builderFrame_processVoluntaryExitRequest {pq : .izar ≤ fork}
@@ -322,14 +317,14 @@ theorem builderRequests_paymentFields {gloas : .glamsterdam ≤ fork}
       s.builderPendingWithdrawals = state.builderPendingWithdrawals ∧
       s.latestExecutionPayloadBid = state.latestExecutionPayloadBid)
     (fun _ _ _ before ok => by
-      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
       exact before) ⟨rfl, rfl, rfl, rfl⟩ depositsOk
   exact foldlM_ok_invariant (fun s => s.slot = state.slot ∧
       s.builderPendingPayments = state.builderPendingPayments ∧
       s.builderPendingWithdrawals = state.builderPendingWithdrawals ∧
       s.latestExecutionPayloadBid = state.latestExecutionPayloadBid)
     (fun _ _ _ before ok => by
-      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       exact before) kept exitsOk
 
 /-- A step that only changes the builders keeps the form, if each builder keeps its bounds.
@@ -475,6 +470,7 @@ private theorem BuilderDebtSettled.applyBuilderDepositRequest {gloas : .glamster
       .ok after) :
     BuilderDebtSettled after gloas := by
   unfold Consensus.applyBuilderDepositRequest at computed
+  dsimp only at computed
   split at computed
   · have register {added} {key : Cryptography.Bls.BLSPubkey} {xmssPubkey : XMSSPubkey}
         (ok : addBuilderToRegistry state gloas key PAYLOAD_BUILDER_VERSION
@@ -531,7 +527,9 @@ private theorem BuilderDebtSettled.applyBuilderDepositRequest {gloas : .glamster
       · exact (register computed).1
       · exact (Except.ok.inj computed) ▸ holds
   · obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
-    dsimp only at computed
+    -- From Izar a legacy top-up of a builder with another address changes nothing.
+    split at computed
+    · exact (Except.ok.inj computed) ▸ holds
     split at computed
     all_goals
       simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff,
@@ -550,17 +548,7 @@ private theorem BuilderDebtSettled.processBuilderDepositRequest {gloas : .glamst
   split at computed
   · cases computed
     exact holds
-  split at computed
-  · rename_i checked matched
-    refine BuilderDebtSettled.applyBuilderDepositRequest ?_ computed
-    -- Using a preregistration changes neither the builders nor their debt.
-    unfold useBuilderPreregistration at matched
-    dsimp only at matched
-    repeat' split at matched
-    all_goals cases matched <;>
-      exact BuilderDebtSettled.of_eq (state := state) rfl rfl rfl rfl holds
-  · cases computed
-    exact holds
+  exact holds.applyBuilderDepositRequest computed
 
 /-- From Gloas, the payload of the parent turns the invariant into its form inside a block.
 
@@ -592,10 +580,9 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
     have exited := foldlM_ok_invariant (fun s => BuilderDebtSettled s gloas)
       (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
     exact BuilderDebtSettled.of_eq (state := requested) rfl rfl rfl rfl exited
-  -- From Izar the preregistrations and the voluntary exits follow; they keep the builder fields.
-  obtain ⟨settled, _, _, _, _, exitedState, _, _, requested, _, settledOk, depositsOk,
-    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk,
-    requestedOk, -, rfl⟩ :=
+  -- From Izar the voluntary exits and the sweep thresholds follow; they keep the builder fields.
+  obtain ⟨settled, _, _, _, _, exitedState, _, requested, _, settledOk, depositsOk,
+    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   have paid := holds.settleParentPayment newer settledOk
@@ -606,12 +593,10 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
   have exited := foldlM_ok_invariant (fun s => BuilderDebtSettled s gloas)
     (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
   have pqFrame : BuilderFrame exitedState requested :=
-    (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processValidatorPreregistrationRequest ok)
-      preregisteredOk).trans <|
-    (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processBuilderPreregistrationRequest ok)
-      builderPreregisteredOk).trans
     (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processVoluntaryExitRequest ok)
-      requestedOk)
+      voluntaryOk).trans
+    (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processSetSweepThresholdRequest ok)
+      thresholdsOk)
   have requestedHolds := BuilderDebtSettled.of_eq pqFrame.slot pqFrame.builders pqFrame.payments
     pqFrame.withdrawals exited
   exact BuilderDebtSettled.of_eq (state := requested) rfl rfl rfl rfl requestedHolds

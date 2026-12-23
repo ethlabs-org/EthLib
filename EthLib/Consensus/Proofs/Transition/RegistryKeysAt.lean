@@ -405,40 +405,26 @@ private theorem builderKeysKept_processBuilderDepositRequest (pq : .izar ≤ for
   split at computed
   · cases computed
     exact .refl _
+  unfold applyBuilderDepositRequest at computed
+  dsimp only at computed
   split at computed
-  · rename_i checked matched
-    -- Using a preregistration changes only the preregistrations.
-    have kept : BuilderKeysKept state checked := by
-      unfold useBuilderPreregistration at matched
-      simp only [pq, ↓reduceDIte] at matched
-      split at matched
-      · split at matched
-        · cases matched
-        · cases matched
-          exact .of_builders rfl
-      · cases matched
-        exact .refl _
-    refine kept.trans ?_
-    unfold applyBuilderDepositRequest at computed
-    split at computed
-    · split at computed
-      · obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
-        obtain ⟨added, addedOk, computed⟩ := bind_ok_iff.mp computed
-        have grown := builderKeysKept_addBuilderToRegistry pq
-          (by simp only [depositRecordPubkey, pq, ↓reduceIte]) addedOk
-        split at computed
-        · exact grown.trans (builderKeysKept_initiateBuilderExit (liftAccessor_ok.mp computed))
-        · cases computed
-          exact grown
-      · rename_i notPq
-        exact absurd pq notPq
-    · simp only [bind, Except.bind, pure, Except.pure] at computed
-      repeat' split at computed
-      all_goals first
-        | (cases computed; exact fun held => held.update rfl rfl)
-        | cases computed
-  · cases computed
-    exact .refl _
+  · split at computed
+    · obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
+      obtain ⟨added, addedOk, computed⟩ := bind_ok_iff.mp computed
+      have grown := builderKeysKept_addBuilderToRegistry pq
+        rfl addedOk
+      split at computed
+      · exact grown.trans (builderKeysKept_initiateBuilderExit (liftAccessor_ok.mp computed))
+      · cases computed
+        exact grown
+    · rename_i notPq
+      exact absurd pq notPq
+  · simp only [bind, Except.bind, pure, Except.pure] at computed
+    repeat' split at computed
+    all_goals first
+      | (cases computed; exact .refl _)
+      | (cases computed; exact fun held => held.update rfl rfl)
+      | cases computed
 
 /-- From Izar, a builder exit request keeps each builder in request form. -/
 private theorem builderKeysKept_processBuilderExitRequest {state after : BeaconState preset fork}
@@ -459,30 +445,27 @@ private theorem builderKeysKept_processParentExecutionPayload (pq : .izar ≤ fo
     ⟨-, -, applied⟩
   · exact .refl _
   · exact absurd pq (Nat.not_le_of_lt early)
-  obtain ⟨_, _, _, consolidated, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
-    consolidationsOk, buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk,
-    -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+  obtain ⟨_, _, _, consolidated, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+    consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
+    applyParentExecutionPayload_ok_of_pq pq applied
   -- The requests of validators keep the builders.
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   have deposited := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
     (fun _ _ _ ok => builderKeysKept_processBuilderDepositRequest pq ok) buildersOk
   have exited := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
     (fun _ _ _ ok => builderKeysKept_processBuilderExitRequest ok) exitsOk
-  have preregistered := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
-    (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
-      exact .of_builders rfl) preregisteredOk
-  have builderPreregistered := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
-    (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-      exact .of_builders rfl) builderPreregisteredOk
-  have requested := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
+  have voluntary := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
     (fun _ _ _ ok => .of_builders
       ((writesRegistry_processVoluntaryExitRequest ok).keeps
-        (R := fun s t => t.builders = s.builders) fun _ _ => rfl)) requestedOk
+        (R := fun s t => t.builders = s.builders) fun _ _ => rfl)) voluntaryOk
+  have thresholds := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
+    (fun _ _ _ ok => by
+      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩
+      · exact .refl _
+      · exact .of_builders rfl) thresholdsOk
   exact (BuilderKeysKept.of_builders (settleParentPayment_builders settledOk)).trans <|
     (BuilderKeysKept.of_builders frame.builders).trans <| deposited.trans <| exited.trans <|
-    preregistered.trans <| builderPreregistered.trans <| requested.trans (.of_builders rfl)
+    voluntary.trans <| thresholds.trans (.of_builders rfl)
 
 /-- From Izar, a slot keeps each builder in request form. -/
 private theorem builderKeysKept_advanceSlot {state after : BeaconState preset fork}
