@@ -3,7 +3,9 @@ module
 public import EthLib.Consensus.Proofs.Transition.Chain
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.Genesis
+import EthLib.Consensus.Proofs.Transition.EpochUpdates
 import EthLib.Consensus.Proofs.Transition.TargetSlots
+import EthLib.Consensus.Proofs.Transition.UpgradePq
 
 /-!
 # Proofs: the fork versions along a chain
@@ -111,6 +113,69 @@ theorem initializeBeaconStateFromEth1_forkVersions {fork : Fork} {eth1BlockHash 
   obtain ⟨_, _, activated, _, frame, rfl⟩ := initializeBeaconStateFromEth1_frame computed
   exact frame.forkVersions
 
+/-- The consolidations of the direct upgrade change only the balances, so they keep the versions. -/
+private theorem processConsolidations_forkVersions {pre : BeaconState preset .hegota}
+    {epoch : Epoch}
+    {party : BeaconState preset .pq → ValidatorIndex → Except AccessorError ConsolidationParty}
+    {cap : BeaconState preset .pq → ValidatorIndex → Except AccessorError Gwei}
+    {s t : BeaconState preset .pq}
+    (ok : processConsolidations pre epoch party cap s = .ok t) :
+    t.forkVersions = s.forkVersions := by
+  unfold processConsolidations at ok
+  obtain ⟨_, -, fold⟩ := bind_ok_iff.mp ok
+  unfold processConsolidationsWith at fold
+  refine foldlM_ok_invariant (fun a : BeaconState preset .pq => a.forkVersions = s.forkVersions)
+    ?_ rfl fold
+  rintro a ⟨source, target⟩ b same step
+  simp only [bind_ok_iff] at step
+  obtain ⟨_, -, _, -, applied⟩ := step
+  split at applied
+  · simp only [applyConsolidation, bind_ok_iff] at applied
+    obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := applied
+    obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+    obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+    exact same
+  · cases applied
+    exact same
+
+/-- The direct upgrade from Heze writes the current version before it as the previous one, the
+Izar version as the current one, and the current epoch as its epoch. -/
+theorem upgradeToIzar1880_forkVersions {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (computed : upgradeToIzar1880 config pre = .ok after) :
+    after.forkVersions =
+      ⟨pre.forkVersions.currentVersion, config.IZAR_FORK_VERSION, getCurrentEpoch pre⟩ := by
+  unfold upgradeToIzar1880 at computed
+  obtain ⟨epoch, -, ok⟩ := bind_ok_iff.mp computed
+  obtain ⟨vs, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨⟨builders, payments, withdrawals⟩, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨start, built, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨moved, transfers, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨updated, balances, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨sets, drawn, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, result⟩ := bind_ok_iff.mp ok
+  cases result
+  -- The first state holds the three versions.
+  have first : start.forkVersions =
+      ⟨pre.forkVersions.currentVersion, config.IZAR_FORK_VERSION, getCurrentEpoch pre⟩ := by
+    unfold IzarUpgrade.initial at built
+    simp only at built
+    split at built
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at built
+      obtain ⟨_, -, rfl⟩ := built
+      rfl
+    · simp [liftSsz, Except.mapError, bind, Except.bind] at built
+  -- Each later step keeps them.
+  have kept := processConsolidations_forkVersions (liftAccessor_ok.mp transfers)
+  have updatedKept := congrArg BeaconState.forkVersions (processEffectiveBalanceUpdates_frame balances)
+  have drawnKept := congrArg BeaconState.forkVersions (upgradeAttestingSets_frame (liftAccessor_ok.mp drawn))
+  simp only at updatedKept drawnKept
+  show sets.forkVersions = _
+  rw [drawnKept, updatedKept, kept, first]
+
 /-- An upgrade writes the current version before it as the previous version of the state.
 
 It writes the version of its fork as the current version, and the current epoch as its epoch. -/
@@ -149,28 +214,8 @@ theorem upgradeNext_forkVersions {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToIzar_merged upgraded
-    subst midPost mergedOk
-    show mid.forkVersions = _
-    -- The filter keeps the versions and the slot.
-    rw [show state.forkVersions = (removeUnfinalizedPqRegistrations state).forkVersions from rfl,
-      show getCurrentEpoch state =
-        getCurrentEpoch (removeUnfinalizedPqRegistrations state) from rfl]
-    replace midOk := upgradeToIzarMerged_redraw midOk
-    obtain ⟨_, _, midOk, -, rfl⟩ := midOk
-    unfold upgradeToIzarMergedLookahead at midOk
-    simp only [bind_ok_iff] at midOk
-    obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
-    split at midOk
-    · -- The lookahead is written after the versions, and keeps them.
-      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
-      obtain ⟨_, -, _, -, rfl⟩ := midOk
-      rfl
-    · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
-  case izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    exact (upgradeToPq_carry upgraded).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    -- The direct upgrade goes from Heze straight to the complete Izar state, tagged PQ.
+    exact upgradeToIzar1880_forkVersions upgraded
   all_goals
     simp only [upgradeNext] at computed
     cases computed
