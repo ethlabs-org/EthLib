@@ -325,7 +325,7 @@ private theorem charge_flip (h : Setting config checks g split fin pulled anc co
     Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps r.chainSteps)
   obtain ⟨kindC, -, -⟩ := Internal.capAt_kind (z := cs) h i inside
   obtain ⟨kindA, -, -⟩ := Internal.capAt_kind (z := as) h i insideA
-  have capMono := Internal.cap_le_cap_of_run h.caps r (sameFork ▸ h.beforeIzar) i
+  have capMono := Internal.cap_le_cap_of_run h.caps r h.beforeIzar i
   have minMax := UInt64.le_iff_toNat_le.mp h.caps.compounding
   have capC : PinTerms.capAt (⟨fork, cs⟩ : ForkedBeaconState preset) i =
       preset.MIN_ACTIVATION_BALANCE.toNat := by omega
