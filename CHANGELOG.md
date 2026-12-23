@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The upper half of the crossing bounds, from the effective-balance cap
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinCrossingUpper.lean`:
+  - `effectiveAt_le_capMaxAt`: a state reached from genesis reads at most `capMaxAt` at every position, `0` past the registry (`Run.effectiveBalance_capped`);
+  - `Run.effectiveAt_crossing_le_capMaxAt`: on a PQ run from a state reached from genesis, each step's output reads at most `capMaxAt` of the run's fork, through the reachable prefix;
+  - `Run.pinConsolidationInflow_le_card_cap_budgets` and `Run.pinConsolidationInflow_le_price_cap_budgets`: the bounds of `PinCrossingRho` with `U = capMaxAt`, leaving only the floor `L` as a premise.
+
 ### The per-source rise at each crossing, from balance bounds
 
 pq-orbit-swarm task 416. No existing statement changes.
