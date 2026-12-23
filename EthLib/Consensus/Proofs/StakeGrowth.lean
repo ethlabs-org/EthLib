@@ -50,7 +50,11 @@ structure StakeObserved where
 
   A payout or a lowered threshold can leave this gap.
 
-  A later update closes it for no charge. -/
+  A later update closes it for no charge.
+
+  `openingSweepExcess` counts only members whose effective balance is above their stored maximum.
+
+  This term also counts a member whose effective balance is above its balance, after a payout. -/
   coreGap : Nat
   /-- The largest inactivity score. -/
   maxScore : Nat
