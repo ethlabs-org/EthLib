@@ -1,7 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.Committees
-public import EthLib.Consensus.Transition.UpgradePq
+public import EthLib.Consensus.Transition.UpgradeIzar
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Time
@@ -13,7 +13,6 @@ import EthLib.Consensus.Proofs.Transition.Operations
 -- The block proof reads `marksKept_processBlock`, a private theorem of this module.
 import all EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Invariants
-import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import Batteries.Data.UInt
 
 /-!
@@ -472,7 +471,7 @@ private theorem eligibleKept_stage (pq : .pq ≤ fork) {k : EpochStage}
   have early : ¬ fork < .izar := Nat.not_lt_of_ge izar
   have late : ¬ fork < .hegota := Nat.not_lt_of_ge (Nat.le_trans (by decide) pq)
   have edge := EpochStage.action_cases.mp action
-  cases k <;> simp only [EpochStage.Edge, pq, izar, electra, altair, capella, gloas, fulu, early,
+  cases k <;> simp only [EpochStage.Edge, pq, electra, altair, capella, gloas, fulu, early,
     late, and_false, ↓reduceDIte] at edge
   case justification =>
     exact .of_data (congrArg (·.data) (processJustificationAndFinalization_keeps edge).2.2.2.2.2.1)
@@ -767,46 +766,31 @@ theorem eligibleKept_processBlock {engine : ExecutionEngine preset fork}
 
 -- `finalized` keeps its name so that existing readers keep their arguments, named ones included.
 set_option linter.unusedVariables false in
-/-- The upgrade to Izar keeps Q at every index, with no premise on either fork epoch.
+/-- The upgrade to Izar keeps Q at every index, with no premise on the fork epoch.
 
-The registration filter keeps both epochs at every index.
-
-A registered validator keeps its epochs.
-
-Any other validator changes only its exit and withdrawable epochs.
+It goes from Heze straight to PQ, and keeps the activation and eligibility epochs of each validator.
 
 The premise on the finalized epoch is unused since spec 0272625d3, whose upgrade activates no one.
 -/
 theorem eligibleKept_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar}
+    {post : BeaconState preset .pq}
     (finalized : pre.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
-    (ok : upgradeToIzar config pre = .ok post) : EligibleKept pre post := by
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged ok
-  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToIzar_validators ok merge)
-  -- The filter keeps each activation and eligibility epoch.
+    (ok : upgradeToIzar1880 config pre = .ok post) : EligibleKept pre post := by
+  obtain ⟨-, size, each⟩ := upgradeToIzar1880_validators ok
   intro i v read held
-  obtain ⟨x, found, keep⟩ := (removeUnfinalizedPqRegistrations_positions merge).2.2 i v read
-  obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp found
-  have held := assignedEligible_of_marks keep.2.2.1 keep.2.2.2.1 held
-  have outside : i < post.validators.data.size := size ▸ inside
-  refine ⟨_, Array.getElem?_eq_getElem outside, ?_⟩
-  obtain ⟨w, computed, eq⟩ := each i inside outside
-  rw [eq]
-  -- The keys are fields that Q does not read.
-  show AssignedEligible w
-  rw [upgradePqValidator_eq computed]
-  split
-  · exact held
-  · exact assignedEligible_of_marks rfl rfl held
+  have inside : i < post.validators.data.size := size ▸ (Array.getElem?_eq_some_iff.mp read).1
+  have found := Array.getElem?_eq_getElem inside
+  obtain ⟨-, eligibility, activation, -, -⟩ := each i v _ read found
+  exact ⟨_, found, assignedEligible_of_marks activation eligibility held⟩
 
 /-- The upgrade to Izar keeps Q. -/
 theorem activatedEligible_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar}
+    {post : BeaconState preset .pq}
     (finalized : pre.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
-    (ok : upgradeToIzar config pre = .ok post)
+    (ok : upgradeToIzar1880 config pre = .ok post)
     (held : ActivatedEligible pre) : ActivatedEligible post := by
   intro i w read
-  have size := upgradeToIzar_validators_size ok
+  have size := (upgradeToIzar1880_validators ok).2.1
   have inside : i < pre.validators.data.size :=
     size ▸ (Array.getElem?_eq_some_iff.mp read).1
   obtain ⟨w', read', good⟩ := eligibleKept_upgradeToPq finalized ok i _
