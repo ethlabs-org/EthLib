@@ -13,7 +13,9 @@ SHAKE256 of the seed gives the public parameter, the randomizer secret and every
 
 The specification's key covers all `2^32` leaf indices, so building it hashes `2^32` one-time keys.
 
-A key can also be pruned to a range of leaf indices, as the consensus test keys are.
+A key can also be pruned to a range of leaf indices.
+
+The library prunes only to the first `2^b` of them, as the consensus test keys are.
 
 A node with no leaf of the range below it is then a surrogate, derived from the seed.
 
@@ -23,7 +25,7 @@ Signing is deterministic: the randomizer is the least admissible trial from a fi
 
 The randomizer secret, the message and the leaf index give the first randomizer.
 
-Source: py-lean-pq [`0.24.0b1`][pypi], built from leanVM `bindings-v0.24.0-beta.1` (bf2fbc096).
+Source: py-lean-pq [`0.26.0`][pypi], built from leanVM `bindings-v0.26.0` (5693a0f89).
 
 Its crate `lean_xmss` holds the rules: `key_values` and `first_randomizer` in `hash.rs`.
 
@@ -31,7 +33,7 @@ The others are `wots_sign` in `wots.rs`, `node_or_surrogate` and `Tree::path` in
 
 The last is `sign` in `scheme.rs`.
 
-[pypi]: https://pypi.org/project/py-lean-pq/0.24.0b1/
+[pypi]: https://pypi.org/project/py-lean-pq/0.26.0/
 -/
 
 @[expose] public section
@@ -133,8 +135,7 @@ def node (publicParam : Digest) (seed : Seed) (leaves : KeyLeaves) : (level j : 
         (node publicParam seed leaves level (2 * j + 1))).run
     else surrogate publicParam seed (level + 1) j
 
-/-- The public key of a seed's key over a range: the root of its tree, then its public parameter.
--/
+/-- The public key of a seed's key over a range: its public parameter and the root of its tree. -/
 def publicKey (seed : Seed) (leaves : KeyLeaves) : PublicKey :=
   let publicParam := (keyValues seed leaves).1
   ⟨node publicParam seed leaves 32 0, publicParam⟩
@@ -198,6 +199,6 @@ def sign (seed : Seed) (leaves : KeyLeaves) (e : UInt32) (message : Message) :
 
 /-- The wire bytes of a signature, as a vector of its 2264 bytes. -/
 def signatureBytes (sig : Signature) : Vector UInt8 2264 :=
-  toLE 4 sig.leafIndex.toNat ++ sig.randomizer ++ sig.chainValues.flatten ++ sig.path.flatten
+  toBE 4 sig.leafIndex.toNat ++ sig.randomizer ++ sig.chainValues.flatten ++ sig.path.flatten
 
 end EthLib.Cryptography.Xmss.SingleTree

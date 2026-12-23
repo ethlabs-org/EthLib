@@ -503,22 +503,29 @@ private theorem builders_size_processParentExecutionPayload {gloas : .glamsterda
   · have grows := builders_size_parentSteps settledOk depositsOk withdrawalsOk consolidationsOk
       buildersOk exitsOk
     exact grows
-  -- From Izar the voluntary exits and the sweep thresholds keep the builders.
-  obtain ⟨_, _, _, _, _, exited, voluntarilyExited, requested, _, settledOk, depositsOk,
-    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
+  -- From PQ the preregistrations and the voluntary exits keep the builders.
+  obtain ⟨_, _, _, _, _, exited, preregistered, builderPreregistered, requested, _, settledOk,
+    depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk,
+    builderPreregisteredOk, requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
-  have voluntarySame : voluntarilyExited.builders = exited.builders :=
+  have preregisteredSame : preregistered.builders = exited.builders :=
+    foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
+      (fun one two => two.trans one) (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
+        rfl) preregisteredOk
+  have builderPreregisteredSame : builderPreregistered.builders = preregistered.builders :=
+    foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
+      (fun one two => two.trans one) (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        rfl) builderPreregisteredOk
+  have requestedSame : requested.builders = builderPreregistered.builders :=
     foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
       (fun one two => two.trans one) (fun _ _ _ ok =>
         (writesRegistry_processVoluntaryExitRequest ok).keeps
-          (R := fun s t => t.builders = s.builders) fun _ _ => rfl) voluntaryOk
-  have requestedSame : requested.builders = voluntarilyExited.builders :=
-    foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
-      (fun one two => two.trans one)
-      (fun _ _ _ ok => (builderFrame_processSetSweepThresholdRequest ok).builders) thresholdsOk
+          (R := fun s t => t.builders = s.builders) fun _ _ => rfl) requestedOk
   have grows := builders_size_parentSteps settledOk depositsOk withdrawalsOk consolidationsOk
     buildersOk exitsOk
-  simpa only [requestedSame, voluntarySame] using grows
+  simpa only [requestedSame, builderPreregisteredSame, preregisteredSame] using grows
 
 /-- The sync aggregate keeps the builder fields, the slot and the slot of the latest block. -/
 private theorem builderFrame_processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar}

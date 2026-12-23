@@ -7,11 +7,13 @@ import EthLib.Cryptography.Kzg.Polynomials
 import EthLib.Cryptography.Kzg.TrustedSetup
 import EthLib.Consensus.ForkChoice.Handlers
 import EthLib.Consensus.Gossip.Block
+import EthLib.Consensus.Gossip.Decode
 import EthLib.Consensus.Gossip.Operations
 import EthLib.Consensus.Gossip.ProposerPreferences
 import EthLib.Consensus.HonestBuilder
 import EthLib.Consensus.HonestProposer
 import EthLib.Consensus.HonestValidator
+import EthLib.Consensus.ReqResp.Chunk
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
@@ -151,7 +153,7 @@ The verifier checks the signature at any leaf.
 -/
 def pqXmssVerify (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
-  for case in ← caseDirs (root / "tests/consensus/pq/general/pq/xmss/verify") do
+  for case in ← caseDirs (root / "tests/consensus/pq/general/izar/xmss/verify") do
     let yaml ← IO.FS.readFile (case / "data.yaml")
     let ok := Id.run do
       let some pubkey := (field yaml "pubkey").bind hexBytes | return false
@@ -605,7 +607,7 @@ def pqSlashingBlocks (root : System.FilePath) : IO Tally := do
               attestation1 := { template.attestation1 with attestingIndices := ⟨indices1, h1⟩ }
               attestation2 := { template.attestation2 with attestingIndices := ⟨indices2, h2⟩ } }
             let result := Consensus.validateAttesterSlashing pqTestConfig .acceptAll {}
-              store slashing
+              store slashing time
             let rejected := match result with
               | .ok (.reject reason) => reason == "too many attester slashing signatures"
               | _ => false
@@ -626,6 +628,240 @@ def pqProposerPreferencesSignature (root : System.FilePath) : IO Tally :=
       (Consensus.SignedProposerPreferences .pq) signed).toOption
     (Consensus.isValidProposerPreferencesSignature pqTestConfig Consensus.SignatureChecks.bls
       state signed).toOption
+
+/-! ## Izar at 1880af939 -/
+
+/-- The configuration of the Izar cases: the fork is at epoch 2, and every earlier fork at 0. -/
+def izarTestConfig : Consensus.Config :=
+  { pqTestConfig with IZAR_FORK_EPOCH := 2 }
+
+/-- The calls of `xmss_verify` that the specification made on an Izar case, each with its verdict.
+
+A call is the SHA-256 of its public key, its 40-byte message and its signature, in this order. -/
+def izarVerifications (case : System.FilePath) : IO (List (ByteArray × Bool)) := do
+  let yaml ← IO.FS.readFile (case / "xmss_verify.yaml")
+  (splitChars '\n' yaml.toList).filterMapM fun line => do
+    if line.isEmpty then return none
+    match (String.ofList line).splitOn ": " with
+    | [input, verdict] =>
+      let some input := hexBytes (String.ofList (input.toList.filter (· ≠ '\'')))
+        | throw (IO.userError s!"{case}: a verification has no hash")
+      unless verdict == "true" || verdict == "false" do
+        throw (IO.userError s!"{case}: a verification has no verdict")
+      return some (input, verdict == "true")
+    | _ => throw (IO.userError s!"{case}: a verification does not read")
+
+/-- Signature checks that accept only the calls that the specification made and rejected.
+
+With them a case shows that EthLib rejected the same call, and not another one. -/
+def izarRejectedCalls (calls : List (ByteArray × Bool)) : Consensus.SignatureChecks :=
+  { verify := fun _ _ _ => false, fastAggregateVerify := fun _ _ _ => false
+    xmssVerify := fun key message signature =>
+      let input := Base.packBytes key ++ Base.packBytes message ++ Base.packBytes signature
+      calls.lookup (Cryptography.Hash.Sha256.hash input) == some false }
+
+/-- An SSZ object of an Izar case, or an error when its file is missing or does not decode. -/
+def izarObject (α : Type) [Serialization.Ssz.SszType α] (case : System.FilePath) (name : String) :
+    IO α := do
+  let some bytes ← snappyFile (case / s!"{name}.ssz_snappy")
+    | throw (IO.userError s!"{case}/{name} does not decompress")
+  let some object := (Serialization.Ssz.SszType.deserialize α bytes).toOption
+    | throw (IO.userError s!"{case}/{name} does not decode")
+  return object
+
+/-- The store at the anchor of an Izar case. -/
+def izarStore (case : System.FilePath) : IO (Consensus.Store .minimal .pq) := do
+  let state ← izarObject (Consensus.BeaconState .minimal .pq) case "anchor_state"
+  let anchor ← izarObject (Consensus.BeaconBlock .minimal .pq) case "anchor_block"
+  let .ok store := Consensus.getForkchoiceStore izarTestConfig state anchor
+    | throw (IO.userError s!"{case}: the anchor gives no store")
+  return store
+
+/-- A store takes an Izar block, through `on_tick` and `on_block`.
+
+The case gives the block root, the head, the state root and the count of empty committee votes.
+
+The store rejects a block whose proposer has another key, or signed another message. -/
+def izarOnBlock (root : System.FilePath) : IO Tally := do
+  let .ok setup := Cryptography.Kzg.TrustedSetup.ofHex
+    | throw (IO.userError "the trusted setup does not load")
+  -- The payload is that of a self-build with no blob, so the node asks for nothing else.
+  let sources : Consensus.BlockSources .minimal .pq :=
+    { engine := .constant true, powBlock := fun _ => none, blobsAndProofs := fun _ => none
+      columns := fun _ => none, setup }
+  let mut tally : Tally := {}
+  for case in ← caseDirs (root / "tests/consensus/pq/minimal/izar/fork_choice/on_block") do
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let calls ← izarVerifications case
+    let store ← izarStore case
+    let block ← izarObject (Consensus.SignedBeaconBlock .minimal .pq) case "block"
+    let some time := (field yaml "time_ms").bind String.toNat?
+      | throw (IO.userError s!"{case} has no time")
+    let run (checks : Consensus.SignatureChecks) := do
+      let store ← store.onTick izarTestConfig time.toUInt64 checks
+      let store ← store.onBlock izarTestConfig checks sources block
+      return (store, (← store.getHead izarTestConfig).root)
+    if field yaml "raises" == some "AssertionError" then
+      tally := tally.add case.toString <| match run .bls with
+        | .error (.transition (.invalidBlockSignature ..)) => true
+        | _ => false
+      -- The rejected call is the one that the specification made.
+      tally := tally.add s!"{case}: the call" (run (izarRejectedCalls calls)).isOk
+      continue
+    let some blockRoot := (field yaml "block_root").bind hexBytes |>.bind (Base.exactBytes? 32)
+      | throw (IO.userError s!"{case} has no block root")
+    let .ok (store, head) := run .bls
+      | tally := tally.add s!"{case}: the store rejects the block" false
+        continue
+    let stateRoot := store.blockStates[blockRoot]?.bind fun state =>
+      (Serialization.Ssz.SszType.hashTreeRoot state).toOption
+    let emptyVotes (key : String) : Option (Array (Option Bool)) :=
+      ((field yaml key).bind String.toNat?).map (Array.replicate · none)
+    let timeliness := (store.payloadTimelinessVote (by decide))[blockRoot]?
+    let availability := (store.payloadDataAvailabilityVote (by decide))[blockRoot]?
+    tally := tally
+      |>.add s!"{case}: block" (store.blocks.contains blockRoot)
+      |>.add s!"{case}: head" (some (Base.packBytes head) == (field yaml "head_root").bind hexBytes)
+      |>.add s!"{case}: state"
+        (stateRoot.map Base.packBytes == (field yaml "state_root").bind hexBytes)
+      |>.add s!"{case}: timeliness votes"
+        (timeliness.isSome && timeliness == emptyVotes "empty_timeliness_votes")
+      |>.add s!"{case}: availability votes"
+        (availability.isSome && availability == emptyVotes "empty_availability_votes")
+  return tally
+
+/-- The envelope of a self-built Izar block, signed by its proposer.
+
+The specification rejects the envelope when the proposer signed it under another domain. -/
+def izarEnvelope (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let dir := root / "tests/consensus/pq/minimal/izar/operations/execution_payload_envelope"
+  for case in ← caseDirs dir do
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let calls ← izarVerifications case
+    let state ← izarObject (Consensus.BeaconState .minimal .pq) case "pre"
+    let signed ← izarObject (Consensus.SignedExecutionPayloadEnvelope .minimal .pq) case
+      "signed_envelope"
+    let run (checks : Consensus.SignatureChecks) := Consensus.verifyExecutionPayloadEnvelope
+      izarTestConfig checks (.constant true) state (by decide) signed
+    if field yaml "raises" == some "AssertionError" then
+      tally := tally.add case.toString <| match run .bls with
+        | .error (.invalidEnvelopeSignature ..) => true
+        | _ => false
+      -- The rejected call is the one that the specification made.
+      tally := tally.add s!"{case}: the call" (run (izarRejectedCalls calls)).isOk
+    else tally := tally.add case.toString (run .bls).isOk
+  return tally
+
+/-- An Izar attester slashing that names a validator index one past the registry is rejected.
+
+The specification fails on the key lookup, an `IndexError`, unless an earlier signature fails.
+
+It accepts the same slashing with the last index of the registry.
+
+It rejects a slashing whose signer has another key, or signed under another domain. -/
+def izarAttesterSlashing (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for case in ← caseDirs (root / "tests/consensus/pq/minimal/izar/operations/attester_slashing") do
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let state ← izarObject (Consensus.BeaconState .minimal .pq) case "pre"
+    let slashing ← izarObject (Consensus.AttesterSlashing .minimal .pq) case "attester_slashing"
+    let calls ← izarVerifications case
+    let run (checks : Consensus.SignatureChecks) :=
+      Consensus.processAttesterSlashing izarTestConfig checks state slashing
+    let result := run .bls
+    tally := tally.add case.toString <| match field yaml "raises", result with
+      | some "IndexError", .error (.accessor (.indexOutOfRange index)) =>
+        index.toNat == state.validators.data.size
+      | some "AssertionError", .error (.invalidIndexedAttestation 1) => true
+      | none, .ok after =>
+        (Serialization.Ssz.SszType.hashTreeRoot after).toOption.map Base.packBytes ==
+          (field yaml "post_root").bind hexBytes
+      | _, _ => false
+    -- The rejected call is the one that the specification made: once taken, a later check fails.
+    if field yaml "raises" == some "AssertionError" then
+      tally := tally.add s!"{case}: the call" <| match run (izarRejectedCalls calls) with
+        | .error (.invalidIndexedAttestation 2) | .error (.accessor (.indexOutOfRange _)) => true
+        | _ => false
+  return tally
+
+/-- The `attester_slashing` topic of Izar, one millisecond before it opens and when it opens.
+
+It opens at `IZAR_FORK_EPOCH`, less the maximum clock disparity of gossip.
+
+The epoch is checked before the count of signatures. -/
+def izarSlashingGossip (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for case in ← caseDirs (root / "tests/consensus/pq/minimal/izar/gossip/attester_slashing") do
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let store ← izarStore case
+    let slashing ← izarObject (Consensus.AttesterSlashing .minimal .pq) case "attester_slashing"
+    let some time := (field yaml "time_ms").bind String.toNat?
+      | throw (IO.userError s!"{case} has no time")
+    let result := Consensus.validateAttesterSlashing izarTestConfig .bls {} store slashing
+      time.toUInt64
+    let got : Option (String × String) := match result with
+      | .ok .accept => some ("accept", "none")
+      | .ok (.ignore reason) => some ("ignore", reason)
+      | .ok (.reject reason) => some ("reject", reason)
+      | .error _ => none
+    let reason := (yaml.splitOn "reason: ")[1]?.map fun rest => rest.trimAscii.toString
+    tally := tally.add case.toString
+      (got.isSome && got.map (·.1) == field yaml "outcome" && got.map (·.2) == reason)
+  return tally
+
+/-- A block and its payload envelope under the Izar fork digest decode, as gossip and as chunks.
+
+Each payload must then read as Izar's type of the message.
+
+The digest and the block are those of the `on_block` case. -/
+def izarDigest (root : System.FilePath) : IO Tally := do
+  let dir := root / "tests/consensus/pq/minimal/izar"
+  let case := dir / "fork_choice/on_block/izar_block"
+  let yaml ← IO.FS.readFile (case / "data.yaml")
+  let state ← izarObject (Consensus.BeaconState .minimal .pq) case "anchor_state"
+  let some digest := (field yaml "fork_digest").bind hexBytes |>.bind (Base.exactBytes? 4)
+    | throw (IO.userError s!"{case} has no fork digest")
+  let some block ← snappyFile (case / "block.ssz_snappy")
+    | throw (IO.userError s!"{case} has no block")
+  let some envelope ← snappyFile
+      (dir / "operations/execution_payload_envelope/self_build/signed_envelope.ssz_snappy")
+    | throw (IO.userError "the self-build case has no envelope")
+  let readsAsBlock (payload : ByteArray) : Bool := payload == block &&
+    (Serialization.Ssz.SszType.deserialize (Consensus.SignedBeaconBlock .minimal .pq)
+      payload).isOk
+  let readsAsEnvelope (payload : ByteArray) : Bool := payload == envelope &&
+    (Serialization.Ssz.SszType.deserialize (Consensus.SignedExecutionPayloadEnvelope .minimal .pq)
+      payload).isOk
+  let gossip (name : String) (payload : ByteArray) := Consensus.decodeGossipAtTopic .minimal
+    izarTestConfig state.genesisValidatorsRoot (Networking.Gossip.topicString digest name)
+    (Networking.Snappy.compress payload)
+  let mut tally := ({} : Tally)
+    |>.add "beacon_block" (match gossip "beacon_block" block with
+      | .ok (.pq, .beaconBlock, payload) => readsAsBlock payload
+      | _ => false)
+    |>.add "execution_payload" (match gossip "execution_payload" envelope with
+      | .ok (.pq, .executionPayload, payload) => readsAsEnvelope payload
+      | _ => false)
+    -- Izar removes this topic, so its name is refused at the fork of the digest.
+    |>.add "beacon_aggregate_and_proof" (match gossip "beacon_aggregate_and_proof" block with
+      | .error (.bounds (.topicNotAtFork _ .pq)) => true
+      | _ => false)
+  let protocols : List (Consensus.ReqRespProtocol × Nat × ByteArray × (ByteArray → Bool)) :=
+    [(.beaconBlocksByRange, 2, block, readsAsBlock),
+      (.beaconBlocksByRoot, 2, block, readsAsBlock),
+      (.beaconBlocksByHead, 1, block, readsAsBlock),
+      (.executionPayloadEnvelopesByRange, 1, envelope, readsAsEnvelope),
+      (.executionPayloadEnvelopesByRoot, 1, envelope, readsAsEnvelope)]
+  for (protocol, version, payload, reads) in protocols do
+    let chunk := Networking.ReqResp.encodeResponseChunk
+      ⟨.success, Base.packBytes digest, payload⟩
+    let decoded := Consensus.decodeChunkAtFork .minimal izarTestConfig state.genesisValidatorsRoot
+      .pq ⟨protocol, version⟩ chunk
+    tally := tally.add s!"{protocol.name}/{version}" <| match decoded with
+      | .ok (.pq, chunk) => reads chunk.payload
+      | _ => false
+  return tally
 
 /-- The leaves of the key that a signing case names, from `key_first_leaf` to `key_last_leaf`. -/
 def keyLeaves (yaml : String) : Option Cryptography.Xmss.SingleTree.KeyLeaves := do
@@ -664,7 +900,7 @@ def signedAsExpected {ε : Type} (got : Except ε Consensus.XMSSSignature)
 The signature must be the case's, byte for byte, or the signer must fail where the case raises. -/
 def pqXmssSign (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
-  for case in ← caseDirs (root / "tests/consensus/pq/general/pq/xmss/sign") do
+  for case in ← caseDirs (root / "tests/consensus/pq/general/izar/xmss/sign") do
     let yaml ← IO.FS.readFile (case / "data.yaml")
     let ok := Id.run do
       let some (privkey, leaf, leaves, expected) := signingInputs yaml | return false
@@ -830,7 +1066,14 @@ public def main (args : List String) : IO UInt32 := do
   let a ← KnownAnswers.report "shuffling" (KnownAnswers.shuffling root)
   let b ← KnownAnswers.report "sha256" (KnownAnswers.sha256 root)
   let c ← KnownAnswers.report "kzg-trusted-setup" KnownAnswers.kzgTrustedSetup
+  -- The Izar and XMSS families run first, since an old PQ state that does not decode stops the run.
+  let s ← KnownAnswers.report "izar-on-block" (KnownAnswers.izarOnBlock root)
+  let t ← KnownAnswers.report "izar-attester-slashing" (KnownAnswers.izarAttesterSlashing root)
+  let u ← KnownAnswers.report "izar-slashing-gossip" (KnownAnswers.izarSlashingGossip root)
+  let v ← KnownAnswers.report "izar-digest" (KnownAnswers.izarDigest root)
+  let w ← KnownAnswers.report "izar-envelope" (KnownAnswers.izarEnvelope root)
   let d ← KnownAnswers.report "pq-xmss-verify" (KnownAnswers.pqXmssVerify root)
+  let o ← KnownAnswers.report "pq-xmss-sign" (KnownAnswers.pqXmssSign root)
   let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
   let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
   let h ← KnownAnswers.report "pq-proposer-preferences-signature"
@@ -840,9 +1083,8 @@ public def main (args : List String) : IO UInt32 := do
   let l ← KnownAnswers.report "pq-block-attestations" (KnownAnswers.pqBlockAttestations root)
   let m ← KnownAnswers.report "pq-slashing-blocks" (KnownAnswers.pqSlashingBlocks root)
   let n ← KnownAnswers.report "pq-ssz-static" (KnownAnswers.pqSszStatic root)
-  let o ← KnownAnswers.report "pq-xmss-sign" (KnownAnswers.pqXmssSign root)
   let p ← KnownAnswers.report "pq-signing" (KnownAnswers.pqSigning root)
   let q ← KnownAnswers.report "pq-orbit-cap" (KnownAnswers.pqOrbitCap root)
   let r ← KnownAnswers.report "pq-ws-period" (KnownAnswers.pqWsPeriod root)
-  return if a && b && c && d && f && g && h && i && j && l && m && n && o && p && q && r
-    then 0 else 1
+  return if a && b && c && d && f && g && h && i && j && l && m && n && o && p && q && r && s &&
+    t && u && v && w then 0 else 1

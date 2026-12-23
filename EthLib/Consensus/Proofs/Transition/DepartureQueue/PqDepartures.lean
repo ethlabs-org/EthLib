@@ -252,29 +252,6 @@ private theorem IndexedPqExitPartials.exitRequest {fork : Fork} (pq : .izar ≤ 
   · exact fun indexable => ⟨PqExitPartials.exit electra indexable exited,
       (frame_initiateValidatorExit exited).registryIndexable indexable⟩
 
-/-- From Izar a sweep threshold request makes no call.
-
-It writes at most the stored maximum effective balance of one validator. -/
-private theorem IndexedPqExitPartials.thresholdRequest {fork : Fork} {pq : .izar ≤ fork}
-    (electra : .pectra ≤ fork) {s t : BeaconState preset fork} {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest s pq request = .ok t) :
-    IndexedPqExitPartials config electra s t := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-  · exact .refl _
-  have found : getValidatorAt s position.val = .ok s.validators.data[position] := by
-    simp [getValidatorAt]
-  have set : s.setValidatorAt position.val { s.validators.data[position] with
-      maxEffectiveBalance := request.threshold } = .ok (s.putValidator position.val position.isLt
-        { s.validators.data[position] with maxEffectiveBalance := request.threshold }) := by
-    simp [BeaconState.setValidatorAt]
-  exact .of_sites (.of_queues
-      (RegistryLifecycle.setValidatorAt found set ⟨fun _ => rfl, fun _ => rfl⟩)
-      ⟨Nat.le_of_eq (by simp [BeaconState.putValidator]),
-        activeStep_setValidatorAt found (by exact fun _ _ => rfl) set,
-        effectiveKept_setValidatorAt found set rfl⟩
-      ⟨⟨rfl, rfl⟩, by simp [BeaconState.putValidator]⟩
-      (.setValidatorAt found set rfl) rfl)
-    fun indexable => (sameSizes_setValidatorAt set).1.trans_le indexable
 
 private theorem parentPayload_partials_calls_pq {fork : Fork} (pq : .pq ≤ fork)
     (gloas : .glamsterdam ≤ fork) (electra : .pectra ≤ fork) {s parented : BeaconState preset fork}
@@ -299,9 +276,9 @@ private theorem parentPayload_partials_calls_pq {fork : Fork} (pq : .pq ≤ fork
   · exact ⟨[], [], .refl _, .of_data rfl, .of_kept rfl, .nil _ _, .nil _ _, by simp, by simp⟩
   -- The arm before PQ does not occur.
   · exact absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt early)
-  obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, voluntarilyExited,
-    requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-    voluntaryOk, thresholdsOk, -, rfl⟩ :=
+  obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
+    builderPreregistered, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+    buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq (Nat.le_trans (by decide) pq) applied
   -- The payment, the deposit requests and the withdrawal requests.
   have settledSites : IndexedPqExitPartials config electra s settled := by
@@ -341,25 +318,32 @@ private theorem parentPayload_partials_calls_pq {fork : Fork} (pq : .pq ≤ fork
     foldlM_ok_invariant BeaconState.RegistryIndexable
       (fun _ _ _ bound step => (sameSizes_processConsolidationRequest step).1.trans_le bound)
       withdrawnIndexable consolidationsOk
-  -- The builder requests, the exit requests, the sweep thresholds and the payload record.
+  -- The builder requests, the preregistrations, the exit requests and the payload record.
   have builderSites : IndexedPqExitPartials config electra consolidated builderDeposited :=
     .fold (fun _ _ _ step => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders step
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders step
       exact .of_same electra rfl rfl rfl ⟨rfl, rfl⟩) buildersOk
   have builderExitSites : IndexedPqExitPartials config electra builderDeposited exited :=
     .fold (fun _ _ _ step => by
-      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders step
+      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders step
       exact .of_same electra rfl rfl rfl ⟨rfl, rfl⟩) exitsOk
-  have voluntarySites : IndexedPqExitPartials config electra exited voluntarilyExited :=
-    .fold (fun _ _ _ step => .exitRequest (Nat.le_trans (by decide) pq) electra step) voluntaryOk
-  have thresholdSites : IndexedPqExitPartials config electra voluntarilyExited requested :=
-    .fold (fun _ _ _ step => .thresholdRequest electra step) thresholdsOk
+  have preregisteredSites : IndexedPqExitPartials config electra exited preregistered :=
+    .fold (fun _ _ _ step => by
+      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq step
+      exact .of_same electra rfl rfl rfl ⟨rfl, rfl⟩) preregisteredOk
+  have builderPreregisteredSites : IndexedPqExitPartials config electra preregistered
+      builderPreregistered :=
+    .fold (fun _ _ _ step => by
+      obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq step
+      exact .of_same electra rfl rfl rfl ⟨rfl, rfl⟩) builderPreregisteredOk
+  have requestedSites : IndexedPqExitPartials config electra builderPreregistered requested :=
+    .fold (fun _ _ _ step => .exitRequest (Nat.le_trans (by decide) pq) electra step) requestedOk
   have recordedSites : IndexedPqExitPartials config electra requested { requested with
       executionPayloadAvailability := fun _ => ⟨bits⟩
       latestBlockHash := fun _ => (s.latestExecutionPayloadBid gloas).blockHash } :=
     .of_same electra rfl rfl rfl ⟨rfl, rfl⟩
-  obtain ⟨second, -⟩ := (builderSites.trans (builderExitSites.trans (voluntarySites.trans
-    (thresholdSites.trans recordedSites)))) consIndexable
+  obtain ⟨second, -⟩ := (builderSites.trans (builderExitSites.trans (preregisteredSites.trans
+    (builderPreregisteredSites.trans (requestedSites.trans recordedSites))))) consIndexable
   obtain ⟨early, earlyTrace, earlyCoverage, earlyAppended, earlyRates⟩ := first.calls
   obtain ⟨late, lateTrace, lateCoverage, lateAppended, lateRates⟩ := second.calls
   have consPartials : (consolidated.pendingPartialWithdrawals electra).data =

@@ -222,11 +222,11 @@ private theorem parent_requests {fork : Fork}
     (fun _ _ _ called => consolidationRequest_partialsSame called) consolidationsOk
   have builders : PartialsSame consolidated builderDeposited :=
     PartialsSame.foldlM (fun _ _ _ called => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders called
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders called
       exact PartialsSame.refl _) buildersOk
   have exits : PartialsSame builderDeposited exited :=
     PartialsSame.foldlM (fun _ _ _ called => by
-      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders called
+      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders called
       exact PartialsSame.refl _) exitsOk
   exact fun cutoff short => ((first.trans (deposits.trans withdrawals)).2 cutoff short).trans
     (.of_same (consolidations.trans (builders.trans exits)))
@@ -244,14 +244,14 @@ private theorem parent_payload {fork : Fork} {s t : BeaconState preset fork}
   · exact fun cutoff short =>
       (parent_requests settledOk depositsOk withdrawalsOk consolidationsOk
         buildersOk exitsOk cutoff short).trans (.of_same fun _ => rfl)
-  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, requested,
-      bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-      voluntaryOk, thresholdsOk, -, rfl⟩ :=
+  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
+      _, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
+      exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
     exact fun cutoff short =>
       (parent_requests settledOk depositsOk withdrawalsOk consolidationsOk
         buildersOk exitsOk cutoff short).trans (.of_same
-          ((partialsSame_parentPq voluntaryOk thresholdsOk).trans
+          ((partialsSame_parentPq preregisteredOk builderPreregisteredOk requestedOk).trans
             fun _ => rfl))
 
 private theorem execution_queue {fork : Fork} {s t : BeaconState preset fork}

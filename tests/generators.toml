@@ -59,11 +59,11 @@ version = "ethlabs-org/consensus-specs pq-orbit eda0e51e7, package eth-consensus
 source = "tests/consensus/pq/README.md"
 imports = ["eth_consensus_specs"]
 
-[generators."pq pyspec xmss verify"]
-computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged: its own test/pq/xmss/test_verify.py with --reftests (the xmss_verify_* cases) and EthLib's test_xmss_verify_any_leaf (the verify_leaf_* cases), with XMSS in py-lean-pq"
-version = "ethlabs-org/consensus-specs pq-orbit ca2ef0242, package eth-consensus-specs 1.7.0-beta.6, py-lean-pq 0.24.0b1, with the libraries of its uv.lock"
-source = "tests/consensus/pq/README.md"
-imports = ["eth_consensus_specs"]
+[generators."py-lean-pq 0.26.0"]
+computes = "the leanXMSS library py-lean-pq, unchanged, called by a script that EthLib wrote: the public keys, the signatures and the verdicts; the reference cases are leanVM's own known answers, with the library's verdict"
+version = "py-lean-pq 0.26.0, built from leanEthereum/leanVM 5693a0f89 (bindings-v0.26.0)"
+source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/xmss_vectors.py"
+imports = ["py_lean_pq"]
 
 [generators."pq pyspec block attestations"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest; each case records one call to its compute_block_attestations, made by its own unit tests in test/pq/unittests/test_block_attestations.py or by scenarios that EthLib wrote, with XMSS in py-lean-pq"
@@ -87,6 +87,12 @@ imports = ["eth_consensus_specs"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest on test functions that EthLib wrote at the mainnet preset; each case is a state with a full core and orbit and the period that its compute_weak_subjectivity_period returns, with the churn limits it reads"
 version = "ethlabs-org/consensus-specs pq-orbit eda0e51e7, package eth-consensus-specs 1.7.0-beta.6, py-lean-pq 0.24.0b1, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/pq_vectors/test_pq_ws_period_vectors.py"
+imports = ["eth_consensus_specs", "snappy"]
+
+[generators."izar pyspec, EthLib scenarios"]
+computes = "the Izar Python specification of ethlabs-org/consensus-specs, unchanged, called by a script that EthLib wrote; each case records what its on_block, process_attester_slashing, verify_execution_payload_envelope or validate_attester_slashing_gossip does, and the calls of xmss_verify that it made, with XMSS in py-lean-pq"
+version = "ethlabs-org/consensus-specs 1880af939, package eth-consensus-specs 1.7.1, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/izar_vectors.py"
 imports = ["eth_consensus_specs", "snappy"]
 
 [generators."pq pyspec reftests"]
@@ -359,15 +365,15 @@ cases = ["minimal/pq/operations/withdrawals/builder_*/**", "minimal/pq/signature
 generator = "pq pyspec, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]
-cases = ["general/pq/xmss/verify/**"]
-generator = "pq pyspec xmss verify"
+cases = ["general/izar/xmss/**"]
+generator = "py-lean-pq 0.26.0"
 
 [[directories."tests/consensus/pq"]]
 cases = ["minimal/pq/validator/block_attestations/**"]
 generator = "pq pyspec block attestations"
 
 [[directories."tests/consensus/pq"]]
-cases = ["general/pq/xmss/sign/**", "minimal/pq/signing/**"]
+cases = ["minimal/pq/signing/**"]
 generator = "pq pyspec signing"
 
 [[directories."tests/consensus/pq"]]
@@ -390,6 +396,10 @@ generator = "ethlib"
 [[directories."tests/consensus/pq"]]
 cases = ["minimal/heze/operations/validator_pq_registration_request/pyspec_tests/**"]
 generator = "pq pyspec Heze registrations"
+
+[[directories."tests/consensus/pq"]]
+cases = ["minimal/izar/**"]
+generator = "izar pyspec, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]
 cases = ["mainnet/pq/weak_subjectivity/**"]

@@ -575,18 +575,6 @@ private theorem Plain.compounding {a b : BeaconState preset fork} {electra : .pe
   exact (Plain.of_setValidator run.validatorOk run.switchedOk rfl rfl).trans
     (Plain.excess run.queuedOk)
 
-/-- From Izar, a sweep threshold request writes at most the stored maximum of one validator. -/
-private theorem Plain.thresholdRequest {a b : BeaconState preset fork} {pq : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest a pq request = .ok b) : Plain a b := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-  · exact Plain.refl _
-  · obtain ⟨_, at_⟩ := List.getElem?_eq_some_iff.mp
-      (keys_getElem? (Array.getElem?_eq_getElem position.isLt))
-    refine ⟨rfl, ⟨[], ?_, by simp⟩, rfl, rfl, rfl, rfl⟩
-    rw [keys_putValidator, List.append_nil]
-    exact (congrArg _ at_.symm).trans (List.set_getElem_self _)
-
 end Plain
 
 /-! ## The steps that start an exit or move a queue -/
@@ -628,11 +616,8 @@ private theorem moves_exit (rates : Rates preset config) {a b : BeaconState pres
     initiateValidatorExit_ok computed
   · exact Moves.refl _
   intro r u holds
-  have removed : Holds config start ceiling (removeValidatorPqRegistration a index) r u :=
-    ⟨holds.opens, holds.size, holds.exits, holds.exitQueue, holds.consolidationQueue, holds.churn,
-      holds.consolidationChurn, holds.potential⟩
   obtain ⟨epochLe, validators, slot, exitLe, consolidation, churnLe, consolidationChurn⟩ :=
-    exitQueue_bound rates removed queue
+    exitQueue_bound rates holds queue
   rw [getValidator_eq_getValidatorAt, getValidatorAt_eq_ok_iff] at found
   rw [setValidator_eq_setValidatorAt] at set
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
@@ -652,7 +637,7 @@ private theorem moves_exit (rates : Rates preset config) {a b : BeaconState pres
   · show (queued.consolidationBalanceToConsume electra).toNat ≤ _
     rw [consolidationChurn]
     exact holds.consolidationChurn electra
-  have := removed.consolidationQueue electra
+  have := holds.consolidationQueue electra
   show (queued.earliestConsolidationEpoch electra).toNat ≤ _
   rw [consolidation]
   omega
@@ -1029,10 +1014,10 @@ private theorem moves_parentPayload (rates : Rates preset config)
       rw [settleParentPayment_eq settledOk]
       exact capped
     have builders := foldlM_ok_rel Plain Plain.refl Plain.trans (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
         exact Plain.of_validators) buildersOk
     have exits := foldlM_ok_rel Plain Plain.refl Plain.trans (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+        obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
         exact Plain.of_validators) exitsOk
     have whole := (settledPlain.moves (config := config) (start := start)
       (ceiling := ceiling)).trans <|
@@ -1052,19 +1037,25 @@ private theorem moves_parentPayload (rates : Rates preset config)
       exact Plain.of_validators
     exact ((common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk).trans
       last.moves).mono (by omega)
-  · obtain ⟨_, _, _, _, _, exited, _, requested, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, recorded⟩ :=
+  · obtain ⟨_, _, _, _, _, exited, preregistered, _, requested, _, settledOk, depositsOk,
+      withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk,
+      builderPreregisteredOk, requestedOk, -, recorded⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
-    -- From Izar an exit request spends nothing, and a sweep threshold request exits no validator.
-    have voluntaryMoves := Moves.foldlM (start := start) (ceiling := ceiling)
-      (fun _ _ _ ok => (moves_voluntaryExitRequest rates ok)) voluntaryOk
-    have thresholdsPlain := foldlM_ok_rel Plain Plain.refl Plain.trans
-      (fun _ _ _ ok => Plain.thresholdRequest ok) thresholdsOk
+    -- From PQ a preregistration writes its own list, and an exit request spends nothing.
+    have preregisteredPlain := foldlM_ok_rel Plain Plain.refl Plain.trans (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
+        exact Plain.of_validators) preregisteredOk
+    have builderPreregisteredPlain := foldlM_ok_rel Plain Plain.refl Plain.trans (fun _ _ _ ok => by
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        exact Plain.of_validators) builderPreregisteredOk
+    have requestedMoves := Moves.foldlM (start := start) (ceiling := ceiling)
+      (fun _ _ _ ok => (moves_voluntaryExitRequest rates ok)) requestedOk
     have last : Plain requested b := by
       rw [recorded]
       exact Plain.of_validators
     exact ((common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk).trans
-      (voluntaryMoves.trans (thresholdsPlain.moves.trans last.moves))).mono (by simp)
+      (preregisteredPlain.moves.trans (builderPreregisteredPlain.moves.trans
+        (requestedMoves.trans last.moves)))).mono (by simp)
 
 /-- The proposer slashings of a body, then attester slashings, keep the bounds and spend nothing. -/
 private theorem moves_slashings (rates : Rates preset config) {body : BeaconBlockBody preset fork}

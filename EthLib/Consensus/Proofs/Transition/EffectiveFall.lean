@@ -2130,22 +2130,28 @@ private theorem QueueAppend.trans_same {fork : Fork} {s t u : BeaconState preset
   let ⟨added, appended, late⟩ := one electra
   ⟨added, by rw [two electra]; exact appended, late⟩
 
-/-- From Izar, the voluntary exits and the sweep thresholds of a parent keep the queue. -/
+/-- From Izar, the preregistrations and the exit requests of a parent keep the queue. -/
 private theorem partialsSame_parentPq {fork : Fork}
-    {exited voluntarilyExited requested : BeaconState preset fork}
+    {exited preregistered builderPreregistered requested : BeaconState preset fork}
     {izar : .izar ≤ fork} {requests : ExecutionRequests preset fork}
-    (voluntaryOk : (requests.voluntaryExits izar).data.toList.foldlM
-      (processVoluntaryExitRequest config · izar ·) exited = .ok voluntarilyExited)
-    (thresholdsOk : (requests.sweepThresholds izar).data.toList.foldlM
-      (processSetSweepThresholdRequest · izar ·) voluntarilyExited = .ok requested) :
+    (preregisteredOk : (requests.validatorPreregistrations izar).data.toList.foldlM
+      (processValidatorPreregistrationRequest · izar ·) exited = .ok preregistered)
+    (builderPreregisteredOk : (requests.builderPreregistrations izar).data.toList.foldlM
+      (processBuilderPreregistrationRequest · izar ·) preregistered = .ok builderPreregistered)
+    (requestedOk : (requests.voluntaryExits izar).data.toList.foldlM
+      (processVoluntaryExitRequest config · izar ·) builderPreregistered = .ok requested) :
     PartialsSame exited requested := by
-  refine (PartialsSame.foldlM (fun _ _ _ called => ?_) voluntaryOk).trans
-    (PartialsSame.foldlM (fun _ _ _ called => ?_) thresholdsOk)
-  · rcases processVoluntaryExitRequest_cases called with rfl | ⟨_, exit⟩
-    · exact PartialsSame.refl _
-    · exact partialsSame_initiateValidatorExit exit
-  · rcases processSetSweepThresholdRequest_frame called with rfl | ⟨_, -, rfl⟩ <;>
-      exact fun _ => rfl
+  have first : PartialsSame exited preregistered :=
+    PartialsSame.foldlM (fun _ _ _ called => by
+      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq called
+      exact PartialsSame.refl _) preregisteredOk
+  have second := PartialsSame.foldlM (fun _ _ _ called => by
+    obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq called
+    exact PartialsSame.refl _) builderPreregisteredOk
+  refine first.trans (second.trans (PartialsSame.foldlM (fun _ _ _ called => ?_) requestedOk))
+  rcases processVoluntaryExitRequest_cases called with rfl | ⟨_, exit⟩
+  · exact PartialsSame.refl _
+  · exact partialsSame_initiateValidatorExit exit
 
 /-- The requests of a full parent through its builder exits keep the slot.
 
@@ -2182,11 +2188,11 @@ private theorem parent_queueAppend_requests {fork : Fork}
     (fun _ _ _ called => consolidationRequest_partialsSame called) consolidationsOk
   have builders : PartialsSame consolidated builderDeposited :=
     PartialsSame.foldlM (fun _ _ _ called => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders called
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders called
       exact PartialsSame.refl _) buildersOk
   have exits : PartialsSame builderDeposited exited :=
     PartialsSame.foldlM (fun _ _ _ called => by
-      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders called
+      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders called
       exact PartialsSame.refl _) exitsOk
   have withdrawnSlot := (BlockFrame.foldlM
     (fun _ _ _ called => frame_processWithdrawalRequest called) withdrawalsOk).slot
@@ -2200,9 +2206,9 @@ private theorem parent_queueAppend_requests {fork : Fork}
 
 Its withdrawal requests append them, and its other steps keep the queue.
 
-From Izar these include the voluntary exits and the sweep thresholds.
+From PQ these include the preregistrations and the exit requests.
 
-Those exit a validator, change its stored maximum or keep the state. -/
+Those exit a validator or keep the state. -/
 private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
@@ -2214,13 +2220,13 @@ private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
   · exact .of_same (PartialsSame.refl _)
   · exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
       buildersOk exitsOk).trans_same fun _ => rfl
-  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, requested,
-      bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-      voluntaryOk, thresholdsOk, -, rfl⟩ :=
+  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
+      _, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
+      exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
     exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
       buildersOk exitsOk).trans_same
-      ((partialsSame_parentPq voluntaryOk thresholdsOk).trans
+      ((partialsSame_parentPq preregisteredOk builderPreregisteredOk requestedOk).trans
         fun _ => rfl)
 
 /-- From Electra, the queue of a block over the state that its withdrawals start from.

@@ -126,9 +126,11 @@ private theorem min_withdrawalMax_effective_le_voterCap (validator : Validator) 
   · exact UInt64.le_refl _
   · exact min_withdrawalMax_effective_le_sweepMax validator
 
-/-- No withdrawal or consolidation request among the execution requests comes from a key.
+/-- No withdrawal, consolidation or sweep threshold request comes from a key.
 
 A consolidation request comes from the key of its source.
+
+From Izar a sweep threshold request writes the largest effective balance of its validator.
 
 This excludes more than a block needs: only a switch to compounding lowers a balance at once.
 
@@ -136,7 +138,9 @@ A withdrawal request only queues a partial withdrawal or starts an exit. -/
 def ExecutionRequests.NoneFrom (key : Cryptography.Bls.BLSPubkey)
     (requests : ExecutionRequests preset fork) : Prop :=
   (∀ request ∈ requests.withdrawals.data, request.validatorPubkey ≠ key) ∧
-    ∀ request ∈ requests.consolidations.data, request.sourcePubkey ≠ key
+    (∀ request ∈ requests.consolidations.data, request.sourcePubkey ≠ key) ∧
+    ∀ izar : .izar ≤ fork, ∀ request ∈ (requests.sweepThresholds izar).data,
+      requestPubkey request.validatorPubkey ≠ key
 
 /-! ## Balances that do not fall -/
 
@@ -258,12 +262,15 @@ private theorem rise_setValidator {position : ValidatorIndex} {validator : Valid
     exact ⟨validator, rfl, same here old found⟩
   · exact ⟨old, found, rfl, rfl⟩
 
-/-- A write of a validator that keeps its credentials and key keeps a balance from falling. -/
+/-- A write of a validator that keeps its key and what its cap reads keeps a balance from falling.
+
+Before Izar its cap reads the credentials, and from Izar the stored maximum. -/
 private theorem rise_setValidator_of_get {position : ValidatorIndex} {validator old : Validator}
     (found : getValidator state position = .ok old)
     (set : state.setValidator position validator = .ok after)
     (key : validator.pubkey = old.pubkey)
-    (credentials : validator.withdrawalCredentials = old.withdrawalCredentials) (index : Nat) :
+    (credentials : validator.withdrawalCredentials = old.withdrawalCredentials)
+    (maximum : validator.maxEffectiveBalance = old.maxEffectiveBalance) (index : Nat) :
     Rise index state after := by
   refine rise_setValidator set fun here current atCurrent => ?_
   have read := getValidator_eq_ok_iff.mp found
@@ -271,7 +278,7 @@ private theorem rise_setValidator_of_get {position : ValidatorIndex} {validator 
   subst read
   refine ⟨key, ?_⟩
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
-  rw [credentials]
+  rw [credentials, maximum]
 
 /-- An exit keeps a balance from falling.
 
@@ -283,7 +290,7 @@ private theorem rise_initiateValidatorExit {position : ValidatorIndex}
     initiateValidatorExit_ok computed
   · exact Rise.refl _ _
   · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
-    exact rise_setValidator_of_get (old := validator) (by exact found) set rfl rfl index
+    exact rise_setValidator_of_get (old := validator) (by exact found) set rfl rfl rfl index
 
 /-- A slashing of another validator keeps the balance of this one from falling. -/
 private theorem rise_slashValidator {slashedIndex : ValidatorIndex}
@@ -295,7 +302,7 @@ private theorem rise_slashValidator {slashedIndex : ValidatorIndex}
     rw [done, run.result_writes]
     exact Rise.of_eq rfl rfl index
   exact (rise_initiateValidatorExit run.exitedOk index).trans <|
-    ((rise_setValidator_of_get run.validatorOk run.markedOk rfl rfl index).trans
+    ((rise_setValidator_of_get run.validatorOk run.markedOk rfl rfl rfl index).trans
       (Rise.of_eq rfl rfl index)).trans <|
     (rise_decreaseBalance run.loweredOk other).trans <|
     (rise_increaseBalance run.raisedOk index).trans <|
@@ -583,6 +590,19 @@ private theorem still_processConsolidationRequest {electra : .pectra ≤ fork}
   · exact still_switchToCompoundingValidator switched (first_ne switch.first found other)
   · exact still_queueConsolidation queued (first_ne accepted.sourceFirst found other)
 
+/-- A sweep threshold request from another key keeps the balance and validator of this one. -/
+private theorem still_processSetSweepThresholdRequest {izar : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest state izar request = .ok after)
+    {index : Nat} {validator : Validator} (found : state.validators.data[index]? = some validator)
+    (other : requestPubkey request.validatorPubkey ≠ validator.pubkey) :
+    Still index state after := by
+  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨_, located, rfl⟩
+  · exact Still.refl _ _
+  · refine ⟨rfl, ?_, id⟩
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set, findValidatorByPubkey_ne located found other, ↓reduceIte]
+
 /-- A deposit request keeps the balances, the registry and the queued partial withdrawals. -/
 private theorem still_processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) (index : Nat) :
@@ -715,7 +735,7 @@ private theorem moved_processVoluntaryExitRequest {pq : .izar ≤ fork}
       initiateValidatorExit_ok exit
     · exact ⟨held, rfl⟩
     obtain ⟨_, _, queuedEq⟩ := exitQueue_eq queue
-    have late := exitQueue_lt_removed queue
+    have late := exitQueue_lt queue
     have sum := (Uint64.addChecked_ok_iff.mp summed).2
     have queuedHeld : Moved index validator epoch first queued := by
       rw [queuedEq]
@@ -734,9 +754,9 @@ private theorem moved_processVoluntaryExitRequest {pq : .izar ≤ fork}
 
 /-- From Gloas, the payload of the parent keeps the balance of a voter and what it keeps.
 
-No withdrawal or consolidation request of it comes from the key of the voter.
+No withdrawal, consolidation or sweep threshold request of it comes from the key of the voter.
 
-From PQ an exit request by a PQ key may exit the voter, but its cap and balance stay. -/
+From Izar an exit request by a PQ key may exit the voter, but its cap and balance stay. -/
 private theorem moved_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after)
@@ -765,16 +785,16 @@ private theorem moved_processParentExecutionPayload {gloas : .glamsterdam ≤ fo
       (unrequested.1 request (Array.mem_toList_iff.mp member))) two withdrawalsOk
   have four := Still.foldlM (fun _ request _ member held ok =>
     still_processConsolidationRequest ok (held.2.1.trans found)
-      (unrequested.2 request (Array.mem_toList_iff.mp member))) three consolidationsOk
+      (unrequested.2.1 request (Array.mem_toList_iff.mp member))) three consolidationsOk
   have five := Still.foldlM (fun _ _ _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+    obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
     exact Still.of_eq rfl rfl rfl index) four buildersOk
   have six := Still.foldlM (fun _ _ _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
     exact Still.of_eq rfl rfl rfl index) five exitsOk
   have moved := start.still six
   split at last
-  · -- From PQ the preregistrations write only their list, and the exits come last.
+  · -- From Izar the exits run next, and the sweep threshold requests come last.
     have frame : BlockFrame state exited :=
       (frame_settleParentPayment settledOk).trans <|
       (foldlM_ok_rel BlockFrame BlockFrame.refl BlockFrame.trans
@@ -789,34 +809,21 @@ private theorem moved_processParentExecutionPayload {gloas : .glamsterdam ≤ fo
         (fun _ _ _ ok => frame_processBuilderExitRequest ok) exitsOk)
     have epoch : getCurrentEpoch exited = getCurrentEpoch state := by
       simp only [getCurrentEpoch, frame.slot]
-    obtain ⟨_, pre, rest⟩ := bind_ok_iff.mp last
-    obtain ⟨_, builderPre, exits⟩ := bind_ok_iff.mp rest
-    have preHeld := foldlM_ok_invariant_of_mem
-      (fun u => Moved index validator (getCurrentEpoch state) state u ∧
-        getCurrentEpoch u = getCurrentEpoch state)
-      (fun u _ v _ held ok => by
-        unfold processValidatorPreregistrationRequest at ok
-        dsimp only at ok
-        repeat' split at ok
-        all_goals first
-          | cases ok; exact held
-          | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok
-            cases eq
-            exact ⟨held.1.still (Still.of_eq rfl rfl rfl index), held.2⟩)
-      ⟨moved, epoch⟩ pre
-    have builderHeld := foldlM_ok_invariant_of_mem
-      (fun u => Moved index validator (getCurrentEpoch state) state u ∧
-        getCurrentEpoch u = getCurrentEpoch state)
-      (fun _ _ _ _ held ok => by
-        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-        exact held) preHeld builderPre
-    exact (foldlM_ok_invariant_of_mem
+    obtain ⟨_, exits, sweeps⟩ := bind_ok_iff.mp last
+    have exitedHeld := (foldlM_ok_invariant_of_mem
       (fun u => Moved index validator (getCurrentEpoch state) state u ∧
         getCurrentEpoch u = getCurrentEpoch state)
       (fun u _ v _ held ok => by
         obtain ⟨next, slot⟩ := moved_processVoluntaryExitRequest held.1 held.2 ok
         exact ⟨next, by simp only [getCurrentEpoch, slot] at held ⊢; exact held.2⟩)
-      builderHeld exits).1
+      ⟨moved, epoch⟩ exits).1
+    exact foldlM_ok_invariant_of_mem
+      (fun u => Moved index validator (getCurrentEpoch state) state u)
+      (fun _ request _ member held ok => by
+        obtain ⟨-, -, now, atNow, like⟩ := id held
+        refine held.still (still_processSetSweepThresholdRequest ok atNow ?_)
+        rw [like.1]
+        exact unrequested.2.2 _ request (Array.mem_toList_iff.mp member)) exitedHeld sweeps
   · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
     exact moved.still (Still.of_eq rfl rfl rfl index)
 
@@ -923,7 +930,7 @@ private theorem rise_processOperations {body : BeaconBlockBody preset fork} {par
       obtain ⟨now, atNow, key⟩ := held.keyed found
       refine (still_processConsolidationRequest ok atNow ?_).rise
       rw [key]
-      exact requests.2 request (Array.mem_toList_iff.mp member)) two consolidationsOk
+      exact requests.2.1 request (Array.mem_toList_iff.mp member)) two consolidationsOk
   · simp only [pure, Except.pure, Except.ok.injEq] at requestsOk
     exact requestsOk ▸ changed
 
@@ -1099,6 +1106,7 @@ The conditions are these:
 - No proposer or attester slashing of the block names the validator.
 - From Altair until PQ, each member of the sync committee with its key has its bit set.
 - From Electra, no withdrawal or consolidation request that the block applies comes from its key.
+- From Izar, no sweep threshold request that the block applies comes from its key.
 - The validator may not yet withdraw in the epoch of the state.
 - From Electra, no queued partial withdrawal names it.
 
@@ -1159,6 +1167,7 @@ The validator is named by its position and by its key, given separately.
   - Its slashings name another validator.
   - From Altair until PQ, each member of the current sync committee with the key has its bit set.
   - From Electra, no withdrawal or consolidation request that it applies comes from the key.
+  - From Izar, no sweep threshold request that it applies comes from the key.
   - The validator at the position may not yet withdraw in the epoch of the state before.
   - From Electra, no queued partial withdrawal of that state names the position. -/
 inductive VoterStep (config : Config) (checks : SignatureChecks) (index : Nat)
@@ -1201,7 +1210,7 @@ inductive VoterStep (config : Config) (checks : SignatureChecks) (index : Nat)
 
 /-- A plain block is a step of a validator.
 
-It has no slashing, no withdrawal or consolidation request, and every sync bit set.
+It has no slashing, no withdrawal, consolidation or sweep threshold request, and every sync bit set.
 
 The validator may not yet withdraw, and no queued partial withdrawal names it.
 
@@ -1218,7 +1227,8 @@ theorem VoterStep.of_plain {block : BeaconBlock preset fork}
         (block.body.executionRequests electra).consolidations.data = #[])
     (noParentRequest : ∀ gloas : .glamsterdam ≤ fork,
       (block.body.parentExecutionRequests gloas).withdrawals.data = #[] ∧
-        (block.body.parentExecutionRequests gloas).consolidations.data = #[])
+        (block.body.parentExecutionRequests gloas).consolidations.data = #[] ∧
+        ∀ izar, ((block.body.parentExecutionRequests gloas).sweepThresholds izar).data = #[])
     (unwithdrawable : ∀ validator, state.validators.data[index]? = some validator →
       getCurrentEpoch state < validator.withdrawableEpoch)
     (unqueued : ∀ electra : .pectra ≤ fork,
@@ -1235,11 +1245,15 @@ theorem VoterStep.of_plain {block : BeaconBlock preset fork}
     rw [Array.toList_zip] at inside
     exact full altair bit (Array.mem_toList_iff.mp (List.of_mem_zip inside).2)
   · obtain ⟨withdrawals, consolidations⟩ := noRequest electra
+    -- Before Gloas there is no sweep threshold request.
     exact ⟨fun _ member => by simp [withdrawals] at member,
-      fun _ member => by simp [consolidations] at member⟩
-  · obtain ⟨withdrawals, consolidations⟩ := noParentRequest gloas
+      fun _ member => by simp [consolidations] at member,
+      fun izar => absurd (Nat.lt_of_lt_of_le electra.2 (Nat.le_trans (by decide) izar))
+        (Nat.lt_irrefl _)⟩
+  · obtain ⟨withdrawals, consolidations, thresholds⟩ := noParentRequest gloas
     exact ⟨fun _ member => by simp [withdrawals] at member,
-      fun _ member => by simp [consolidations] at member⟩
+      fun _ member => by simp [consolidations] at member,
+      fun izar _ member => by simp [thresholds izar] at member⟩
 
 /-- One step of a validator keeps its balance capped by the sweep, and its key and caps. -/
 private theorem VoterStep.kept {index : Nat} {key : Cryptography.Bls.BLSPubkey}

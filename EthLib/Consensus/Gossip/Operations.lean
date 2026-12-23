@@ -117,14 +117,20 @@ def indexedAttestationStructure (pq : .pq ≤ fork) (number : Nat)
   rejectUnless (decide ((attestation.signature.xmss pq).data.size = indices.length))
     s!"indexed attestation {number} has the wrong number of signatures"
 
-/-- The checks of an attester slashing on its topic.
+/-- The checks of an attester slashing on its topic, at a time in milliseconds.
 
-From PQ the first check rejects a slashing with more signatures than a block can carry.
+From PQ the first check ignores a slashing until the clock reaches `IZAR_FORK_EPOCH`.
+
+The next one rejects a slashing with more signatures than a block can carry.
 
 From PQ the structure of both indexed attestations is checked before the slashable validator. -/
 def validateAttesterSlashing (config : Config) (checks : SignatureChecks) (seen : Seen)
-    (store : Store preset fork) (slashing : AttesterSlashing preset fork) :
-    Except ForkChoiceError ValidationResult :=
+    (store : Store preset fork) (slashing : AttesterSlashing preset fork)
+    (currentTimeMs : UInt64) : Except ForkChoiceError ValidationResult := do
+  -- From PQ, IGNORE when `IZAR_FORK_EPOCH` is after the current epoch, by the clock.
+  let early ← if .pq ≤ fork then store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs
+    else pure false
+  (ignoreUnless (!early) "attester slashings are disabled").andThenM fun _ =>
   -- The validators that both attestations name.
   let slashable := slashableIndices slashing
   -- From PQ, REJECT when both attestations together carry more signatures than a block can.

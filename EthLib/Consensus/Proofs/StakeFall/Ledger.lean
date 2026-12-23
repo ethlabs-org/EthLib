@@ -154,10 +154,10 @@ theorem parent_level {fork : Fork} {gloas : .glamsterdam ≤ fork} (pq : .pq ≤
         obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq computed
         rfl) preregisteredOk,
       foldlM_balances (fun _ _ _ computed => by
-        obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders computed
+        obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders computed
         rfl) exitedOk,
       foldlM_balances (fun _ _ _ computed => by
-        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders computed
+        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders computed
         rfl) depositedOk]
   rw [three, two, one]
 

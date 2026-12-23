@@ -90,7 +90,8 @@ def verifyExecutionPayloadEnvelopeSignature (config : Config) (checks : Signatur
     let heze : .hegota ≤ fork := Nat.le_trans (by decide) izar
     let builderIndex := signed.message.builderIndex
     let key ← if builderIndex = BUILDER_INDEX_SELF_BUILD then
-        pure (getValidatorXmssPubkey state heze state.latestBlockHeader.proposerIndex)
+        liftAccessor (getValidator state state.latestBlockHeader.proposerIndex)
+          |>.map (·.xmssPubkey)
       else liftAccessor (getBuilderXmssPubkey state heze builderIndex)
     -- The key is looked up first, then the signing root, as the spec computes them.
     let signingRoot ← builderSigningRoot config state signed.message

@@ -200,11 +200,16 @@ private theorem cursorKept_processVoluntaryExitRequest {electra : .pectra ≤ fo
     | (cases ok; rfl)
     | exact cursorKept_liftInitiateValidatorExit ok
 
-/-- From Izar, a sweep threshold request keeps the end of the consolidation queue. -/
-private theorem cursorKept_processSetSweepThresholdRequest {electra : .pectra ≤ fork}
-    {pq : .izar ≤ fork} {s t : BeaconState preset fork} {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest s pq request = .ok t) : CursorKept electra s t := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩ <;> rfl
+private theorem cursorKept_processValidatorPreregistrationRequest {electra : .pectra ≤ fork}
+    {pq : .izar ≤ fork} {s t : BeaconState preset fork} {request : ValidatorPreregistrationRequest}
+    (ok : processValidatorPreregistrationRequest s pq request = .ok t) :
+    CursorKept electra s t := by
+  unfold processValidatorPreregistrationRequest at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
+  repeat' split at ok
+  all_goals first
+    | (cases ok; done)
+    | (cases ok; rfl)
 
 private theorem cursorKept_processBuilderDepositRequest {electra : .pectra ≤ fork}
     {gloas : .glamsterdam ≤ fork} {s t : BeaconState preset fork}
@@ -212,7 +217,7 @@ private theorem cursorKept_processBuilderDepositRequest {electra : .pectra ≤ f
     (ok : processBuilderDepositRequest config checks s gloas request = .ok t) :
     CursorKept electra s t := by
   -- The builder registry and key lists do not affect the cursor.
-  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+  obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
   rfl
 
 private theorem cursorKept_processBuilderExitRequest {electra : .pectra ≤ fork}
@@ -414,11 +419,14 @@ private theorem consolidationCharged_applyParentExecutionPayload {gloas : .glams
         (fun _ _ _ ok => cursorKept_processBuilderExitRequest ok) exitsOk).trans ?_)
     split at ran
     · simp only [bind_ok_iff] at ran
-      obtain ⟨_, exitedOk, thresholdsOk⟩ := ran
-      exact (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok)
-        exitedOk).trans
-        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processSetSweepThresholdRequest ok)
-          thresholdsOk)
+      obtain ⟨_, registeredOk, _, builderPre, exitedOk⟩ := ran
+      exact (CursorKept.foldlM
+        (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok)
+        registeredOk).trans <|
+        (CursorKept.foldlM (fun _ _ _ ok => by
+          obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+          rfl) builderPre).trans
+        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok) exitedOk)
     · unfold processParentPqRegistrations at ran
       split at ran
       · simp only [bind_ok_iff, ← Array.foldlM_toList] at ran
@@ -1247,11 +1255,14 @@ private theorem consolidationCharged_applyParentExecutionPayload_capped
         (fun _ _ _ ok => cursorKept_processBuilderExitRequest ok) exitsOk).trans ?_)
     split at ran
     · simp only [bind_ok_iff] at ran
-      obtain ⟨_, exitedOk, thresholdsOk⟩ := ran
-      exact (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok)
-        exitedOk).trans
-        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processSetSweepThresholdRequest ok)
-          thresholdsOk)
+      obtain ⟨_, registeredOk, _, builderPre, exitedOk⟩ := ran
+      exact (CursorKept.foldlM
+        (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok)
+        registeredOk).trans <|
+        (CursorKept.foldlM (fun _ _ _ ok => by
+          obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+          rfl) builderPre).trans
+        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok) exitedOk)
     · unfold processParentPqRegistrations at ran
       split at ran
       · simp only [bind_ok_iff, ← Array.foldlM_toList] at ran

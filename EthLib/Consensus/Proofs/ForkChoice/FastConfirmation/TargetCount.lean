@@ -596,9 +596,8 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     --
     -- Those are the balances of the pulled-up state of the head.
     --
-    -- From Izar the preset must also align the maximum used for new deposits.
+    -- The second is a preset fact, proved for mainnet and minimal.
     (sound : Invariant anchorState) (maxAligned : MaxEffectiveBalancesAligned preset)
-    (params : IzarAlignment preset fork)
     (slots : 0 < config.SLOT_DURATION_MS)
     -- From PQ the store runs the real signature checks (`SignatureChecks.bls`), as the rule does.
     --
@@ -643,7 +642,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     stateOk totalOk slotOk startOk windowOk ⟨last, lastOk, weightOk⟩
   have pulled := (e.reachable (fun w honest => (start w honest) ▸ Store.Reachable.anchor anchored)
     n u caller).getPulledUpHeadState_invariant sound stateOk
-  have aligned := (pulled.aligned maxAligned params).1
+  have aligned := pulled.aligned maxAligned
   -- The pulled-up state's attesting sets are well formed.
   have sets : AttestingSetsWellFormed state := by
     by_cases pq : .pq ≤ fork

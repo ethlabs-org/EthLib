@@ -59,7 +59,7 @@ It is `xmss.Sign(privkey, leaf_index, message)` (beacon-chain.md:996–1010 at `
 
 The specification's key covers every leaf, `KeyLeaves.all`.
 
-The consensus test keys are pruned to the leaves from 32,256 to 33,279, so their public keys differ.
+The consensus test keys are pruned to the leaves from 0 to 1,023, so their public keys differ.
 
 The library refuses an index at or above `2^32`, which no key holds, and does not wrap it. -/
 def xmssSign (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32)

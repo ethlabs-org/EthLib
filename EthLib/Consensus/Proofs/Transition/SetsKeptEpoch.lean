@@ -46,7 +46,7 @@ theorem setsKept_initiateValidatorExit {index : ValidatorIndex}
     initiateValidatorExit_ok computed
   · exact .refl _
   · -- The queue writes its own fields, then the exit writes the validator.
-    have queued : SetsKept (removeValidatorPqRegistration state index) queued := by
+    have queued : SetsKept state queued := by
       unfold exitQueue at queue
       split at queue
       · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
@@ -54,8 +54,7 @@ theorem setsKept_initiateValidatorExit {index : ValidatorIndex}
       · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at queue
         obtain ⟨_, _, rfl, _⟩ := queue
         exact .refl _
-    exact (SetsKept.of_eq (after := removeValidatorPqRegistration state index)).trans
-      (queued.trans (setsKept_setValidator set))
+    exact queued.trans (setsKept_setValidator set)
 
 /-- A new validator keeps every attesting-set read. -/
 theorem setsKept_addValidatorToRegistry {pubkey : BLSPubkey} {credentials : Bytes32}

@@ -332,28 +332,6 @@ private theorem funding_exit_request {fork : Fork} {a b : BeaconState preset for
       (sameSizes_initiateValidatorExit exited).1 (effectiveKept_exit exited)
       kept.2 kept.1⟩
 
-/-- From Izar a sweep threshold request keeps the balances and does not raise the potential.
-
-It writes at most the stored maximum effective balance of one validator. -/
-private theorem funding_threshold_request {fork : Fork} {a b : BeaconState preset fork}
-    {pq : .izar ≤ fork} {request : SetSweepThresholdRequest} (matched : BalancesMatch a)
-    (ok : processSetSweepThresholdRequest a pq request = .ok b) :
-    BalancesMatch b ∧ fundingPotential b (fundingSources b ++ extra) ≤
-      fundingPotential a (fundingSources a ++ extra) := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-  · exact ⟨matched, Nat.le_refl _⟩
-  have found : getValidatorAt a position.val = .ok a.validators.data[position] := by
-    simp [getValidatorAt]
-  have set : a.setValidatorAt position.val { a.validators.data[position] with
-      maxEffectiveBalance := request.threshold } = .ok (a.putValidator position.val position.isLt
-        { a.validators.data[position] with maxEffectiveBalance := request.threshold }) := by
-    simp [BeaconState.setValidatorAt]
-  have sizes := sameSizes_setValidatorAt set
-  have matchedB := balancesMatch_of_sameSizes sizes matched
-  exact ⟨matchedB, funding_block_same_support matchedB
-    (.of_life (.setValidatorAt found set ⟨fun _ => rfl, fun _ => rfl⟩) rfl)
-    sizes.1 (effectiveKept_setValidatorAt found set rfl) rfl rfl⟩
-
 private def FundingReplay (extra : List PendingConsolidation) {fork : Fork}
     (s : BeaconState preset fork)
     (post : BalanceReplay preset fork) : Prop :=
@@ -735,28 +713,44 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
   obtain ⟨exited, exitsOk, step⟩ := bind_ok_iff.mp step
   -- The requests of builders leave validator funding unchanged.
   have buildersBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
       exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) matched buildersOk
   have exitsBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
-      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
       exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) buildersBound.1 exitsOk
   split at step
-  · -- From Izar the exit requests only start exits, and the sweep thresholds move no balance.
-    obtain ⟨voluntarilyExited, voluntaryOk, step⟩ := bind_ok_iff.mp step
-    obtain ⟨registered, thresholdsOk, step⟩ := bind_ok_iff.mp step
+  · -- From PQ the preregistrations write only their list, and the exit requests by registered
+    -- key only start exits.
+    rename_i pq
+    obtain ⟨preregistered, preregisteredOk, step⟩ := bind_ok_iff.mp step
+    obtain ⟨_, builderPre, step⟩ := bind_ok_iff.mp step
+    obtain ⟨registered, requestsOk, step⟩ := bind_ok_iff.mp step
     obtain ⟨bits, -, step⟩ := bind_ok_iff.mp step
     simp only [pure, Except.pure, Except.ok.injEq] at step
     subst step
-    have voluntaryBound := funding_block_fold (extra := extra)
-      (fun _ _ _ h ok => funding_exit_request h ok) exitsBound.1
-      (by simpa only [← Array.foldlM_toList] using voluntaryOk)
-    have thresholdsBound := funding_block_fold (extra := extra)
-      (fun _ _ _ h ok => funding_threshold_request h ok) voluntaryBound.1
-      (by simpa only [← Array.foldlM_toList] using thresholdsOk)
+    have preregisteredBound := funding_block_fold (extra := extra)
+      (step := fun a x => processValidatorPreregistrationRequest a pq x) (fun a _ b h ok => by
+        unfold processValidatorPreregistrationRequest at ok
+        dsimp only at ok
+        repeat' split at ok
+        all_goals first
+          | cases ok; exact ⟨h, Nat.le_refl _⟩
+          | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok
+            cases eq
+            exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) exitsBound.1
+      (by simpa only [← Array.foldlM_toList] using preregisteredOk)
+    have builderPreBound := funding_block_fold (extra := extra)
+      (step := fun a x => processBuilderPreregistrationRequest a pq x) (fun _ _ _ h ok => by
+        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+        exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) preregisteredBound.1
+      (by simpa only [← Array.foldlM_toList] using builderPre)
+    have requestsBound := funding_block_fold (extra := extra)
+      (fun _ _ _ h ok => funding_exit_request h ok) builderPreBound.1
+      (by simpa only [← Array.foldlM_toList] using requestsOk)
     -- The record of the payload writes only its bit and the latest block hash.
-    exact ⟨thresholdsBound.1, (fundingPotential_same rfl rfl rfl rfl).le.trans
-      (thresholdsBound.2.trans (voluntaryBound.2.trans
-        (exitsBound.2.trans buildersBound.2)))⟩
+    exact ⟨requestsBound.1, (fundingPotential_same rfl rfl rfl rfl).le.trans
+      (requestsBound.2.trans (builderPreBound.2.trans
+        (preregisteredBound.2.trans (exitsBound.2.trans buildersBound.2))))⟩
   · -- Before PQ the registration requests touch no balance or funding queue.
     obtain ⟨registered, registeredOk, step⟩ := bind_ok_iff.mp step
     obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk

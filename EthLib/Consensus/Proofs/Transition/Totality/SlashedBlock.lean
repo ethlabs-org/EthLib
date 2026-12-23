@@ -205,10 +205,10 @@ private theorem same_parentPayload {s t : BeaconState preset fork}
     have settledSame : settled.slashings = s.slashings := by
       rw [settleParentPayment_eq settledOk]
     have builders := same_foldlM (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
       rfl) buildersOk
     have exits := same_foldlM (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
       rfl) exitsOk
     exact exits.trans <| builders.trans <|
       (same_foldlM (fun _ _ _ => same_consolidationRequest) consolidationsOk).trans <|
@@ -220,15 +220,19 @@ private theorem same_parentPayload {s t : BeaconState preset fork}
   · rfl
   · have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     exact same
-  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
+    -- From PQ the preregistrations write their own list, then the exit requests run.
+    have preregistered := same_foldlM (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
+      rfl) preregisteredOk
+    have builderPreregistered := same_foldlM (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
+      rfl) builderPreregisteredOk
     have same := common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
-    -- From Izar neither the exit requests nor the sweep thresholds write the slashings.
-    have voluntary := same_foldlM (fun _ _ _ => same_voluntaryExitRequest) voluntaryOk
-    have thresholds := same_foldlM (fun _ _ _ ok => by
-      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩ <;> rfl) thresholdsOk
-    exact thresholds.trans (voluntary.trans same)
+    have requested := same_foldlM (fun _ _ _ => same_voluntaryExitRequest) requestedOk
+    exact requested.trans (builderPreregistered.trans (preregistered.trans same))
 
 private theorem same_add {s t : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}

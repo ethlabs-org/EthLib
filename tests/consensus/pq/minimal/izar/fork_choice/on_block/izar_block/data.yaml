@@ -1,0 +1,7 @@
+time_ms: 198000
+block_root: '0xe55210f101d7cc2fea4bd717723f4fda2038df3058e98d5f471e8e80db6c4f15'
+head_root: '0x007b9c01beafedbe6f96e740763610a51c3bc82c9bda25862999e30978cae89e'
+state_root: '0x406df19d54abd38fa6002c9c44a4d057da4a5d399906bd9611b1e1c336a6eb49'
+empty_timeliness_votes: 8
+empty_availability_votes: 8
+fork_digest: '0x5b875e35'

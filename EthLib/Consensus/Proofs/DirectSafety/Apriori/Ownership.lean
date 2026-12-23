@@ -582,6 +582,7 @@ inductive SilentStage : EpochStage → Prop where
   | proposerLookahead : SilentStage .proposerLookahead
   | attestingSetUpdate : SilentStage .attestingSetUpdate
   | ptcWindow : SilentStage .ptcWindow
+  | preregistrationExpiry : SilentStage .preregistrationExpiry
 inductive FrameStep (config : Config) (checks : SignatureChecks) :
     ForkedBeaconState preset → ForkedBeaconState preset → Prop where
   | cache {fork : Fork} {s t : BeaconState preset fork}
@@ -641,7 +642,7 @@ private theorem epochSuffix_framePath {fork : Fork} {s t : BeaconState preset fo
   intro stage member
   simp only [EpochStage.middleStages, EpochStage.tailStages, List.mem_append,
     List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with (h | h | h | h | h) | (h | h | h | h | h) <;> subst stage
+  rcases member with (h | h | h | h | h) | (h | h | h | h | h | h) <;> subst stage
   · exact .payments
   · exact .effectiveBalances
   · exact .slashingsReset
@@ -652,6 +653,7 @@ private theorem epochSuffix_framePath {fork : Fork} {s t : BeaconState preset fo
   · exact .proposerLookahead
   · exact .attestingSetUpdate
   · exact .ptcWindow
+  · exact .preregistrationExpiry
 theorem foldlM_framePath {α : Type} {fork : Fork}
     (action : BeaconState preset fork → α → Except TransitionError (BeaconState preset fork))
     (items : List α) {s t : BeaconState preset fork}

@@ -159,16 +159,19 @@ private theorem paymentAt_processParentExecutionPayload {gloas : .glamsterdam �
     rw [show paymentAt exited gloas position = paymentAt settled gloas position by
       simp only [paymentAt, kept]]
     exact paymentAt_settleParentPayment settledOk position
-  · -- From Izar the voluntary exits and the sweep thresholds keep the payments too.
-    obtain ⟨settled, _, _, _, _, exited, _, requested, _, settledOk, depositsOk,
-      withdrawalsOk, consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq applied
+  · -- From PQ the preregistrations and the voluntary exits keep the payments too.
+    obtain ⟨settled, _, _, _, _, exited, preregistered, _, requested, _, settledOk, depositsOk,
+      withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk,
+      requestedOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
     have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
     have kept := (builderRequests_paymentFields buildersOk exitsOk).2.1.trans frame.payments
     have pqFrame := (BuilderFrame.foldlM
-      (fun _ _ _ ok => builderFrame_processVoluntaryExitRequest ok) voluntaryOk).trans
-      (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processSetSweepThresholdRequest ok)
-        thresholdsOk)
+      (fun _ _ _ ok => builderFrame_processValidatorPreregistrationRequest ok)
+      preregisteredOk).trans <|
+      (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processBuilderPreregistrationRequest ok)
+        builderPreregisteredOk).trans
+      (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processVoluntaryExitRequest ok)
+        requestedOk)
     change paymentAt requested gloas position = _ ∨ paymentAt requested gloas position = _
     rw [show paymentAt requested gloas position = paymentAt settled gloas position by
       simp only [paymentAt, pqFrame.payments, kept]]

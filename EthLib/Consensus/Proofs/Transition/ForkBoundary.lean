@@ -3,8 +3,12 @@ module
 public import EthLib.Consensus.Proofs.Transition.StateTransition
 public import EthLib.Consensus.Proofs.Transition.Upgrade
 public import EthLib.Consensus.Transition.ForkBoundary
+import EthLib.Base.Proofs.FilterM
+import EthLib.Consensus.Proofs.Transition.EpochUpdates
+import EthLib.Consensus.Proofs.Transition.IzarEffectiveBalance
+import EthLib.Consensus.Proofs.Transition.IzarThresholds
+import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
 import EthLib.Consensus.Proofs.Transition.UpgradePq
-import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
 /-!
 # Proofs: the state transition across a fork boundary
@@ -212,217 +216,306 @@ theorem stateTransitionAcross_of_before {fork : Fork} {engine : ExecutionEngine 
 
 /-! ## The invariant across fork boundaries -/
 
-/-- The PQ assignment of one validator keeps its exit no later than its withdrawability. -/
-private theorem upgradePqValidator_exitsOrdered {epoch delay : Epoch}
-    {registered : Bool} {v w : Validator}
-    (ok : upgradePqValidator epoch delay registered v = .ok w)
-    (holds : v.exitEpoch ≤ v.withdrawableEpoch) : w.exitEpoch ≤ w.withdrawableEpoch := by
-  cases registered
-  case true =>
-    -- A registered validator keeps its exit and withdrawable epochs.
-    simp only [upgradePqValidator, ite_true, pure, Except.pure, Except.ok.injEq] at ok
-    exact ok ▸ holds
-  -- Any other validator exits by the fork epoch and becomes withdrawable no earlier.
-  simp only [upgradePqValidator, Bool.false_eq_true, ite_false, pure, Except.pure] at ok
-  have := UInt64.le_iff_toNat_le.mp holds
-  cases slashed : v.slashed
-  · by_cases fit : epoch.toNat + delay.toNat < 2 ^ 64 <;>
-      simp [slashed, liftAccessor, liftArith, Uint64.addChecked, fit, Except.mapError, bind,
-        Except.bind] at ok
-    subst ok
-    have sum := Uint64.toNat_add_of_lt fit
-    simp only [UInt64.min_def]
-    split <;> split <;>
-      simp_all only [UInt64.le_iff_toNat_le, Nat.not_le] <;> omega
-  · simp [slashed, bind, Except.bind] at ok
-    subst ok
-    simp only [UInt64.min_def]
-    split <;> simp_all only [UInt64.le_iff_toNat_le, Nat.not_le] <;> omega
+open IzarUpgrade
 
-/-- A successful upgrade to Izar keeps the fields of the state that an upgrade frame reads.
+private theorem transfer_fields {pre : BeaconState preset .hegota} {epoch : Epoch}
+    {party : BeaconState preset .pq → ValidatorIndex → Except AccessorError ConsolidationParty}
+    {cap : BeaconState preset .pq → ValidatorIndex → Except AccessorError Gwei}
+    {s t : BeaconState preset .pq} (ok : processConsolidations pre epoch party cap s = .ok t) :
+    t = { s with balances := t.balances } ∧ t.balances.data.size = s.balances.data.size := by
+  unfold processConsolidations at ok
+  obtain ⟨_, -, fold⟩ := bind_ok_iff.mp ok
+  unfold processConsolidationsWith at fold
+  refine foldlM_ok_invariant (fun a : BeaconState preset .pq =>
+    a = { s with balances := a.balances } ∧ a.balances.data.size = s.balances.data.size)
+    ?_ ⟨rfl, rfl⟩ fold
+  rintro a ⟨source, target⟩ b ⟨same, size⟩ step
+  have swap : ∀ bs, { a with balances := bs } = { s with balances := bs } := by
+    intro bs
+    rw [same]
+  simp only [bind_ok_iff] at step
+  obtain ⟨_, -, _, -, applied⟩ := step
+  split at applied
+  · simp only [applyConsolidation, bind_ok_iff] at applied
+    obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := applied
+    obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+    obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+    exact ⟨swap _, by simp [BeaconState.putBalance, size]⟩
+  · cases applied
+    exact ⟨same, size⟩
 
-The fork version moves to Izar at the current epoch.
+private theorem filtered_partials {xs ys : Array PendingPartialWithdrawal}
+    {test : PendingPartialWithdrawal → Except TransitionError Bool}
+    (ok : xs.filterM test = .ok ys) : ∀ w ∈ ys, w ∈ xs := by
+  rw [← Array.toArray_toList (xs := xs), List.filterM_toArray] at ok
+  obtain ⟨_, filtered, rfl⟩ := map_ok_iff.mp ok
+  intro w member
+  exact Array.mem_toList_iff.mp (mem_of_filterM_ok filtered (by simpa using member))
 
-The partial withdrawals are read apart, as when the merge moved them. -/
-private theorem upgradeToIzar_kept {pre : BeaconState preset .hegota}
-    {after : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok after) :
-    after.slot = pre.slot ∧ after.finalizedCheckpoint = pre.finalizedCheckpoint ∧
-      after.previousJustifiedCheckpoint = pre.previousJustifiedCheckpoint ∧
-      after.currentJustifiedCheckpoint = pre.currentJustifiedCheckpoint ∧
-      after.justificationBits = pre.justificationBits ∧ after.blockRoots = pre.blockRoots ∧
-      after.genesisValidatorsRoot = pre.genesisValidatorsRoot ∧
-      after.forkVersions =
-        ⟨pre.forkVersions.currentVersion, config.IZAR_FORK_VERSION, getCurrentEpoch pre⟩ ∧
-      (after.previousEpochParticipation (by decide)).data =
-        (pre.previousEpochParticipation (by decide)).data ∧
-      (after.currentEpochParticipation (by decide)).data =
-        (pre.currentEpochParticipation (by decide)).data ∧
-      after.nextWithdrawalValidatorIndex (by decide) =
-        pre.nextWithdrawalValidatorIndex (by decide) ∧
-      after.nextWithdrawalBuilderIndex (by decide) = pre.nextWithdrawalBuilderIndex (by decide) ∧
-      (after.builders (by decide)).data.size = (pre.builders (by decide)).data.size ∧
-      ∃ merged, removeUnfinalizedPqRegistrations pre = merged ∧
-        (after.pendingPartialWithdrawals (by decide)).data =
-          (merged.pendingPartialWithdrawals (by decide)).data := by
-  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToIzar_merged computed
-  subst midPost
-  have shape := removeUnfinalizedPqRegistrations_shape merge
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := shape
-  replace upgraded := upgradeToIzarMerged_redraw upgraded
-  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-  unfold upgradeToIzarMergedLookahead at upgraded
-  obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  dsimp only at upgraded
-  split at upgraded
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-  simp only [pure, Except.pure, bind, Except.bind] at upgraded
-  split at upgraded
-  · cases upgraded
-  simp only [Except.ok.injEq] at upgraded
-  subst upgraded
-  -- From Izar an unregistered builder becomes withdrawable at the upgrade epoch at the latest.
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp [computeBuilders],
-    _, merge, rfl⟩
+private theorem builders_size {pre : BeaconState preset .hegota} {bs ps ws}
+    (ok : buildersAndPayments pre = .ok (bs, ps, ws)) :
+    bs.data.size = (pre.builders (by decide)).data.size := by
+  unfold buildersAndPayments at ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨⟨_, _⟩, -, result⟩ := bind_ok_iff.mp ok
+  cases result
+  simp only [Array.size_map]
 
-/-- The upgrade to Izar keeps the registry's size, and upgrades the validator the filter left there.
+private theorem min_le_max_of_le {a b c d : Epoch} (le : b ≤ d) : min a b ≤ max c d := by
+  simp only [UInt64.le_iff_toNat_le, UInt64.min_def, UInt64.max_def] at le ⊢
+  split <;> split <;> omega
 
-The filter keeps the public key, the slashed flag and the first credential byte (`MergeKeep`).
+private theorem exit_fields {pre : BeaconState preset .hegota} {vs : Array IzarValidator}
+    {epoch delay : Epoch} {out : Array Validator}
+    (converted : upgradeValidatorsToIzar LegacyKeccak.computeLegacyXmssPubkey
+      LegacyKeccak.computeLegacyVrfRoot
+      (izarSweepThreshold preset preset.MAX_EFFECTIVE_BALANCE_IZAR) pre = .ok vs)
+    (exits : initiateLegacyValidatorExits legacy epoch delay pre.validators.data (vs.map record) =
+      .ok out) :
+    out.size = pre.validators.data.size ∧
+      ∀ (i : Nat) (hi : i < out.size) (ho : i < pre.validators.data.size) (hv : i < vs.size),
+        out[i].slashed = pre.validators.data[i].slashed ∧
+        out[i].effectiveBalance = pre.validators.data[i].effectiveBalance ∧
+        out[i].maxEffectiveBalance = vs[i].maxEffectiveBalance ∧
+        (ExitsOrdered pre → out[i].exitEpoch ≤ out[i].withdrawableEpoch) := by
+  unfold initiateLegacyValidatorExits at exits
+  obtain ⟨date, add, written⟩ := bind_ok_iff.mp exits
+  have sum := (Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp add)).2
+  have later : epoch ≤ date := UInt64.le_iff_toNat_le.mpr (by omega)
+  obtain ⟨size, each⟩ := legacyValidatorExitsWith_ok_iff.mp written
+  refine ⟨by rw [size, Array.size_map, upgradeValidatorsToIzar_size converted], ?_⟩
+  intro i hi ho hv
+  obtain ⟨old, found, keep, changeIt⟩ := each i (by omega)
+  rw [Array.getElem?_eq_getElem ho, Option.some.injEq] at found
+  subst old
+  obtain ⟨-, -, bal, flag, -, -, exit, withdraw⟩ := upgradeValidatorsToIzar_fields converted
+    (Array.getElem?_eq_getElem ho) (Array.getElem?_eq_getElem hv)
+  have ordered : ExitsOrdered pre → vs[i].exitEpoch ≤ vs[i].withdrawableEpoch := by
+    rw [exit, withdraw]
+    exact fun h => h _ (Array.getElem_mem ho)
+  have index : i < (vs.map record).size := by omega
+  cases h : legacy pre.validators.data[i] (vs.map record)[i] with
+  | false =>
+    rw [keep h, Array.getElem_map]
+    exact ⟨flag, bal, rfl, ordered⟩
+  | true =>
+    rw [changeIt h, Array.getElem_map]
+    unfold legacyValidatorExit
+    split
+    · exact ⟨flag, bal, rfl, ordered⟩
+    split
+    · exact ⟨flag, bal, rfl, ordered⟩
+    split
+    · exact ⟨flag, bal, rfl, fun _ => later⟩
+    · exact ⟨flag, bal, rfl, fun _ => min_le_max_of_le later⟩
 
-It keeps the exit and withdrawable epochs, or sets both to the current epoch.
+private theorem updated_flags {s t : BeaconState preset .pq}
+    (ok : processEffectiveBalanceUpdates s = .ok t) (i : Nat) :
+    slashedFlagAt t i = slashedFlagAt s i := by
+  unfold slashedFlagAt
+  have size := (sameSizes_processEffectiveBalanceUpdates ok).1
+  by_cases hi : i < s.validators.data.size
+  · obtain ⟨_, _, _, _, -, found, -⟩ := (IzarEffectiveBalance.processEffectiveBalanceUpdates_ok
+      ok).2 i _ (Array.getElem?_eq_getElem hi)
+    rw [found, Array.getElem?_eq_getElem hi]
+    rfl
+  · rw [Array.getElem?_eq_none (by omega), Array.getElem?_eq_none (by omega)]
 
-The upgrade then assigns the epochs, and keeps the effective balance and the slashed flag.
+/-- The fields of the final state that an upgrade frame reads, apart from the registry. -/
+private structure Carried (config : Config) (pre : BeaconState preset .hegota)
+    (after : BeaconState preset .pq) : Prop where
+  slot : after.slot = pre.slot
+  finalized : after.finalizedCheckpoint = pre.finalizedCheckpoint
+  previousJustified : after.previousJustifiedCheckpoint = pre.previousJustifiedCheckpoint
+  currentJustified : after.currentJustifiedCheckpoint = pre.currentJustifiedCheckpoint
+  justificationBits : after.justificationBits = pre.justificationBits
+  blockRoots : after.blockRoots = pre.blockRoots
+  genesisValidatorsRoot : after.genesisValidatorsRoot = pre.genesisValidatorsRoot
+  forkVersions : after.forkVersions =
+    ⟨pre.forkVersions.currentVersion, config.IZAR_FORK_VERSION, getCurrentEpoch pre⟩
+  flags : ∀ current, (recentParticipation after (by decide) current).data =
+    (recentParticipation pre (by decide) current).data
+  sweepStart : after.nextWithdrawalValidatorIndex (by decide) =
+    pre.nextWithdrawalValidatorIndex (by decide)
+  builderSweepStart : after.nextWithdrawalBuilderIndex (by decide) =
+    pre.nextWithdrawalBuilderIndex (by decide)
+  builders : (after.builders (by decide)).data.size = (pre.builders (by decide)).data.size
 
-It rewrites the key fields. -/
-private theorem upgradeToIzar_at {pre : BeaconState preset .hegota}
-    {after : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok after) :
-    after.validators.data.size = pre.validators.data.size ∧
-      ∀ (i : Nat) (inPre : i < pre.validators.data.size) (inAfter : i < after.validators.data.size),
-        ∃ w, MergeKeep (preset := preset) (getCurrentEpoch pre) pre.validators.data[i] w ∧
-          (∃ epoch delay registered u, upgradePqValidator epoch delay registered w = .ok u ∧
-            after.validators.data[i].exitEpoch = u.exitEpoch ∧
-            after.validators.data[i].withdrawableEpoch = u.withdrawableEpoch) ∧
-          after.validators.data[i].effectiveBalance = w.effectiveBalance ∧
-          after.validators.data[i].slashed = w.slashed := by
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged computed
-  have assigned := upgradeToIzar_validators computed merge
-  obtain ⟨size, each⟩ := computeValidators_spec assigned
-  have kept := computeValidators_kept assigned
-  have positions := removeUnfinalizedPqRegistrations_positions merge
-  refine ⟨size.trans positions.1, fun i inPre inAfter => ?_⟩
-  have inMerged : i < merged.validators.data.size := positions.1 ▸ inPre
-  obtain ⟨w, found, keep⟩ := positions.2.2 i _ (Array.getElem?_eq_getElem inPre)
-  obtain rfl := Option.some.inj ((Array.getElem?_eq_getElem inMerged).symm.trans found)
-  obtain ⟨-, effective, slashed⟩ := kept i inMerged inAfter
-  obtain ⟨u, role, eq⟩ := each i inMerged inAfter
-  exact ⟨_, keep, ⟨_, _, _, u, role, by rw [eq]; simp, by rw [eq]; simp⟩, effective, slashed⟩
+/-- The first state holds the new registry and the old balances, with an empty ring. -/
+private theorem initial_carried {pre : BeaconState preset .hegota} {validators : Array Validator}
+    {builders : Builders .pq} {start : BeaconState preset .pq}
+    (size : builders.data.size = (pre.builders (by decide)).data.size)
+    (built : initial config pre validators builders = .ok start) :
+    Carried config pre start ∧ start.validators.data = validators ∧
+      start.balances.data = pre.balances.data ∧
+      start.attestingSets (by decide) = Vector.replicate _ default := by
+  unfold initial at built
+  dsimp only at built
+  split at built
+  · cases built
+    exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun current => by cases current <;> rfl,
+      rfl, rfl, size⟩, rfl, rfl, rfl⟩
+  · cases built
 
-/-- The upgrade from Heze to Izar is an upgrade frame.
+/-- The update of the effective balances closes the frame of the upgrade.
 
-The filter changes no exit; `MergeKeep` still allows the source case.
+The state before the update has one validator for each old one.
 
-It moves the source's balance and queued entries to a target inside the registry.
-
-The upgrade then changes only the epochs of each validator. -/
-private theorem upgradeFrame_upgradeToIzar {pre : BeaconState preset .hegota}
-    {after : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok after) :
-    UpgradeFrame config pre after := by
-  obtain ⟨size, each⟩ := upgradeToIzar_at computed
-  obtain ⟨slot, finalized, previousJustified, currentJustified, bits, blockRoots, root, versions,
-    previousFlags, currentFlags, sweep, builderSweep, builders, merged, merge, partials⟩ :=
-    upgradeToIzar_kept computed
-  have positions := removeUnfinalizedPqRegistrations_positions merge
-  exact {
+Each keeps its slashed flag, its effective balance and the order of its exit and withdrawal. -/
+private theorem updated_frame {pre : BeaconState preset .hegota} {s t : BeaconState preset .pq}
+    (ok : processEffectiveBalanceUpdates s = .ok t) (carried : Carried config pre s)
+    (size : s.validators.data.size = pre.validators.data.size)
+    (count : s.balances.data.size = pre.balances.data.size)
+    (partials : ∀ w ∈ (s.pendingPartialWithdrawals (by decide)).data,
+      w ∈ (pre.pendingPartialWithdrawals (by decide)).data)
+    (same : ∀ (i : Nat) (hi : i < s.validators.data.size) (ho : i < pre.validators.data.size),
+      s.validators.data[i].slashed = pre.validators.data[i].slashed ∧
+      s.validators.data[i].effectiveBalance = pre.validators.data[i].effectiveBalance ∧
+      (ExitsOrdered pre →
+        s.validators.data[i].exitEpoch ≤ s.validators.data[i].withdrawableEpoch))
+    (stored : MaxEffectiveBalancesAligned preset → IzarAlignment preset .pq →
+      RegistryAligned pre → StoredCapsAligned s) :
+    t.validators.data.size = pre.validators.data.size ∧ UpgradeFrame config pre t := by
+  have update := frame_processEffectiveBalanceUpdates ok
+  have fields := processEffectiveBalanceUpdates_frame ok
+  have final := (sameSizes_processEffectiveBalanceUpdates ok).1.trans size
+  have participation (current : Bool) : (recentParticipation t (by decide) current).data =
+      (recentParticipation pre (by decide) current).data := by
+    rw [← carried.flags current, fields]
+    cases current <;> rfl
+  have sweep : t.nextWithdrawalValidatorIndex = s.nextWithdrawalValidatorIndex := by rw [fields]
+  have builderSweep : t.nextWithdrawalBuilderIndex = s.nextWithdrawalBuilderIndex := by
+    rw [fields]
+  have builders : t.builders = s.builders := by rw [fields]
+  have marks (i : Nat) : slashedFlagAt s i = slashedFlagAt pre i := by
+    unfold slashedFlagAt
+    by_cases hi : i < s.validators.data.size
+    · have ho : i < pre.validators.data.size := size ▸ hi
+      rw [Array.getElem?_eq_getElem hi, Array.getElem?_eq_getElem ho]
+      exact congrArg some (same i hi ho).1
+    · rw [Array.getElem?_eq_none (by omega), Array.getElem?_eq_none (by omega)]
+  exact ⟨final, {
     forward := by decide
-    slot := slot
-    finalized := finalized
-    previousJustified := previousJustified
-    currentJustified := currentJustified
-    justificationBits := bits
-    blockRoots := blockRoots
-    genesisValidatorsRoot := root
-    previousVersion := by rw [versions]
-    currentVersion := by rw [versions]; rfl
-    registryGrows := Nat.le_of_eq size.symm
-    -- The upgrade to Izar rewrites every key field, so it keeps no prefix of the keys.
+    slot := update.slot.trans carried.slot
+    finalized := update.finalized.trans carried.finalized
+    previousJustified := update.previousJustified.trans carried.previousJustified
+    currentJustified := update.currentJustified.trans carried.currentJustified
+    justificationBits := update.justificationBits.trans carried.justificationBits
+    blockRoots := update.blockRoots.trans carried.blockRoots
+    genesisValidatorsRoot := update.genesisValidatorsRoot.trans carried.genesisValidatorsRoot
+    previousVersion := by rw [update.forkVersions, carried.forkVersions]
+    currentVersion := by rw [update.forkVersions, carried.forkVersions]; rfl
+    registryGrows := Nat.le_of_eq final.symm
+    -- The upgrade rewrites every key field, so it keeps no prefix of the keys.
     pubkeysPrefix := fun early => absurd early (by decide)
     pubkeysDistinct := fun early => absurd early (by decide)
-    balancesMatch := by
-      unfold BalancesMatch
-      rw [upgradeToIzar_balances computed merge, size, positions.2.1]
-      exact id
-    exitsOrdered := fun holds validator member => by
-      obtain ⟨position, inNew, rfl⟩ := Array.mem_iff_getElem.mp member
-      obtain ⟨w, keep, ⟨_, _, _, u, upgraded, exit, withdrawable⟩, -⟩ :=
-        each position (size ▸ inNew) inNew
-      rw [exit, withdrawable]
-      refine upgradePqValidator_exitsOrdered upgraded ?_
-      -- A source exits at the current epoch and is withdrawable then.
-      rcases keep.2.2.2.2.2.1 with ⟨exit, withdrawable⟩ | ⟨exit, withdrawable⟩
-      · rw [exit, withdrawable]
-        exact holds _ (Array.getElem_mem _)
-      · rw [exit, withdrawable]
-        exact UInt64.le_refl _
-    -- A target's effective balance is its balance in whole increments, up to the Izar cap.
-    aligned := fun maxAligned holds validator member => by
-      obtain ⟨position, inNew, rfl⟩ := Array.mem_iff_getElem.mp member
-      obtain ⟨w, keep, -, effective, -⟩ := each position (size ▸ inNew) inNew
-      rw [effective]
-      rcases keep.2.2.2.2.2.2 with same | zero | ⟨b, target⟩
-      · rw [same]
-        exact holds _ (Array.getElem_mem _)
-      · simp [zero]
-      · rw [target]
-        exact mergedEffective_aligned maxAligned.2.2
-    -- Both lists of flags carry over as the same sequences.
+    balancesMatch := fun holds => update.balancesMatch (count.trans (holds.trans size.symm))
+    exitsOrdered := fun holds => update.exitsOrdered fun v member => by
+      obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem member
+      exact (same i hi (size ▸ hi)).2.2 holds
+    aligned := fun caps params holds => update.aligned caps params
+      ⟨fun v member => by
+        obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem member
+        rw [(same i hi (size ▸ hi)).2.1]
+        exact holds.1 _ (Array.getElem_mem _), fun _ => stored caps params holds⟩
     flags := fun _ current position flagged => by
       obtain ⟨flags, found, set⟩ := flagged
-      refine ⟨flags, ?_, set⟩
-      cases current <;>
-        simp only [recentParticipation, Bool.false_eq_true, ↓reduceIte, previousFlags,
-          currentFlags] at found ⊢ <;> exact found
-    slashed := fun position => by
-      unfold slashedFlagAt
-      by_cases inOld : position < pre.validators.data.size
-      · have inNew : position < after.validators.data.size := size ▸ inOld
-        rw [Array.getElem?_eq_getElem inNew, Array.getElem?_eq_getElem inOld]
-        obtain ⟨w, keep, -, -, slashed⟩ := each position inOld inNew
-        simp [slashed, keep.2.1]
-      · rw [Array.getElem?_eq_none (by omega), Array.getElem?_eq_none (by omega)]
+      exact ⟨flags, by rw [← participation current]; exact found, set⟩
+    slashed := fun i => (updated_flags ok i).trans (marks i)
     sweepStartInside := fun holds _ => by
-      rw [sweep, size]
+      rw [sweep, carried.sweepStart, final]
       exact holds (by decide)
     builderSweepStartInside := fun holds _ => by
-      rw [builderSweep, builders]
+      rw [builderSweep, carried.builderSweepStart, builders, carried.builders]
       exact holds (by decide)
-    -- A moved withdrawal names a target inside the registry.
-    partialWithdrawalsInside := fun holds _ entry member => by
-      rw [partials] at member
+    partialWithdrawalsInside := fun holds => update.partialWithdrawalsInside fun _ w member => by
       rw [size]
-      rcases (removeUnfinalizedPqRegistrations_queues merge).1 entry member with kept | inside
-      · exact holds (by decide) entry kept
-      · exact inside
+      exact holds (by decide) w (partials w member)
     registryIndexable := fun holds => by
       unfold BeaconState.RegistryIndexable at holds ⊢
-      rw [size]
-      exact holds }
+      rw [final]
+      exact holds }⟩
 
-/-- The upgrade from Izar to PQ is an upgrade frame.
+private def AttestingSetsCall (config : Config) (after : BeaconState preset .pq) : Prop :=
+  ∃ p q : BeaconState preset .pq, upgradeAttestingSets config p = .ok q ∧
+    p.attestingSets (by decide) = Vector.replicate _ default ∧
+    after = { q with proposerLookahead := after.proposerLookahead, ptcWindow := after.ptcWindow }
 
-It carries the registry, the balances, the flags, the queues and the checkpoints. -/
-private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .izar}
-    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
-    UpgradeFrame config pre after := by
-  obtain ⟨validators, balances, previousFlags, currentFlags, -, -, partials, -, slot, finalized,
-    previousJustified, currentJustified, bits, blockRoots, root, versions, sweep, builderSweep,
-    builders, -⟩ := upgradeToPq_carry computed
-  exact UpgradeFrame.of_carried (by decide) slot finalized previousJustified currentJustified bits
-    blockRoots root (by rw [versions]) (by rw [versions]; rfl) validators (by rw [balances])
-    (fun _ current => by cases current <;> simp [recentParticipation, previousFlags, currentFlags])
-    (fun _ => by rw [sweep, dite_eq_left (by decide)])
-    (fun _ => .inr ⟨by decide, by rw [builderSweep], by rw [builders]; exact Nat.le_refl _⟩)
-    fun _ => by rw [partials, dite_eq_left (by decide)]
+/-- The direct upgrade keeps the registry length and the fields read at a fork boundary. -/
+private theorem direct_upgrade_fields {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (computed : upgradeToIzar1880 config pre = .ok after) :
+    after.validators.data.size = pre.validators.data.size ∧ UpgradeFrame config pre after ∧
+      AttestingSetsCall config after := by
+  unfold upgradeToIzar1880 at computed
+  obtain ⟨epoch, -, ok⟩ := bind_ok_iff.mp computed
+  obtain ⟨vs, converted, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨⟨builders, payments, withdrawals⟩, paid, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨start, built, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨moved, transfers, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨partials, filtered, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨out, exits, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨updated, balances, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨sets, drawn, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, result⟩ := bind_ok_iff.mp ok
+  cases result
+  obtain ⟨first, registry, amounts, empty⟩ := initial_carried (builders_size paid) built
+  -- The transfers change only the balances, and keep their count.
+  obtain ⟨transferred, count⟩ := transfer_fields (liftAccessor_ok.mp transfers)
+  have carried : Carried config pre moved := by
+    rw [transferred]
+    exact ⟨first.slot, first.finalized, first.previousJustified, first.currentJustified,
+      first.justificationBits, first.blockRoots, first.genesisValidatorsRoot, first.forkVersions,
+      first.flags, first.sweepStart, first.builderSweepStart, first.builders⟩
+  have converts : moved.validators.data = vs.map record := by
+    rw [transferred]
+    exact registry
+  have ring : moved.attestingSets (by decide) = Vector.replicate _ default := by
+    rw [transferred]
+    exact empty
+  replace exits := liftAccessor_ok.mp exits
+  rw [converts] at exits
+  obtain ⟨size, each⟩ := exit_fields converted exits
+  have converted_size := upgradeValidatorsToIzar_size converted
+  obtain ⟨final, frame⟩ := updated_frame (config := config) (pre := pre) balances
+    ⟨carried.slot, carried.finalized, carried.previousJustified, carried.currentJustified,
+      carried.justificationBits, carried.blockRoots, carried.genesisValidatorsRoot,
+      carried.forkVersions, carried.flags, carried.sweepStart, carried.builderSweepStart,
+      carried.builders⟩
+    size (count.trans (congrArg Array.size amounts)) (filtered_partials filtered)
+    (fun i inside before =>
+      have kept := each i inside before (by omega)
+      ⟨kept.1, kept.2.1, kept.2.2.2⟩)
+    (fun caps params holds v member => by
+      obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem (show v ∈ out from member)
+      rw [(each i inside (by omega) (by omega)).2.2.1]
+      exact upgradeValidatorsToIzar_thresholdsAligned (params (by decide)).1 caps holds.1
+        converted _ (Array.getElem_mem _))
+  have fresh : updated.attestingSets = moved.attestingSets := by
+    rw [processEffectiveBalanceUpdates_frame balances]
+  -- The last steps write the ring, the payments and the two lookaheads.
+  have drawnFrame := upgradeAttestingSets_frame (liftAccessor_ok.mp drawn)
+  refine ⟨?_, ?_, _, sets, liftAccessor_ok.mp drawn, (congrFun fresh _).trans ring, rfl⟩
+  · rw [drawnFrame]
+    exact final
+  · rw [drawnFrame]
+    exact frame.trans_blockFrame (BlockFrame.of_validators ⟨rfl, rfl⟩) fun _ => rfl
+
+/-- The upgrade starts with an empty ring. Only the two lookaheads change after it fills it. -/
+theorem upgradeToIzar1880_attestingSets {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (computed : upgradeToIzar1880 config pre = .ok after) :
+    ∃ p q : BeaconState preset .pq, upgradeAttestingSets config p = .ok q ∧
+      p.attestingSets (by decide) = Vector.replicate _ default ∧
+      after = { q with proposerLookahead := after.proposerLookahead,
+                       ptcWindow := after.ptcWindow } :=
+  (direct_upgrade_fields computed).2.2
+
+/-- The complete Izar state has tag `pq`. No intermediate state is exposed. -/
+theorem upgradeFrame_upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (computed : upgradeToIzar1880 config pre = .ok after) :
+    UpgradeFrame config pre after :=
+  (direct_upgrade_fields computed).2.1
 
 /-- Each upgrade is an upgrade frame. -/
 theorem upgradeFrame_upgradeNext {pre : ForkedBeaconState preset}
@@ -458,11 +551,7 @@ theorem upgradeFrame_upgradeNext {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact upgradeFrame_upgradeToIzar upgraded
-  case izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    exact upgradeFrame_upgradeToPq upgraded
+    exact upgradeFrame_upgradeToIzar1880 upgraded
   all_goals
     simp only [upgradeNext] at computed
     cases computed
@@ -492,10 +581,7 @@ theorem upgradeNext_validators_size_eq {s : ForkedBeaconState preset}
     rfl
   · obtain ⟨_, upgraded, rfl⟩ := ok
     -- The Izar upgrade assigns one validator to each position of the old registry.
-    exact upgradeToIzar_validators_size upgraded
-  · obtain ⟨_, upgraded, rfl⟩ := ok
-    -- The PQ upgrade carries the registry.
-    exact congrArg Array.size (upgradeToPq_carry upgraded).1
+    exact (direct_upgrade_fields upgraded).1
 
 /-- An upgrade keeps the invariant and the finalized checkpoint. -/
 theorem upgradeNext_invariant {pre : ForkedBeaconState preset}
@@ -603,7 +689,7 @@ theorem processUpgrades_induction_within {property : ForkedBeaconState preset �
     ⟨Nat.le_refl _, fun _ => holds⟩ computed
   exact carried within
 
-/-- An upgrade from Izar on carries the registry: the upgrade to PQ rewrites no key. -/
+/-- No successful upgrade starts at or after Izar. -/
 theorem upgradeNext_validators_of_izar_le {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (izar : .izar ≤ pre.fork) :
@@ -611,26 +697,21 @@ theorem upgradeNext_validators_of_izar_le {pre : ForkedBeaconState preset}
   obtain ⟨fork, state⟩ := pre
   dsimp only at izar
   cases fork <;> try exact absurd izar (by decide)
-  · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    exact (upgradeToPq_carry upgraded).1
-  · simp only [upgradeNext, throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
+  all_goals simp only [upgradeNext, throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
 
-/-- An upgrade that starts before Izar and does not end before it ends at Izar. -/
-theorem upgradeNext_eq_izar_of_crossing {pre : ForkedBeaconState preset}
+/-- The only step across the Izar boundary goes directly from Heze to PQ. -/
+theorem upgradeNext_eq_pq_of_crossing {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (early : pre.fork < .izar)
-    (late : .izar ≤ post.val.fork) : post.val.fork = .izar := by
-  obtain ⟨fork, state⟩ := pre
-  dsimp only at early
-  cases fork <;> simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
-      throwThe, MonadExceptOf.throw, reduceCtorEq] at computed <;>
-    first
-      | (exfalso; revert early; decide)
-      | (obtain ⟨_, -, rfl⟩ := computed
-         first | rfl | (dsimp only at late; exfalso; revert late; decide))
-      | (subst computed; dsimp only at late; exfalso; revert late; decide)
-      | cases computed
+    (late : .izar ≤ post.val.fork) : pre.fork = .hegota ∧ post.val.fork = .pq := by
+  -- The schedule alone decides the two forks, whatever the states.
+  have scheduled (source target : Fork) (early : source < .izar) (late : .izar ≤ target)
+      (next : (config.nextFork source).map Prod.fst = some target) :
+      source = .hegota ∧ target = .pq := by
+    cases source <;> try exact absurd early (by decide)
+    all_goals simp only [Config.nextFork, Option.map, Option.some.injEq, reduceCtorEq] at next
+    all_goals subst target <;> first | exact ⟨rfl, rfl⟩ | exact absurd late (by decide)
+  exact scheduled _ _ early late (upgradeNext_fork computed)
 
 /-- A span from fork `first` to fork `last` does not cross into Izar.
 
@@ -833,8 +914,6 @@ theorem processUpgrades_eq_of_window {z z' : ForkedBeaconState preset}
                    | (obtain ⟨_, -, rfl⟩ := nextOk; exact Nat.le_refl _)
                    | (obtain ⟨_, -, rfl⟩ := nextOk
                       exact Nat.le_of_lt (by decide : Fork.glamsterdam < Fork.hegota))
-                   | (obtain ⟨_, -, rfl⟩ := nextOk
-                      exact Nat.le_of_lt (by decide : Fork.glamsterdam < Fork.izar))
                    | (obtain ⟨_, -, rfl⟩ := nextOk
                       exact Nat.le_of_lt (by decide : Fork.glamsterdam < Fork.pq)))
         exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans reached later) early) (Nat.lt_irrefl _)

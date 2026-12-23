@@ -252,7 +252,8 @@ private theorem reachable_consolidationRequest {electra : .pectra ≤ fork}
     exact reachable_setValidatorAt read write (fun _ => by
       simp [hasExecutionWithdrawalCredential, hasCompoundingWithdrawalCredential,
         isCompoundingWithdrawalCredential]) held
-  · exact queueConsolidation_registrationsReachable queue accepted.execution held
+  · have auth := (isAuthorizedRequestSource_iff_of_lt_izar heze.2).mp accepted.authorized
+    exact queueConsolidation_registrationsReachable queue auth.1 held
 
 private theorem reachable_parent {checks : SignatureChecks} {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -276,10 +277,10 @@ private theorem reachable_parent {checks : SignatureChecks} {gloas : .glamsterda
   have three := foldlM_ok_invariant (RegistrationsReachable · heze)
     (fun _ _ _ h ok => reachable_consolidationRequest ok h) two consolidations
   have four := foldlM_ok_invariant (RegistrationsReachable · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+    obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
     exact h) three builders
   have five := foldlM_ok_invariant (RegistrationsReachable · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
     exact h) four exits
   have credentialed := processParentPqRegistrations_credentialed registrations five.credentialed
   have owners := processParentPqRegistrations_indices_nodup registrations five.ownersDistinct

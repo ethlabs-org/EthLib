@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.BlockStep
 public import EthLib.Consensus.Proofs.Transition.Trace
 public import EthLib.Consensus.Transition.Upgrade
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.RegistrationsRetained
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Upgrade
 import EthLib.Consensus.Proofs.Transition.Withdrawals
@@ -21,7 +22,7 @@ Heze starts with none.
 
 A registration request takes a key that no registration of another validator holds.
 
-An exit or a consolidation removes one entry.
+Exits and consolidations keep the registrations.
 
 The Izar upgrade reads it: two validators that registered one key would share it after the upgrade.
 -/
@@ -65,27 +66,22 @@ private theorem pqKeys_putValidator {i : Nat} {inside : i < state.validators.dat
     {v : Validator} (held : PqKeysDistinct state heze) :
     PqKeysDistinct (state.putValidator i inside v) heze := held
 
-/-- Before Izar, an exit removes the validator's registration, which keeps the owners distinct. -/
+/-- An exit leaves registered keys and owners unchanged. -/
 theorem initiateValidatorExit_pqKeysDistinct {index : ValidatorIndex}
     (computed : initiateValidatorExit config state index = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
-  obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
-  · exact held
-  obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  exact ⟨removeValidatorPqRegistration_keys_nodup (state := state) (index := index) held.1,
-    removeValidatorPqRegistration_nodup (state := state) (index := index) held.2⟩
+  unfold PqKeysDistinct OwnersDistinct validatorPqKeys
+  rw [initiateValidatorExit_validatorPqRegistrations computed]
+  exact held
 
-/-- Before Izar, queueing a consolidation removes the source's registration. -/
+/-- Queueing a consolidation keeps the source's registration. -/
 theorem queueConsolidation_pqKeysDistinct {electra : .pectra ≤ fork}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
     (ok : queueConsolidation config state electra sourceIndex source targetIndex = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by
-  obtain ⟨run, rfl⟩ := queueConsolidation_steps ok
-  obtain ⟨_, written⟩ := setValidator_ok run.writtenOk
-  have base : PqKeysDistinct run.written heze := by rw [written]; exact held
-  exact ⟨removeValidatorPqRegistration_keys_nodup (index := sourceIndex) base.1,
-    removeValidatorPqRegistration_nodup (index := sourceIndex) base.2⟩
+  unfold PqKeysDistinct OwnersDistinct validatorPqKeys
+  rw [queueConsolidation_validatorPqRegistrations ok]
+  exact held
 
 /-- A setter of one validator keeps the registrations. -/
 private theorem pqKeys_setValidatorAt {i : Nat} {w : Validator}
@@ -222,10 +218,10 @@ private theorem pqKeys_parent {checks : SignatureChecks} {gloas : .glamsterdam �
   have three := foldlM_ok_invariant (PqKeysDistinct · heze)
     (fun _ _ _ h ok => pqKeys_consolidationRequest ok h) two consolidations
   have four := foldlM_ok_invariant (PqKeysDistinct · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq before ok
     exact h) three builders
   have five := foldlM_ok_invariant (PqKeysDistinct · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
     exact h) four exits
   have preserved := pqKeys_parentPqRegistrations registrations five
   exact preserved
@@ -254,7 +250,7 @@ theorem processBlock_pqKeysDistinct {engine : ExecutionEngine preset fork}
   have preserved := pqKeys_operations operated (input held)
   exact preserved
 
-/-- Ejection removes the registration; the other registry writes keep them. -/
+/-- Registry writes keep registrations, including on ejection. -/
 theorem processRegistryUpdates_pqKeysDistinct
     (ok : processRegistryUpdates config state = .ok after)
     (held : PqKeysDistinct state heze) : PqKeysDistinct after heze := by

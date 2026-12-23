@@ -110,7 +110,7 @@ private theorem setsSame_processDepositRequest {electra : .pectra ≤ fork}
     {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     SetsSame state after := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields computed
   rfl
 
 private theorem setsSame_requestPartialWithdrawal {electra : .pectra ≤ fork}
@@ -207,10 +207,10 @@ private theorem setsSame_processParentExecutionPayload {gloas : .glamsterdam ≤
       setsSame_foldlM (fun _ _ _ ok => setsSame_processConsolidationRequest ok) consolidationsOk
     have five : SetsSame consolidated builderDeposited :=
       setsSame_foldlM (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
         rfl) buildersOk
     have six : SetsSame builderDeposited exited := setsSame_foldlM (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
       rfl) exitsOk
     exact six.trans (five.trans (four.trans (three.trans (two.trans one))))
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
@@ -226,11 +226,12 @@ private theorem setsSame_processParentExecutionPayload {gloas : .glamsterdam ≤
     applyParentExecutionPayload_ok_of_pq pq applied
   have builders := upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
     exitsOk
-  have exits := setsSame_foldlM
+  have voluntary := setsSame_foldlM
     (fun _ _ _ ok => setsSame_processVoluntaryExitRequest ok) voluntaryOk
+  -- A threshold change keeps the state or rewrites one validator.
   have thresholds := setsSame_foldlM (fun _ _ _ ok => by
     rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩ <;> rfl) thresholdsOk
-  exact thresholds.trans (exits.trans builders)
+  exact thresholds.trans (voluntary.trans builders)
 
 private theorem setsSame_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
