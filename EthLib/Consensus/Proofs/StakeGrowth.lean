@@ -129,9 +129,11 @@ So the displaced balance is at most half of the entry budget that the window can
 def displacedStake (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
   (o.bank + W * exitChurnAt config preset (UInt64.ofNat A)) / 2
 
-/-- The count of the candidates for the orbit in the window, at most. -/
+/-- The count of the candidates for the orbit in the window, at most.
+
+It adds the members of the core, since a displaced member becomes a candidate. -/
 def candidatesAt (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
-  o.candidates + (o.depositCarry + W * activationChurnAt config preset (UInt64.ofNat A)) /
+  config.CORE_SIZE.toNat + o.candidates + (o.depositCarry + W * activationChurnAt config preset (UInt64.ofNat A)) /
     preset.MIN_ACTIVATION_BALANCE.toNat
 
 /-- What the source and target penalties of the rewards pass take from the core, at most.
@@ -182,9 +184,7 @@ An orbit member's rewards, and the proposer's share, scale by the candidates ove
 Without a root of the floor the bound is `2^64`, which no growth fits. -/
 def memberRewards (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
   let root := Nat.sqrt (stakeFloor config preset o W A)
-  let candidates := o.candidates +
-    (o.depositCarry + W * activationChurnAt config preset (UInt64.ofNat A)) /
-      preset.MIN_ACTIVATION_BALANCE.toNat
+  let candidates := candidatesAt config preset o W A
   if root = 0 then 2 ^ 64 else
     min (2 ^ 64) ((A + candidates * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) *
       preset.BASE_REWARD_FACTOR.toNat / root)
@@ -342,13 +342,10 @@ theorem memberRewards_mono (config : Config) (preset : Preset) (o : StakeObserve
   · have large : Nat.sqrt (stakeFloor config preset o W A) ≠ 0 := by omega
     simp only [small, large, ↓reduceIte]
     refine Nat.le_min.mpr ⟨Nat.min_le_left _ _, Nat.le_trans (Nat.min_le_right _ _) ?_⟩
-    have count : (o.depositCarry + W * activationChurnAt config preset (UInt64.ofNat A)) /
-        preset.MIN_ACTIVATION_BALANCE.toNat ≤
-        (o.depositCarry + W * activationChurnAt config preset (UInt64.ofNat A')) /
-          preset.MIN_ACTIVATION_BALANCE.toNat :=
-      Nat.div_le_div_right (Nat.add_le_add_left (Nat.mul_le_mul_left W activation) _)
-    have scaled := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
-      (Nat.add_le_add_left count o.candidates)
+    have count : candidatesAt config preset o W A ≤ candidatesAt config preset o W A' :=
+      Nat.add_le_add_left (Nat.div_le_div_right
+        (Nat.add_le_add_left (Nat.mul_le_mul_left W activation) _)) _
+    have scaled := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat count
     exact Nat.div_le_div
       (Nat.mul_le_mul_right _ (by omega)) floor (by omega)
 
