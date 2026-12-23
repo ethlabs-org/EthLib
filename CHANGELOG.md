@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The pin's charged inflow budgets, with no inflow premise
+
+pq-orbit-swarm task 416. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinExcessNoInflow.lean`:
+  - `pinConsolidationInflow_le_booked_add_residual`: for the sources of `fin`'s charged queue and any `booked`, `PendingConsolidationInvariant` at `fin` keeps them distinct, so the inflow is at most their booked stake plus their residuals;
+  - `Run.pinConsolidationInflow_le_min_excess_budgets_of_invariant`: `Run.pinConsolidationInflow_le_min_excess_budgets` for those sources, with the inflow inequality derived and the booking taken as given.
+
 ### The pin's capped excess, bounded by both its sums
 
 pq-orbit-swarm task 416. No existing statement changes.
