@@ -950,20 +950,23 @@ open DirectSafety in
 
 A slashing event's credit limit is at most `c` per position it newly slashes.
 
-Here `c` is `MAX_EFFECTIVE_BALANCE_ELECTRA / WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA`.
+Here `c` is `MAX_EFFECTIVE_BALANCE_IZAR / WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA`.
 
 Each position is newly slashed by at most one event of the run.
 
 It is so only if it is unslashed at `x` and slashed at `y`. -/
 theorem Run.whistleblower_sites {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
-    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset) {high : Nat}
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {high : Nat}
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
     (∀ e ∈ events, e.source = .slashings → e.creditLimit ≤
       ∑ i ∈ Finset.range e.before.state.validators.data.size,
         if !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
             (e.after.state.validators.data[i]?.map (·.slashed)).getD false then
-          preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat
         else 0) ∧
     ∀ i : Nat, (events.countP fun e =>
@@ -995,12 +998,13 @@ theorem Run.whistleblower_sites {checks : SignatureChecks} {g x y : ForkedBeacon
         have electra : Fork.pectra ≤ middle.fork := Nat.le_trans (by decide) pqM
         simp [EthLib.Consensus.parameters, electra]
       have capped (i : Nat) :
-          effectiveAt middle i ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+          effectiveAt middle i ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         unfold effectiveAt
         cases found : middle.state.validators.data[i]? with
         | none => simp
         | some v =>
-          have le := reach.effectiveBalance_capped genesis caps v (Array.mem_of_getElem? found)
+          have le := reach.effectiveBalance_capped genesis caps
+            (fun _ => raised (Nat.le_trans (by decide) pq)) v (Array.mem_of_getElem? found)
           rw [capMaxAt_of_pq pqM] at le
           simpa using UInt64.le_iff_toNat_le.mp le
       refine ⟨fun e member source => ?_, fun i => ?_⟩
@@ -1023,22 +1027,25 @@ open DirectSafety in
 
 Their credits over the tail's replay are at most `newlySlashed x y` counted, times one reward `c`.
 
-Here `c` is `MAX_EFFECTIVE_BALANCE_ELECTRA / WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA`.
+Here `c` is `MAX_EFFECTIVE_BALANCE_IZAR / WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA`.
 
 The credits are those of the reporter and the proposer, both paid from the slashing operation. -/
 theorem Run.whistleblowerCredits_le {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
-    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset) {high : Nat}
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {high : Nat}
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
     (events.map fun e => if e.source = .slashings then e.credits else 0).sum ≤
       (newlySlashed x y).card *
-        (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+        (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
           preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) := by
-  obtain ⟨support, once⟩ := history.whistleblower_sites genesis tail pq caps replayed
+  obtain ⟨support, once⟩ := history.whistleblower_sites genesis tail pq caps raised replayed
   obtain ⟨found, foundOk, bounded⟩ := history.balanceEvents_bounded tail genesis high
   rw [replayed, Except.ok.injEq] at foundOk
   subst foundOk
-  set c := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+  set c := preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
     preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat
   let newly (e : BalanceEvent preset) (i : Nat) : Bool :=
     !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
@@ -1212,30 +1219,34 @@ theorem Run.penalties_sum_le_of_room {checks : SignatureChecks} {g : ForkedBeaco
     fun _ => room).indexable
 
 open DirectSafety.Apriori.Internal in
-/-- From PQ, on a run from genesis, each eligible weight is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+/-- From PQ, on a run from genesis, each eligible weight is at most `MAX_EFFECTIVE_BALANCE_IZAR`.
 -/
 theorem eligibleWeight_le_max {checks : SignatureChecks} {g m : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (run : Run config checks g m) (caps : CapOrder preset)
+    (raised : .izar ≤ m.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (pq : .pq ≤ m.fork) (j : Nat) :
-    eligibleWeight m.state j ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    eligibleWeight m.state j ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   unfold eligibleWeight
   split
   · rename_i v found
     split
-    · have capped := run.effectiveBalance_capped genesis caps v (Array.mem_of_getElem? found)
+    · have capped := run.effectiveBalance_capped genesis caps raised v
+        (Array.mem_of_getElem? found)
       rw [capMaxAt_of_pq pq] at capped
       exact UInt64.le_iff_toNat_le.mp capped
     · exact Nat.zero_le _
   · exact Nat.zero_le _
 
 open DirectSafety DirectSafety.Apriori.Internal in
-/-- **(2), unslashed `_card` form: `E` is `S.card · MAX_EFFECTIVE_BALANCE_ELECTRA`.**
+/-- **(2), unslashed `_card` form: `E` is `S.card · MAX_EFFECTIVE_BALANCE_IZAR`.**
 
 It is `Run.penalties_sum_le_of_room` with the eligible weight bounded by the caps. -/
 theorem Run.penalties_sum_le_card {checks : SignatureChecks} {g : ForkedBeaconState preset}
     {x y : BeaconState preset .pq}
     (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
     (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, y⟩) (caps : CapOrder preset)
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
     (inHorizon : getCurrentEpoch y ≤ horizon)
@@ -1255,21 +1266,21 @@ theorem Run.penalties_sum_le_card {checks : SignatureChecks} {g : ForkedBeaconSt
     ∑ v ∈ S, StakeFall.penalties v.toNat events ≤
       (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
           epochAt (⟨.pq, x⟩ : ForkedBeaconState preset)) *
-        epochPenaltyPrice preset config (S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-          (S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T U bound
+        epochPenaltyPrice preset config (S.card * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
+          (S.card * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T U bound
           (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
             epochAt (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
   -- Every eligible weight is at most the cap, so `S` and its orbit members weigh at most `K` caps.
   have capped : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
       ∑ v ∈ S, eligibleWeight m.state v.toNat ≤
-        S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+        S.card * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
     intro m pre
     have late : .pq ≤ m.fork := fork_le_of_chainSteps pre.chainSteps
     calc ∑ v ∈ S, eligibleWeight m.state v.toNat
-        ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+        ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat :=
           Finset.sum_le_sum fun v _ =>
-            eligibleWeight_le_max genesis (history.append pre) caps late v.toNat
-      _ = S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+            eligibleWeight_le_max genesis (history.append pre) caps (fun _ => raised) late v.toNat
+      _ = S.card * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
           rw [Finset.sum_const, smul_eq_mul]
   refine Run.penalties_sum_le_of_room genesis history tail lookahead room inHorizon replayed S
     inside unslashed scored positive ?_ ?_ floor uplift
@@ -1284,13 +1295,15 @@ theorem Run.penalties_sum_le_card {checks : SignatureChecks} {g : ForkedBeaconSt
 
 The orbit holds at most `ORBIT_SIZE` positions (`Run.attestingSetsSized_of_lt`).
 
-Each has an eligible weight of at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+Each has an eligible weight of at most `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 theorem orbitWeight_le_orbitSize {checks : SignatureChecks} {g m : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (run : Run config checks g m) (caps : CapOrder preset)
+    (raised : .izar ≤ m.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (late : .pq ≤ m.fork) {epoch : Epoch} {set : AttestingSet preset}
     (read : getAttestingSet m.state late epoch = .ok set) (S : Finset Nat) :
     orbitWeight m.state set S ≤
-      config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   have sized := (run.attestingSetsSized_of_lt (config := config)
     (by rw [genesis.phase0]; decide)) late epoch set read
   let O := set.orbit.data.toList.map (·.toNat)
@@ -1302,17 +1315,17 @@ theorem orbitWeight_le_orbitSize {checks : SignatureChecks} {g m : ForkedBeaconS
     (Finset.card_le_card sub).trans ((List.toFinset_card_le O).trans
       (by simpa [O] using sized.2))
   calc ∑ j ∈ S.filter (· ∈ O), DirectSafety.Apriori.Internal.eligibleWeight m.state j
-      ≤ (S.filter (· ∈ O)).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      ≤ (S.filter (· ∈ O)).card * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         rw [← smul_eq_mul]
         exact Finset.sum_le_card_nsmul _ _ _ fun j _ =>
-          eligibleWeight_le_max genesis run caps late j
-    _ ≤ config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+          eligibleWeight_le_max genesis run caps raised late j
+    _ ≤ config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat :=
         Nat.mul_le_mul_right _ card
 
 open DirectSafety DirectSafety.Apriori.Internal in
 /-- **(2), unslashed `_card` form with the orbit's size: `O` is `ORBIT_SIZE` caps.**
 
-`E` is `S.card · MAX_EFFECTIVE_BALANCE_ELECTRA`, and `O` is `ORBIT_SIZE` of the same caps.
+`E` is `S.card · MAX_EFFECTIVE_BALANCE_IZAR`, and `O` is `ORBIT_SIZE` of the same caps.
 
 At most `ORBIT_SIZE` members of `S` sit in the previous epoch's orbit.
 
@@ -1321,6 +1334,7 @@ theorem Run.penalties_sum_le_card_orbit {checks : SignatureChecks} {g : ForkedBe
     {x y : BeaconState preset .pq}
     (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
     (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, y⟩) (caps : CapOrder preset)
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
     (inHorizon : getCurrentEpoch y ≤ horizon)
@@ -1340,8 +1354,8 @@ theorem Run.penalties_sum_le_card_orbit {checks : SignatureChecks} {g : ForkedBe
     ∑ v ∈ S, StakeFall.penalties v.toNat events ≤
       (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
           epochAt (⟨.pq, x⟩ : ForkedBeaconState preset)) *
-        epochPenaltyPrice preset config (S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T U bound
+        epochPenaltyPrice preset config (S.card * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
+          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T U bound
           (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
             epochAt (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
   refine Run.penalties_sum_le_of_room genesis history tail lookahead room inHorizon replayed S
@@ -1349,13 +1363,13 @@ theorem Run.penalties_sum_le_card_orbit {checks : SignatureChecks} {g : ForkedBe
   · intro m pre _ _
     have late : .pq ≤ m.fork := fork_le_of_chainSteps pre.chainSteps
     calc ∑ v ∈ S, eligibleWeight m.state v.toNat
-        ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+        ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat :=
           Finset.sum_le_sum fun v _ =>
-            eligibleWeight_le_max genesis (history.append pre) caps late v.toNat
-      _ = S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+            eligibleWeight_le_max genesis (history.append pre) caps (fun _ => raised) late v.toNat
+      _ = S.card * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
           rw [Finset.sum_const, smul_eq_mul]
   · intro m pre _ _ late set read
-    exact orbitWeight_le_orbitSize genesis (history.append pre) caps late read _
+    exact orbitWeight_le_orbitSize genesis (history.append pre) caps (fun _ => raised) late read _
 
 /-! ## Proposer credits: each attestation's credit is paid by the flags it sets -/
 
