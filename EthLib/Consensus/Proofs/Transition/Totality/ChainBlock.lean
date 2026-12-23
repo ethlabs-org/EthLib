@@ -669,7 +669,7 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
   have mono := processBlock_slashedBalanceSum_mono computed
   have supplied := processBlock_supply_le computed
   have potential := processBlock_supplyPotential_le shaped.balancesMatch shaped.capped
-    caps exiting withdrawable computed
+    shaped.storedBound caps exiting withdrawable computed
   rw [supplyPotential_eq_shared, supplyPotential_eq_shared] at potential
   -- The sync rewards are within the supply step.
   have syncLe := (syncRewardCap_le budgeted).trans covers.supply
