@@ -4,7 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.EffectiveKept
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPartialQueue
 import EthLib.Consensus.Proofs.Transition.Totality.Bound
 import EthLib.Consensus.Proofs.Transition.ActiveKept
-import EthLib.Consensus.Proofs.StakeFall.EpochCapRaises
+import EthLib.Consensus.Proofs.Transition.BranchLedger
 import Batteries.Data.UInt
 
 /-!

@@ -24,7 +24,10 @@ export EthLib.Consensus (capAt)
 def pointAt (s : ForkedBeaconState preset) (i : Nat) : BalancePoint :=
   ⟨actualBalanceAt s i, effectiveAt s i, capAt s i⟩
 
-/-- From Izar a balance above the threshold can fund a fall if the effective balance exceeds it. -/
+/-- From Izar, the balance above the stored maximum, if the effective balance also exceeds it.
+
+With `CapOrder` it is zero on a run from genesis (`Run.effectiveBalance_le_maxEffectiveBalance`).
+-/
 def openingSweepExcessAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
   if .izar ≤ s.fork ∧ capAt s i < effectiveAt s i then actualBalanceAt s i - capAt s i else 0
 
