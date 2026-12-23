@@ -354,7 +354,7 @@ private theorem listed_executionRequests {body : BeaconBlockBody preset fork}
 
 Each step other than a consolidation request keeps the registry size and the lists.
 
-From PQ the preregistrations and the voluntary exit requests of the payload run last. -/
+From Izar the voluntary exits and the sweep thresholds of the payload run last. -/
 private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ a, R a a) (trans : ∀ {a b c}, R a b → R b c → R a c)
     (kept : ∀ {a b}, Kept a b → R a b)
@@ -391,10 +391,10 @@ private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState p
       trans (fold (fun _ _ _ ok => kept (Kept.withdrawalRequest ok)) withdrawalsOk) <|
       trans (fold (fun _ _ _ ok => consolidation ok) consolidationsOk) <|
       trans (fold (fun _ _ _ ok => kept (by
-        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
         exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) buildersOk) <|
       fold (fun _ _ _ ok => kept (by
-        obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+        obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
         exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) exitsOk
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
     ⟨-, -, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
@@ -402,23 +402,21 @@ private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState p
   · exact refl _
   · exact trans (common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk)
       (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
+  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
     refine trans (common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk) <|
-      trans (fold (fun _ _ _ ok => kept ?_) preregisteredOk) <|
-      trans (fold (fun _ _ _ ok => kept ?_) builderPreregisteredOk) <|
-      trans (fold (fun _ _ _ ok => kept ?_) requestedOk)
+      trans (fold (fun _ _ _ ok => kept ?_) voluntaryOk) <|
+      trans (fold (fun _ _ _ ok => kept ?_) thresholdsOk)
         (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-    · -- A preregistration writes only the list of preregistrations.
-      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     · -- An exit request keeps the state or starts an exit.
       rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
       · exact Kept.refl _
       · exact Kept.exit exit
+    · -- A sweep threshold request replaces at most one validator.
+      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩
+      · exact Kept.refl _
+      · exact ⟨by simp [BeaconState.putValidator], rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- From Gloas, the payload of the parent keeps the facts. -/
 private theorem listed_parentPayload {gloas : .glamsterdam ≤ fork}
@@ -701,7 +699,8 @@ theorem Genesis.shaped {g : ForkedBeaconState preset} (genesis : Genesis config 
   exact ⟨genesis.invariant.balancesMatch, fun altair => absurd altair notAltair,
     fun altair => absurd altair notAltair, fun v member =>
       UInt64.le_trans (genesis.effectiveBalance_capped v member)
-        (withdrawalMaxEffectiveBalance_le_capBoundAt v),
+        (withdrawalMaxEffectiveBalance_le_capBoundAt fun izar =>
+          absurd izar (by dsimp only; decide)),
     fun electra => absurd electra notElectra⟩
 
 /-- A run from genesis keeps the shape that the epoch steps assume.
