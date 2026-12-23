@@ -1732,6 +1732,114 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
   exact ⟨conv, ((ledger.zero_right voluntaryLedger).zero_right thresholdsLedger).zero_right
     (Ledger.of_eq rfl rfl), card⟩
 
+/-- Every balance stays, and each validator keeps its stored largest effective balance. -/
+private def MaximaKept (s t : BeaconState preset fork) : Prop :=
+  t.balances = s.balances ∧
+    ∀ (i : ℕ) (v : Validator), s.validators.data[i]? = some v →
+      ∃ w, t.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance
+
+private theorem MaximaKept.of_eq (validators : t.validators = s.validators)
+    (balances : t.balances = s.balances) : MaximaKept s t :=
+  ⟨balances, fun _ v found => ⟨v, by rw [validators]; exact found, rfl⟩⟩
+
+private theorem MaximaKept.trans {u : BeaconState preset fork}
+    (one : MaximaKept s u) (two : MaximaKept u t) : MaximaKept s t :=
+  ⟨two.1.trans one.1, fun i v found => by
+    obtain ⟨w, atU, first⟩ := one.2 i v found
+    obtain ⟨z, atT, second⟩ := two.2 i w atU
+    exact ⟨z, atT, second.trans first⟩⟩
+
+private theorem MaximaKept.setValidator {i : ValidatorIndex} {old new : Validator}
+    (found : s.validators.data[i.toNat]? = some old)
+    (set : s.setValidator i new = .ok t)
+    (same : new.maxEffectiveBalance = old.maxEffectiveBalance) : MaximaKept s t := by
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  refine ⟨rfl, fun j v located => ?_⟩
+  by_cases eq : j = i.toNat
+  · subst j
+    rw [found, Option.some.injEq] at located
+    subst located
+    exact ⟨new, by simp [BeaconState.putValidator], same⟩
+  · exact ⟨v, by simpa [BeaconState.putValidator, Ne.symm eq] using located, rfl⟩
+
+private theorem MaximaKept.exit {i : ValidatorIndex}
+    (computed : initiateValidatorExit config s i = .ok t) : MaximaKept s t := by
+  obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
+    initiateValidatorExit_ok computed
+  · exact .of_eq rfl rfl
+  · have same := exitQueue_validators queue
+    refine (MaximaKept.of_eq same.1 same.2).trans (.setValidator (old := validator) ?_ set rfl)
+    rw [same.1]
+    exact getValidator_eq_ok_iff.mp found
+
+/-- From Izar no consolidation request switches a validator to compounding.
+
+So a request only queues the exit of its source, and moves no balance. -/
+private theorem MaximaKept.consolidationRequest (izar : .izar ≤ fork) {electra : .pectra ≤ fork}
+    {request : ConsolidationRequest}
+    (computed : processConsolidationRequest config s electra request = .ok t) :
+    MaximaKept s t := by
+  rcases consolidationRequest_cases computed with rfl | ⟨_, _, switch, -⟩ |
+    ⟨_, _, _, _, accepted, queued⟩
+  · exact .of_eq rfl rfl
+  · have valid := switch.valid
+    simp [isValidSwitchToCompoundingRequest, izar] at valid
+  · obtain ⟨run, rfl⟩ := queueConsolidation_steps queued
+    have written := MaximaKept.setValidator (s := run.churn.result.1) accepted.sourceAt
+      run.writtenOk rfl
+    exact ((MaximaKept.of_eq rfl rfl).trans written).trans (.of_eq rfl rfl)
+
+/-- From Izar, the parent payload step reaches some state `m` and then runs threshold requests.
+
+At `m` each balance is the one before the step.
+
+Each validator of the first state still has its stored largest effective balance at `m`.
+
+The requests are the empty list when the parent is empty. -/
+theorem processParentExecutionPayload_before_thresholds (izar : .izar ≤ fork)
+    {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
+    ∃ (m : BeaconState preset fork) (requests : List SetSweepThresholdRequest),
+      m.balances = s.balances ∧
+      (∀ (i : ℕ) (v : Validator), s.validators.data[i]? = some v →
+        ∃ w, m.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance) ∧
+      ∃ r, requests.foldlM (processSetSweepThresholdRequest · izar ·) m = .ok r ∧
+        t.validators = r.validators ∧ t.balances = r.balances := by
+  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ | ⟨-, early, -⟩ |
+    ⟨-, -, applied⟩
+  · exact ⟨_, [], rfl, fun _ v found => ⟨v, found, rfl⟩, _, rfl, rfl, rfl⟩
+  · exact absurd izar (Nat.not_le.mpr early)
+  obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, last, requested, _,
+    settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, voluntaryOk,
+    thresholdsOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq izar applied
+  have kept : MaximaKept s last := by
+    have settledEq := settleParentPayment_eq settledOk
+    refine foldlM_ok_invariant (MaximaKept s) (fun _ _ _ held ok => ?_)
+      (foldlM_ok_invariant (MaximaKept s) (fun _ _ _ held ok => ?_)
+        (foldlM_ok_invariant (MaximaKept s) (fun _ _ _ held ok => ?_)
+          (foldlM_ok_invariant (MaximaKept s) (fun _ _ _ held ok => ?_)
+            (foldlM_ok_invariant (MaximaKept s) (fun _ _ _ held ok => ?_)
+              (foldlM_ok_invariant (MaximaKept s) (fun _ _ _ held ok => ?_)
+                (.of_eq (by rw [settledEq]) (by rw [settledEq])) depositsOk)
+              withdrawalsOk) consolidationsOk) buildersOk) exitsOk) voluntaryOk
+    -- The voluntary exits come first here, and the deposits last.
+    · rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, left⟩
+      · exact held
+      · exact held.trans (.exit left)
+    · obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+      exact held.trans (.of_eq rfl rfl)
+    · obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      exact held.trans (.of_eq rfl rfl)
+    · exact held.trans (.consolidationRequest izar ok)
+    · rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, left⟩ | ⟨_, _, _, _, partly⟩
+      · exact held
+      · exact held.trans (.exit left)
+      · have same := requestPartialWithdrawal_kept partly
+        exact held.trans (.of_eq same.1 same.2.1)
+    · have same := processDepositRequest_registry_balances ok
+      exact held.trans (.of_eq same.1 same.2)
+  exact ⟨last, _, kept.1, kept.2, requested, thresholdsOk, rfl, rfl⟩
+
 /-- The sync aggregate step keeps the registry and the current sync committee. -/
 theorem processSyncAggregate_kept {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
