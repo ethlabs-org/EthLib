@@ -182,7 +182,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
       (fun gloas => absurd gloas early)
       (callerEpochWindowsRead_of_lt (Nat.lt_of_lt_of_le before (by decide)))
       (fun pq => absurd (Nat.le_trans (by decide) pq) early) admitted half long
-      maxAligned votes fits prompt windows
+      maxAligned (fun izar => absurd (Nat.le_trans (by decide) izar) early) votes fits
+      prompt windows
       fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent
       (fun window =>
@@ -273,6 +274,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     (long : 1 < preset.SLOTS_PER_EPOCH) (parameters : DirectSafety.Parameters preset)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (maxAligned : MaxEffectiveBalancesAligned preset)
+    (params : IzarAlignment preset fork)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     (band : preset.IncrementWithinUpwardBand) (delay : preset.InclusionDelayPositive)
     -- At depth 4 each consolidation source due by the call is inactive from fin's epoch on.
@@ -434,7 +436,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       (e.callerEpochWindowsRead_of_run pq ringWindow fit (by omega) slots pre genesis anchored
         anchorSlot initial absent bounded room)
       (fun _ => counts)
-      admitted half long maxAligned votes fits prompt windows
+      admitted half long maxAligned params votes fits prompt windows
       fit anchored anchorSlot anchorBoundary initial rfl increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent (fun _ => pinned)
       (fun _ gloas => absurd pq (Nat.not_le_of_lt (Nat.lt_trans gloas (by decide))))
@@ -521,6 +523,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     (long : 1 < preset.SLOTS_PER_EPOCH) (parameters : DirectSafety.Parameters preset)
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (maxAligned : MaxEffectiveBalancesAligned preset)
+    (params : IzarAlignment preset fork)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     (band : preset.IncrementWithinUpwardBand) (delay : preset.InclusionDelayPositive)
     -- At depth 4 each consolidation source due by the call is inactive from fin's epoch on.
@@ -616,7 +619,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
   Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded delays pre genesis
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted
-    votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
+    votes prompt windows fit minLookahead exitWindow ring long parameters
+    half maxAligned params increment
     band delay withdrawDelay caps activation ringWindow pqFits weights forkWindow room bounded roots
     absent unslashed stakeFits scoreFits enough terminal transport deepBalance order
     byzantine included
@@ -776,7 +780,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
   exact Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded
     ⟨Config.upgradeDelayFits_mainnet.1, Config.upgradeDelayFits_mainnet.2⟩ pre genesis anchorGenesis
     anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
-    votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
+    votes prompt windows fit minLookahead exitWindow ring long parameters
+    half maxAligned (fun _ => ⟨by decide, by decide⟩) increment
     band delay (by dsimp only [Config.withForkEpochs]; decide)
     caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
     ⟨Config.headWeightsFit_mainnet.1, Config.headWeightsFit_mainnet.2⟩ forkWindow room bounded roots
@@ -915,7 +920,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
   Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead scheduled pq upgraded pre
     genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync
     slots fits
-    admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
+    admitted votes prompt windows fit minLookahead exitWindow ring long parameters
+    half maxAligned (fun _ => ⟨by decide, by decide⟩)
     increment band delay caps activation forkWindow room bounded roots absent
     unslashed scoreFits enough terminal transport deepBalance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.mainnet fit slots pre
@@ -1074,7 +1080,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
   exact Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded
     ⟨Config.upgradeDelayFits_minimal.1, Config.upgradeDelayFits_minimal.2⟩ pre genesis anchorGenesis
     anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
-    votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
+    votes prompt windows fit minLookahead exitWindow ring long parameters
+    half maxAligned (fun _ => ⟨by decide, by decide⟩) increment
     band delay (by dsimp only [Config.withForkEpochs]; decide)
     caps activation RingWindow.minimal windowVoterStakeFits_minimal
     ⟨Config.headWeightsFit_minimal.1, Config.headWeightsFit_minimal.2⟩ forkWindow room bounded roots
@@ -1213,7 +1220,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
   Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead scheduled pq upgraded pre
     genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync
     slots fits
-    admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
+    admitted votes prompt windows fit minLookahead exitWindow ring long parameters
+    half maxAligned (fun _ => ⟨by decide, by decide⟩)
     increment band delay caps activation forkWindow room bounded roots absent
     unslashed scoreFits enough terminal transport deepBalance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.minimal fit slots pre
