@@ -423,6 +423,25 @@ private theorem upgradeToIzarMerged_partials {pre : BeaconState preset .hegota}
   subst ok
   rfl
 
+/-- The upgrade to Izar only removes entries from the queue of partial withdrawals. -/
+private theorem upgradeToIzar1880_partials {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post)
+    {entry : PendingPartialWithdrawal}
+    (member : entry ∈ (post.pendingPartialWithdrawals (by decide)).data.toList) :
+    entry ∈ (pre.pendingPartialWithdrawals (by decide)).data.toList := by
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at ok
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, _, -, _, -, _, -, partials, filtered, _, -, updated, updatedOk,
+    sets, setsOk, _, -, _, -, rfl⟩ := ok
+  have queue : (sets.pendingPartialWithdrawals (by decide)).data = partials := by
+    rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
+  change entry ∈ (sets.pendingPartialWithdrawals (by decide)).data.toList at member
+  rw [queue] at member
+  rw [← Array.toArray_toList (xs := (pre.pendingPartialWithdrawals (by decide)).data),
+    List.filterM_toArray] at filtered
+  obtain ⟨_, kept, rfl⟩ := map_ok_iff.mp filtered
+  exact mem_of_filterM_ok kept member
+
 /-- **Each upgrade carries the queue, or starts an empty one at Electra.**
 
 So no upgrade appends to the queue. -/
@@ -466,21 +485,8 @@ private theorem carried_upgradeNext {pre : ForkedBeaconState preset}
     have carried := (upgradeHezeFields_lists (config := config) state).2.2.2.2.2.2.1
     simpa [carried] using member
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    obtain ⟨merged, mid, merge, mergedOk, rfl⟩ := upgradeToIzar_merged upgraded
-    subst merge
     intro et entry member
-    refine ⟨(by decide : Fork.pectra ≤ .hegota), ?_⟩
-    have carried := upgradeToIzarMerged_partials mergedOk
-    rw [← Array.toList_inj] at carried
-    rw [carried] at member
-    exact member
-  · obtain ⟨_, upgraded, rfl⟩ := ok
-    intro et entry member
-    refine ⟨(by decide : Fork.pectra ≤ .izar), ?_⟩
-    have carried := (upgradeToPq_carry upgraded).2.2.2.2.2.2.1
-    rw [← Array.toList_inj] at carried
-    rw [carried] at member
-    exact member
+    exact ⟨(by decide : Fork.pectra ≤ .hegota), upgradeToIzar1880_partials upgraded member⟩
 
 /-- **A slot keeps the invariant, across any upgrade due at it.** -/
 private theorem advanceSlotAcross_partialsActivated {x y : ForkedBeaconState preset}
