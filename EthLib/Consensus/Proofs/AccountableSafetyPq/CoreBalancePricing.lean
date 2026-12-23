@@ -10,6 +10,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PendingBalancesPq
 public import EthLib.Consensus.Proofs.StakeFall.Attribution
 public import EthLib.Consensus.Proofs.Transition.BlockCredits
 public import EthLib.Consensus.Proofs.StakeFall.Ledger
+public import EthLib.Consensus.Proofs.Transition.StoredBound
 import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 
 /-!
@@ -1549,18 +1550,31 @@ Below its cap at `x`, or absent at `x`, it is the term of `riseChargesAt`.
 
 At its cap at `x`, it is the smaller of that term and its cap's rise plus its charged fall.
 
-The charged fall is its penalties, its partials, the window term and its opening deficit at `x`. -/
+The charged fall is its penalties, its partials, the window term and its opening deficit at `x`.
+
+Its cap's rise is `if .izar ≤ x.fork then 0 else min (capAt u i - capAt x i) (effectiveAt u i)`.
+
+That is the guarded term of `riseChargesAt`; from Izar the surplus covers a rise at the cap.
+
+Before the guard, the term was `min (capAt u i - capAt x i) (effectiveAt u i)` at every fork.
+
+With `x` at PQ, take a key at a position absent at `x`, at 32 ETH and at its stored maximum at `u`.
+
+The unguarded charge then exceeds the term of `riseChargesAt` by 32 ETH, against the lemma below. -/
 noncomputable def riseTightAt (x u : ForkedBeaconState preset) (i : Nat)
     (events : List (BalanceEvent preset)) : Nat :=
   if i < x.state.validators.data.size ∧ StakeFall.capAt x i ≤ effectiveAt x i then
     min (StakeFall.credits i events + StakeFall.windowTerm preset + openingSurplusAt x i +
-        min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i))
-      (min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i) +
+        (if .izar ≤ x.fork then 0 else
+          min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i)))
+      ((if .izar ≤ x.fork then 0 else
+          min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i)) +
         StakeFall.penalties i events + StakeFall.partials i events + StakeFall.windowTerm preset +
           openingDeficitAt x i)
   else
     StakeFall.credits i events + StakeFall.windowTerm preset + openingSurplusAt x i +
-      min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i)
+      (if .izar ≤ x.fork then 0 else
+        min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i))
 
 /-- The rise charges of the keys `S` held at `u`, each at its first position at `u`. -/
 noncomputable def riseChargesTight (x u : ForkedBeaconState preset) (S : Finset BLSPubkey)
@@ -1605,7 +1619,9 @@ theorem key_rise_tight {checks : SignatureChecks} {g x u : ForkedBeaconState pre
     effectiveWeight u.state k - (minWeight tail k).getD 0 ≤
       riseTightAt x u (keyPosition u.state k) events := by
   have wide := key_rise genesis history tail pq caps bands unique held cover replayed
+  have izarX : .izar ≤ x.fork := Nat.le_trans (by decide) pq
   unfold riseTightAt
+  simp only [izarX, ↓reduceIte]
   split
   swap
   · exact wide
@@ -1635,7 +1651,36 @@ theorem key_rise_tight {checks : SignatureChecks} {g x u : ForkedBeaconState pre
   rw [keyX] at fall atX atU
   rw [least, Option.getD_some, atU]
   rw [atX] at fall
-  have capU := StakeFall.effectiveAt_le_capAt genesis (history.append tail) caps j
+  -- From Izar the cap is the stored maximum, which bounds the effective balance.
+  have izarU : .izar ≤ u.fork := Nat.le_trans izarX (fork_le_of_chainSteps tail.chainSteps)
+  have capU : effectiveAt u j ≤ StakeFall.capAt u j := by
+    cases foundJ : u.state.validators.data[j]? with
+    | none => simp [effectiveAt, foundJ]
+    | some vj =>
+      have bound := (history.append tail).effectiveBalance_le_maxEffectiveBalance genesis caps
+        izarU vj (Array.mem_of_getElem? foundJ)
+      simpa [effectiveAt, StakeFall.capAt, capAt, foundJ, withdrawalMaxEffectiveBalance, izarU]
+        using UInt64.le_iff_toNat_le.mp bound
+  -- The run keeps the stored maximum of a validator already at `x`, so the cap does not rise.
+  have capSame : StakeFall.capAt u j = StakeFall.capAt x j := by
+    obtain ⟨wj, foundJ, same⟩ := tail.maxEffectiveBalance_eq izarX foundX
+    simp [StakeFall.capAt, capAt, foundJ, foundX, withdrawalMaxEffectiveBalance, izarU, izarX,
+      same]
+  -- The history from genesis bounds the effective balance at `x` by its cap too.
+  have capX : effectiveAt x j ≤ StakeFall.capAt x j := by
+    have bound := history.effectiveBalance_le_maxEffectiveBalance genesis caps izarX vx
+      (Array.mem_of_getElem? foundX)
+    simpa [effectiveAt, StakeFall.capAt, capAt, foundX, withdrawalMaxEffectiveBalance, izarX]
+      using UInt64.le_iff_toNat_le.mp bound
+  -- So `x` has no opening sweep excess at `j`.
+  have noExcess : StakeFall.openingSweepExcessAt x j = 0 := by
+    unfold StakeFall.openingSweepExcessAt
+    split
+    · rename_i over
+      exact absurd over.2 (Nat.not_lt.mpr capX)
+    · rfl
+  have noExcess' : StakeFall.openingSweepExcessAt
+      (⟨x.fork, x.state⟩ : ForkedBeaconState preset) j = 0 := noExcess
   have eta : effectiveAt (⟨x.fork, x.state⟩ : ForkedBeaconState preset) j = effectiveAt x j := rfl
   rw [eta] at fall
   omega
@@ -2608,7 +2653,8 @@ theorem Run.stepSum_le_window {checks : SignatureChecks} {g x y : ForkedBeaconSt
         (uplift pre rest split pqM) inOrb (orbit pre rest split pqM),
         BlockCredits.MembersActive.of_wellFormed
           (reach.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)),
-        (reach.shaped genesis caps).participationMatches, ?_⟩
+        (reach.shaped genesis caps (fun _ => raised (Nat.le_trans (by decide) pq))
+          ).participationMatches, ?_⟩
       have le := previousFlagsAt_split_le m N w0 k inOrb wide
       rw [fork_eq_pq_of_le pqM] at le
       exact le

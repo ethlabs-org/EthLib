@@ -1226,10 +1226,12 @@ The `_card` row is loose by construction: it prices any `K` positions at the lar
 
 **A tighter rise charge stands next to task 381's.** `riseChargesTight` (`CoreBalancePricing.lean`) charges each key held at `u`, at its first position `i` there:
 
-- below its cap at `x`, or absent at `x`: the term of `riseChargesAt`, that is its credits, `windowTerm`, its opening surplus at `x` and `min (capAt u i − capAt x i) (effectiveAt u i)`;
-- at its cap at `x` (`capAt x i ≤ effectiveAt x i`): the smaller of that term and `min (capAt u i − capAt x i) (effectiveAt u i)` plus its penalties, its partials, `windowTerm` and its opening deficit at `x`.
+- below its cap at `x`, or absent at `x`: the term of `riseChargesAt`, that is its credits, `windowTerm`, its opening surplus at `x` and the cap rise;
+- at its cap at `x` (`capAt x i ≤ effectiveAt x i`): the smaller of that term and the cap rise plus its penalties, its partials, `windowTerm` and its opening deficit at `x`.
 
-`riseChargesTight_le` proves it is at most `riseChargesAt`, and `heldKeys_rise_le_tight` proves it bounds each key's rise from its least held price, as `heldKeys_rise_le` does for 381's charge. A key at its cap at `x` ends at most at its cap at `u` (`effectiveAt_le_capAt`). It falls from `x` to its least price by at most its charged fall (`key_fall_of_run`). So its credits drop out, as do the deposit and consolidation credits a key at its cap cannot hold.
+**The opening fork determines the cap rise.** Before Izar, both `riseTightAt` and `riseChargesAt` charge `min (capAt u i − capAt x i) (effectiveAt u i)`. From Izar, both charge zero for this term. `Run.maxEffectiveBalance_eq` keeps the maximum fixed for positions already in the registry at `x`. A new position with a maximum and effective balance of 32 ETH would otherwise cost 32 ETH more in the tight charge than in the ordinary one.
+
+`riseChargesTight_le` proves it is at most `riseChargesAt`, and `heldKeys_rise_le_tight` proves it bounds each key's rise from its least held price, as `heldKeys_rise_le` does for 381's charge. On a run from genesis, `Run.effectiveBalance_le_maxEffectiveBalance` bounds the effective balance by the stored maximum at both `x` and `u`. This rules out opening sweep excess at `x`. A key at its cap at `x` cannot end above that cap, so its fall to its least price (`key_fall_of_run`) bounds its subsequent rise without charging credits.
 
 Below the cap, credits stay in full, and the deposit and consolidation credits add: they come from separate queues with separate churns (`processPendingDeposits` and `processPendingConsolidations`). The gap between balance and effective balance is charged once, through `windowTerm`.
 
