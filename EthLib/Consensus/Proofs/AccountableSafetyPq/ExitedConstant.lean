@@ -620,6 +620,16 @@ def orbit32CeilingMainnet : Gwei :=
 
 /-- **With the exits at weight 1, the capped ring keeps 24.09% and the 32 ETH orbit 22.91%.**
 
+**Arithmetic on the definitions only, not a guarantee for Izar runs.**
+
+`directChargesPq` reads the churns of `pinCoreTotal`.
+
+At Izar that total can reach 8,192 members of 8,192 ETH.
+
+So a run's churn can exceed the one read here.
+
+No theorem bounds an Izar run's churn at this level without a ceiling on its stake.
+
 The rows evaluate the bound's expression, not the accountable stake of any run.
 
 The capped ring's bound is above 23.33%. The 32 ETH orbit's is below it at the PQ churns.
