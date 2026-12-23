@@ -240,16 +240,14 @@ private theorem Run.windowExitsPartials_le_open_carry_tied {g : ForkedBeaconStat
           p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
         let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
         Models.stake booked post + (partials.map fun p => p.call.amount.toNat).sum ≤
-          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          max preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
             (H + 1 - openExit) * exitCap + (H + 1 - openConsolidation) * consolidationCap +
             (XE + XC) := by
   classical
   -- Each queue takes its churn per epoch, one overshoot and its carry at `x` above the PQ churn.
-  set M := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  set M := preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-  have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
-    UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
   have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp
       (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
@@ -465,8 +463,8 @@ private theorem Run.windowExitsPartials_le_open_post_tied {g : ForkedBeaconState
           p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
         let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
         Models.stake booked post + (partials.map fun p => p.call.amount.toNat).sum ≤
-          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          max preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
             (H + 1 - openExit) * exitCap + (H + 1 - openConsolidation) * consolidationCap +
             queueCarryExcess exitCap consolidationCap x := by
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
@@ -522,8 +520,8 @@ theorem Run.windowExitsPartials_le_of_charges_tied {g : ForkedBeaconState preset
           p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
         let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
         Models.stake booked post + (partials.map fun p => p.call.amount.toNat).sum ≤
-          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          max preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
             (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
             pinCarryExcess (config := config) x := by
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
@@ -593,8 +591,8 @@ theorem Run.windowExitsPartials_le_of_two_tied {g : ForkedBeaconState preset} {f
           p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
         let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
         Models.stake booked (one ∪ two) + (partials.map fun p => p.call.amount.toNat).sum ≤
-          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          max preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
             (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
             pinCarryExcess (config := config) x := by
   obtain ⟨booked, priced, bound⟩ :=
@@ -642,8 +640,8 @@ theorem Run.bookingsPartials_le_joint {g : ForkedBeaconState preset} {fork : For
         Models.stake booked post + ∑ i ∈ P, StakeFall.partials i events ≤
           (((x.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList.filter
               fun entry => entry.withdrawableEpoch.toNat ≤ H).map (·.amount.toNat)).sum +
-            max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+            max preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
             (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
             pinCarryExcess (config := config) x := by
   obtain ⟨booked, priced, exits, trace, ⟨removed, queue, due, paid⟩, firsts, bound⟩ :=
@@ -695,18 +693,16 @@ theorem Run.bookingsPartials_le_jointFrom {g : ForkedBeaconState preset} {fork :
       Models.stake booked post + ∑ i ∈ P, StakeFall.partials i events ≤
         (((x.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList.filter
             fun entry => entry.withdrawableEpoch.toNat ≤ H).map (·.amount.toNat)).sum +
-          preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
           (H + 1 - c) * pinExitChurn config preset + (H - c) * pinConsolidationChurn config preset +
           pinCarryExcess (config := config) x := by
   classical
   set c := (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat with hc
   set H := (getCurrentEpoch u).toNat with hH
-  set M := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  set M := preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
   set e := pinExitChurn config preset
   set k := pinConsolidationChurn config preset
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-  have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
-    UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
   have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp
       (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))

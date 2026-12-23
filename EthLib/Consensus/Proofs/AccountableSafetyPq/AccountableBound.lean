@@ -464,7 +464,7 @@ Each departure churn counts from its queue's opening, as in `coreMembershipBudge
 noncomputable def coreMembershipBudgetPqNetAt (x : ForkedBeaconState preset) (high : Nat)
     (A : Gwei) : Nat :=
   coreEntryBankAt x + windowEpochs x high * exitCapAt config preset A +
-    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
       (high + 2 - openExitEpoch x) * exitCapAt config preset A +
       (high + 2 - openConsolidationEpoch x) * consolidationCapAt config preset A) +
     2 * windowQueuedCoreExitStake x high
