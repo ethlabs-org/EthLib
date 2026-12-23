@@ -144,7 +144,8 @@ theorem three_mul_gaps_le {s : ForkedBeaconState preset} (izar : .izar ≤ s.for
 The rise bound charges each raised validator its balance above the upward band, and two bands.
 
 An epoch's payloads raise at most one maximum per request. -/
-theorem raised_charge_le {s : ForkedBeaconState preset} {raised : Finset ℕ}
+theorem raised_charge_le {s : ForkedBeaconState preset} (izar : .izar ≤ s.fork)
+    {raised : Finset ℕ}
     (inside : raised ⊆ Finset.range s.state.validators.data.size)
     (few : raised.card ≤ preset.SLOTS_PER_EPOCH.toNat *
       preset.MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD.toNat) :
@@ -154,7 +155,7 @@ theorem raised_charge_le {s : ForkedBeaconState preset} {raised : Finset ℕ}
   have each : ∑ i ∈ raised, (actualBalanceAt s i - (effectiveAt s i + preset.upwardBand)) ≤
       registrySurplus s := by
     refine (Finset.sum_le_sum fun i _ => ?_).trans (Finset.sum_le_sum_of_subset inside)
-    simp only [surplus, pointAt]
+    simp only [DirectSafety.openingSurplusAt, izar, ↓reduceIte, surplus, pointAt]
     omega
   have bands := Nat.mul_le_mul_right (2 * preset.upwardBand) few
   rw [Finset.sum_add_distrib, Finset.sum_const, nsmul_eq_mul, Nat.cast_id]
