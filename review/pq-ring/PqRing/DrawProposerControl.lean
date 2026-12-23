@@ -8,23 +8,36 @@ This is the control for the proposer draw of the PQ-FORK section "Fork-aware dra
 
 It is written for pq-orbit-swarm task 358.
 
-It reuses the mainnet-preset states of `DrawSyncControl` and queries the draw for epoch 5.
+It reuses the mainnet-preset state builder of `DrawSyncControl` and queries the draw for epoch 5.
 
-Its state has one validator, active, unslashed and at the PQ cap.
+Its state has one validator, active, unslashed and at the PQ cap `MAX_EFFECTIVE_BALANCE_IZAR`.
 
 Every stored attesting set of that state is the empty set of epoch 5.
 
 - `proposers_pq_draw`: at PQ the proposer candidates are the active unslashed validators.
   So on that state the proposer draws end, through `ProposersDrawEnd.of_atCap`.
-  The sync draw of the same state does not end, since it reads the empty attesting set.
 -/
 
 namespace EthLib.Consensus.DrawProposerControl
 
 open Base DrawSyncControl
 
+/-- The validator at the PQ cap of the draws, `MAX_EFFECTIVE_BALANCE_IZAR`.
+
+At spec 1880af939 the weighted draw compares against that cap (izar/beacon-chain.md:1407).
+
+Its value is 8,192 ETH (izar/beacon-chain.md:488). -/
+def pqV : Validator := activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR
+
 /-- The PQ state with `pqV`. -/
 noncomputable abbrev pqCapState := drawState .pq (by decide) #[pqV]
+
+/-- At PQ the attesting set of epoch 5 is empty, so it has no active validator. -/
+theorem active_empty : getActiveValidatorIndices pqCapState 5 = [] := by
+  have held : getAttestingSet pqCapState (by decide) 5 = .ok (AttestingSet.empty 5) := rfl
+  unfold getActiveValidatorIndices
+  rw [dite_eq_left (by decide), held]
+  simp [AttestingSet.members, AttestingSet.empty]
 
 /-- At PQ the proposer candidates of epoch 5 are validator 0, though the attesting set is empty. -/
 theorem proposer_candidates : proposerDrawCandidates pqCapState 5 = .ok #[0] := by
@@ -42,12 +55,30 @@ theorem pq_ends : ProposersDrawEnd pqCapState 5 := by
 
 /-- The current contract at PQ: the proposers are drawn from the active unslashed validators.
 
-On a state whose attesting set is empty, the proposer draws end and the sync draw does not. -/
+On a state whose attesting set is empty, the proposer draws end.
+
+The statement had a fourth conjunct, that the sync draw of the same state does not end:
+
+```text
+before: getActiveValidatorIndices pqCapState 5 = [] ∧
+          proposerDrawCandidates pqCapState 5 = .ok #[0] ∧
+          ProposersDrawEnd pqCapState 5 ∧ ¬ SyncDrawEnds pqCapState 5
+after:  getActiveValidatorIndices pqCapState 5 = [] ∧
+          proposerDrawCandidates pqCapState 5 = .ok #[0] ∧
+          ProposersDrawEnd pqCapState 5
+```
+
+It is dropped because no state at Izar or later draws a sync committee.
+
+EIP-8390 removes it (izar/beacon-chain.md:163 and 667-670 at spec 1880af939).
+
+The model runs `processSyncCommitteeUpdates` only while `fork < .izar` (StateTransition.lean:148).
+-/
 theorem proposers_pq_draw :
     getActiveValidatorIndices pqCapState 5 = [] ∧
       proposerDrawCandidates pqCapState 5 = .ok #[0] ∧
-      ProposersDrawEnd pqCapState 5 ∧ ¬ SyncDrawEnds pqCapState 5 :=
-  ⟨DrawSyncControl.pq_candidates _, proposer_candidates, pq_ends, pq_not_ends _⟩
+      ProposersDrawEnd pqCapState 5 :=
+  ⟨active_empty, proposer_candidates, pq_ends⟩
 
 #print axioms proposers_pq_draw
 
