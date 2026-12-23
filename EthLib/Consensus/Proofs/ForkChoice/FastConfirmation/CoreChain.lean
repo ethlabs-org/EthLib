@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreReserves
+import EthLib.Consensus.Proofs.CoreRank
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 
 /-!
@@ -136,22 +137,6 @@ private theorem stake_names_le {state : BeaconState preset fork} :
     have sum : coreBalanceSum (p :: rest) = p.2.toNat + coreBalanceSum rest := by
       simp [coreBalanceSum]
     omega
-
-/-- Ring PQ `get_core_rank` sorts first by checked balance deficit. -/
-private theorem rank_deficit {state : BeaconState preset fork} {epoch : Epoch}
-    {index : ValidatorIndex} {rank : Gwei × Nat × ValidatorIndex}
-    (read : getCoreRank state epoch index = .ok rank) :
-    rank.1.toNat + effectiveBalanceNat state index =
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-  unfold getCoreRank at read
-  obtain ⟨balance, balanceOk, read⟩ := bind_ok_iff.mp read
-  unfold coreRank at read
-  obtain ⟨_, -, read⟩ := bind_ok_iff.mp read
-  obtain ⟨deficit, diff, read⟩ := bind_ok_iff.mp read
-  cases read
-  simp only [liftArith, mapError_ok_iff, subChecked_ok_iff] at diff
-  simp only [effectiveBalanceNat, balanceOk]
-  omega
 
 /-- An entrant into a full core outranks the validator it replaces, so it weighs as much or more.
 -/
