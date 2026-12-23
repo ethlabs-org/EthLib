@@ -219,6 +219,10 @@ Further alternatives are core stake slashed near a state that an honest store re
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
+The reserve prices each core member at up to 8,192 ETH, so it says nothing for a very small core.
+
+On mainnet a core of 7,168 members at 32 ETH each has no depth at which the charge fits the margin.
+
 The anchor is past the Izar fork epoch, and the run gives the quorum drift bound.
 
 The pin of each call's justification follows within depth 4 from one more assumption.
@@ -482,6 +486,10 @@ The alternatives are a collision of two honest stores and four kinds of accounta
 Further alternatives are core stake slashed near a state that an honest store reads.
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
+
+The reserve prices each core member at up to 8,192 ETH, so it says nothing for a very small core.
+
+On mainnet a core of 7,168 members at 32 ETH each has no depth at which the charge fits the margin.
 
 The anchor is past the Izar fork epoch, and the run gives the quorum drift bound.
 
