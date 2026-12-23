@@ -627,6 +627,12 @@ def wsWindowsMainnet : Nat × Nat :=
 
 /-- **The direct reading over the churn epochs, before the observed terms.**
 
+**Arithmetic on the definitions only, not a guarantee for Izar runs.**
+
+`directChargesPq` reads the churns of `pinCoreTotal`. At Izar that total can reach 8,192 members of
+8,192 ETH, so a run's churn can exceed the one read here. No theorem bounds an Izar run's churn at
+this level without a ceiling on its stake (`StakeCeiling`).
+
 At a capped ring, 860 epochs leave at least 24.97% of the core's 14,680,064 ETH accountable.
 
 With a 32 ETH orbit, 967 epochs leave at least 23.98%.
@@ -647,6 +653,12 @@ theorem directShare_mainnet :
 
 /-- **Over the full period the direct reading falls below 23.33%.**
 
+**Arithmetic on the definitions only, not a guarantee for Izar runs.**
+
+`directChargesPq` reads the churns of `pinCoreTotal`. At Izar that total can reach 8,192 members of
+8,192 ETH, so a run's churn can exceed the one read here. No theorem bounds an Izar run's churn at
+this level without a ceiling on its stake (`StakeCeiling`).
+
 At a capped ring, 1,116 epochs leave 22.59%; with a 32 ETH orbit, 1,223 epochs leave 21.60%.
 
 The drift bound charges a key when it leaves the core, not when it becomes withdrawable.
@@ -666,6 +678,12 @@ theorem directShare_fullPeriod_mainnet :
   decide
 
 /-- **The period theorem's own reading: about 22.97% at a capped ring, below 23.33%.**
+
+**Arithmetic on the definitions only, not a guarantee for Izar runs.**
+
+`directChargesPq` reads the churns of `pinCoreTotal`. At Izar that total can reach 8,192 members of
+8,192 ETH, so a run's churn can exceed the one read here. No theorem bounds an Izar run's churn at
+this level without a ceiling on its stake (`StakeCeiling`).
 
 With the churn-variation term at zero, `wsChargesPq` keeps only its fixed charges.
 
