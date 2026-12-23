@@ -9,6 +9,15 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, two branches of a chain register validators in one order, from Electra until Gloas.
+  The keys of one registry are a prefix of the keys of the other, so an index in both names one key, even when its validator joined after the split.
+  The branches may process pending deposits at different paces.
+  The earlier of their two finalized checkpoints must start before the slot of a common state, at which no deposit of the old Eth1 mechanism remains.
+  `validatorKeys_prefix_or_prefix_of_branches`, `pubkey_eq_of_branches` and `pubkey_eq_of_validatorKeys_prefix` (new, `Consensus/Proofs/Transition/BranchKeys.lean`) prove it.
+  So an attester slashing can use two aggregates that other branches accepted, when their signers are inside the registry of the slashing state.
+  `processAttesterSlashing_eq_noneSlashed_iff_of_branches` and `processAttesterSlashing_eq_noneSlashed_iff_of_attestationChecks` (new, `Consensus/Proofs/DirectSafety/Includable.lean`) prove when such a slashing fails at its last check.
+  `AttestationCheck.validatorKeys_eq`, `AttestationCheck.validatorKeys_prefix` (new, `Consensus/Proofs/DirectSafety/Attestations.lean`) and `SlashingTurn.validatorKeys_eq` (new, `Consensus/Proofs/DirectSafety/Includable.lean`) show that a check or a slashing inside a block reads the keys of the state before the block.
+
 - In Lean, joining accepted consensus era files decodes to their groups, with positions moved by the bytes before them ([#7164](https://github.com/ethereum/EthLib/pull/7164)).
   Two joined e2store files fail with the error code of the first file that fails.
   A partition of an accepted file decodes piece by piece exactly when every piece is nonempty and starts at the Version record of a group.
