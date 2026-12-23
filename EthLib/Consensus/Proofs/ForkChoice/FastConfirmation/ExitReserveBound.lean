@@ -409,9 +409,12 @@ theorem electra_le_capMaxAt {f : Fork} (electra : .pectra ≤ f)
 /-- A validator of a state reached from genesis has at most the largest cap of the state's fork. -/
 theorem effectiveBalance_le_capMaxAt {checks : SignatureChecks} {g y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (run : Run config checks g y) {v : Validator} (member : v ∈ y.state.validators.data) :
+    (run : Run config checks g y)
+    (izar : .izar ≤ y.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {v : Validator} (member : v ∈ y.state.validators.data) :
     v.effectiveBalance.toNat ≤ (capMaxAt preset y.fork).toNat :=
-  UInt64.le_iff_toNat_le.mp (run.effectiveBalance_capped genesis caps v member)
+  UInt64.le_iff_toNat_le.mp (run.effectiveBalance_capped genesis caps izar v member)
 
 /-- Every departure charge of a run from genesis is at most the largest cap of its last fork.
 
@@ -435,7 +438,8 @@ theorem charge_amount_le {checks : SignatureChecks} {g y : ForkedBeaconState pre
       have present : v ∈ middle.state.validators.data := by
         have := (List.mem_zipIdx_iff_getElem?.mp entry)
         exact Array.mem_of_getElem? (by simpa only [Array.getElem?_toList] using this)
-      have capped := effectiveBalance_le_capMaxAt genesis caps pre present
+      have capped := effectiveBalance_le_capMaxAt genesis caps pre
+        (fun late => izar (Nat.le_trans late step.chainStep.fork_le)) present
       dsimp only at added
       split at added
       · cases added
@@ -618,7 +622,7 @@ theorem crossing_before_izar {u w : ForkedBeaconState preset}
               cases fork <;> simp only [Config.nextFork, Option.some.injEq, Prod.mk.injEq,
                 reduceCtorEq] at scheduled <;>
                 obtain ⟨rfl, rfl⟩ := scheduled <;>
-                first | rfl | (exfalso; revert early; decide) | (exfalso; revert late; decide)
+                first | rfl | (exfalso; revert late; decide)
             have := due.2.trans (epochs.2 izar)
             rw [atElectra] at this
             exact absurd (this ▸ separate) (UInt64.lt_irrefl _))
@@ -787,10 +791,11 @@ private theorem Run.exit_charge_beforeElectra {g y : ForkedBeaconState preset}
         · refine List.mem_append_right _ (List.mem_filterMap.mpr ⟨(w, i), ?_, ?_⟩)
           · simpa only [List.mem_zipIdx_iff_getElem?, Array.getElem?_toList] using old
           · simp [found, far, assigned]
-        · have capped := effectiveBalance_le_capMaxAt genesis caps pre (Array.mem_of_getElem? old)
-          have notElectra : ¬ .pectra ≤ middle.fork := Nat.not_le_of_lt middleEarly
+        · have notElectra : ¬ .pectra ≤ middle.fork := Nat.not_le_of_lt middleEarly
           have notIzar : ¬ .izar ≤ middle.fork :=
             Nat.not_le_of_lt (Nat.lt_trans middleEarly (by decide))
+          have capped := effectiveBalance_le_capMaxAt genesis caps pre
+            (fun late => (notIzar late).elim) (Array.mem_of_getElem? old)
           simpa only [capMaxAt, notIzar, notElectra, ↓reduceIte] using capped
       · obtain ⟨c, member, index, amount⟩ :=
           ih (fun later contained => before later (.earlier contained _)) w old far
