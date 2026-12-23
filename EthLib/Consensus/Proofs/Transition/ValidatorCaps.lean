@@ -8,9 +8,9 @@ import all EthLib.Consensus.Proofs.Transition.ValidatorStep
 
 Each validator's effective balance is at most its bound, `capBoundAt`.
 
-Before PQ the bound is the cap of its withdrawal credentials.
+Before Izar the bound is the cap of its withdrawal credentials.
 
-From PQ, with compounding credentials, it is the cap or `MAX_EFFECTIVE_BALANCE_ELECTRA`, if larger.
+From Izar it is `MAX_EFFECTIVE_BALANCE_IZAR`, for every validator.
 
 Genesis gives it, and every step keeps it.
 -/
@@ -23,7 +23,7 @@ open Base Internal
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- Along a step, the bound at each existing index does not fall.
+/-- Along a step, the bound at each existing index does not fall, given `rise`.
 
 Along a step, an assigned exit stays assigned.
 
@@ -31,16 +31,20 @@ Along a step, a validator with an assigned exit gains no compounding credentials
 
 Unlike `CapStep`, it holds along every run, from any start.
 
-The Izar upgrade keeps it without the start's registrations. -/
+The Izar upgrade keeps it without the start's registrations.
+
+Only the upgrade to Izar reads `rise`, which says that Izar's cap is at least Electra's. -/
 private def CapsRise {f h : Fork} (s : BeaconState preset f) (t : BeaconState preset h) : Prop :=
   ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
-    ∃ w, t.validators.data[i]? = some w ∧ capBoundAt preset f v ≤ capBoundAt preset h w ∧
+    ∃ w, t.validators.data[i]? = some w ∧
+      (preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR →
+        capBoundAt preset f v ≤ capBoundAt preset h w) ∧
       (v.exitEpoch ≠ FAR_FUTURE_EPOCH → w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
         (hasCompoundingWithdrawalCredential w = true →
           hasCompoundingWithdrawalCredential v = true))
 
 private theorem CapsRise.refl {f : Fork} (s : BeaconState preset f) : CapsRise s s :=
-  fun _ v found => ⟨v, found, UInt64.le_refl _, fun assigned => ⟨assigned, id⟩⟩
+  fun _ v found => ⟨v, found, fun _ => UInt64.le_refl _, fun assigned => ⟨assigned, id⟩⟩
 
 private theorem CapsRise.trans {f h k : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} {u : BeaconState preset k}
@@ -48,7 +52,7 @@ private theorem CapsRise.trans {f h k : Fork} {s : BeaconState preset f}
   intro i v found
   obtain ⟨w, read, le, kept⟩ := one i v found
   obtain ⟨z, readZ, le', kept'⟩ := two i w read
-  refine ⟨z, readZ, UInt64.le_trans le le', fun assigned => ?_⟩
+  refine ⟨z, readZ, fun rise => UInt64.le_trans (le rise) (le' rise), fun assigned => ?_⟩
   obtain ⟨assignedW, compW⟩ := kept assigned
   obtain ⟨assignedZ, compZ⟩ := kept' assignedW
   exact ⟨assignedZ, compW ∘ compZ⟩
@@ -57,10 +61,12 @@ private theorem CapsRise.of_capStep {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} (step : CapStep config s t) : CapsRise s t := by
   intro i v found
   obtain ⟨w, read, le⟩ := step.monotone i v found
-  exact ⟨w, read, le, fun assigned =>
+  exact ⟨w, read, fun _ => le, fun assigned =>
     ⟨step.unqueued i v w found read assigned, (step.frozen i v w found read assigned).2⟩⟩
 
 /-- The upgrade to Izar keeps `CapsRise` without the registrations of the Heze state.
+
+A Heze bound is at most Electra's cap, and every Izar bound is Izar's cap.
 
 `MergeKeep` still allows a source to take the upgrade epoch as its exit; none does.
 
@@ -81,11 +87,15 @@ private theorem CapsRise.upgradeToIzar {pre : BeaconState preset .hegota}
   have inPost : i < post.validators.data.size := size ▸ inMerged
   have stepped := computeValidators_step (upgradeToIzar_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
-  obtain ⟨_, credentials, effective, _, lower, _⟩ := upgradePqValidator_epochs stepped
-  simp only [upgradePqKeys_withdrawalCredentials, upgradePqKeys_effectiveBalance,
-    upgradePqKeys_exitEpoch] at credentials effective lower
-  refine ⟨_, Array.getElem?_eq_getElem inPost,
-    (mergeCap_capBound caps keep credentials effective).1, fun assigned => ⟨?_, ?_⟩⟩
+  obtain ⟨_, credentials, -, _, lower, _⟩ := upgradePqValidator_epochs stepped
+  simp only [upgradePqKeys_withdrawalCredentials, upgradePqKeys_exitEpoch] at credentials lower
+  -- Electra's cap is the largest cap at Heze.
+  have heze : capMaxAt preset .hegota = preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
+    simp only [capMaxAt, show ¬Fork.izar ≤ Fork.hegota by decide,
+      show Fork.pectra ≤ Fork.hegota by decide, ↓reduceIte]
+  refine ⟨_, Array.getElem?_eq_getElem inPost, fun rise => ?_, fun assigned => ⟨?_, ?_⟩⟩
+  · rw [capBoundAt_of_izar (Nat.le_refl _)]
+    exact UInt64.le_trans (heze ▸ capBoundAt_le_capMaxAt caps .hegota v) rise
   · -- The filter keeps the exit, and the upgrade only lowers it.
     have mExit : m.exitEpoch ≠ FAR_FUTURE_EPOCH := by
       rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
@@ -151,7 +161,9 @@ theorem Run.effectiveBalance_le_capBoundAt {g x : ForkedBeaconState preset}
     ∀ v ∈ x.state.validators.data, v.effectiveBalance ≤ capBoundAt preset x.fork v :=
   (CapStep.run run caps).1.capped
     (fun v member => UInt64.le_trans (genesis.effectiveBalance_capped v member)
-      (withdrawalMaxEffectiveBalance_le_capBoundAt v))
+      -- Genesis is at Phase 0, before Izar, so no stored cap is read.
+      (withdrawalMaxEffectiveBalance_le_capBoundAt fun izar =>
+        absurd (genesis.phase0 ▸ izar) (by decide)))
 
 /-- Each validator reached from genesis has an effective balance at most the fork's largest cap.
 
@@ -163,25 +175,30 @@ theorem Run.effectiveBalance_capped {g x : ForkedBeaconState preset}
   fun v member => UInt64.le_trans (run.effectiveBalance_le_capBoundAt genesis caps v member)
     (capBoundAt_le_capMaxAt caps x.fork v)
 
-/-- Before PQ, each validator reached from genesis has an effective balance at most its cap. -/
+/-- Before Izar, each validator reached from genesis has an effective balance at most its cap.
+
+From Izar a sweep threshold request can lower the cap below the effective balance. -/
 theorem Run.effectiveBalance_capped_of_lt_pq {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (early : x.fork < .pq) :
+    (caps : CapOrder preset) (early : x.fork < .izar) :
     ∀ v ∈ x.state.validators.data,
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset x.fork v :=
-  fun v member => capBoundAt_of_lt_pq early v ▸
+  fun v member => capBoundAt_of_lt_izar early v ▸
     run.effectiveBalance_le_capBoundAt genesis caps v member
 
-/-- An existing validator's bound cannot decrease along a run, across the Izar upgrade too. -/
+/-- An existing validator's bound cannot decrease along a run, across the Izar upgrade too.
+
+Across that upgrade it needs Izar's cap to be at least Electra's (`izarCap`). -/
 theorem Run.validatorCap_mono {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
+    (izarCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (i : Nat) (v : Validator)
     (found : x.state.validators.data[i]? = some v) :
     ∃ w, y.state.validators.data[i]? = some w ∧
       capBoundAt preset x.fork v ≤ capBoundAt preset y.fork w := by
   obtain ⟨w, read, le, -⟩ := run.capsRise caps i v found
-  exact ⟨w, read, le⟩
+  exact ⟨w, read, le izarCap⟩
 
 /-- The bound at an existing index cannot decrease during an epoch. -/
 theorem processEpoch_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
