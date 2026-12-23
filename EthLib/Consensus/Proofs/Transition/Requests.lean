@@ -674,20 +674,6 @@ theorem queueConsolidation_balances {electra : .pectra ≤ fork} {sourceIndex : 
     after.balances = state.balances :=
   (queueConsolidation_kept computed).2
 
-/-- A consolidation request keeps the sizes of the registry and the balances. -/
-theorem sameSizes_processConsolidationRequest {electra : .pectra ≤ fork}
-    {request : ConsolidationRequest}
-    (computed : processConsolidationRequest config state electra request = .ok after) :
-    SameSizes state after := by
-  unfold processConsolidationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact SameSizes.refl _)
-    | exact (switchToCompoundingValidator_compounding (liftAccessor_ok.mp computed)).1
-    | exact sameSizes_queueConsolidation computed
-
 /-! ## The consolidation request -/
 
 /-- From Electra: when a request queues its source to consolidate into a target. -/
@@ -712,11 +698,19 @@ structure ConsolidationAccepted (config : Config) (state : BeaconState preset fo
   targetFirst :
     (findValidatorByPubkey state request.targetPubkey).map (·.val) = some targetIndex.toNat
   targetAt : state.validators.data[targetIndex.toNat]? = some target
-  -- The request comes from the address of the execution credentials of the source.
-  execution : hasExecutionWithdrawalCredential source = true
-  address : credentialAddress source.withdrawalCredentials = request.sourceAddress
-  -- The target has compounding credentials.
-  compounding : hasCompoundingWithdrawalCredential target = true
+  -- The source address may act for the source: from Izar its execution address, before Izar
+  -- the address that its `0x01` or `0x02` credentials name.
+  authorized : isAuthorizedRequestSource fork source request.sourceAddress = true
+  -- From Izar the two balances fit the target's largest effective balance plus one increment,
+  -- with no overflow (izar/beacon-chain.md:4208–4211 at 1880af939).
+  capped : .izar ≤ fork → ∃ sourceBalance targetBalance,
+    getBalance state sourceIndex = .ok sourceBalance ∧
+      getBalance state targetIndex = .ok targetBalance ∧
+      sourceBalance.toNat + targetBalance.toNat ≤
+        target.maxEffectiveBalance.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+      target.maxEffectiveBalance.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64
+  -- Before Izar the target has compounding credentials.
+  compounding : ¬.izar ≤ fork → hasCompoundingWithdrawalCredential target = true
   -- The source is active in the current epoch, by the test of its fork.
   sourceActiveAtFork : isActiveValidatorAtFork fork source (getCurrentEpoch state) = true
   -- The target is active in the current epoch, by the test of its fork.
@@ -749,6 +743,39 @@ theorem ConsolidationAccepted.targetActive {electra : .pectra ≤ fork}
     isActiveValidator target (getCurrentEpoch state) = true :=
   by simpa using accepted.targetActiveAtFork
 
+/-- Before Izar the source-address test is Electra's.
+
+The validator's `0x01` or `0x02` credentials name the address of the request. -/
+theorem isAuthorizedRequestSource_iff_of_lt_izar (early : fork < .izar) {validator : Validator}
+    {source : ExecutionAddress} :
+    isAuthorizedRequestSource fork validator source = true ↔
+      hasExecutionWithdrawalCredential validator = true ∧
+        credentialAddress validator.withdrawalCredentials = source := by
+  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt early
+  simp [isAuthorizedRequestSource, notPq]
+
+/-- Before Izar the restated fields of `ConsolidationAccepted` say what Electra's fields said.
+
+`authorized`, `capped` and `compounding` hold exactly when the source has execution credentials
+naming the request's address and the target has compounding credentials. -/
+theorem ConsolidationAccepted.fields_iff_of_lt_izar (early : fork < .izar)
+    {request : ConsolidationRequest} {sourceIndex targetIndex : ValidatorIndex}
+    {source target : Validator} :
+    (isAuthorizedRequestSource fork source request.sourceAddress = true ∧
+      (.izar ≤ fork → ∃ sourceBalance targetBalance,
+        getBalance state sourceIndex = .ok sourceBalance ∧
+          getBalance state targetIndex = .ok targetBalance ∧
+          sourceBalance.toNat + targetBalance.toNat ≤
+            target.maxEffectiveBalance.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+          target.maxEffectiveBalance.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64) ∧
+      (¬.izar ≤ fork → hasCompoundingWithdrawalCredential target = true)) ↔
+    (hasExecutionWithdrawalCredential source = true ∧
+      credentialAddress source.withdrawalCredentials = request.sourceAddress ∧
+      hasCompoundingWithdrawalCredential target = true) := by
+  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt early
+  rw [isAuthorizedRequestSource_iff_of_lt_izar early]
+  simp only [notPq, false_implies, not_false_eq_true, forall_const, true_and, and_assoc]
+
 /-- From Electra: when a request switches a validator to compounding credentials.
 
 The source and the target have one key.
@@ -774,14 +801,8 @@ theorem processConsolidationRequest_eq_queueConsolidation {electra : .pectra ≤
     processConsolidationRequest config state electra request =
       queueConsolidation config state electra sourceIndex source targetIndex := by
   obtain ⟨current, different, room, ⟨churn, churnOk, above⟩, sourceFirst, sourceAt, targetFirst,
-    targetAt, execution, address, compounding, sourceActive, targetActive, sourceStays, targetStays,
+    targetAt, authorized, capped, compounding, sourceActive, targetActive, sourceStays, targetStays,
     served, owed⟩ := accepted
-  -- The legacy guard of PQ does not fire.
-  have guard : (decide (.izar ≤ fork) && (isLegacyPubkey request.sourcePubkey.bytes ||
-      isLegacyPubkey request.targetPubkey.bytes)) = false := by
-    by_cases pq : .izar ≤ fork
-    · simp [pq, (current pq).1, (current pq).2]
-    · simp [pq]
   obtain ⟨sourcePosition, sourceFound, sourceValue⟩ := Option.map_eq_some_iff.mp sourceFirst
   obtain ⟨targetPosition, targetFound, targetValue⟩ := Option.map_eq_some_iff.mp targetFirst
   have sourceChecked : ofNatChecked sourcePosition.val = .ok sourceIndex :=
@@ -802,10 +823,26 @@ theorem processConsolidationRequest_eq_queueConsolidation {electra : .pectra ≤
     rw [UInt64.lt_iff_toNat_lt, toNat_add_of_lt fits]
     omega
   simp only [isActiveValidatorAtFork_eq] at sourceActive targetActive
-  simp [processConsolidationRequest, bind, Except.bind, liftAccessor, liftArith, Except.mapError,
-    guard, different, room, churnOk, UInt64.not_le.mpr above, sourceFound, targetFound,
-    sourceChecked, targetChecked, sourceIs, targetIs, execution, address, compounding,
-    sourceActive, targetActive, sourceStays, targetStays, eligible, early, owed]
+  by_cases pq : .izar ≤ fork
+  · -- From Izar neither key is legacy, and the two balances fit the target's cap plus one
+    -- increment, with no overflow.
+    obtain ⟨sourceBalance, targetBalance, sourceRead, targetRead, fit, capFits⟩ := capped pq
+    have sumFits : sourceBalance.toNat + targetBalance.toNat < 2 ^ 64 := by omega
+    have under : ¬target.maxEffectiveBalance + preset.EFFECTIVE_BALANCE_INCREMENT <
+        sourceBalance + targetBalance := by
+      rw [UInt64.lt_iff_toNat_lt, toNat_add_of_lt capFits, toNat_add_of_lt sumFits]
+      omega
+    simp [processConsolidationRequest, bind, Except.bind, liftAccessor, liftArith, Except.mapError,
+      (current pq).1, (current pq).2, different, room, churnOk, UInt64.not_le.mpr above,
+      sourceFound, targetFound, sourceChecked, targetChecked, sourceIs, targetIs, authorized, pq,
+      sourceRead, targetRead,
+      addChecked_of_lt sumFits, addChecked_of_lt capFits, under, sourceActive, targetActive,
+      sourceStays, targetStays, eligible, early, owed]
+  · -- Before Izar the target has compounding credentials.
+    simp [processConsolidationRequest, bind, Except.bind, liftAccessor, liftArith, Except.mapError,
+      different, room, churnOk, UInt64.not_le.mpr above, sourceFound, targetFound,
+      sourceChecked, targetChecked, sourceIs, targetIs, authorized, pq, compounding pq,
+      sourceActive, targetActive, sourceStays, targetStays, eligible, early, owed]
 
 /-- From Electra, a request with two different keys that succeeds returns its state, or queues.
 
@@ -817,42 +854,231 @@ theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pect
       ConsolidationAccepted config state electra request sourceIndex source targetIndex target ∧
         queueConsolidation config state electra sourceIndex source targetIndex = .ok after := by
   unfold processConsolidationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  split at computed
-  · cases computed
-    exact .inl rfl
-  rename_i guarded
-  have current : .izar ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
-      isLegacyPubkey request.targetPubkey.bytes = false := fun pq => by
-    simpa [pq, not_or] using guarded
-  split at computed
-  · simp_all
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact .inl rfl)
-    | skip
-  rename_i _ room _ churn churnOk above _ sourcePosition sourceFound _ targetPosition targetFound _
-    sourceIndex sourceChecked _ targetIndex targetChecked credentials compounding active stays _
-    eligible eligibleOk served _ owed owedOk positive
-  rw [liftAccessor_ok, liftArith, mapError_ok_iff] at eligibleOk
-  have sourceValue := (ofNatChecked_ok_iff.mp
-    (mapError_ok_iff.mp (liftAccessor_ok.mp sourceChecked))).2
-  have targetValue := (ofNatChecked_ok_iff.mp
-    (mapError_ok_iff.mp (liftAccessor_ok.mp targetChecked))).2
-  have none : owed = 0 := UInt64.toNat_inj.mp (by
-    rw [UInt64.lt_iff_toNat_lt] at positive
-    simp only [UInt64.toNat_zero] at positive ⊢
-    omega)
-  simp only [Bool.and_eq_true, beq_iff_eq] at credentials active stays
-  rw [UInt64.not_lt, UInt64.le_iff_toNat_le, (addChecked_ok_iff.mp eligibleOk).2] at served
-  refine .inr ⟨sourceIndex, _, targetIndex, state.validators.data[targetPosition],
-    ⟨current, different, by simpa using room,
-      ⟨churn, liftAccessor_ok.mp churnOk, UInt64.not_le.mp above⟩,
-      by simp [sourceFound, sourceValue], getElem?_toNat_of_ofNatChecked sourceChecked,
-      by simp [targetFound, targetValue], getElem?_toNat_of_ofNatChecked targetChecked,
-      credentials.1, credentials.2, compounding, active.1, active.2, stays.1, stays.2, served,
-      none ▸ liftAccessor_ok.mp owedOk⟩, computed⟩
+  by_cases pq : .izar ≤ fork
+  · simp only [pq, decide_true, Bool.true_and, Bool.true_or, ↓reduceIte] at computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i guarded
+    have current : .izar ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
+        isLegacyPubkey request.targetPubkey.bytes = false := fun pq => by
+      simpa [pq, not_or] using guarded
+    simp only [beq_iff_eq, different, ↓reduceIte] at computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i room
+    obtain ⟨churn, churnOk, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i above
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i sourcePosition sourceFound
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i targetPosition targetFound
+    obtain ⟨sourceIndex, sourceChecked, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨targetIndex, targetChecked, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i authorized
+    have sourceValue := (ofNatChecked_ok_iff.mp
+      (mapError_ok_iff.mp (liftAccessor_ok.mp sourceChecked))).2
+    have targetValue := (ofNatChecked_ok_iff.mp
+      (mapError_ok_iff.mp (liftAccessor_ok.mp targetChecked))).2
+    -- From Izar the two balances must fit the target's cap plus one increment.
+    obtain ⟨sourceBalance, sourceRead, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨targetBalance, targetRead, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨consolidated, summed, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨cap, capped, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i under
+    rw [liftAccessor_ok, liftArith, mapError_ok_iff] at summed capped
+    obtain ⟨sumFits, sumValue⟩ := addChecked_ok_iff.mp summed
+    obtain ⟨capFits, capValue⟩ := addChecked_ok_iff.mp capped
+    rw [UInt64.not_lt, UInt64.le_iff_toNat_le, sumValue, capValue] at under
+    have capped : .izar ≤ fork → ∃ sourceBalance targetBalance,
+        getBalance state sourceIndex = .ok sourceBalance ∧
+          getBalance state targetIndex = .ok targetBalance ∧
+          sourceBalance.toNat + targetBalance.toNat ≤
+            state.validators.data[targetPosition].maxEffectiveBalance.toNat +
+              preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+          state.validators.data[targetPosition].maxEffectiveBalance.toNat +
+              preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 := fun _ =>
+      ⟨sourceBalance, targetBalance, liftAccessor_ok.mp sourceRead, liftAccessor_ok.mp targetRead,
+        under, capFits⟩
+    have compounding : ¬.izar ≤ fork →
+        hasCompoundingWithdrawalCredential state.validators.data[targetPosition] = true :=
+      fun before => absurd pq before
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i active
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i stays
+    obtain ⟨eligible, eligibleOk, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i served
+    obtain ⟨owed, owedOk, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i positive
+    rw [liftAccessor_ok, liftArith, mapError_ok_iff] at eligibleOk
+    have none : owed = 0 := UInt64.toNat_inj.mp (by
+      rw [UInt64.lt_iff_toNat_lt] at positive
+      simp only [UInt64.toNat_zero] at positive ⊢
+      omega)
+    simp only [Bool.and_eq_true, beq_iff_eq] at active stays
+    rw [UInt64.not_lt, UInt64.le_iff_toNat_le, (addChecked_ok_iff.mp eligibleOk).2] at served
+    refine .inr ⟨sourceIndex, state.validators.data[sourcePosition], targetIndex,
+      state.validators.data[targetPosition], ?_, computed⟩
+    exact { current, different, room, authorized, capped, compounding, served
+            churn := ⟨churn, liftAccessor_ok.mp churnOk, UInt64.not_le.mp above⟩
+            sourceFirst := by simp [sourceFound, sourceValue]
+            sourceAt := getElem?_toNat_of_ofNatChecked sourceChecked
+            targetFirst := by simp [targetFound, targetValue]
+            targetAt := getElem?_toNat_of_ofNatChecked targetChecked
+            sourceActiveAtFork := active.1, targetActiveAtFork := active.2
+            sourceStays := stays.1, targetStays := stays.2
+            owed := none ▸ liftAccessor_ok.mp owedOk }
+  · simp only [decide_eq_false pq, Bool.false_and, Bool.false_or, Bool.false_eq_true, ↓reduceIte] at computed
+    have current : .izar ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
+        isLegacyPubkey request.targetPubkey.bytes = false := fun after => absurd after pq
+    simp only [beq_iff_eq, different, ↓reduceIte] at computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i room
+    obtain ⟨churn, churnOk, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i above
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i sourcePosition sourceFound
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i targetPosition targetFound
+    obtain ⟨sourceIndex, sourceChecked, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨targetIndex, targetChecked, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i authorized
+    have sourceValue := (ofNatChecked_ok_iff.mp
+      (mapError_ok_iff.mp (liftAccessor_ok.mp sourceChecked))).2
+    have targetValue := (ofNatChecked_ok_iff.mp
+      (mapError_ok_iff.mp (liftAccessor_ok.mp targetChecked))).2
+    -- Before Izar the target must have compounding credentials.
+    have capped : .izar ≤ fork → ∃ sourceBalance targetBalance,
+        getBalance state sourceIndex = .ok sourceBalance ∧
+          getBalance state targetIndex = .ok targetBalance ∧
+          sourceBalance.toNat + targetBalance.toNat ≤
+            state.validators.data[targetPosition].maxEffectiveBalance.toNat +
+              preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+          state.validators.data[targetPosition].maxEffectiveBalance.toNat +
+              preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 := fun after => absurd after pq
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i compounding
+    have compounding : ¬.izar ≤ fork →
+        hasCompoundingWithdrawalCredential state.validators.data[targetPosition] = true :=
+      fun _ => compounding
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i active
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i stays
+    obtain ⟨eligible, eligibleOk, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i served
+    obtain ⟨owed, owedOk, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i positive
+    rw [liftAccessor_ok, liftArith, mapError_ok_iff] at eligibleOk
+    have none : owed = 0 := UInt64.toNat_inj.mp (by
+      rw [UInt64.lt_iff_toNat_lt] at positive
+      simp only [UInt64.toNat_zero] at positive ⊢
+      omega)
+    simp only [Bool.and_eq_true, beq_iff_eq] at active stays
+    rw [UInt64.not_lt, UInt64.le_iff_toNat_le, (addChecked_ok_iff.mp eligibleOk).2] at served
+    refine .inr ⟨sourceIndex, state.validators.data[sourcePosition], targetIndex,
+      state.validators.data[targetPosition], ?_, computed⟩
+    exact { current, different, room, authorized, capped, compounding, served
+            churn := ⟨churn, liftAccessor_ok.mp churnOk, UInt64.not_le.mp above⟩
+            sourceFirst := by simp [sourceFound, sourceValue]
+            sourceAt := getElem?_toNat_of_ofNatChecked sourceChecked
+            targetFirst := by simp [targetFound, targetValue]
+            targetAt := getElem?_toNat_of_ofNatChecked targetChecked
+            sourceActiveAtFork := active.1, targetActiveAtFork := active.2
+            sourceStays := stays.1, targetStays := stays.2
+            owed := none ▸ liftAccessor_ok.mp owedOk }
+
+/-- Consolidation requests either do nothing, switch to compounding, or queue an accepted source. -/
+theorem consolidationRequest_cases {fork : Fork} {s t : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {request : ConsolidationRequest}
+    (ok : processConsolidationRequest config s electra request = .ok t) :
+    t = s ∨ (∃ index validator, SwitchAccepted s request index validator ∧
+        switchToCompoundingValidator s electra index = .ok t) ∨
+      ∃ sourceIndex source targetIndex target,
+        ConsolidationAccepted config s electra request sourceIndex source targetIndex target ∧
+          queueConsolidation config s electra sourceIndex source targetIndex = .ok t := by
+  by_cases same : request.sourcePubkey = request.targetPubkey
+  · unfold processConsolidationRequest at ok
+    simp only [same, beq_self_eq_true, ↓reduceIte, bind, Except.bind, pure, Except.pure] at ok
+    repeat' split at ok
+    all_goals try first
+      | (cases ok; exact .inl rfl)
+      | (cases ok; done)
+    rename_i _ position located _ index checked valid
+    have value := (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp checked))).2
+    exact .inr (.inl ⟨index, _, ⟨same, by simp [same, located, value],
+      getElem?_toNat_of_ofNatChecked checked, valid⟩, liftAccessor_ok.mp ok⟩)
+  · exact (eq_or_queueConsolidation_of_processConsolidationRequest same ok).imp_right .inr
+
+/-- A consolidation request keeps the sizes of the registry and the balances. -/
+theorem sameSizes_processConsolidationRequest {electra : .pectra ≤ fork}
+    {request : ConsolidationRequest}
+    (computed : processConsolidationRequest config state electra request = .ok after) :
+    SameSizes state after := by
+  rcases consolidationRequest_cases computed with rfl | ⟨_, _, _, switched⟩ | ⟨_, _, _, _, _, queued⟩
+  · exact SameSizes.refl _
+  · exact (switchToCompoundingValidator_compounding switched).1
+  · exact sameSizes_queueConsolidation queued
 
 /-- From Electra, a request with two different keys returns its state while the churn is too small.
 
@@ -974,16 +1200,34 @@ theorem requestPartialWithdrawal_kept {fork : Fork} {s t : BeaconState preset fo
 
 The validator is the first with the key of the request, at this index.
 
-It has execution credentials, from the address of the request.
+The address of the request may act for it, as `isAuthorizedRequestSource` says.
 
 It may make a request: it is active, does not exit, and has been active for long enough. -/
 structure WithdrawalAccepted (config : Config) (state : BeaconState preset fork)
     (request : WithdrawalRequest) (index : ValidatorIndex) (validator : Validator) : Prop where
   first : (findValidatorByPubkey state request.validatorPubkey).map (·.val) = some index.toNat
   found : state.validators.data[index.toNat]? = some validator
-  execution : hasExecutionWithdrawalCredential validator = true
-  address : credentialAddress validator.withdrawalCredentials = request.sourceAddress
+  authorized : isAuthorizedRequestSource fork validator request.sourceAddress = true
   allowed : canRequest config state validator = .ok true
+
+/-- Before Izar a withdrawal request is accepted exactly under Electra's conditions.
+
+The validator's `0x01` or `0x02` credentials name the request's address. -/
+theorem WithdrawalAccepted.iff_of_lt_izar (early : fork < .izar) {request : WithdrawalRequest}
+    {index : ValidatorIndex} {validator : Validator} :
+    WithdrawalAccepted config state request index validator ↔
+      (findValidatorByPubkey state request.validatorPubkey).map (·.val) = some index.toNat ∧
+        state.validators.data[index.toNat]? = some validator ∧
+        hasExecutionWithdrawalCredential validator = true ∧
+        credentialAddress validator.withdrawalCredentials = request.sourceAddress ∧
+        canRequest config state validator = .ok true := by
+  have key := isAuthorizedRequestSource_iff_of_lt_izar early (validator := validator)
+    (source := request.sourceAddress)
+  constructor
+  · rintro ⟨first, found, authorized, allowed⟩
+    exact ⟨first, found, (key.mp authorized).1, (key.mp authorized).2, allowed⟩
+  · rintro ⟨first, found, execution, address, allowed⟩
+    exact ⟨first, found, key.mpr ⟨execution, address⟩, allowed⟩
 
 /-- An accepted request names a validator of the registry. -/
 theorem WithdrawalAccepted.lt_size {request : WithdrawalRequest} {index : ValidatorIndex}
@@ -1020,15 +1264,12 @@ theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
   have accepted {position : Fin s.validators.data.size} {index : ValidatorIndex}
       (located : findValidatorByPubkey s request.validatorPubkey = some position)
       (checked : liftAccessor (liftArith (ofNatChecked position.val)) = .ok index)
-      (credentials : (hasExecutionWithdrawalCredential s.validators.data[position] &&
-        credentialAddress s.validators.data[position].withdrawalCredentials ==
-          request.sourceAddress) = true)
+      (authorized : isAuthorizedRequestSource fork s.validators.data[position]
+        request.sourceAddress = true)
       (allowed : canRequest config s s.validators.data[position] = .ok true) :
       WithdrawalAccepted config s request index s.validators.data[position] := by
     have value := (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp checked))).2
-    simp only [Bool.and_eq_true, beq_iff_eq] at credentials
-    exact ⟨by simp [located, value], getElem?_toNat_of_ofNatChecked checked, credentials.1,
-      credentials.2, allowed⟩
+    exact ⟨by simp [located, value], getElem?_toNat_of_ofNatChecked checked, authorized, allowed⟩
   unfold processWithdrawalRequest at ok
   simp only [bind, Except.bind, pure, Except.pure] at ok
   repeat' split at ok
@@ -1043,27 +1284,5 @@ theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
     first
       | exact .inr (.inl ⟨_, _, found, liftAccessor_ok.mp ok⟩)
       | exact .inr (.inr ⟨_, _, _, found, ok⟩)
-
-/-- Consolidation requests either do nothing, switch to compounding, or queue an accepted source. -/
-theorem consolidationRequest_cases {fork : Fork} {s t : BeaconState preset fork}
-    {electra : .pectra ≤ fork} {request : ConsolidationRequest}
-    (ok : processConsolidationRequest config s electra request = .ok t) :
-    t = s ∨ (∃ index validator, SwitchAccepted s request index validator ∧
-        switchToCompoundingValidator s electra index = .ok t) ∨
-      ∃ sourceIndex source targetIndex target,
-        ConsolidationAccepted config s electra request sourceIndex source targetIndex target ∧
-          queueConsolidation config s electra sourceIndex source targetIndex = .ok t := by
-  by_cases same : request.sourcePubkey = request.targetPubkey
-  · unfold processConsolidationRequest at ok
-    simp only [same, beq_self_eq_true, ↓reduceIte, bind, Except.bind, pure, Except.pure] at ok
-    repeat' split at ok
-    all_goals try first
-      | (cases ok; exact .inl rfl)
-      | (cases ok; done)
-    rename_i _ position located _ index checked valid
-    have value := (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp checked))).2
-    exact .inr (.inl ⟨index, _, ⟨same, by simp [same, located, value],
-      getElem?_toNat_of_ofNatChecked checked, valid⟩, liftAccessor_ok.mp ok⟩)
-  · exact (eq_or_queueConsolidation_of_processConsolidationRequest same ok).imp_right .inr
 
 end EthLib.Consensus
