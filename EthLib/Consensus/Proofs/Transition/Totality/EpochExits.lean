@@ -1009,13 +1009,14 @@ theorem bookingCost_append (one two : List (Nat × Nat)) :
     bookingCost (one ++ two) = bookingCost one + bookingCost two := by
   simp [bookingCost]
 
-/-- The largest bid of a PQ admission: the larger of the two largest effective balances. -/
+/-- The largest bid of an admission: the largest of the maxima of an effective balance.
+
+It covers Electra's two maxima and the preset ceiling from Izar. -/
 def bidCap (preset : Preset) : Nat :=
-  max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat
+  max (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat)
+    preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
 
-/-- The largest bid of an admission at a fork: `bidCap` at every fork.
-
-PQ keeps Electra's caps since spec c49bb00df, so the fork no longer changes it. -/
+/-- The largest bid of an admission at a fork: `bidCap` at every fork. -/
 def bidCapAt (preset : Preset) (_fork : Base.Fork) : Nat :=
   bidCap preset
 
@@ -1024,11 +1025,14 @@ private theorem getMaxEffectiveBalance_le_bidCap (validator : Validator) :
   unfold getMaxEffectiveBalance bidCap
   split <;> omega
 
-/-- From Electra, the cap of a validator is at most the largest bid of its fork. -/
+/-- From Electra to before Izar, the cap of a validator is at most the largest bid of its fork.
+
+From Izar the cap is the stored maximum, which an arbitrary record does not bound. -/
 theorem withdrawalMaxEffectiveBalance_le_bidCapAt (electra : .pectra ≤ fork)
-    (validator : Validator) :
+    (early : fork < .izar) (validator : Validator) :
     (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤ bidCapAt preset fork := by
-  simp only [withdrawalMaxEffectiveBalance, bidCapAt, electra, ↓reduceIte]
+  have notIzar : ¬Fork.izar ≤ fork := Nat.not_le_of_lt early
+  simp only [withdrawalMaxEffectiveBalance, bidCapAt, electra, notIzar, ↓reduceIte]
   exact getMaxEffectiveBalance_le_bidCap validator
 
 /-- The largest bid of a fork is at most that of PQ, the largest at any fork. -/
@@ -1041,8 +1045,12 @@ theorem bidCapAt_le_largest (fork : Base.Fork) :
 From Electra it is at most the largest bid of its fork. -/
 theorem capBoundAt_le_bidCapAt (electra : .pectra ≤ fork) (v : Validator) :
     (capBoundAt preset fork v).toNat ≤ bidCapAt preset fork := by
-  rw [capBoundAt_eq_withdrawalMaxEffectiveBalance]
-  exact withdrawalMaxEffectiveBalance_le_bidCapAt electra v
+  by_cases izar : .izar ≤ fork
+  · rw [capBoundAt_of_izar izar]
+    exact Nat.le_max_right _ _
+  · have early := Nat.lt_of_not_le izar
+    rw [capBoundAt_of_lt_izar early]
+    exact withdrawalMaxEffectiveBalance_le_bidCapAt electra early v
 
 /-- A write of a validator with the same effective balance keeps the effective balances. -/
 private theorem effectiveBalances_putValidator {state : BeaconState preset fork} {index : Nat}
@@ -1086,7 +1094,7 @@ private theorem registryPassKept_exit {config : Config} {s t : BeaconState prese
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · rfl
-  · have same := (exitQueue_validators_removed queue).1
+  · have same := (exitQueue_validators queue).1
     obtain ⟨inside, rfl⟩ := setValidator_ok set
     have read : queued.validators.data[index.toNat] = validator := by
       have := getValidator_eq_ok_iff.mp found
@@ -1293,6 +1301,7 @@ theorem consolidationEnvelope_le_epochConsolidationCharge (config : Config)
     unfold bidCapAt bidCap
     have := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat_lt
     have := preset.MIN_ACTIVATION_BALANCE.toNat_lt
+    have := preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat_lt
     omega
   exact Nat.mul_le_mul (Nat.add_le_add_right (Nat.min_le_left _ _) _)
     (Nat.add_le_add_right (Nat.div_le_div_right capLe) 1)
@@ -1351,13 +1360,13 @@ theorem processEpoch_consolidation_chargedAt {config : Config} {checks : Signatu
 
 Each seat and each deposit bid books at most `bidCap`, at a churn above the activation balance.
 
-On mainnet it is `(7168 + 16) * 64`, which is 459,776 epochs.
+On mainnet it is `(7168 + 16) * 256`, which is 1,839,104 epochs.
 
-The 64 is one more than 2,048 ETH over 32 ETH and 1 Gwei, rounded down.
+The 256 is one more than 8,192 ETH over 32 ETH and 1 Gwei, rounded down.
 
-With 32 blocks of at most `blockChargeCapped`, 128 each, an epoch charges the queue 463,872 epochs.
+With 32 blocks of at most `blockChargeCapped`, 512 each, an epoch charges 1,855,488 epochs.
 
-From a low anchor, `FAR_FUTURE_EPOCH` is then about `4e13` epochs away, about `5e8` years. -/
+From a low anchor, `FAR_FUTURE_EPOCH` is then about `1e13` epochs away, about `1.2e8` years. -/
 def epochConsolidationChargeCapped (preset : Preset) (config : Config) : Nat :=
   (config.CORE_SIZE.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
     (bidCapAt preset .pq / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
