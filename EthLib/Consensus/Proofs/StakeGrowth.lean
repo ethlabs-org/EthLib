@@ -40,8 +40,18 @@ structure StakeObserved where
   slashable : Nat
   /-- The effective balance of the unslashed members of the core. -/
   coreUnslashed : Nat
-  /-- What the exit queue holds for members of the core, and the exit balance carried. -/
+  /-- What the exit queue holds for core members.
+
+  It counts the pending partial withdrawals and the exit balance carried. -/
   exitBacklog : Nat
+  /-- What the unslashed core members hold above what backs them at `x`.
+
+  A member counts its effective balance minus the least of its balance and its stored maximum.
+
+  A payout or a lowered threshold can leave this gap.
+
+  A later update closes it for no charge. -/
+  coreGap : Nat
   /-- The largest inactivity score. -/
   maxScore : Nat
   /-- The count of the candidates for the orbit. -/
@@ -61,13 +71,15 @@ def memberIssuanceAt (preset : Preset) (A : Nat) : Nat :=
 
 A validator is slashed once, and the payment is its effective balance over the quotient.
 
-That balance is at most what it has at `x`, plus the rise that the other terms cover. -/
+The balance is at most the rest of the terms plus the rewards, since a reward can be slashed later.
+
+Then `R * q ≤ B + R` gives `R ≤ B / (q - 1)`. -/
 def slashingRewards (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
   (o.slashable + o.latent + o.depositCarry + o.queuedConsolidations + o.consolidationCarry +
       preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     W * (activationChurnAt config preset (UInt64.ofNat A) +
       consolidationChurnAt config preset (UInt64.ofNat A) + memberIssuanceAt preset (2 ^ 64))) /
-    preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat
+    (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1)
 
 /-- What the unslashed core at `x` keeps of its stake after the inactivity penalties of the window.
 
@@ -86,16 +98,25 @@ def coreKept (config : Config) (preset : Preset) (o : StakeObserved) (W : Nat) :
 
 The core members stay active until they exit, and the exits that the window allows are bounded.
 
-Each loses at most the inactivity penalty of the window and a rounding of 1.25 increments.
+Each member loses at most the inactivity penalty, the initial slashing penalty and a rounding.
 
-After a long leak before `x` the floor is 0, and the rewards bound then falls to the ring capacity.
--/
+It also loses the gap that `x` shows between its effective balance and what backs it.
+
+The exits, the partial withdrawals and the consolidations that leave the core are bounded by churn.
+
+A window of half the slashing vector or more has floor 0.
+
+After a long leak before `x` the floor is 0 too. -/
 def stakeFloor (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
+  if preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 ≤ W then 0 else
   coreKept config preset o W -
     (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat / 4) *
       config.CORE_SIZE.toNat -
-    o.exitBacklog - W * exitChurnAt config preset (UInt64.ofNat A) -
-    preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+    o.coreUnslashed / preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat -
+    o.coreGap - o.exitBacklog - W * exitChurnAt config preset (UInt64.ofNat A) -
+    (o.queuedConsolidations + o.consolidationCarry +
+      W * consolidationChurnAt config preset (UInt64.ofNat A)) -
+    2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
 
 /-- What the rewards of the members add in one epoch, at most, from the floor on the total.
 
@@ -164,8 +185,10 @@ theorem stakeFloor_anti (config : Config) (preset : Preset) (o : StakeObserved) 
     rw [toNat_ofNat_stake (Nat.lt_of_le_of_lt le fits), toNat_ofNat_stake fits]
     exact le
   have exit := Nat.mul_le_mul_left W (exitChurnAt_mono (preset := preset) config lower)
+  have consolidation :=
+    Nat.mul_le_mul_left W (consolidationChurnAt_mono (preset := preset) config lower)
   unfold stakeFloor
-  omega
+  split <;> omega
 
 /-- The rewards bound does not shrink as the stake read grows, while the stakes fit a `Gwei`. -/
 theorem memberRewards_mono (config : Config) (preset : Preset) (o : StakeObserved) (W : Nat)
