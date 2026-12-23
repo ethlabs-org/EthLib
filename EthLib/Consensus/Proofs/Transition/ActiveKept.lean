@@ -6,6 +6,10 @@ public import EthLib.Consensus.Proofs.Transition.PayloadInputs
 public import EthLib.Consensus.Proofs.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 import EthLib.Consensus.Proofs.AttestingSetUpdate
+import EthLib.Consensus.Proofs.Transition.IzarConsolidations
+import EthLib.Consensus.Proofs.Transition.IzarEffectiveBalance
+import EthLib.Consensus.Proofs.Transition.IzarValidators
+import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
 import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 
@@ -1600,49 +1604,53 @@ theorem activeKept_upgradeNext {pre : ForkedBeaconState preset}
     simp only [upgradeNext] at computed
     cases computed
 
-/-- An upgrade that reaches PQ is the upgrade to PQ of an Izar state. -/
+/-- An upgrade that reaches the tag `.pq` is the direct upgrade of a Heze state to Izar. -/
 theorem upgradeNext_toPq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
-    ∃ (state : BeaconState preset .izar) (upgraded : BeaconState preset .pq),
-      pre = ⟨.izar, state⟩ ∧ post.val = ⟨.pq, upgraded⟩ ∧
-        upgradeToPq config state = .ok upgraded := by
-  obtain ⟨fork, state⟩ := pre
-  cases fork
-  case izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    exact ⟨state, _, rfl, rfl, upgraded⟩
-  case pq =>
-    simp only [upgradeNext] at computed
-    cases computed
-  all_goals
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    first
-      | (obtain ⟨_, -, rfl⟩ := computed; exact absurd pq (by dsimp only; decide))
-      | cases computed
-
-/-- An upgrade that reaches Izar is the upgrade to Izar of a Heze state. -/
-theorem upgradeNext_toIzar {pre : ForkedBeaconState preset}
-    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (izar : post.val.fork = .izar) :
-    ∃ (state : BeaconState preset .hegota) (upgraded : BeaconState preset .izar),
-      pre = ⟨.hegota, state⟩ ∧ post.val = ⟨.izar, upgraded⟩ ∧
-        upgradeToIzar config state = .ok upgraded := by
+    ∃ (state : BeaconState preset .hegota) (upgraded : BeaconState preset .pq),
+      pre = ⟨.hegota, state⟩ ∧ post.val = ⟨.pq, upgraded⟩ ∧
+        upgradeToIzar1880 config state = .ok upgraded := by
   obtain ⟨fork, state⟩ := pre
   cases fork
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     exact ⟨state, _, rfl, rfl, upgraded⟩
-  case pq =>
+  case phase0 | dencun | pectra | fusaka | glamsterdam =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, -, rfl⟩ := computed
+    exact absurd pq (by dsimp only; decide)
+  case altair | bellatrix | shapella =>
+    simp only [upgradeNext, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact absurd pq (by dsimp only; decide)
+  all_goals
     simp only [upgradeNext] at computed
     cases computed
-  all_goals
+
+/-- An upgrade that reaches the tag `.izar` or a later one reaches `.pq`.
+
+No upgrade ends at `.izar`. -/
+private theorem upgradeNext_pq_of_izar_le {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (late : .izar ≤ post.val.fork) :
+    .pq ≤ post.val.fork := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork
+  case phase0 | dencun | pectra | fusaka | glamsterdam | hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, -, rfl⟩ := computed
     first
-      | (obtain ⟨_, -, rfl⟩ := computed; exact absurd izar (by dsimp only; decide))
-      | cases computed
+      | exact Nat.le_refl _
+      | exact absurd late (by dsimp only; decide)
+  case altair | bellatrix | shapella =>
+    simp only [upgradeNext, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact absurd late (by dsimp only; decide)
+  all_goals
+    simp only [upgradeNext] at computed
+    cases computed
 
 /-- The upgrade to Izar is due only at the Izar fork epoch. -/
 theorem upgradeDue_izar_epoch {heze : BeaconState preset .hegota}
@@ -1651,38 +1659,149 @@ theorem upgradeDue_izar_epoch {heze : BeaconState preset .hegota}
   simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
   exact due.2
 
-/-- The upgrade to PQ is due only at the PQ fork epoch. -/
-theorem upgradeDue_pq_epoch {izar : BeaconState preset .izar}
-    (due : upgradeDue config ⟨.izar, izar⟩ = true) :
-    getCurrentEpoch izar = config.PQ_FORK_EPOCH := by
-  simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
-  exact due.2
+/-- The direct upgrade to Izar keeps the size of the registry.
 
-/-- The upgrade to Izar starts from Heze, and gives each validator the epochs of its role.
+It also gives the slashed flag and the epochs of each validator.
 
-The validators after it are `computeValidators` of the filtered Heze state.
+`upgradeNext_validators_of_pq` explains them. -/
+private theorem upgradeToIzar1880_validators {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    (getCurrentEpoch pre).toNat + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
+        2 ^ 64 ∧
+      post.validators.data.size = pre.validators.data.size ∧
+      ∀ (i : Nat) (v w : Validator), pre.validators.data[i]? = some v →
+        post.validators.data[i]? = some w →
+        let dates := if IzarUpgrade.legacy v w then
+          legacyValidatorExit (getCurrentEpoch pre)
+            (getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) v v
+          else v
+        w.slashed = v.slashed ∧
+          w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
+          w.activationEpoch = v.activationEpoch ∧
+          w.exitEpoch = dates.exitEpoch ∧ w.withdrawableEpoch = dates.withdrawableEpoch := by
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at ok
+  obtain ⟨epoch, epochOk, vs, vsOk, ⟨builders, payments, withdrawals⟩, -, first, firstOk, moved,
+    movedOk, pending, -, partials, -, exited, exitedOk, updated, updatedOk, sets, setsOk,
+    lookahead, -, window, -, rfl⟩ := ok
+  have current : epoch = getCurrentEpoch pre := by
+    simp only [liftArith, mapError_ok_iff] at epochOk
+    exact UInt64.toNat_inj.mp <|
+      (Uint64.divChecked_ok_iff.mp epochOk).2.trans (getCurrentEpoch_toNat pre).symm
+  subst current
+  -- The registry starts as the converted records, and the consolidations move only balances.
+  have firstEq : first.validators.data = vs.map IzarUpgrade.record := by
+    unfold IzarUpgrade.initial at firstOk
+    dsimp only at firstOk
+    split at firstOk
+    · cases firstOk
+      rfl
+    · cases firstOk
+  have movedEq : moved.validators = first.validators := by
+    simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
+    obtain ⟨_, -, folded⟩ := movedOk
+    refine foldlM_ok_invariant (fun s => s.validators = first.validators) ?_ rfl folded
+    rintro s ⟨source, target⟩ t held step
+    simp only [bind_ok_iff] at step
+    obtain ⟨_, -, _, -, step⟩ := step
+    split at step
+    · exact (applyConsolidation_validators step).trans held
+    · cases step
+      exact held
+  -- The sum of the upgrade epoch and the delay fits, and only legacy validators take new dates.
+  simp only [initiateLegacyValidatorExits, bind_ok_iff, liftArith, mapError_ok_iff] at exitedOk
+  obtain ⟨withdrawable, sumOk, exitedOk⟩ := exitedOk
+  obtain ⟨fits, sum⟩ := Uint64.addChecked_ok_iff.mp sumOk
+  obtain rfl : withdrawable =
+      getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY :=
+    UInt64.toNat_inj.mp (by rw [sum, UInt64.toNat_add, Nat.mod_eq_of_lt fits])
+  obtain ⟨exitedSize, exits⟩ := legacyValidatorExitsWith_ok_iff.mp exitedOk
+  have setsEq : sets.validators.data = updated.validators.data := by
+    rw [upgradeAttestingSets_frame setsOk]
+  have updatedSize : updated.validators.data.size = exited.size :=
+    (sameSizes_processEffectiveBalanceUpdates updatedOk).1
+  have movedSize : moved.validators.data.size = pre.validators.data.size := by
+    rw [movedEq, firstEq, Array.size_map, upgradeValidatorsToIzar_size vsOk]
+  refine ⟨fits, ?_, fun i v w found read => ?_⟩
+  · change sets.validators.data.size = _
+    rw [setsEq, updatedSize, exitedSize, movedSize]
+  change sets.validators.data[i]? = some w at read
+  rw [setsEq] at read
+  have inside : i < moved.validators.data.size := by
+    rw [movedSize]
+    exact (Array.getElem?_eq_some_iff.mp found).1
+  obtain ⟨old, oldFound, notLegacy, isLegacy⟩ := exits i inside
+  obtain rfl := Option.some.inj (found.symm.trans oldFound)
+  have exitInside : i < exited.size := by omega
+  -- The final pass writes only the effective balance.
+  obtain ⟨_, balance, _, _, -, written, -⟩ :=
+    (IzarEffectiveBalance.processEffectiveBalanceUpdates_ok updatedOk).2 i
+      (exited[i]'exitInside) (Array.getElem?_eq_getElem exitInside)
+  obtain rfl := Option.some.inj (read.symm.trans written)
+  -- The converted record has the flag and the dates of the Heze validator.
+  have vsInside : i < vs.size := by
+    rw [upgradeValidatorsToIzar_size vsOk]
+    exact (Array.getElem?_eq_some_iff.mp found).1
+  obtain ⟨-, -, -, slashed, eligibility, activation, exit, withdraw⟩ :=
+    upgradeValidatorsToIzar_fields vsOk found (Array.getElem?_eq_getElem vsInside)
+  have recorded : moved.validators.data[i] = IzarUpgrade.record vs[i] := by
+    simp only [movedEq, firstEq, Array.getElem_map]
+  rw [recorded] at notLegacy isLegacy
+  clear written
+  generalize exited[i]'(by omega) = e at notLegacy isLegacy ⊢
+  -- An exit keeps the key, so the test for a legacy validator gives the same result after it.
+  cases legacy : IzarUpgrade.legacy v (IzarUpgrade.record vs[i]) with
+  | false =>
+    obtain rfl := notLegacy legacy
+    have test : IzarUpgrade.legacy v
+        { IzarUpgrade.record vs[i] with effectiveBalance := balance } = false := legacy
+    simp only [test, Bool.false_eq_true, ↓reduceIte]
+    exact ⟨slashed, eligibility, activation, exit, withdraw⟩
+  | true =>
+    obtain rfl := isLegacy legacy
+    have test : IzarUpgrade.legacy v { legacyValidatorExit (getCurrentEpoch pre)
+        (getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) v
+        (IzarUpgrade.record vs[i]) with effectiveBalance := balance } = true := by
+      unfold legacyValidatorExit
+      repeat' split
+      all_goals exact legacy
+    simp only [test, ↓reduceIte]
+    unfold legacyValidatorExit
+    repeat' split
+    all_goals first
+      | exact ⟨slashed, eligibility, activation, exit, withdraw⟩
+      | exact ⟨slashed, eligibility, activation, rfl, rfl⟩
 
-`upgradePqValidator` leaves a registered validator's epochs unchanged.
+/-- The upgrade to Izar starts from Heze, keeps the registry's size and sets each validator's dates.
 
-That includes an assigned exit later than the fork.
+It keeps the slashed flag and both activation epochs.
 
-It caps the exit of every unregistered validator at the upgrade epoch.
+A validator whose new key is the one derived from its BLS key is a legacy validator.
 
-It does so whatever the validator's credentials or activity.
+It takes the exit and withdrawable epochs of `legacyValidatorExit`; any other keeps its own.
 
-It moves no activation to the fork. -/
+The upgrade also writes keys, addresses, thresholds and balances, which this theorem leaves out. -/
 theorem upgradeNext_validators_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (izar : post.val.fork = .izar) :
-    ∃ (state : BeaconState preset .hegota) (merged : BeaconState preset .hegota),
-      pre = ⟨.hegota, state⟩ ∧ removeUnfinalizedPqRegistrations state = merged ∧
-      computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
-        .ok post.val.state.validators.data := by
-  obtain ⟨state, upgraded, rfl, reached, ok⟩ := upgradeNext_toIzar computed izar
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged ok
-  refine ⟨state, merged, rfl, merge, ?_⟩
+    (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
+    ∃ state : BeaconState preset .hegota, pre = ⟨.hegota, state⟩ ∧
+      (getCurrentEpoch state).toNat +
+          config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 ∧
+      post.val.state.validators.data.size = state.validators.data.size ∧
+      ∀ (i : Nat) (v w : Validator), state.validators.data[i]? = some v →
+        post.val.state.validators.data[i]? = some w →
+        let dates := if IzarUpgrade.legacy v w then
+          legacyValidatorExit (getCurrentEpoch state)
+            (getCurrentEpoch state + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) v v
+          else v
+        w.slashed = v.slashed ∧
+          w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
+          w.activationEpoch = v.activationEpoch ∧
+          w.exitEpoch = dates.exitEpoch ∧ w.withdrawableEpoch = dates.withdrawableEpoch := by
+  obtain ⟨state, upgraded, rfl, reached, ok⟩ := upgradeNext_toPq computed pq
+  refine ⟨state, rfl, ?_⟩
   rw [reached]
-  exact upgradeToIzar_validators ok merge
+  exact upgradeToIzar1880_validators ok
 
 /-- One step of a chain never shrinks the registry, nor moves the current epoch back.
 
@@ -1887,7 +2006,7 @@ private theorem exitsOr_advanceSlot (electra : .pectra ≤ fork)
 
 /-- From Electra, an upgrade that ends before Izar keeps the validators as the same sequence.
 
-The upgrade to Izar assigns them as `upgradeToIzar_validators` states. -/
+The upgrade to Izar assigns them as `upgradeNext_validators_of_pq` states. -/
 theorem upgradeNext_validators_of_electra {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (electra : .pectra ≤ pre.fork) (computed : upgradeNext config checks pre = .ok post)
@@ -2044,11 +2163,9 @@ def DueUpgradePrefix (config : Config) (checks : SignatureChecks) :
 
 The validator is activated by the start epoch of the step.
 
-Or the slot advances to the PQ upgrade, which exits the validator at the upgrade epoch.
+Or the slot advances to the Izar upgrade, which exits the validator at the upgrade epoch.
 
-Before pq-orbit dcf80de99 the merge did so for a consolidation source.
-
-The assignment does so for an unregistered validator outside the kept role.
+The upgrade does so only for a validator with the XMSS key derived from its BLS key.
 
 Or from PQ the validator has no activation epoch, as an unseated entrant that exits has.
 
@@ -2060,29 +2177,27 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
     (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     v.activationEpoch ≤ getCurrentEpoch forked.state ∨
       (∃ (advanced : BeaconState preset forked.fork) (heze : BeaconState preset .hegota)
-          (upgraded : BeaconState preset .izar),
+          (upgraded : BeaconState preset .pq),
         advanceSlot config checks forked.state = .ok advanced ∧
           DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ ⟨.hegota, heze⟩ ∧
           upgradeDue config ⟨.hegota, heze⟩ = true ∧
           forked.fork < .izar ∧ .izar ≤ after.fork ∧
-          upgradeToIzar config heze = .ok upgraded ∧
+          upgradeToIzar1880 config heze = .ok upgraded ∧
           w.exitEpoch = getCurrentEpoch heze) ∨
       (.izar ≤ forked.fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH) := by
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
     have starts := exitsOr_advanceSlot electra advancedOk
-    -- Before Izar the upgrades keep the registry, and so does the upgrade from Izar to PQ.
-    --
-    -- The upgrade to Izar assigns the registry once.
+    -- Before Izar the upgrades keep the registry, and the upgrade to Izar assigns it once.
     have reached := processUpgrades_induction_due
       (property := fun upgraded =>
         (forked.fork ≤ upgraded.fork ∧ .pectra ≤ upgraded.fork ∧
           upgraded.state.validators.data = advanced.validators.data ∧
           DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ upgraded) ∨
-        ∃ (heze : BeaconState preset .hegota) (post : BeaconState preset .izar),
+        ∃ (heze : BeaconState preset .hegota) (post : BeaconState preset .pq),
           forked.fork ≤ .hegota ∧ .izar ≤ upgraded.fork ∧
-            upgradeToIzar config heze = .ok post ∧
+            upgradeToIzar1880 config heze = .ok post ∧
             upgraded.state.validators.data = post.validators.data ∧
             heze.validators.data = advanced.validators.data ∧
             DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ ⟨.hegota, heze⟩ ∧
@@ -2096,15 +2211,15 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
               (upgradeNext_validators_of_electra kept stepOk beforeIzar).trans validators,
               Relation.ReflTransGen.tail path ⟨due, post.property, stepOk⟩⟩
           · by_cases started : .izar ≤ pre.fork
-            · -- From Izar the upgrade to PQ carries the registry.
+            · -- No upgrade starts from Izar.
               exact .inl ⟨Nat.le_trans grows (Nat.le_of_lt post.2),
                 Nat.le_trans kept (Nat.le_of_lt post.2),
                 (upgradeNext_validators_of_izar_le stepOk started).trans validators,
                 Relation.ReflTransGen.tail path ⟨due, post.property, stepOk⟩⟩
-            · have izar : post.val.fork = .izar := upgradeNext_eq_izar_of_crossing stepOk
-                (Nat.lt_of_not_le started) (Nat.le_of_not_lt beforeIzar)
-              obtain ⟨heze, done, rfl, reachedEq, ok⟩ := upgradeNext_toIzar stepOk izar
-              exact .inr ⟨heze, done, grows, by rw [izar]; exact Nat.le_refl _, ok,
+            · have crossed : .izar ≤ post.val.fork := Nat.le_of_not_lt beforeIzar
+              obtain ⟨heze, done, rfl, reachedEq, ok⟩ :=
+                upgradeNext_toPq stepOk (upgradeNext_pq_of_izar_le stepOk crossed)
+              exact .inr ⟨heze, done, grows, crossed, ok,
                 by rw [reachedEq], validators, path, due⟩
         · exact .inr ⟨heze, done, early, Nat.le_trans izar (Nat.le_of_lt post.2), ok,
             (upgradeNext_validators_of_izar_le stepOk izar).trans same, validators, path,
@@ -2121,7 +2236,7 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
     -- The upgrade to Izar keeps the registry's size, so the index was in the Heze registry.
     have inside : i < heze.validators.data.size := by
       have size : post.validators.data.size = heze.validators.data.size :=
-        upgradeToIzar_validators_size ok
+        (upgradeToIzar1880_validators ok).2.1
       rw [← size]
       exact (Array.getElem?_eq_some_iff.mp later).1
     have read : advanced.validators.data[i]? = some heze.validators.data[i] := by
@@ -2129,9 +2244,19 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
       exact Array.getElem?_eq_getElem inside
     by_cases still : heze.validators.data[i].exitEpoch = FAR_FUTURE_EPOCH
     · -- With no exit before it, the upgrade exits the validator at the upgrade epoch.
-      rcases upgradeToIzar_exit_of_far ok (Array.getElem?_eq_getElem inside) later still with
-        far | lowered
-      · exact absurd far set
+      have dates := (upgradeToIzar1880_validators ok).2.2 i _ _
+        (Array.getElem?_eq_getElem inside) later
+      have lowered : w.exitEpoch = getCurrentEpoch heze := by
+        have exit := dates.2.2.2.1
+        unfold legacyValidatorExit at exit
+        split at exit
+        · -- A legacy validator keeps its unset exit, or exits at the upgrade epoch.
+          split at exit
+          · exact absurd (exit.trans still) set
+          split at exit
+          · exact absurd (exit.trans still) set
+          exact exit
+        · exact absurd (exit.trans still) set
       exact .inr (.inl ⟨advanced, heze, post, advancedOk, path, due,
         Nat.lt_of_le_of_lt early (by decide), izar, ok, lowered⟩)
     · exact (starts i v _ before read unset still).elim .inl fun unactivated =>
