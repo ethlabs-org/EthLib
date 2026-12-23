@@ -128,16 +128,16 @@ theorem VoteChecksSigned.of_lt_izar {g a : ForkedBeaconState preset} (run : Run 
   obtain ⟨_, tail, _⟩ := run.contains_split _ c.member
   exact .inl (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
 
-/-- With the Izar and PQ fork epochs equal, a run from genesis accepted no vote from Izar to PQ.
+/-- A run from genesis accepted no vote from Izar to PQ.
 
 No state of the run is at Izar (`Run.fork_ne_izar`). -/
-theorem VoteChecksSigned.of_izar_eq_pq (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
-    {g a : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (run : Run config checks g a) : VoteChecksSigned run := fun _ c => by
+theorem VoteChecksSigned.of_genesis {g a : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (run : Run config checks g a) : VoteChecksSigned run :=
+  fun _ c => by
   obtain ⟨pre, -, -⟩ := run.contains_split _ c.member
   by_cases early : c.fork < .izar
   · exact .inl early
-  · exact .inr (pre.pq_le_of_izar_le schedule genesis (Nat.le_of_not_lt early))
+  · exact .inr (pre.pq_le_of_izar_le genesis (Nat.le_of_not_lt early))
 
 /-- A tail appended to a prefix that accepted no vote from Izar to PQ accepts none either.
 
@@ -730,84 +730,6 @@ A run that reaches PQ reaches it in the shared prefix (`PqInSharedPrefix`). -/
 theorem accountable_safety_signed {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
-    (upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x)
-    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
-    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
-    -- The finalized checkpoints of the runs conflict, and the left epoch is at most the right one.
-    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
-    (conflict : Conflict (shared.append left) (shared.append right)
-      a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
-    -- The shared prefix accepted no vote from Izar to PQ, where a vote carries no signature.
-    --
-    -- With `upgraded`, neither tail can accept one (`VoteChecksSigned.append`).
-    (votes : VoteChecksSigned shared)
-    -- This needs the assumptions on BLS and XMSS calls of both runs.
-    {signed : BLSPubkey → ByteArray → Prop}
-    (aggregate : checks.AggregateSoundOn
-      (· ∈ aggregateCalls (shared.append left) ∪ aggregateCalls (shared.append right)) signed)
-    (xmss : XmssVoteSoundOn checks
-      (xmssVoteCalls (shared.append left) ∪ xmssVoteCalls (shared.append right)) signed)
-    (single : checks.VerifySoundOn
-      (· ∈ verifyCalls (shared.append left) ∪ verifyCalls (shared.append right)) signed)
-    (pqHeaders : XmssVoteSoundOn checks
-      (xmssHeaderCalls (shared.append left) ∪ xmssHeaderCalls (shared.append right)) signed) :
-    -- The unslashed FFG voter stake at `x` is at most three times the stake of those keys at `x`.
-    --
-    -- Twice the larger drift of the two tails is added.
-    --
-    -- So those keys hold at least a third of that stake.
-    --
-    -- Two thirds of the larger drift of the tails are subtracted from that third.
-    Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
-        3 * Models.stake (effectiveWeight x.state)
-          (signedConflictKeys config g.state.genesisValidatorsRoot signed x) +
-        2 * max (derivedDrift b.state.finalizedCheckpoint.epoch.toNat left)
-          (derivedDrift b.state.finalizedCheckpoint.epoch.toNat right) ∨
-      -- Otherwise SHA-256 collides in the root of a header of the runs.
-      --
-      -- Or a header or state has root zero.
-      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) ∨
-      -- Or SHA-256 collides in the signing roots that the checks of the runs compute.
-      SigningEvidence (shared.append left) (shared.append right) ∨
-      -- Or two keys of the prefix derive one legacy key at the upgrade to PQ.
-      LegacyKeyCollision shared.legacyKeys := by
-  classical
-  -- A tail that ends at Izar or later starts at PQ or later.
-  have sides : ∀ {e : ForkedBeaconState preset}, (.izar ≤ e.fork → PqInSharedPrefix x) →
-      e.fork < .izar ∨ .pq ≤ x.fork := fun up =>
-    (Nat.lt_or_ge _ _).imp id up
-  by_cases keys : LegacyKeyCollision shared.legacyKeys
-  · exact .inr (.inr (.inr keys))
-  rcases accountableKeys_subset_signedConflictKeys shared left right genesis parameters.lookahead
-    (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inl late))
-    (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inr late)) keys
-    (votes.append left (sides fun late => upgraded (.inl late)))
-    (votes.append right (sides fun late => upgraded (.inr late)))
-    aggregate xmss single pqHeaders with subset | collides
-  · rcases accountable_safety shared left right parameters genesis upgraded enoughA enoughB ordered
-      conflict with (bound | hashes) | collision
-    · -- Each accountable key signed conflicting objects, so the signers hold at least its stake.
-      have more := Models.stake_mono (w := effectiveWeight x.state) subset
-      exact .inl (by omega)
-    · exact .inr (.inl hashes)
-    · exact absurd collision keys
-  · exact .inr (.inr (.inl collides))
-
-
-/-- `accountable_safety_signed` with the Izar and PQ fork epochs equal.
-
-It keeps the antecedent `.pq ≤ a.fork ∨ .pq ≤ b.fork` and takes no premise on the votes.
-
-No state of either run is at Izar, so each accepted vote verifies a signature.
-
-`VoteChecksSigned.of_izar_eq_pq` shows this.
-
-Also, a run that reaches Izar reaches PQ. -/
-theorem accountable_safety_signed_of_izar_eq_pq {g x a b : ForkedBeaconState preset}
-    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
-    (parameters : Parameters preset) (genesis : Genesis config checks g)
-    -- The Izar and PQ fork epochs are equal.
-    (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
     (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
@@ -844,13 +766,28 @@ theorem accountable_safety_signed_of_izar_eq_pq {g x a b : ForkedBeaconState pre
       -- Or SHA-256 collides in the signing roots that the checks of the runs compute.
       SigningEvidence (shared.append left) (shared.append right) ∨
       -- Or two keys of the prefix derive one legacy key at the upgrade to PQ.
-      LegacyKeyCollision shared.legacyKeys :=
-  accountable_safety_signed shared left right parameters genesis
-    (fun izar => upgraded (izar.imp
-      ((shared.append left).pq_le_of_izar_le schedule genesis)
-      ((shared.append right).pq_le_of_izar_le schedule genesis)))
-    enoughA enoughB ordered conflict (.of_izar_eq_pq schedule genesis _) aggregate xmss single
-    pqHeaders
+      LegacyKeyCollision shared.legacyKeys := by
+  classical
+  -- No state of a run is at Izar, so a tail that reaches Izar reaches PQ.
+  have upgradedIzar : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x := fun late =>
+    upgraded (late.imp ((shared.append left).pq_le_of_izar_le genesis)
+      ((shared.append right).pq_le_of_izar_le genesis))
+  by_cases keys : LegacyKeyCollision shared.legacyKeys
+  · exact .inr (.inr (.inr keys))
+  rcases accountableKeys_subset_signedConflictKeys shared left right genesis parameters.lookahead
+    (PqInSharedPrefix.izarUncrossed fun late => upgradedIzar (.inl late))
+    (PqInSharedPrefix.izarUncrossed fun late => upgradedIzar (.inr late)) keys
+    (.of_genesis genesis _) (.of_genesis genesis _)
+    aggregate xmss single pqHeaders with subset | collides
+  · rcases accountable_safety shared left right parameters genesis upgradedIzar enoughA enoughB
+      ordered conflict with (bound | hashes) | collision
+    · -- Each accountable key signed conflicting objects, so the signers hold at least its stake.
+      have more := Models.stake_mono (w := effectiveWeight x.state) subset
+      exact .inl (by omega)
+    · exact .inr (.inl hashes)
+    · exact absurd collision keys
+  · exact .inr (.inr (.inl collides))
+
 
 /-- When both runs end before Izar, signed accountable safety needs only the BLS assumptions. -/
 theorem accountable_safety_signed_of_beforePq {g x a b : ForkedBeaconState preset}
@@ -878,8 +815,9 @@ theorem accountable_safety_signed_of_beforePq {g x a b : ForkedBeaconState prese
   rw [← refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
     (Nat.lt_trans ha (by decide)))]
   refine (accountable_safety_signed shared left right parameters genesis
-    (pqInSharedPrefix_of_lt_izar ha hb) enoughA enoughB ordered conflict
-    (.of_lt_izar _ (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha))
+    (fun late => late.elim (fun l => absurd l (Nat.not_le_of_lt (Nat.lt_trans ha (by decide))))
+      (fun l => absurd l (Nat.not_le_of_lt (Nat.lt_trans hb (by decide)))))
+    enoughA enoughB ordered conflict
     aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right)
       (Nat.lt_trans ha (by decide)) (Nat.lt_trans hb (by decide)) signed) single
     (by simp [XmssVoteSoundOn, xmssHeaderCalls_before (shared.append left) ha,
@@ -898,79 +836,6 @@ theorem accountable_safety_signed_third {g x a b : ForkedBeaconState preset}
     -- The hypotheses are those of the signed form, with stable unslashed FFG voters on both tails.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
-    (upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x)
-    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
-    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
-    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
-    (conflict : Conflict (shared.append left) (shared.append right)
-      a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
-    -- The shared prefix accepted no vote from Izar to PQ, where a vote carries no signature.
-    --
-    -- With `upgraded`, neither tail can accept one (`VoteChecksSigned.append`).
-    (votes : VoteChecksSigned shared)
-    {signed : BLSPubkey → ByteArray → Prop}
-    (aggregate : checks.AggregateSoundOn
-      (· ∈ aggregateCalls (shared.append left) ∪ aggregateCalls (shared.append right)) signed)
-    (xmss : XmssVoteSoundOn checks
-      (xmssVoteCalls (shared.append left) ∪ xmssVoteCalls (shared.append right)) signed)
-    (single : checks.VerifySoundOn
-      (· ∈ verifyCalls (shared.append left) ∪ verifyCalls (shared.append right)) signed)
-    (pqHeaders : XmssVoteSoundOn checks
-      (xmssHeaderCalls (shared.append left) ∪ xmssHeaderCalls (shared.append right)) signed)
-    -- Stability holds up to one epoch past the later finalized epoch, as for the one-third form.
-    (stableA : ∀ {u : ForkedBeaconState preset} (pre : Run config checks x u)
-      (post : Run config checks u a), pre.append post = left →
-        (getCurrentEpoch u.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1 →
-          StableKeys x u)
-    (stableB : ∀ {u : ForkedBeaconState preset} (pre : Run config checks x u)
-      (post : Run config checks u b), pre.append post = right →
-        (getCurrentEpoch u.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1 →
-          StableKeys x u) :
-    Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
-        3 * Models.stake (effectiveWeight x.state)
-          (signedConflictKeys config g.state.genesisValidatorsRoot signed x) ∨
-      -- Otherwise SHA-256 collides in the root of a header of the runs.
-      --
-      -- Or a header or state has root zero.
-      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) ∨
-      -- Or SHA-256 collides in the signing roots that the checks of the runs compute.
-      SigningEvidence (shared.append left) (shared.append right) ∨
-      -- Or two keys of the prefix derive one legacy key at the upgrade to PQ.
-      LegacyKeyCollision shared.legacyKeys := by
-  classical
-  -- A tail that ends at Izar or later starts at PQ or later.
-  have sides : ∀ {e : ForkedBeaconState preset}, (.izar ≤ e.fork → PqInSharedPrefix x) →
-      e.fork < .izar ∨ .pq ≤ x.fork := fun up =>
-    (Nat.lt_or_ge _ _).imp id up
-  by_cases keys : LegacyKeyCollision shared.legacyKeys
-  · exact .inr (.inr (.inr keys))
-  rcases accountableKeys_subset_signedConflictKeys shared left right genesis parameters.lookahead
-    (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inl late))
-    (PqInSharedPrefix.izarUncrossed fun late => upgraded (.inr late)) keys
-    (votes.append left (sides fun late => upgraded (.inl late)))
-    (votes.append right (sides fun late => upgraded (.inr late)))
-    aggregate xmss single pqHeaders with subset | collides
-  · rcases accountable_safety_third shared left right parameters genesis upgraded enoughA enoughB
-      ordered conflict stableA stableB with bound | hashes | collision
-    · -- Each accountable key signed conflicting objects, so the signers hold at least its stake.
-      have more := Models.stake_mono (w := effectiveWeight x.state) subset
-      exact .inl (by omega)
-    · exact .inr (.inl hashes)
-    · exact absurd collision keys
-  · exact .inr (.inr (.inl collides))
-
-
-/-- `accountable_safety_signed_third` with the Izar and PQ fork epochs equal.
-
-It keeps the antecedent `.pq ≤ a.fork ∨ .pq ≤ b.fork` and takes no premise on the votes.
-
-`accountable_safety_signed_of_izar_eq_pq` does the same. -/
-theorem accountable_safety_signed_third_of_izar_eq_pq {g x a b : ForkedBeaconState preset}
-    -- The hypotheses are those of the signed form, with stable unslashed FFG voters on both tails.
-    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
-    (parameters : Parameters preset) (genesis : Genesis config checks g)
-    -- The Izar and PQ fork epochs are equal.
-    (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
     (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
@@ -1005,13 +870,28 @@ theorem accountable_safety_signed_third_of_izar_eq_pq {g x a b : ForkedBeaconSta
       -- Or SHA-256 collides in the signing roots that the checks of the runs compute.
       SigningEvidence (shared.append left) (shared.append right) ∨
       -- Or two keys of the prefix derive one legacy key at the upgrade to PQ.
-      LegacyKeyCollision shared.legacyKeys :=
-  accountable_safety_signed_third shared left right parameters genesis
-    (fun izar => upgraded (izar.imp
-      ((shared.append left).pq_le_of_izar_le schedule genesis)
-      ((shared.append right).pq_le_of_izar_le schedule genesis)))
-    enoughA enoughB ordered conflict (.of_izar_eq_pq schedule genesis _) aggregate xmss single
-    pqHeaders stableA stableB
+      LegacyKeyCollision shared.legacyKeys := by
+  classical
+  -- No state of a run is at Izar, so a tail that reaches Izar reaches PQ.
+  have upgradedIzar : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x := fun late =>
+    upgraded (late.imp ((shared.append left).pq_le_of_izar_le genesis)
+      ((shared.append right).pq_le_of_izar_le genesis))
+  by_cases keys : LegacyKeyCollision shared.legacyKeys
+  · exact .inr (.inr (.inr keys))
+  rcases accountableKeys_subset_signedConflictKeys shared left right genesis parameters.lookahead
+    (PqInSharedPrefix.izarUncrossed fun late => upgradedIzar (.inl late))
+    (PqInSharedPrefix.izarUncrossed fun late => upgradedIzar (.inr late)) keys
+    (.of_genesis genesis _) (.of_genesis genesis _)
+    aggregate xmss single pqHeaders with subset | collides
+  · rcases accountable_safety_third shared left right parameters genesis upgradedIzar enoughA
+      enoughB ordered conflict stableA stableB with bound | hashes | collision
+    · -- Each accountable key signed conflicting objects, so the signers hold at least its stake.
+      have more := Models.stake_mono (w := effectiveWeight x.state) subset
+      exact .inl (by omega)
+    · exact .inr (.inl hashes)
+    · exact absurd collision keys
+  · exact .inr (.inr (.inl collides))
+
 
 /-- Before Izar, the one-third bound on stable tails needs only the BLS signature assumptions. -/
 theorem accountable_safety_signed_third_of_beforePq {g x a b : ForkedBeaconState preset}
@@ -1043,8 +923,9 @@ theorem accountable_safety_signed_third_of_beforePq {g x a b : ForkedBeaconState
   rw [← refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
     (Nat.lt_trans ha (by decide)))]
   refine (accountable_safety_signed_third shared left right parameters genesis
-    (pqInSharedPrefix_of_lt_izar ha hb) enoughA enoughB ordered conflict
-    (.of_lt_izar _ (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha))
+    (fun late => late.elim (fun l => absurd l (Nat.not_le_of_lt (Nat.lt_trans ha (by decide))))
+      (fun l => absurd l (Nat.not_le_of_lt (Nat.lt_trans hb (by decide)))))
+    enoughA enoughB ordered conflict
     aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right)
       (Nat.lt_trans ha (by decide)) (Nat.lt_trans hb (by decide)) signed) single
     (by simp [XmssVoteSoundOn, xmssHeaderCalls_before (shared.append left) ha,
