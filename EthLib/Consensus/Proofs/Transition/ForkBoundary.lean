@@ -613,6 +613,58 @@ theorem upgradeToIzar1880_effective_le {pre : BeaconState preset .hegota}
       omega
     simp only [none, Option.map_none, Option.getD_none, Nat.zero_le]
 
+/-- The direct upgrade ends with an effective balance update of a state with the new balances.
+
+The state before the update has the registry of the upgrade, with its exits.
+
+It has the effective balances of the Heze state, since the consolidations move balances only.
+
+The update keeps the balances, and the later steps keep the registry and the balances. -/
+theorem upgradeToIzar1880_update {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    ∃ c after : BeaconState preset .pq, processEffectiveBalanceUpdates c = .ok after ∧
+      post.validators = after.validators ∧ post.balances = c.balances ∧
+      ∀ i, i < pre.validators.data.size →
+        (c.validators.data[i]?.map (·.effectiveBalance.toNat)).getD 0 =
+          (pre.validators.data[i]?.map (·.effectiveBalance.toNat)).getD 0 := by
+  unfold upgradeToIzar1880 at ok
+  obtain ⟨epoch, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨vs, converted, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨⟨builders, payments, withdrawals⟩, paid, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨start, built, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨moved, transfers, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨partials, filtered, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨out, exits, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨updated, balances, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨sets, drawn, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, result⟩ := bind_ok_iff.mp ok
+  cases result
+  have drawnFrame := upgradeAttestingSets_frame (liftAccessor_ok.mp drawn)
+  replace exits := liftAccessor_ok.mp exits
+  obtain ⟨first, registry, amounts, -⟩ := initial_carried (builders_size paid) built
+  obtain ⟨transferred, count⟩ := transfer_fields (liftAccessor_ok.mp transfers)
+  have converts : moved.validators.data = vs.map record := by
+    rw [transferred]
+    exact registry
+  rw [converts] at exits
+  obtain ⟨size, same⟩ := exit_fields converted exits
+  obtain ⟨balanceKept, -⟩ := IzarEffectiveBalance.processEffectiveBalanceUpdates_ok balances
+  refine ⟨_, updated, balances, ?_, ?_, ?_⟩
+  · rw [drawnFrame]
+  · rw [drawnFrame]
+    exact balanceKept
+  · intro i inside
+    have hv : i < vs.size := by
+      rw [upgradeValidatorsToIzar_size converted]
+      exact inside
+    have hi : i < out.size := by omega
+    have keep := (same i hi inside hv).2.1
+    dsimp only
+    simp only [Serialization.Ssz.RootedForkList.data_ofData, Array.getElem?_eq_getElem hi,
+      Array.getElem?_eq_getElem inside, Option.map_some, Option.getD_some, keep]
+
 /-- The complete Izar state has tag `pq`. No intermediate state is exposed. -/
 theorem upgradeFrame_upgradeToIzar1880 {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToIzar1880 config pre = .ok after) :
