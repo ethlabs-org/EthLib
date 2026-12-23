@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.ValidatorStep
 public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 public import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 public import EthLib.Consensus.Proofs.Transition.SetsKeptEpoch
+public import EthLib.Consensus.Proofs.Transition.UpgradePq
 import EthLib.Consensus.Proofs.Transition.AttestingSetsCounted
 
 /-!
@@ -351,5 +352,64 @@ theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .izar}
   intro _
   exact .inr rfl
 
+/-- The consolidations of the direct upgrade change only the balances. -/
+private theorem processConsolidations_coreEntryBalance {pre : BeaconState preset .hegota}
+    {epoch : Epoch}
+    {party : BeaconState preset .pq → ValidatorIndex → Except AccessorError ConsolidationParty}
+    {cap : BeaconState preset .pq → ValidatorIndex → Except AccessorError Gwei}
+    {s t : BeaconState preset .pq} (ok : processConsolidations pre epoch party cap s = .ok t) :
+    t.coreEntryBalance = s.coreEntryBalance := by
+  unfold processConsolidations at ok
+  obtain ⟨_, -, fold⟩ := bind_ok_iff.mp ok
+  unfold processConsolidationsWith at fold
+  refine foldlM_ok_invariant (fun a : BeaconState preset .pq =>
+    a.coreEntryBalance = s.coreEntryBalance) ?_ rfl fold
+  rintro a ⟨source, target⟩ b same step
+  simp only [bind_ok_iff] at step
+  obtain ⟨_, -, _, -, applied⟩ := step
+  split at applied
+  · simp only [applyConsolidation, bind_ok_iff] at applied
+    obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := applied
+    obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+    obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+    exact same
+  · cases applied
+    exact same
+
+/-- The direct upgrade from Heze to Izar writes a zero budget, and its later writes keep it. -/
+theorem upgradeToIzar1880_coreEntryWithin {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    CoreEntryWithin post := by
+  unfold upgradeToIzar1880 at ok
+  obtain ⟨epoch, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨vs, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨⟨builders, payments, withdrawals⟩, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨start, built, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨moved, transfers, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨partials, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨out, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨updated, balances, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨sets, drawn, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, result⟩ := bind_ok_iff.mp ok
+  cases result
+  -- The first state holds a zero budget.
+  have zero : start.coreEntryBalance = fun _ => 0 := by
+    unfold IzarUpgrade.initial at built
+    dsimp only at built
+    split at built
+    · cases built
+      rfl
+    · cases built
+  have afterMoves := processConsolidations_coreEntryBalance (liftAccessor_ok.mp transfers)
+  have afterUpdate := congrArg BeaconState.coreEntryBalance
+    (processEffectiveBalanceUpdates_frame balances)
+  have afterSets := congrArg BeaconState.coreEntryBalance
+    (upgradeAttestingSets_frame (liftAccessor_ok.mp drawn))
+  intro pq
+  simp only [] at afterUpdate afterSets ⊢
+  rw [afterSets, afterUpdate, afterMoves, zero]
+  exact .inr rfl
 
 end EthLib.Consensus
