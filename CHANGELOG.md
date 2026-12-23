@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The charged sources' window at the churn of a total bound
+
+pq-orbit-swarm task 404, follow-up. No existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinChargedWindowRates.lean`:
+  - `consolidationChurnLimit_total_of_gloas`: from Gloas, a successful consolidation churn has read a total active balance;
+  - `Run.pinChargedWindowWidth_totals_le`: `Run.pinChargedWindowWidth_le` at `C = gloasConsolidationChurn preset config T`, with its rate premise replaced by a bound `T` on every total active balance read at a step's input.
+
 ### The charged sources' bookings at any call epoch
 
 pq-orbit-swarm task 404, follow-up. No existing statement changes.
