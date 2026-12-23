@@ -139,7 +139,7 @@ theorem recent_active_later (window : RingWindow preset)
 
 It pays the exited keys whose bookings the left quorum state's boundary charge spends. -/
 def boundaryExitPq (config : Config) (preset : Preset) : Nat :=
-  2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + pinExitChurn config preset +
+  2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat + pinExitChurn config preset +
     pinConsolidationChurn config preset
 
 open Classical in
@@ -607,11 +607,11 @@ def unwithdrawnOneChargesPq (config : Config) (preset : Preset) (W : Nat) : Nat 
 /-- The same charges with every churn read at the cap of a ceiling `A`. -/
 def unwithdrawnOneChargesPqAt (config : Config) (preset : Preset) (W : Nat) (A : Gwei) : Nat :=
   directChargesPqAt config preset W A +
-    (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
       (W - 1 - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat -
           preset.MAX_SEED_LOOKAHEAD.toNat) *
         (exitCapAt config preset A + consolidationCapAt config preset A)) +
-    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + exitCapAt config preset A +
+    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat + exitCapAt config preset A +
       consolidationCapAt config preset A)
 
 /-- The ceiling of a core of maximal members with a 32 ETH orbit. -/
