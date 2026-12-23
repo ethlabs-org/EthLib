@@ -388,10 +388,10 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
       · have := UInt64.lt_iff_toNat_lt.mp before.1
         omega
   obtain ⟨booked0, priced0, -, sum0, bound0⟩ :=
-    Run.windowBookings_le_from genesis caps pq shared left (pinExitChurn config preset)
+    Run.windowBookings_le_from genesis caps raised pq shared left (pinExitChurn config preset)
       (pinConsolidationChurn config preset)
-      (Run.pinChurnRates genesis caps order fits pq shared left).1
-      (Run.pinChurnRates genesis caps order fits pq shared left).2 c' (le_max_left _ _)
+      (Run.pinChurnRates genesis caps raised order fits pq shared left).1
+      (Run.pinChurnRates genesis caps raised order fits pq shared left).2 c' (le_max_left _ _)
       (getCurrentEpoch uL).toNat (F0.image pos) ∅ (Finset.disjoint_empty_right _)
       (fun v mem => by
         rw [Finset.union_empty] at mem
@@ -505,7 +505,7 @@ theorem accountable_unwithdrawn_share_one_net {g x a b : ForkedBeaconState prese
     have := getCurrentEpoch_succ_lt_farFuture twoSlots b.state
     have := UInt64.le_iff_toNat_le.mp finalized
     omega
-  have exits := exitedAccountable_le shared left right genesis caps window order fits delays
+  have exits := exitedAccountable_le shared left right genesis caps raised window order fits delays
     twoSlots upgraded possessed keys E below
   -- At `x` the accountable keys weigh at most the unwithdrawn ones, the exit prices and the fall.
   have covered := (Models.stake_mono (w := effectiveWeight x.state)

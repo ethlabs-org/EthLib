@@ -391,8 +391,8 @@ theorem coreMembershipDrift_le_of_later_joint (window : RingWindow preset) (caps
       -- With no replay the tail pays no partials, and the bookings fit alone.
       have none : partialsOf ⟨fork, x⟩ (refKeys x) (tailEvents tail high) = 0 := by
         simp [partialsOf, tailEvents, replay, StakeFall.partials, Except.toOption]
-      have alone := leavingBooked_le_open window caps order fits twoSlots genesis pq shared tail
-        possessed clear ledgerTail leaving
+      have alone := leavingBooked_le_open window caps raised order fits twoSlots genesis pq shared
+        tail possessed clear ledgerTail leaving
       have exitOpen := Nat.mul_le_mul_right (pinExitChurn config preset)
         (show (getCurrentEpoch y).toNat + 1 - max (x.earliestExitEpoch electra).toNat
             ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat + 1) ≤
