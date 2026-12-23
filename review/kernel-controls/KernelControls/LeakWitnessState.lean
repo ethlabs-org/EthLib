@@ -50,7 +50,7 @@ def flagsOf (i : Nat) : ParticipationFlags := if i < 4 then 7 else 0
 
 /-- The VRF root of the tree whose secret and branch at slot 98 are all zero bytes.
 
-The proposer of slot 98, validator 2, holds it, so the block of that slot can reveal. -/
+The proposer of slot 98, validator 3, holds it, so the block of that slot can reveal. -/
 def vrfRoot98 : VRFRoot :=
   #v[165, 106, 201, 6, 198, 70, 105, 24, 136, 143, 44, 9, 178, 44, 28, 245, 36, 169, 182, 225,
     70, 34, 205, 70, 128, 203, 20, 150, 210, 215, 83, 148, 165, 6, 188, 0, 63, 76, 57, 194]
@@ -58,7 +58,7 @@ def vrfRoot98 : VRFRoot :=
 /-- Validator `i`: active from epoch 0, not exiting, with compounding credentials. -/
 def validatorOf (i : Nat) : Validator :=
   let validator := Ring.EnterCoreControl.validatorWith (i + 1).toUInt8 (balanceOf i)
-  if i = 2 then { validator with vrfRoot := vrfRoot98 } else validator
+  if i = 3 then { validator with vrfRoot := vrfRoot98 } else validator
 
 /-- The start state, at slot 87. -/
 def s0 : BeaconState Preset.minimal .pq := { Ring.EnterCoreControl.s0 with
@@ -75,9 +75,6 @@ def s0 : BeaconState Preset.minimal .pq := { Ring.EnterCoreControl.s0 with
   currentEpochParticipation := fun _ =>
     ⟨((List.range 8).map flagsOf).toArray, fun h => absurd h (by decide)⟩
   inactivityScores := fun _ => ⟨Array.replicate 8 0, fun h => absurd h (by decide)⟩
-  validatorPqRegistrations := fun _ => ⟨((List.range 8).map fun i =>
-    (⟨i.toUInt64, Vector.replicate _ (i + 1).toUInt8, i.toUInt64, 0, 0⟩ :
-      ValidatorPQRegistration)).toArray⟩
   -- The ring holds epoch 9 in slot 0, epoch 10 in slot 1 and epoch 11 in slot 2.
   attestingSets := fun _ => #v[set 9, set 10, set 11] }
 

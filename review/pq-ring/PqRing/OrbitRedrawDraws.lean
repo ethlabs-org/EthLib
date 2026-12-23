@@ -37,7 +37,7 @@ def setOf (epoch : Epoch) (core orbit : List ValidatorIndex) (count : UInt64) :
 def validatorWith (key : UInt8) (exit : Epoch) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, 32000000000, false, 0, 0, exit,
     if exit = FAR_FUTURE_EPOCH then FAR_FUTURE_EPOCH else exit + 256, Validator.zeroKey,
-    Validator.zeroKey⟩
+    Validator.zeroKey, Vector.replicate 20 0x11, 2048000000000, 0⟩
 
 /-- A bid with no value, at PQ. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .pq where
@@ -121,8 +121,6 @@ def source : BeaconState Preset.minimal .pq where
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun h => absurd h.2 (by decide)
   builderPqRegistrations := fun h => absurd h.2 (by decide)
-  validatorPreregistrations := fun _ => ⟨#[]⟩
-  builderPreregistrations := fun _ => ⟨#[]⟩
   attestingSets := fun _ => #v[setOf 12 [] [0] 3, setOf 10 [] [2] 3, setOf 11 [] [1] 3]
   coreEntryBalance := fun _ => 0
 
