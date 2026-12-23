@@ -143,7 +143,6 @@ private theorem consolidationLaws (beforePq : fork < .pq) :
   syncCommittees _ _ _ := rfl
   proposerLookahead _ _ := rfl
   ptcWindow _ _ := rfl
-  preregistrationExpiry _ _ := rfl
   bookConsolidation _ pq := absurd pq (Nat.not_le_of_lt beforePq)
   coreEntryBalance _ _ := rfl
   attestingSets _ _ := rfl
@@ -271,12 +270,6 @@ theorem EpochStage.Edge.earliestConsolidationEpoch_eq {config : Config}
         processParticipationRecordUpdates_eq (state := s) (Nat.lt_of_not_le early)
       obtain rfl := Except.ok.inj (computed.symm.trans edge)
       exact congrArg (·.earliestConsolidationEpoch) restored
-  case preregistrationExpiry =>
-    split at edge
-    · subst edge
-      rfl
-    · subst edge
-      rfl
   case pendingConsolidations =>
     split at edge
     · simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at edge
@@ -402,7 +395,6 @@ private theorem carryLaws (beforePq : fork < .pq) :
   syncCommittees _ _ _ := rfl
   proposerLookahead _ _ := rfl
   ptcWindow _ _ := rfl
-  preregistrationExpiry _ _ := rfl
   bookConsolidation _ pq := absurd pq (Nat.not_le_of_lt beforePq)
   coreEntryBalance _ _ := rfl
   attestingSets _ _ := rfl
@@ -514,12 +506,6 @@ theorem EpochStage.Edge.consolidationBalanceToConsume_eq {config : Config}
         processParticipationRecordUpdates_eq (state := s) (Nat.lt_of_not_le early)
       obtain rfl := Except.ok.inj (computed.symm.trans edge)
       exact congrArg (·.consolidationBalanceToConsume) restored
-  case preregistrationExpiry =>
-    split at edge
-    · subst edge
-      rfl
-    · subst edge
-      rfl
   case pendingConsolidations =>
     split at edge
     · simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at edge

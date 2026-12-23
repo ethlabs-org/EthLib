@@ -251,17 +251,21 @@ private theorem recordBlockPtcVotes_entries {checks : SignatureChecks}
       ((after.payloadTimelinessVote gloas)[blockRoot]?).isSome ∧
         ((after.payloadDataAvailabilityVote gloas)[blockRoot]?).isSome := by
   unfold recordBlockPtcVotes at recorded
-  -- From PQ the votes of a block are not specified, so a PQ block fails here.
-  by_cases pq : .pq ≤ fork
-  · simp [pq, throw, throwThe, MonadExceptOf.throw] at recorded
-  simp only [pq, ↓reduceIte] at recorded
   split at recorded
-  · have kept := notifyPtcMessages_keeps recorded
-    refine ⟨Fixes.trans ?_ kept, fun g => ⟨(kept.1.2.2 g).2.1 _ isSome_insert_self,
-      (kept.1.2.2 g).2.2 _ isSome_insert_self⟩⟩
-    exact ⟨⟨fun _ h => h, fun _ h => h, fun g =>
-      ⟨fun _ h => h, fun _ h => isSome_insert_of h, fun _ h => isSome_insert_of h⟩⟩, rfl,
-        fun _ => rfl⟩
+  · by_cases pq : .pq ≤ fork
+    -- From PQ the block carries no vote of the committee, so only its empty votes are recorded.
+    · simp only [pq, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at recorded
+      subst recorded
+      exact ⟨⟨⟨fun _ h => h, fun _ h => h, fun g =>
+        ⟨fun _ h => h, fun _ h => isSome_insert_of h, fun _ h => isSome_insert_of h⟩⟩, rfl,
+          fun _ => rfl⟩, fun g => ⟨isSome_insert_self, isSome_insert_self⟩⟩
+    · simp only [pq, ↓reduceIte] at recorded
+      have kept := notifyPtcMessages_keeps recorded
+      refine ⟨Fixes.trans ?_ kept, fun g => ⟨(kept.1.2.2 g).2.1 _ isSome_insert_self,
+        (kept.1.2.2 g).2.2 _ isSome_insert_self⟩⟩
+      exact ⟨⟨fun _ h => h, fun _ h => h, fun g =>
+        ⟨fun _ h => h, fun _ h => isSome_insert_of h, fun _ h => isSome_insert_of h⟩⟩, rfl,
+          fun _ => rfl⟩
   · simp only [pure, Except.pure, Except.ok.injEq] at recorded
     subst recorded
     exact ⟨.refl _, fun g => absurd g ‹_›⟩

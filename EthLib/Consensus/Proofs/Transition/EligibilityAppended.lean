@@ -230,7 +230,6 @@ private theorem sizeLeLaws :
   ptcWindow _ _ := Nat.le_refl _
   randaoMixes _ _ := Nat.le_refl _
   proposerLookahead _ _ := Nat.le_refl _
-  preregistrationExpiry _ _ := Nat.le_refl _
 
 /-! ## A PQ epoch and a PQ slot keep Q, given old checkpoints below FAR
 

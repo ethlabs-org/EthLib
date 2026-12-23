@@ -252,7 +252,8 @@ private theorem reachable_consolidationRequest {electra : .pectra ≤ fork}
     exact reachable_setValidatorAt read write (fun _ => by
       simp [hasExecutionWithdrawalCredential, hasCompoundingWithdrawalCredential,
         isCompoundingWithdrawalCredential]) held
-  · exact queueConsolidation_registrationsReachable queue accepted.execution held
+  · have auth := (isAuthorizedRequestSource_iff_of_lt_izar heze.2).mp accepted.authorized
+    exact queueConsolidation_registrationsReachable queue auth.1 held
 
 private theorem reachable_parent {checks : SignatureChecks} {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -392,11 +393,6 @@ private theorem reachable_epoch {checks : SignatureChecks}
   case registry => exact processRegistryUpdates_registrationsReachable edge h
   case slashings => rw [processSlashings_frame edge]; exact h
   case eth1Reset => exact edge ▸ h
-  case preregistrationExpiry =>
-    split at edge
-    · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt before)
-    · exact edge ▸ h
   -- The attesting set update runs only from PQ.
   case attestingSetUpdate =>
     split at edge

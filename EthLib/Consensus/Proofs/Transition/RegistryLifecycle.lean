@@ -318,11 +318,6 @@ theorem EpochStage.Edge.records {stage : EpochStage} {s t : BeaconState preset f
       obtain ⟨_, _, _, _, rfl⟩ := edge
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩
     · exact edge ▸ ⟨rfl, rfl, rfl, rfl, rfl⟩
-  case preregistrationExpiry =>
-    split at edge
-    · subst edge
-      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-    · exact edge ▸ ⟨rfl, rfl, rfl, rfl, rfl⟩
   case attestingSetUpdate =>
     split at edge
     · -- The update writes only the core entry balance and the sets.
@@ -474,12 +469,6 @@ theorem EpochStage.Edge.exitQueue {stage : EpochStage} {s t : BeaconState preset
         processParticipationRecordUpdates_eq (state := s) (Nat.lt_of_not_le early)
       obtain rfl := Except.ok.inj (computed.symm.trans edge)
       exact ⟨congrArg (·.earliestExitEpoch) restored, congrArg (·.exitBalanceToConsume) restored⟩
-  case preregistrationExpiry =>
-    split at edge
-    · subst edge
-      exact ⟨rfl, rfl⟩
-    · subst edge
-      exact ⟨rfl, rfl⟩
   case pendingDeposits =>
     split at edge
     · exact processPendingDeposits_of ExitQueueKept (fun _ => ⟨rfl, rfl⟩)
@@ -548,7 +537,7 @@ theorem registryLifecycle_initiateValidatorExit {index : ValidatorIndex}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨far, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact .refl _
-  · have same := (exitQueue_validators_removed queue).1
+  · have same := (exitQueue_validators queue).1
     -- Only a validator with no exit epoch gets one.
     exact (RegistryLifecycle.of_data (by rw [same])).trans <|
       .setValidator ((getValidator_of_validators_eq same index).trans found) set
@@ -778,6 +767,17 @@ theorem registryLifecycle_processConsolidationRequest {electra : .pectra ≤ for
   · exact registryLifecycle_switchToCompoundingValidator switched
   · exact registryLifecycle_queueConsolidation accepted.sourceAt accepted.sourceStays queued
 
+/-- From Izar, a sweep threshold request keeps the state or rewrites one validator's maximum.
+
+It changes no key, epoch or flag, so each assigned epoch stays. -/
+theorem registryLifecycle_processSetSweepThresholdRequest {izar : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
+    RegistryLifecycle state after := by
+  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
+  · exact .refl _
+  · exact RegistryLifecycle.putValidator position.isLt ⟨fun _ => rfl, fun _ => rfl⟩
+
 /-- From Gloas, successful parent payload processing preserves each existing validator's index.
 
 This holds at every fork.
@@ -798,7 +798,8 @@ theorem registryLifecycle_processParentExecutionPayload_atFork
     (fun ok => by
       rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
       · exact .refl _
-      · exact registryLifecycle_initiateValidatorExit exited) computed
+      · exact registryLifecycle_initiateValidatorExit exited)
+    (fun ok => registryLifecycle_processSetSweepThresholdRequest ok) computed
 
 theorem registryLifecycle_processParentExecutionPayload (beforePq : fork < .pq)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
@@ -982,7 +983,8 @@ theorem activatedLifecycle_processParentExecutionPayload {gloas : .glamsterdam �
     (fun _ same => (RegistryLifecycle.of_data (by rw [same])).activated)
     (fun ok => activatedLifecycle_processWithdrawalRequest ok)
     (fun ok => (registryLifecycle_processConsolidationRequest ok).activated)
-    (fun ok => activatedLifecycle_processVoluntaryExitRequest ok) computed
+    (fun ok => activatedLifecycle_processVoluntaryExitRequest ok)
+    (fun ok => (registryLifecycle_processSetSweepThresholdRequest ok).activated) computed
 
 /-- A block keeps each validator with an assigned activation, at every fork. -/
 theorem activatedLifecycle_processBlock {block : BeaconBlock preset fork}
@@ -1409,10 +1411,9 @@ theorem registryLifecycle_upgradeNext {pre : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact .of_data (upgradeHezeFields_lists _).1
+  -- The upgrade from Heze goes straight to PQ, which is not before Izar.
   · obtain ⟨_, _, rfl⟩ := computed
-    exact (Nat.lt_irrefl _ beforePq).elim
-  · obtain ⟨_, _, rfl⟩ := computed
-    exact (Nat.lt_irrefl _ (Nat.lt_trans (by decide : Fork.izar < .pq) beforePq)).elim
+    exact absurd (show Fork.pq < Fork.izar from beforePq) (by decide)
 
 /-- Every step of a chain that ends before Izar keeps the lifecycle of the validators. -/
 theorem RegistryLifecycle.chainStep {first last : ForkedBeaconState preset}
@@ -1479,7 +1480,8 @@ theorem registryLifecycle_processBlock_atFork {block : BeaconBlock preset fork}
             (fun one two => one.trans two) (fun _ same => .of_data (by rw [same]))
             (fun ok => registryLifecycle_processWithdrawalRequest_atFork ok)
             (fun ok => registryLifecycle_processConsolidationRequest ok)
-            (fun ok => registryLifecycle_processVoluntaryExitRequest ok) computed
+            (fun ok => registryLifecycle_processVoluntaryExitRequest ok)
+            (fun ok => registryLifecycle_processSetSweepThresholdRequest ok) computed
         header := registryLifecycle_processBlockHeader
         execution := fun ok => .of_data (congrArg (·.data) (processBlockExecution_validators ok))
         randao := registryLifecycle_processRandao
@@ -1702,57 +1704,57 @@ theorem upgradePqValidator_lifecycleTo {v w : Validator} {epoch delay : Epoch}
 
 /-- The upgrade to Izar lowers an assigned epoch after the epoch of its Heze state to that epoch.
 
-Each registered validator must have no exit.
+It keeps every activation epoch, and an exit only stays or comes forward to the upgrade epoch.
 
-Before pq-orbit dcf80de99 the merge overwrote a source's exit with the current epoch. -/
-theorem registryLifecycleTo_upgradeToIzar {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
-    RegistryLifecycleTo (getCurrentEpoch pre) pre post := by
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged ok
-  obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToIzar_validators ok merge)
-  have positions := removeUnfinalizedPqRegistrations_positions merge
-  refine ⟨Nat.le_of_eq (size.trans positions.1).symm, fun i v found => ?_⟩
-  obtain ⟨x, xFound, keep⟩ := positions.2.2 i v found
-  obtain ⟨x', xFound', exits⟩ := removeUnfinalizedPqRegistrations_exits merge i v found
-  obtain rfl := Option.some.inj (xFound'.symm.trans xFound)
-  obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
-  have outside : i < post.validators.data.size := size ▸ inMerged
-  refine ⟨post.validators.data[i], Array.getElem?_eq_getElem outside, ?_⟩
-  -- The filter keeps each activation, and each assigned exit.
-  have merged : ValidatorLifecycleTo (getCurrentEpoch pre) v merged.validators.data[i] :=
-    ⟨fun _ => .inl keep.2.2.1, fun assigned => by
-      rcases exits with ⟨exit, -⟩ | ⟨far, -, -⟩
-      · exact .inl exit
-      · exact absurd far assigned⟩
-  obtain ⟨w, role, eq⟩ := roles i inMerged outside
-  rw [removeUnfinalizedPqRegistrations_epoch merge] at role
-  -- Placing the keys keeps every epoch.
-  have keys : ValidatorLifecycleTo (getCurrentEpoch pre) w post.validators.data[i] :=
-    ⟨fun _ => .inl (by rw [eq, upgradePqKeys_activationEpoch]),
-      fun _ => .inl (by rw [eq, upgradePqKeys_exitEpoch])⟩
-  exact (merged.trans (upgradePqValidator_lifecycleTo role)).trans keys
+A registered validator may have an exit, and it keeps it. -/
+theorem registryLifecycleTo_upgradeNext_pq {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (ok : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
+    RegistryLifecycleTo (getCurrentEpoch pre.state) pre.state post.val.state := by
+  obtain ⟨state, rfl, -, size, dates⟩ := upgradeNext_validators_of_pq ok pq
+  refine ⟨Nat.le_of_eq size.symm, fun i v found => ?_⟩
+  have inside : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
+  have outside : i < post.val.state.validators.data.size := size ▸ inside
+  have read := Array.getElem?_eq_getElem outside
+  refine ⟨_, read, ?_⟩
+  obtain ⟨-, -, activation, exit, -⟩ := dates i v _ found read
+  refine ⟨fun _ => .inl activation, fun assigned => ?_⟩
+  dsimp only at exit
+  rw [exit]
+  by_cases legacy : IzarUpgrade.legacy v post.val.state.validators.data[i] = true
+  · simp only [legacy, ↓reduceIte]
+    unfold legacyValidatorExit
+    by_cases slashed : v.slashed = true
+    · simp [slashed]
+    by_cases withdrawn : v.withdrawableEpoch < getCurrentEpoch state
+    · simp [slashed, withdrawn]
+    by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+    · exact absurd far assigned
+    · simp only [slashed, withdrawn, far, ↓reduceIte]
+      exact min_lowered _ _
+  · simp [legacy]
 
-/-- A chain step keeps the registered validators of Heze unexited, once it starts with them so. -/
-theorem ChainStep.registeredEligible {first last : ForkedBeaconState preset}
+/-- A chain step keeps the two facts about the registrations of Heze, once it starts with them. -/
+theorem ChainStep.registrationsReachable {first last : ForkedBeaconState preset}
     (step : ChainStep config checks first last)
     (registered : ∀ (heze : .hegota ≤ first.fork) (before : first.fork < .izar),
-      RegisteredValidatorsEligible first.state ⟨heze, before⟩) :
+      RegistrationsReachable first.state ⟨heze, before⟩) :
     ∀ (heze : .hegota ≤ last.fork) (before : last.fork < .izar),
-      RegisteredValidatorsEligible last.state ⟨heze, before⟩ := by
+      RegistrationsReachable last.state ⟨heze, before⟩ := by
   intro late before
   have middle := Nat.lt_of_le_of_lt step.fork_le before
   cases step with
   | slot ok =>
     obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
     exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
-      ∀ (h : .hegota ≤ z.fork) (before : z.fork < .izar), RegisteredValidatorsEligible z.state ⟨h,
+      ∀ (h : .hegota ≤ z.fork) (before : z.fork < .izar), RegistrationsReachable z.state ⟨h,
         before⟩)
-      (fun {_ post} held step h early => upgradeNext_registeredEligible step held h early)
-      (fun h _ => advanceSlot_registeredEligible slot (registered h middle)) upgrades
+      (fun {_ post} held step h early => upgradeNext_registrationsReachable step held h early)
+      (fun h _ => advanceSlot_registrationsReachable slot (registered h middle)) upgrades
       late before
   | block _ _ _ ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    exact processBlock_registeredEligible blockRun.processedOk (registered late middle)
+    exact processBlock_registrationsReachable blockRun.processedOk (registered late middle)
 
 /-- Take a step of a chain and an assigned epoch.
 
@@ -1775,13 +1777,14 @@ theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
           · -- From Izar the upgrade to PQ carries the registry.
             exact before.trans ((RegistryLifecycle.of_data
               (upgradeNext_validators_of_izar_le stepOk started)).lifecycleTo _)
-          have izar := upgradeNext_eq_izar_of_crossing stepOk (Nat.lt_of_not_le started) late
-          obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toIzar stepOk izar
+          -- The upgrade from Heze goes straight to PQ, at the Izar fork epoch.
+          have pq := upgradeNext_pq_of_izar_le stepOk late
+          obtain ⟨heze, -, rfl, -, -⟩ := upgradeNext_toPq stepOk pq
           have epoch := upgradeDue_izar_epoch due
-          rw [reached]
-          have lowered := registryLifecycleTo_upgradeToIzar upgradeOk
+          have lowered : RegistryLifecycleTo (getCurrentEpoch heze) heze post.val.state :=
+            registryLifecycleTo_upgradeNext_pq stepOk pq
           rw [epoch] at lowered
-          exact before.trans ⟨lowered.size_le, lowered.validators⟩
+          exact before.trans lowered
         · exact before.trans
             ((registryLifecycle_upgradeNext stepOk (Nat.lt_of_not_le late)).lifecycleTo _))
       ((RegistryLifecycle.refl advanced).lifecycleTo _) upgrades
@@ -1830,20 +1833,17 @@ theorem RegistryLifecycle.activationsKept {fork' : Base.Fork} {after : BeaconSta
     exact ⟨later, laterFound, step.activationEpoch⟩⟩
 
 /-- The upgrade to Izar keeps every activation epoch: it lowers only exits. -/
-theorem upgradeToIzar_activationsKept {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
-    RegistryActivationsKept pre post := by
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged ok
-  obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToIzar_validators ok merge)
-  have positions := removeUnfinalizedPqRegistrations_positions merge
+theorem registryActivationsKept_upgradeNext_pq {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (ok : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
+    RegistryActivationsKept pre.state post.val.state := by
+  obtain ⟨state, rfl, -, size, dates⟩ := upgradeNext_validators_of_pq ok pq
   refine ⟨fun i v found => ?_⟩
-  obtain ⟨x, xFound, keep⟩ := positions.2.2 i v found
-  obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
-  have outside : i < post.validators.data.size := size ▸ inMerged
-  refine ⟨post.validators.data[i], Array.getElem?_eq_getElem outside, fun _ => ?_⟩
-  obtain ⟨w, role, eq⟩ := roles i inMerged outside
-  rw [eq, upgradePqKeys_activationEpoch, upgradePqValidator_activationEpoch role]
-  exact keep.2.2.1
+  have inside : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
+  have outside : i < post.val.state.validators.data.size := size ▸ inside
+  have read := Array.getElem?_eq_getElem outside
+  obtain ⟨-, -, activation, -, -⟩ := dates i v _ found read
+  exact ⟨_, read, fun _ => activation⟩
 
 /-- A chain step keeps every assigned activation epoch. -/
 theorem RegistryActivationsKept.chainStep {first last : ForkedBeaconState preset}
@@ -1859,11 +1859,8 @@ theorem RegistryActivationsKept.chainStep {first last : ForkedBeaconState preset
         · by_cases started : .izar ≤ pre.fork
           · exact before.trans (RegistryLifecycle.of_data
               (upgradeNext_validators_of_izar_le stepOk started)).activationsKept
-          have izar := upgradeNext_eq_izar_of_crossing stepOk (Nat.lt_of_not_le started) late
-          obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toIzar stepOk izar
-          rw [reached]
-          have kept := upgradeToIzar_activationsKept upgradeOk
-          exact before.trans ⟨kept.validators⟩
+          exact before.trans
+            (registryActivationsKept_upgradeNext_pq stepOk (upgradeNext_pq_of_izar_le stepOk late))
         · exact before.trans
             (registryLifecycle_upgradeNext stepOk (Nat.lt_of_not_le late)).activationsKept)
       (RegistryLifecycle.refl advanced).activationsKept upgrades
@@ -2019,7 +2016,7 @@ private theorem initiateValidatorExit {i : ValidatorIndex} {v : Validator}
     initiateValidatorExit_ok ok
   · rw [unchanged.2]; exact refl _
   · have equal := Except.ok.inj (read.symm.trans found)
-    have same := (exitQueue_validators_removed queue).1
+    have same := (exitQueue_validators queue).1
     exact (of_data (congrArg (·.data) same)).trans <|
       setValidator ((getValidator_of_validators_eq same i).trans read) set
         (fun h => False.elim (notPending (equal ▸ h)))
@@ -2222,10 +2219,9 @@ theorem upgradeNext {pre : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact of_data (upgradeHezeFields_lists _).1
+  -- The upgrade from Heze goes straight to PQ, which is not before Izar.
   · obtain ⟨_, _, rfl⟩ := computed
-    exact (Nat.lt_irrefl _ beforePq).elim
-  · obtain ⟨_, _, rfl⟩ := computed
-    exact (Nat.lt_irrefl _ (Nat.lt_trans (by decide : Fork.izar < .pq) beforePq)).elim
+    exact absurd (show Fork.pq < Fork.izar from beforePq) (by decide)
 
 end UnassignedKept
 

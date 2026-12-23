@@ -1444,11 +1444,11 @@ The anchor state must keep the invariant of the state transition. -/
 theorem Store.Reachable.getPulledUpHeadState_aligned (anchor : Invariant anchorState)
     (reachable : Store.Reachable config anchorState anchorBlock store)
     -- The largest effective balances of the preset must be whole numbers of increments.
-    (maxAligned : MaxEffectiveBalancesAligned preset) {head : Root}
-    {state : BeaconState preset fork}
+    (maxAligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset fork)
+    {head : Root} {state : BeaconState preset fork}
     (pulled : store.getPulledUpHeadState config head = .ok state) :
     EffectiveBalancesAligned state :=
-  (reachable.getPulledUpHeadState_invariant anchor pulled).aligned maxAligned
+  ((reachable.getPulledUpHeadState_invariant anchor pulled).aligned maxAligned params).1
 
 /-- The state of a checkpoint of a reachable store has whole effective balances.
 
@@ -1459,11 +1459,12 @@ The anchor state must keep the invariant of the state transition.
 The largest effective balances of the preset must be whole numbers of increments. -/
 theorem Store.Reachable.checkpointState_aligned (anchor : Invariant anchorState)
     (reachable : Store.Reachable config anchorState anchorBlock store)
-    (maxAligned : MaxEffectiveBalancesAligned preset) {checkpoint : Checkpoint}
+    (maxAligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset fork)
+    {checkpoint : Checkpoint}
     {state : BeaconState preset fork} (found : store.checkpointState checkpoint = .ok state) :
     EffectiveBalancesAligned state :=
-  ((reachable.checkpointStatesHold anchor) (Store.checkpointState_ok_iff.mp found)).aligned
-    maxAligned
+  (((reachable.checkpointStatesHold anchor) (Store.checkpointState_ok_iff.mp found)).aligned
+    maxAligned params).1
 
 /-- The store built from the anchor has each checkpoint state from its block. -/
 private theorem Store.CheckpointStatesFromBlocks.anchor {allowed : SignatureChecks → Prop}

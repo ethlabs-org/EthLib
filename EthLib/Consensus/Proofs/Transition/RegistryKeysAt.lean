@@ -216,7 +216,6 @@ private theorem keysKeptLaws :
   ptcWindow _ _ := .of_validators rfl
   randaoMixes _ _ := .of_validators rfl
   proposerLookahead _ _ := .of_validators rfl
-  preregistrationExpiry _ _ := .of_validators rfl
 
 /-- From Izar, each stage of an epoch keeps each validator in request form. -/
 private theorem validatorKeysKept_stage (pq : .izar ≤ fork) {k : EpochStage}

@@ -205,7 +205,6 @@ theorem earliestLeLaws (electra : .pectra ≤ fork) :
   syncCommittees _ _ _ := earliestLe_eq rfl
   proposerLookahead _ _ := earliestLe_eq rfl
   ptcWindow _ _ := earliestLe_eq rfl
-  preregistrationExpiry _ _ := earliestLe_eq rfl
   coreEntryBalance _ _ := earliestLe_eq rfl
   attestingSets _ _ := earliestLe_eq rfl
 

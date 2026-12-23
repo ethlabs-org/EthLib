@@ -1,6 +1,0 @@
-preset: general
-fork: pq
-runner: xmss
-handler: verify
-suite: xmss
-case: xmss_verify_invalid_digit_sum_below_target

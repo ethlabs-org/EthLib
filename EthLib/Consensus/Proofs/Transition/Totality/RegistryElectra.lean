@@ -523,8 +523,8 @@ private theorem initiateValidatorExit_kept {config : Config} {electra : .pectra 
       exitEpoch := epoch, withdrawableEpoch := epoch + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY }
     have changedCost : exitCostOf preset changed = 0 := by
       simp only [exitCostOf, changed, started, ↓reduceIte]
-    let queued : BeaconState preset fork := removeValidatorPqRegistration { state with
-      exitBalanceToConsume := fun _ => left, earliestExitEpoch := fun _ => epoch } index
+    let queued : BeaconState preset fork := { state with
+      exitBalanceToConsume := fun _ => left, earliestExitEpoch := fun _ => epoch }
     have queuedKept : Kept config electra start queued
         (bound + (validator.effectiveBalance.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
           1)) :=
@@ -535,11 +535,9 @@ private theorem initiateValidatorExit_kept {config : Config} {electra : .pectra 
       Kept.putValidator (state := queued) (validator := changed) inside queuedKept
         (Nat.le_refl _) rfl (fun _ => epochLe), ?_,
       fun _ different => putValidator_getElem?_ne (state := queued) inside changed different⟩
-    · have removedQueue : exitQueue config (removeValidatorPqRegistration state index)
-          validator.effectiveBalance = .ok (queued, epoch) := by
-        rw [exitQueue_removeValidatorPqRegistration]
-        simp [exitQueue, electra, queueOk, Except.map, queued]
-      simp only [initiateValidatorExit, found, far, bne_self_eq_false, removedQueue, liftArith,
+    · have queue : exitQueue config state validator.effectiveBalance = .ok (queued, epoch) := by
+        simp [exitQueue, electra, queueOk, queued]
+      simp only [initiateValidatorExit, found, far, bne_self_eq_false, queue, liftArith,
         addChecked_of_lt delayFits, Except.mapError, bind, Except.bind, Bool.false_eq_true,
         ↓reduceIte]
       simp [BeaconState.setValidator, inside, queued, changed]

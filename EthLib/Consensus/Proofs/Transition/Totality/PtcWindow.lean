@@ -121,7 +121,7 @@ theorem PtcDrawsEnd.of_eq {fork' : Fork}
   rw [slotCommitteeMembers_eq_of_eq validators mixes pq records] at found
   -- On the same side of Izar, the two forks draw committees of the same size.
   have size : ptcSize preset fork' = ptcSize preset fork := by simp only [ptcSize, izar]
-  rw [size, computeBalanceWeightedSelection_eq_of_eq validators electra]
+  rw [size, computeBalanceWeightedSelection_eq_of_eq validators electra izar]
   exact ends seed seedOk slot inEpoch members found
 
 /-- The committees of an epoch stay drawable on a state with the same registry and mixes.
