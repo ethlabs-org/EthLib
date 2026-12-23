@@ -597,13 +597,11 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
 
 /-- The effective balance that position `i` loses at a slot whose upgrades cross into Izar.
 
-It is the read after the slot's own transition, less the read after the upgrades (always 0).
+It is the read after the slot's own transition, less the read after the upgrades.
 
-The upgrade to Izar rewrites the registry.
+It is 0 on a run that does not cross into Izar (`Run.mergeLoss_eq_zero_always`).
 
-It is always 0 (`Run.mergeLoss_eq_zero_always`).
-
-The rewrite keeps every effective balance, and the upgrade to PQ carries them.
+At the crossing a consolidation source can lose: its balance falls, then its effective balance.
 
 It reads the slot's actual `advanceSlot` output, and is 0 at every other step. -/
 noncomputable def Step.mergeLoss {u w : ForkedBeaconState preset}
@@ -751,7 +749,7 @@ theorem Step.hegota_le_of_pq {u w : ForkedBeaconState preset} (step : Step confi
   · exact Nat.le_trans (by decide) izar
   · exact step.hegota_le_of_izar (Nat.lt_of_not_le izar) (Nat.le_trans (by decide) pq)
 
-/-- From Izar the upgrades of a slot keep each effective balance: the upgrade to PQ carries them. -/
+/-- From Izar no upgrade follows a slot, so each effective balance stays. -/
 theorem processUpgrades_effectiveAt_of_izar {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) (izar : s.fork = .izar) (i : Nat) :
     effectiveAt t i = effectiveAt s i := by
@@ -760,96 +758,45 @@ theorem processUpgrades_effectiveAt_of_izar {s t : ForkedBeaconState preset}
   subst izar
   rw [processUpgrades] at ok
   split at ok
-  · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
-    have later : Fork.izar < next.val.fork := next.property
-    have pq : Fork.pq ≤ next.val.fork := by
-      revert later
-      generalize next.val.fork = f
-      cases f <;> decide
-    rw [processUpgrades_eq_of_pq pq rest]
-    obtain ⟨_, upgraded, start, reached, upgradedOk⟩ := upgradeNext_toPq nextOk pq
-    cases start
-    rw [reached]
-    simp [effectiveAt, (upgradeToPq_carry upgradedOk).1]
+  · obtain ⟨next, nextOk, -⟩ := bind_ok_iff.mp ok
+    cases nextOk
   · cases ok
     rfl
 
-/-- From Heze, the upgrades of a slot keep every effective balance.
-
-The upgrade to Izar keeps them, and the upgrade to PQ carries them. -/
-theorem processUpgrades_effectiveAt_of_heze {s t : ForkedBeaconState preset}
-    (ok : processUpgrades config checks s = .ok t) (heze : s.fork = .hegota) (i : Nat) :
-    effectiveAt t i = effectiveAt s i := by
-  obtain ⟨fork, state⟩ := s
-  dsimp only at heze
-  subst heze
-  rw [processUpgrades] at ok
-  split at ok
-  · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
-    obtain ⟨_, upgraded, rfl⟩ := nextOk
-    rw [processUpgrades_effectiveAt_of_izar rest rfl i]
-    exact upgradeToIzar_effectiveBalance upgraded i
-  · cases ok
-    rfl
-
-/-- No step loses effective balance at upgrades that cross into Izar.
-
-A crossing starts at Heze, and the upgrades to Izar and to PQ keep every effective balance.
-
-From an earlier fork the upgrade to Heze leaves no registration, so the upgrade to Izar fails. -/
+/-- A step that does not cross into Izar loses no effective balance at its upgrades. -/
 theorem Step.mergeLoss_eq_zero {u w : ForkedBeaconState preset} (step : Step config checks u w)
-    (i : ℕ) : step.mergeLoss i = 0 := by
-  have heze : u.fork < .izar → .izar ≤ w.fork → u.fork = .hegota := fun early izar => by
-    have low := step.hegota_le_of_izar early izar
-    revert low early
-    generalize u.fork = f
-    cases f <;> decide
+    (within : IzarUncrossed u.fork w.fork) (i : ℕ) : step.mergeLoss i = 0 := by
   cases step with
   | block engine signed due ok => rfl
   | slot ok =>
     simp only [Step.mergeLoss]
-    split
-    · rename_i crossed
-      split
-      · rename_i advanced advancedOk
-        obtain ⟨next, nextAdvanced, upgraded⟩ := bind_ok_iff.mp ok
-        rw [advancedOk] at nextAdvanced
-        cases nextAdvanced
-        rw [processUpgrades_effectiveAt_of_heze upgraded (heze crossed.1 crossed.2) i,
-          Nat.sub_self]
-      · rfl
-    · rfl
+    exact ite_eq_right fun crossed => within.elim (Nat.not_lt_of_le crossed.2)
+      (Nat.not_le_of_lt crossed.1)
 
-/-- A run that ends before PQ has no upgrade loss. -/
-theorem Run.mergeLoss_eq_zero {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (early : y.fork < .pq) (i : ℕ) : run.mergeLoss i = 0 := by
+/-- A run that does not cross into Izar loses no effective balance at its upgrades. -/
+theorem Run.mergeLoss_eq_zero_always {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (within : IzarUncrossed x.fork y.fork) (i : ℕ) :
+    run.mergeLoss i = 0 := by
   induction run with
   | nil => rfl
   | snoc pre step ih =>
-    simp only [Run.mergeLoss, ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early),
-      step.mergeLoss_eq_zero, Nat.add_zero]
+    simp only [Run.mergeLoss, ih (within.prefix step.chainStep.fork_le),
+      step.mergeLoss_eq_zero (within.suffix (fork_le_of_chainSteps pre.chainSteps)), Nat.add_zero]
+
+/-- A run that ends before Izar has no upgrade loss. -/
+theorem Run.mergeLoss_eq_zero {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (early : y.fork < .izar) (i : ℕ) : run.mergeLoss i = 0 :=
+  run.mergeLoss_eq_zero_always (.of_lt_izar early) i
 
 /-- A run that starts at PQ has no upgrade loss. -/
 theorem Run.mergeLoss_eq_zero_of_pq {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (_late : .pq ≤ x.fork) (i : ℕ) : run.mergeLoss i = 0 := by
-  induction run with
-  | nil => rfl
-  | snoc pre step ih => simp only [Run.mergeLoss, ih, step.mergeLoss_eq_zero, Nat.add_zero]
+    (run : Run config checks x y) (late : .pq ≤ x.fork) (i : ℕ) : run.mergeLoss i = 0 :=
+  run.mergeLoss_eq_zero_always (.of_izar_le (Nat.le_trans (by decide) late)) i
 
 /-- A run that keeps its fork has no upgrade loss. -/
 theorem Run.mergeLoss_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeLoss i = 0 := by
-  by_cases early : y.fork < .pq
-  · exact run.mergeLoss_eq_zero early i
-  · exact run.mergeLoss_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
-
-/-- No run loses effective balance at its upgrades. -/
-theorem Run.mergeLoss_eq_zero_always {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (i : ℕ) : run.mergeLoss i = 0 := by
-  induction run with
-  | nil => rfl
-  | snoc pre step ih => simp only [Run.mergeLoss, ih, step.mergeLoss_eq_zero, Nat.add_zero]
+    (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeLoss i = 0 :=
+  run.mergeLoss_eq_zero_always (same ▸ .refl _) i
 
 /-- Take a validator that exits after an epoch and is not slashed, in a bounded registry.
 
@@ -915,9 +862,9 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
   --
   -- Before Izar the upgrades keep the effective balance unless they cross into Izar.
   --
-  -- When they cross into Izar, the upgrade loss (`mergeLoss`, always 0) is charged.
+  -- When they cross into Izar, the upgrade loss (`mergeLoss`) is charged.
   --
-  -- From Izar the only upgrade is the one to PQ, which carries the registry.
+  -- From Izar no upgrade follows.
   have upgradedLe : effectiveAt ⟨z.fork, advanced⟩ i ≤
       effectiveAt z' i + (Step.slot ok : Step config checks z z').mergeLoss i := by
     by_cases early : z.fork < .izar
@@ -927,7 +874,7 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
       obtain ⟨a, aRead, life⟩ :=
         (registryLifecycle_advanceSlot (Nat.lt_trans early (by decide)) advancedOk).validators i
           old found
-      rw [balanceDrift_upgrades_active upgraded i a aRead
+      rw [balanceDrift_upgrades_active upgraded (.of_lt_izar (Nat.lt_of_not_le crossed)) i a aRead
         (by
           rw [life.activationEpoch (activated (Nat.lt_trans early (by decide)))]
           exact activated (Nat.lt_trans early (by decide)))]
@@ -1363,6 +1310,31 @@ private theorem min_le_withdrawalMax_of_compounding {f : Fork} (caps : CapOrder 
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
   simp only [compounding, electra, ↓reduceIte]
   exact caps.compounding
+
+/-- The payload of the parent keeps a validator's record and its effective balance.
+
+It needs no bound of the effective balance by the stored maximum, which Izar does not give.
+
+The record cannot withdraw in full, as the premise on its later state says.
+-/
+theorem processParentExecutionPayload_record_of_later {f : Fork}
+    {s parented : BeaconState preset f} {gloas : .glamsterdam ≤ f}
+    {body : BeaconBlockBody preset f}
+    (computed : processParentExecutionPayload config checks s gloas body = .ok parented)
+    {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
+    (laterAt : ∀ wp, parented.validators.data[v.toNat]? = some wp →
+      getCurrentEpoch s < wp.withdrawableEpoch) :
+    ∃ wp, parented.validators.data[v.toNat]? = some wp ∧
+      wp.effectiveBalance = val.effectiveBalance ∧ getCurrentEpoch s < wp.withdrawableEpoch := by
+  obtain ⟨kept, size⟩ := effectiveKept_parentPayload computed
+  have inside := (Array.getElem?_eq_some_iff.mp found).1
+  obtain ⟨wp, foundP⟩ : ∃ wp, parented.validators.data[v.toNat]? = some wp :=
+    ⟨_, Array.getElem?_eq_getElem (by rw [size]; exact inside)⟩
+  have effP : wp.effectiveBalance = val.effectiveBalance := by
+    have same := kept v.toNat inside
+    simp only [effectiveAt, foundP, found, Option.map_some, Option.getD_some] at same
+    exact UInt64.toNat_inj.mp same
+  exact ⟨wp, foundP, effP, laterAt wp foundP⟩
 
 /-- `processParentExecutionPayload_floor`, given that the record after the payload cannot withdraw.
 
@@ -2130,28 +2102,22 @@ private theorem QueueAppend.trans_same {fork : Fork} {s t u : BeaconState preset
   let ⟨added, appended, late⟩ := one electra
   ⟨added, by rw [two electra]; exact appended, late⟩
 
-/-- From Izar, the preregistrations and the exit requests of a parent keep the queue. -/
+/-- From Izar, the voluntary exits and the sweep thresholds of a parent keep the queue. -/
 private theorem partialsSame_parentPq {fork : Fork}
-    {exited preregistered builderPreregistered requested : BeaconState preset fork}
+    {exited voluntarilyExited requested : BeaconState preset fork}
     {izar : .izar ≤ fork} {requests : ExecutionRequests preset fork}
-    (preregisteredOk : (requests.validatorPreregistrations izar).data.toList.foldlM
-      (processValidatorPreregistrationRequest · izar ·) exited = .ok preregistered)
-    (builderPreregisteredOk : (requests.builderPreregistrations izar).data.toList.foldlM
-      (processBuilderPreregistrationRequest · izar ·) preregistered = .ok builderPreregistered)
-    (requestedOk : (requests.voluntaryExits izar).data.toList.foldlM
-      (processVoluntaryExitRequest config · izar ·) builderPreregistered = .ok requested) :
+    (voluntaryOk : (requests.voluntaryExits izar).data.toList.foldlM
+      (processVoluntaryExitRequest config · izar ·) exited = .ok voluntarilyExited)
+    (thresholdsOk : (requests.sweepThresholds izar).data.toList.foldlM
+      (processSetSweepThresholdRequest · izar ·) voluntarilyExited = .ok requested) :
     PartialsSame exited requested := by
-  have first : PartialsSame exited preregistered :=
-    PartialsSame.foldlM (fun _ _ _ called => by
-      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq called
-      exact PartialsSame.refl _) preregisteredOk
-  have second := PartialsSame.foldlM (fun _ _ _ called => by
-    obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq called
-    exact PartialsSame.refl _) builderPreregisteredOk
-  refine first.trans (second.trans (PartialsSame.foldlM (fun _ _ _ called => ?_) requestedOk))
-  rcases processVoluntaryExitRequest_cases called with rfl | ⟨_, exit⟩
-  · exact PartialsSame.refl _
-  · exact partialsSame_initiateValidatorExit exit
+  refine (PartialsSame.foldlM (fun _ _ _ called => ?_) voluntaryOk).trans
+    (PartialsSame.foldlM (fun _ _ _ called => ?_) thresholdsOk)
+  · rcases processVoluntaryExitRequest_cases called with rfl | ⟨_, exit⟩
+    · exact PartialsSame.refl _
+    · exact partialsSame_initiateValidatorExit exit
+  · rcases processSetSweepThresholdRequest_frame called with rfl | ⟨_, -, rfl⟩ <;>
+      exact fun _ => rfl
 
 /-- The requests of a full parent through its builder exits keep the slot.
 
@@ -2188,11 +2154,11 @@ private theorem parent_queueAppend_requests {fork : Fork}
     (fun _ _ _ called => consolidationRequest_partialsSame called) consolidationsOk
   have builders : PartialsSame consolidated builderDeposited :=
     PartialsSame.foldlM (fun _ _ _ called => by
-      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders called
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders called
       exact PartialsSame.refl _) buildersOk
   have exits : PartialsSame builderDeposited exited :=
     PartialsSame.foldlM (fun _ _ _ called => by
-      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders called
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders called
       exact PartialsSame.refl _) exitsOk
   have withdrawnSlot := (BlockFrame.foldlM
     (fun _ _ _ called => frame_processWithdrawalRequest called) withdrawalsOk).slot
@@ -2206,9 +2172,9 @@ private theorem parent_queueAppend_requests {fork : Fork}
 
 Its withdrawal requests append them, and its other steps keep the queue.
 
-From PQ these include the preregistrations and the exit requests.
+From Izar these include the voluntary exits and the sweep thresholds.
 
-Those exit a validator or keep the state. -/
+Those exit a validator, change its stored maximum or keep the state. -/
 private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
@@ -2220,13 +2186,13 @@ private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
   · exact .of_same (PartialsSame.refl _)
   · exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
       buildersOk exitsOk).trans_same fun _ => rfl
-  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
-      _, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
-      exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
+  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, requested,
+      bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
+      voluntaryOk, thresholdsOk, -, rfl⟩ :=
       applyParentExecutionPayload_ok_of_pq pq applied
     exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
       buildersOk exitsOk).trans_same
-      ((partialsSame_parentPq preregisteredOk builderPreregisteredOk requestedOk).trans
+      ((partialsSame_parentPq voluntaryOk thresholdsOk).trans
         fun _ => rfl)
 
 /-- From Electra, the queue of a block over the state that its withdrawals start from.
@@ -3034,6 +3000,8 @@ theorem effectiveFall_le_of_scales_risers
     (boundaryEpoch : getCurrentEpoch T.state = getCurrentEpoch R.state)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    -- The run to `y` does not cross into Izar, whose upgrade moves balances.
+    (uncrossed : IzarUncrossed R.fork y.fork)
     (single : boundary.blockCount ≤ 1) {m n : ℕ} (counted : boundary.blockCount + m ≤ n)
     (credit : ValidatorIndex → ℕ)
     -- The risers: each is active at `P` at some epoch from `P`'s on, up to the fixed epoch.
@@ -3690,10 +3658,12 @@ theorem effectiveFall_le_of_scales_risers
         fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand EB
           (actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat) := by
       rw [yEff]; omega
-    -- The upgrade loss is 0 (`Run.mergeLoss_eq_zero_always`).
+    -- The branch does not cross into Izar, so its upgrade loss is 0.
+    have uncrossedT : IzarUncrossed T.fork y.fork :=
+      uncrossed.suffix (fork_le_of_chainSteps boundary.chainSteps)
     have regroup : ∀ a b c d : ℕ, a - (b + tailS.mergeLoss v.toNat) ≤ c + d → a - b ≤ c + d := by
       intro a b c d h
-      rwa [tailS.mergeLoss_eq_zero_always, Nat.add_zero] at h
+      rwa [tailS.mergeLoss_eq_zero_always uncrossedT, Nat.add_zero] at h
     apply regroup
     clear fallZ
     generalize effectiveAt y v.toNat + tailS.mergeLoss v.toNat = afterY at fallY ⊢
@@ -3912,6 +3882,8 @@ theorem effectiveFall_le_of_scales
     (boundaryEpoch : getCurrentEpoch T.state = getCurrentEpoch R.state)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    -- The run to `y` does not cross into Izar, whose upgrade moves balances.
+    (uncrossed : IzarUncrossed R.fork y.fork)
     (single : boundary.blockCount ≤ 1) {m n : ℕ} (counted : boundary.blockCount + m ≤ n)
     (credit : ValidatorIndex → ℕ) :
     -- Every read is at `P`, except the queue of partial withdrawals, which is read at `T`.
@@ -4002,7 +3974,7 @@ theorem effectiveFall_le_of_scales
   have low : getCurrentEpoch P.state ≤ activityFixedEpoch R.state := by
     rw [callEpoch]; exact getCurrentEpoch_le_activityFixedEpoch R.state
   exact effectiveFall_le_of_scales_risers genesis history boundary tailP tailS caps bands
-    withdrawDelay delays lookahead orbit hysteresis within boundaryEpoch callEpoch next single
+    withdrawDelay delays lookahead orbit hysteresis within boundaryEpoch callEpoch next uncrossed single
     counted credit (fun i => isActiveAt P.state (getCurrentEpoch P.state) i)
     fun _ act => ⟨_, UInt64.le_refl _, low, act⟩
 
@@ -4039,6 +4011,8 @@ theorem effectiveFall_le
     (boundaryEpoch : getCurrentEpoch T.state = getCurrentEpoch R.state)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    -- The run to `y` does not cross into Izar, whose upgrade moves balances.
+    (uncrossed : IzarUncrossed R.fork y.fork)
     (single : boundary.blockCount ≤ 1) {m n : ℕ} (counted : boundary.blockCount + m ≤ n)
     (credit : ValidatorIndex → ℕ) :
     -- Every read is at `P`, except the queue of partial withdrawals, which is read at `T`.
@@ -4128,6 +4102,6 @@ theorem effectiveFall_le
           (if .pq ≤ P.fork ∧ capR v.toNat < effective v.toNat then effective v.toNat else 0) :=
   effectiveFall_le_of_scales genesis history boundary tailP tailS caps bands withdrawDelay delays
     lookahead (scale := fun _ => scale) (fun pq set read _ _ => orbit pq set read) hysteresis
-    within boundaryEpoch callEpoch next single counted credit
+    within boundaryEpoch callEpoch next uncrossed single counted credit
 
 end EthLib.Consensus

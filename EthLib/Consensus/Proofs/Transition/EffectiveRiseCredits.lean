@@ -703,7 +703,7 @@ private theorem rise_edge_carry {z z' : ForkedBeaconState preset}
       --
       -- It rises to at most the balance after the pending balances and the largest value before.
       --
-      -- The slot's upgrade gain (`mergeGain`, always 0) is added on top.
+      -- The slot's upgrade gain (`mergeGain`) is added on top.
       ∀ (i : ℕ) (v : Validator), z.state.validators.data[i]? = some v →
         effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
             v.effectiveBalance.toNat ∨
@@ -756,8 +756,9 @@ private theorem rise_edge_carry {z z' : ForkedBeaconState preset}
       effectiveAt ⟨z.fork, run.result⟩ i := by
     by_cases early : z.fork < .izar
     swap
-    · -- From Izar the only upgrade is the one to PQ, which raises no effective balance.
-      exact (Nat.sub_le _ _).trans (processUpgrades_effectiveAt_le upgraded i)
+    · -- From Izar no upgrade raises an effective balance.
+      exact (Nat.sub_le _ _).trans (processUpgrades_effectiveAt_le upgraded
+        (.of_izar_le (Nat.le_of_not_lt early)) i)
     by_cases crossed : Fork.izar ≤ z'.fork
     · simp only [Step.mergeGain, early, crossed, and_self, ↓reduceIte, advancedOk]
       omega
@@ -2030,9 +2031,9 @@ theorem effectiveRise_le_pq_credits
   have transferU : ∑ i ∈ U, (pc (UInt64.ofNat i) + pd i) ≤
       ∑ i ∈ positions with upcoming i, (pc (UInt64.ofNat i) + pd i) :=
     Finset.sum_le_sum_of_subset subU
-  -- The upgrade gains are 0 (`Run.mergeGain_eq_zero_always`).
+  -- The branch starts at PQ, so its upgrade gains are 0.
   rw [show (∑ i ∈ positions with upcoming i, tailS.mergeGain i) = 0 by
-    simp [tailS.mergeGain_eq_zero_always], Nat.add_zero] at withGain
+    simp [tailS.mergeGain_eq_zero_of_pq pq], Nat.add_zero] at withGain
   refine withGain.trans (le_min ?_ ?_)
   · refine (Finset.sum_le_sum fun i memberU => (Nat.sub_le _ _).trans
       (each i (Finset.mem_filter.mp memberU).1 (Finset.mem_filter.mp memberU).2.1

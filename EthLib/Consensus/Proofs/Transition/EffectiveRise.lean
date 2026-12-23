@@ -774,7 +774,9 @@ It is the read after the upgrades, less the read after the slot's own transition
 
 It reads the slot's actual `advanceSlot` output, and is 0 at every other step.
 
-It is always 0 (`Run.mergeGain_eq_zero_always`): no upgrade raises an effective balance. -/
+It is 0 on a run that does not cross into Izar (`Run.mergeGain_eq_zero_always`).
+
+At the crossing a consolidation target can gain: its balance rises, then its effective balance. -/
 noncomputable def Step.mergeGain {u w : ForkedBeaconState preset}
     (step : Step config checks u w) (i : ℕ) : ℕ :=
   match step with
@@ -801,52 +803,40 @@ theorem Run.mergeGain_append {x m y : ForkedBeaconState preset} (pre : Run confi
     change (_ : Run config checks _ _).mergeGain i + step.mergeGain i = _
     rw [ih, Run.mergeGain, Nat.add_assoc]
 
-/-- No step gains effective balance at its upgrades, since no upgrade raises one. -/
+/-- A step that does not cross into Izar gains no effective balance at its upgrades. -/
 theorem Step.mergeGain_eq_zero {u w : ForkedBeaconState preset} (step : Step config checks u w)
-    (i : ℕ) : step.mergeGain i = 0 := by
+    (within : IzarUncrossed u.fork w.fork) (i : ℕ) : step.mergeGain i = 0 := by
   cases step with
   | block engine signed due ok => rfl
   | slot ok =>
     simp only [Step.mergeGain]
-    split
-    · split
-      · rename_i advanced advancedOk
-        obtain ⟨next, nextAdvanced, upgraded⟩ := bind_ok_iff.mp ok
-        rw [advancedOk] at nextAdvanced
-        cases nextAdvanced
-        exact Nat.sub_eq_zero_of_le (processUpgrades_effectiveAt_le upgraded i)
-      · rfl
-    · rfl
+    exact ite_eq_right fun crossed => within.elim (Nat.not_lt_of_le crossed.2)
+      (Nat.not_le_of_lt crossed.1)
 
-/-- A run that ends before PQ has no upgrade gain. -/
-theorem Run.mergeGain_eq_zero {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (early : y.fork < .pq) (i : ℕ) : run.mergeGain i = 0 := by
+/-- A run that does not cross into Izar gains no effective balance at its upgrades. -/
+theorem Run.mergeGain_eq_zero_always {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (within : IzarUncrossed x.fork y.fork) (i : ℕ) :
+    run.mergeGain i = 0 := by
   induction run with
   | nil => rfl
   | snoc pre step ih =>
-    simp only [Run.mergeGain, ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early),
-      step.mergeGain_eq_zero, Nat.add_zero]
+    simp only [Run.mergeGain, ih (within.prefix step.chainStep.fork_le),
+      step.mergeGain_eq_zero (within.suffix (fork_le_of_chainSteps pre.chainSteps)), Nat.add_zero]
+
+/-- A run that ends before Izar has no upgrade gain. -/
+theorem Run.mergeGain_eq_zero {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (early : y.fork < .izar) (i : ℕ) : run.mergeGain i = 0 :=
+  run.mergeGain_eq_zero_always (.of_lt_izar early) i
 
 /-- A run that starts at PQ has no upgrade gain. -/
 theorem Run.mergeGain_eq_zero_of_pq {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (_late : .pq ≤ x.fork) (i : ℕ) : run.mergeGain i = 0 := by
-  induction run with
-  | nil => rfl
-  | snoc pre step ih => simp only [Run.mergeGain, ih, step.mergeGain_eq_zero, Nat.add_zero]
+    (run : Run config checks x y) (late : .pq ≤ x.fork) (i : ℕ) : run.mergeGain i = 0 :=
+  run.mergeGain_eq_zero_always (.of_izar_le (Nat.le_trans (by decide) late)) i
 
 /-- A run that keeps its fork has no upgrade gain. -/
 theorem Run.mergeGain_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeGain i = 0 := by
-  by_cases early : y.fork < .pq
-  · exact run.mergeGain_eq_zero early i
-  · exact run.mergeGain_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
-
-/-- No run gains effective balance at its upgrades. -/
-theorem Run.mergeGain_eq_zero_always {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (i : ℕ) : run.mergeGain i = 0 := by
-  induction run with
-  | nil => rfl
-  | snoc pre step ih => simp only [Run.mergeGain, ih, step.mergeGain_eq_zero, Nat.add_zero]
+    (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeGain i = 0 :=
+  run.mergeGain_eq_zero_always (same ▸ .refl _) i
 
 /-- From Altair, the slot that ends an epoch, read from its last state. -/
 theorem rise_edge {z z' : ForkedBeaconState preset}
@@ -881,13 +871,14 @@ theorem rise_edge {z z' : ForkedBeaconState preset}
       --
       -- It rises to at most the balance after the pending balances and the largest value before.
       --
+      -- The gain of upgrades that cross into Izar is taken off.
       ∀ (i : ℕ) (v : Validator), z.state.validators.data[i]? = some v →
-        effectiveAt z' i ≤
+        effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
             v.effectiveBalance.toNat ∨
           (v.effectiveBalance.toNat + preset.upwardBand < actualBalanceAt ⟨z.fork, before⟩ i ∧
-            effectiveAt z' i ≤
+            effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
               actualBalanceAt ⟨z.fork, before⟩ i ∧
-            effectiveAt z' i ≤
+            effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
               (withdrawalMaxEffectiveBalance preset z.fork v).toNat) := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
@@ -929,14 +920,14 @@ theorem rise_edge {z z' : ForkedBeaconState preset}
       effectiveAt ⟨z.fork, run.result⟩ i := by
     by_cases early : z.fork < .izar
     swap
-    · -- From Izar the only upgrade is the one to PQ, which raises no effective balance.
-      exact (Nat.sub_le _ _).trans (processUpgrades_effectiveAt_le upgraded i)
+    · -- From Izar no upgrade raises an effective balance.
+      exact (Nat.sub_le _ _).trans (processUpgrades_effectiveAt_le upgraded
+        (.of_izar_le (Nat.le_of_not_lt early)) i)
     by_cases crossed : Fork.izar ≤ z'.fork
     · simp only [Step.mergeGain, early, crossed, and_self, ↓reduceIte, advancedOk]
       omega
     · exact (Nat.sub_le _ _).trans (balanceDrift_upgrades_upper_of_lt_pq upgraded
         (Nat.lt_trans (Nat.lt_of_not_le crossed) (by decide)) i)
-  rw [Step.mergeGain_eq_zero, Nat.sub_zero] at upgradedLe
   have endSame : effectiveAt ⟨z.fork, run.result⟩ i =
       effectiveAt ⟨z.fork, after⟩ i := by
     simp only [effectiveAt, validators]
@@ -1180,8 +1171,11 @@ private theorem rewards_le_of_pq {f : Fork} {state scored after : BeaconState pr
   -- The orbit scales a delta at `j` at most once, by at most `max 1 scale`.
   have orbitLe (x : ℕ) : orbitScaleAt scored j x ≤ x * max 1 scale := by
     have floor : x ≤ x * max 1 scale := Nat.le_mul_of_pos_right x s1
+    -- A slashed validator keeps its delta.
+    by_cases slashed : (scored.validators.data[j]?).any (·.slashed) = true
+    · exact (Nat.le_of_eq (orbitScaleAt_of_slashed slashed x)).trans floor
     unfold orbitScaleAt
-    rw [dite_eq_left pq]
+    rw [dite_eq_left pq, ite_eq_right slashed]
     cases read : getAttestingSet scored pq (getPreviousEpoch scored) with
     | error => exact floor
     | ok set =>
@@ -1378,6 +1372,8 @@ theorem effectiveRise_le_pq_risers_split
     (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    -- The branch of `y` does not cross into Izar, whose upgrade moves balances.
+    (uncrossed : IzarUncrossed R.fork y.fork)
     -- The branch of `y` leaves the epoch at one slot, from its last state `z` in the epoch.
     {z z' : ForkedBeaconState preset} (toZ : Run config checks R z)
     (edge : advanceSlotAcross config checks z = .ok z') (fromZ' : Run config checks z' y)
@@ -2298,7 +2294,9 @@ theorem effectiveRise_le_pq_risers_split
           effectiveAt y i - tailS.mergeGain i ≤
             (withdrawalMaxEffectiveBalance preset F vZ).toNat) := by
       rw [yEff]
-      have mono : effectiveAt z' i - tailS.mergeGain i ≤ effectiveAt z' i := Nat.sub_le _ _
+      have mono : effectiveAt z' i - tailS.mergeGain i ≤
+          effectiveAt z' i - (Step.slot edge).mergeGain i :=
+        Nat.sub_le_sub_left gainI _
       rcases upd with low | ⟨crossed, below, cap⟩
       · exact .inl (mono.trans low)
       · exact .inr ⟨crossed, mono.trans below, mono.trans cap⟩
@@ -2576,9 +2574,9 @@ theorem effectiveRise_le_pq_risers_split
   have transferU : ∑ i ∈ U, (pc (UInt64.ofNat i) + (pd i + cs i)) ≤
       ∑ i ∈ positions with upcoming i, (pc (UInt64.ofNat i) + (pd i + cs i)) :=
     Finset.sum_le_sum_of_subset subU
-  -- The upgrade gains are 0 (`Run.mergeGain_eq_zero_always`).
+  -- The branch does not cross into Izar, so its upgrade gains are 0.
   rw [show (∑ i ∈ positions with upcoming i, tailS.mergeGain i) = 0 by
-    simp [tailS.mergeGain_eq_zero_always], Nat.add_zero] at withGain
+    simp [tailS.mergeGain_eq_zero_always uncrossed], Nat.add_zero] at withGain
   refine ⟨withGain.trans (le_min ?_ ?_), ?_⟩
   · refine (Finset.sum_le_sum fun i memberU =>
       (each i (Finset.mem_filter.mp memberU).1 (Finset.mem_filter.mp memberU).2.1
@@ -2626,7 +2624,7 @@ theorem effectiveRise_le_pq_risers_split
       simp only [proposerCredit]
       omega
     rw [show (∑ i ∈ positions with upcoming i, tailS.mergeGain i) = 0 by
-      simp [tailS.mergeGain_eq_zero_always], Nat.add_zero] at freeGain
+      simp [tailS.mergeGain_eq_zero_always uncrossed], Nat.add_zero] at freeGain
     refine freeGain.trans (le_min ?_ ?_)
     · refine (Finset.sum_le_sum fun i memberU => (Nat.sub_le _ _).trans
         (each i (Finset.mem_filter.mp memberU).1 (Finset.mem_filter.mp memberU).2.1
@@ -2674,6 +2672,8 @@ theorem effectiveRise_le_pq_risers_inside
     (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    -- The branch of `y` does not cross into Izar, whose upgrade moves balances.
+    (uncrossed : IzarUncrossed R.fork y.fork)
     -- The premises read a block count `n` through the debited set and the sync amounts.
     {n : ℕ} (debitedKeys : Finset ValidatorIndex)
     -- The rises of the validators in `keys` are summed.
@@ -2825,7 +2825,7 @@ theorem effectiveRise_le_pq_risers_inside
   obtain ⟨z, z', toZ, edge, fromZ', split, zEpochN, z'EpochN⟩ :=
     tailS.cross_split _ (Nat.le_refl _) (by omega)
   exact (effectiveRise_le_pq_risers_split genesis history tailP tailS caps withdrawDelay bands
-    hysteresis within altair lookahead delays callEpoch next toZ edge fromZ' split zEpochN
+    hysteresis within altair lookahead delays callEpoch next uncrossed toZ edge fromZ' split zEpochN
     z'EpochN debitedKeys keys orbit attesters riser risers debitedCard offDebited capsKept).1
 
 /-- The effective balances of a set of risers rise by at most the gain, from PQ or before.
@@ -2856,6 +2856,8 @@ theorem effectiveRise_le_pq_risers
     (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    -- The branch of `y` does not cross into Izar, whose upgrade moves balances.
+    (uncrossed : IzarUncrossed R.fork y.fork)
     -- The premises read a block count `n` through the debited set and the sync amounts.
     {n : ℕ} (debitedKeys : Finset ValidatorIndex)
     -- The rises of the validators in `keys` are summed.
@@ -2999,7 +3001,7 @@ theorem effectiveRise_le_pq_risers
   :=
   effectiveRise_le_pq_risers_inside genesis history tailP tailS caps withdrawDelay bands hysteresis
     (fun _ _ rest => Nat.le_trans (registryGrows_of_chainSteps rest.chainSteps) within) altair
-    lookahead delays callEpoch next debitedKeys keys orbit attesters riser risers
+    lookahead delays callEpoch next uncrossed debitedKeys keys orbit attesters riser risers
 
 /-- From Altair, the effective balances of validators in `keys` rise by at most the gain.
 
@@ -3030,6 +3032,8 @@ theorem effectiveRise_le_pq
     (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    -- The branch of `y` does not cross into Izar, whose upgrade moves balances.
+    (uncrossed : IzarUncrossed R.fork y.fork)
     -- The premises read a block count `n` through the debited set and the sync amounts.
     {n : ℕ} (debitedKeys : Finset ValidatorIndex)
     -- The rises of the validators in `keys` are summed.
@@ -3178,7 +3182,7 @@ theorem effectiveRise_le_pq
     rw [callEpoch, UInt64.le_iff_toNat_le, nextNat]
     omega
   exact effectiveRise_le_pq_risers genesis history tailP tailS caps withdrawDelay bands
-    hysteresis within altair lookahead delays callEpoch next debitedKeys keys orbit
+    hysteresis within altair lookahead delays callEpoch next uncrossed debitedKeys keys orbit
     attesters (fun i => isActiveAt P.state (getCurrentEpoch P.state + 1) i)
     fun i up => ⟨_, low, fixed, up⟩
 
@@ -3211,6 +3215,8 @@ theorem effectiveRise_le
     (delays : .izar ≤ R.fork → config.UpgradeDelayFits)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    -- The branch of `y` does not cross into Izar, whose upgrade moves balances.
+    (uncrossed : IzarUncrossed R.fork y.fork)
     -- The premises read a block count `n` through the debited set and the sync amounts.
     {n : ℕ} (debitedKeys : Finset ValidatorIndex) :
     -- Every read is at `P`.
@@ -3317,7 +3323,7 @@ theorem effectiveRise_le
   have notPq : ¬ Fork.pq ≤ P.fork := Nat.not_le_of_lt earlyP
   have bound := effectiveRise_le_pq genesis history tailP tailS caps withdrawDelay bands
     maxLookahead hysteresis within altair (fun pq => absurd pq (Nat.not_le_of_lt early))
-    delays callEpoch next (n := n) debitedKeys
+    delays callEpoch next uncrossed (n := n) debitedKeys
     (Finset.range P.state.validators.data.size) (scale := fun _ => 1)
     (attesterScale := fun _ => 1) (fun pq => absurd pq notPq) (fun pq => absurd pq notPq)
   -- Every position is in `keys`, so the sum runs over the validators active in the next epoch.
