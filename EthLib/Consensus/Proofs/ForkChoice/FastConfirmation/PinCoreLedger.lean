@@ -60,6 +60,18 @@ theorem mem_coreDisplacedSet {pq : .pq ≤ fork} {updates : List (BeaconState pr
     · exact Finset.mem_union_left _ displaced
     · exact Finset.mem_union_right _ (ih inRest)
 
+/-- A validator that one update of a list pops is in the list's popped set. -/
+theorem mem_corePoppedSet {pq : .pq ≤ fork} {updates : List (BeaconState preset fork)}
+    {u : BeaconState preset fork} (member : u ∈ updates) {v : ValidatorIndex}
+    (popped : v ∈ updatePopped config pq u) : v ∈ corePoppedSet config pq updates := by
+  induction updates with
+  | nil => cases member
+  | cons head rest ih =>
+    unfold corePoppedSet
+    rcases List.mem_cons.mp member with rfl | inRest
+    · exact Finset.mem_union_left _ popped
+    · exact Finset.mem_union_right _ (ih inRest)
+
 /-- The members that left the candidates at one of a list of updates, from the cores they read. -/
 private def coreCreditSet (pq : .pq ≤ fork) :
     List (BeaconState preset fork) → Finset ValidatorIndex
@@ -302,10 +314,12 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset)
     · exact .inl (mem_coreDisplacedSet (List.getElem_mem h)
         (Finset.mem_filter.mpr ⟨read, gone, left⟩))
     · exact .inr (classify _ (List.getElem_mem h) v read left)
-  -- A member of the split's next core that a written core lacks was removed by then.
-  have fromK : ∀ j (h : j < updates.length), ∀ v ∈ K, v ∉ updateWritten config pq updates[j] →
-      v ∈ coreDisplacedSet config pq updates ∨ v ∈ departed ∨ v ∈ slashedOut := by
-    intro j
+  -- A member of the split's next core that a written core lacks was dropped by an update by then.
+  have fromK : ∀ gone : ValidatorIndex → Prop,
+      (∀ j (h : j < updates.length), ∀ v ∈ updateRead pq updates[j],
+        v ∉ updateWritten config pq updates[j] → gone v) →
+      ∀ j (h : j < updates.length), ∀ v ∈ K, v ∉ updateWritten config pq updates[j] → gone v := by
+    intro _ removed j
     induction j with
     | zero =>
       intro h v k gone
@@ -327,14 +341,13 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset)
       rw [readSucc j h, ← written j (by omega) (getPreviousEpoch last)
         (by rw [getPreviousEpoch_toNat]; omega)] at read
       exact Finset.mem_union_right _ (Finset.mem_union_left _ (Finset.mem_union_left _ read))
-  -- A member that left the candidates unslashed exited after the split's next epoch, by `L`.
-  have departs : ∀ v ∈ departed, PinDeparted pq split last v := by
-    intro v member
-    obtain ⟨inCredits, unslashed⟩ := Finset.mem_filter.mp member
-    obtain ⟨u, inUpdates, read, left⟩ := coreCreditSet_mem inCredits
-    obtain ⟨i, h, rfl⟩ := List.mem_iff_getElem.mp inUpdates
+  -- A read member that is inactive two epochs after the update's exited between, by `L`.
+  have exits : ∀ i (h : i < updates.length), ∀ v ∈ updateRead pq updates[i],
+      isActiveAt updates[i] (getCurrentEpoch updates[i] + 2) v.toNat = false →
+        PinExited pq split last v := by
+    intro i h v read inactiveU
     refine ⟨held i h v read, ?_⟩
-    obtain ⟨m, epochM, ⟨toM⟩, ⟨toLastM⟩, sets, active, slashed⟩ := facts i h
+    obtain ⟨m, epochM, ⟨toM⟩, ⟨toLastM⟩, sets, active, -⟩ := facts i h
     have epochU := ledger.epochAt i h
     have bound := spread i h
     unfold updateRead heldCore at read
@@ -379,24 +392,6 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset)
       rw [kept e1 e1Fixed]
       exact activeM
     obtain ⟨w, foundL, activeW⟩ := isActiveAt_eq_true_iff.mp activeL
-    have notSlashed : w.slashed = false := by
-      simpa [slashedFlagAt, foundL] using unslashed
-    -- It left the candidates unslashed, so it was inactive at `e2`.
-    have inactiveU : isActiveAt updates[i] e2 v.toNat = false := by
-      rcases leftCandidates_cases left with inactive | flagged
-      · exact inactive
-      · exfalso
-        rw [slashed] at flagged
-        obtain ⟨w0, foundM, flagM⟩ : ∃ w0, m.validators.data[v.toNat]? = some w0 ∧
-            w0.slashed = true := by
-          cases foundM : m.validators.data[v.toNat]? with
-          | none => simp [slashedFlagAt, foundM] at flagged
-          | some w0 => exact ⟨w0, rfl, by simpa [slashedFlagAt, foundM] using flagged⟩
-        obtain ⟨w1, foundL', flagL⟩ := toLastM.slashedPersistence v.toNat w0 foundM flagM
-        rw [foundL] at foundL'
-        cases foundL'
-        rw [notSlashed] at flagL
-        cases flagL
     have inactiveL : isActiveAt last e2 v.toNat = false := by
       rw [kept e2 e2Fixed, ← active e2 e2Fixed]
       exact inactiveU
@@ -410,7 +405,41 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset)
       rcases inactiveL with notActivated | notBefore
       · exact absurd (UInt64.le_iff_toNat_le.mpr (by omega)) notActivated
       · exact Nat.le_of_not_lt fun lt => notBefore (UInt64.lt_iff_toNat_lt.mpr lt)
-    exact ⟨w, foundL, notSlashed, by omega, by omega⟩
+    exact ⟨w, foundL, by omega, by omega⟩
+  -- A member that left the candidates unslashed exited after the split's next epoch, by `L`.
+  have departs : ∀ v ∈ departed, PinDeparted pq split last v := by
+    intro v member
+    obtain ⟨inCredits, unslashed⟩ := Finset.mem_filter.mp member
+    obtain ⟨u, inUpdates, read, left⟩ := coreCreditSet_mem inCredits
+    obtain ⟨i, h, rfl⟩ := List.mem_iff_getElem.mp inUpdates
+    -- It left the candidates unslashed, so it was inactive two epochs after the update's.
+    have inactive : isActiveAt updates[i] (getCurrentEpoch updates[i] + 2) v.toNat = false := by
+      rcases leftCandidates_cases left with inactive | flagged
+      · exact inactive
+      · exfalso
+        obtain ⟨m, -, -, ⟨toLastM⟩, -, -, slashed⟩ := facts i h
+        rw [slashed] at flagged
+        obtain ⟨w0, foundM, flagM⟩ : ∃ w0, m.validators.data[v.toNat]? = some w0 ∧
+            w0.slashed = true := by
+          cases foundM : m.validators.data[v.toNat]? with
+          | none => simp [slashedFlagAt, foundM] at flagged
+          | some w0 => exact ⟨w0, rfl, by simpa [slashedFlagAt, foundM] using flagged⟩
+        obtain ⟨w1, foundL, flagL⟩ := toLastM.slashedPersistence v.toNat w0 foundM flagM
+        have foundL' : last.validators.data[v.toNat]? = some w1 := foundL
+        simp [slashedFlagAt, foundL', flagL] at unslashed
+    obtain ⟨inHeld, w, found, low, high⟩ := exits i h v read inactive
+    exact ⟨inHeld, w, found, by simpa [slashedFlagAt, found] using unslashed, low, high⟩
+  -- A read member that the written core lacks was popped while active, or exited.
+  have dropped : ∀ j (h : j < updates.length), ∀ v ∈ updateRead pq updates[j],
+      v ∉ updateWritten config pq updates[j] →
+        v ∈ corePoppedSet config pq updates ∨ PinExited pq split last v := by
+    intro j h v read gone
+    cases active : isActiveAt updates[j] (getCurrentEpoch updates[j] + 2) v.toNat
+    · exact .inr (exits j h v read active)
+    · refine .inl (mem_corePoppedSet (List.getElem_mem h) ?_)
+      unfold updatePopped
+      exact Finset.mem_filter.mpr ⟨Finset.mem_sdiff.mpr ⟨read, gone⟩,
+        isActiveAt_eq_true_iff.mp active⟩
   -- A slashed member that left is in a core of the split or of the last state, slashed there.
   have slashes : ∀ v ∈ slashedOut, v ∈ heldCoreSets split pq ∪ heldCoreSets last pq ∧
       (slashedFlagAt last v.toNat).getD false = true := by
@@ -424,13 +453,13 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset)
     fun t lo hi => by omega
   have lengthLe : updates.length ≤ depth := by omega
   refine ⟨updates, ⟨mid, toMid, _, ledger, ⟨toLast⟩, midEpoch⟩, departed, slashedOut,
-    ?_, ?_, ?_, ⟨classify, departs, slashes⟩, ?_, ?_⟩
+    ?_, ?_, ?_, ⟨classify, departs, slashes⟩, ?_, ?_, ?_, ?_, ?_⟩
   · intro t lo hi v member
     rw [written (t.toNat - c - 2) (index t lo hi) t (by omega)] at member
     exact cover _ _ v member
   · intro t lo hi _ v k gone
     rw [written (t.toNat - c - 2) (index t lo hi) t (by omega)] at gone
-    exact fromK _ _ v k gone
+    exact fromK _ removed _ _ v k gone
   · intro t lo hi _ v member gone
     rw [written (t.toNat - c - 3 + 1) (by omega) t (by omega)] at gone
     have prior : (t - 1).toNat = c + (t.toNat - c - 3) + 2 := by
@@ -444,6 +473,25 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset)
     omega
   · have more := Nat.mul_le_mul_right (coreEntryChurnCap config preset) lengthLe
     simp only [coreDepartedSum]
+    omega
+  · intro t lo hi v k gone
+    rw [written (t.toNat - c - 2) (index t lo hi) t (by omega)] at gone
+    exact fromK _ dropped _ _ v k gone
+  · intro t lo hi v member gone
+    rw [written (t.toNat - c - 3 + 1) (by omega) t (by omega)] at gone
+    have prior : (t - 1).toNat = c + (t.toNat - c - 3) + 2 := by
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
+        rw [UInt64.toNat_one]; omega)), UInt64.toNat_one]
+      omega
+    rw [written (t.toNat - c - 3) (by omega) (t - 1) prior] at member
+    exact dropped _ (by omega) v (by rw [readSucc _ (by omega)]; exact member) gone
+  · -- The bank at the split and the limits, each within the churn cap, pay for the seats.
+    have more := Nat.mul_le_mul_right (coreEntryChurnCap config preset) lengthLe
+    have opening : (split.coreEntryBalance pq).toNat ≤
+        3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat :=
+      (pre.coreEntryWithin caps genesis raised).le pq
+    have limits := ledger.limits
+    have popped := ledger.popped
     omega
 
 /-- **The core ledger of a branch of the PQ pin at every depth, from a run from genesis.**
