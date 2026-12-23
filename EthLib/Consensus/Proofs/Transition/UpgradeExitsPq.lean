@@ -13,7 +13,7 @@ A legacy validator holds the key that anyone can derive from its BLS key.
 
 So nobody can sign for it.
 
-A slashed validator and one that is already withdrawable keep their dates.
+A slashed validator and one that is withdrawable before the upgrade epoch `F` keep their dates.
 
 Any other takes an exit at the upgrade epoch `F` at the latest.
 
@@ -21,7 +21,9 @@ It also takes a withdrawable epoch at `F + delay` or later.
 
 This file states those dates, what leaves the active set, and the order of the new epochs.
 
-The upgrade also moves balances and queue entries, so no theorem here conserves the balances.
+The upgrade also moves balances, so individual balances can change.
+
+This file makes no claim about their sum.
 -/
 
 @[expose] public section
