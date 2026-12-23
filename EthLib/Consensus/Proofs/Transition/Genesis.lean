@@ -41,7 +41,12 @@ theorem emptyGenesisState_invariant (before : fork < .altair) (genesisTime : UIn
   exitsOrdered := fun _ member => by simp [emptyGenesisState] at member
   ordered := ⟨UInt64.le_refl _, UInt64.le_refl _⟩
   settled := UInt64.zero_le
-  aligned _ _ member := by simp [emptyGenesisState] at member
+  aligned _ _ := by
+    constructor
+    · intro _ member
+      simp [emptyGenesisState] at member
+    · intro _ _ member
+      simp [emptyGenesisState] at member
   sweepStartInside capella := absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) capella))
   builderSweepStartInside gloas :=
     absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) gloas))
