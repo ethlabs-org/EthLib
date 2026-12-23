@@ -88,10 +88,10 @@ structure BlockStep.Covers (preset : Preset) (step : BlockStep) (limits : BlockL
   /-- The whistleblower quotient is at least 512 at every fork. -/
   quotient : ∀ fork, 512 ≤ (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
   /-- 511 times the whistle bound covers the top of the potential and what one block can slash. -/
-  whistle : start.potentialTop preset step budget epochs +
+  whistle : start.potentialTop preset step budget epochs fork +
       limits.slashings * preset.largestCapAt fork ≤ 511 * step.whistle
   /-- The slashed bound covers the top of the potential, the whistle bound and one block. -/
-  slashed : start.potentialTop preset step budget epochs + step.whistle +
+  slashed : start.potentialTop preset step budget epochs fork + step.whistle +
       limits.slashings * preset.largestCapAt fork ≤ step.slashed
   /-- The effective step covers the new validators, at `MAX_EFFECTIVE_BALANCE` for each deposit.
 
@@ -142,9 +142,9 @@ theorem BlockStep.Covers.spend {step : BlockStep} {limits : BlockLimits} {start 
   { covers with
     ceiling := (start.chainTop_spend preset step epochs within).symm ▸ covers.ceiling
     departures := (start.chainTop_spend preset step epochs within).symm ▸ covers.departures
-    whistle := by rw [RunStart.potentialTop_spend start preset step budget epochs within]
+    whistle := by rw [RunStart.potentialTop_spend start preset step budget epochs fork within]
                   exact covers.whistle
-    slashed := by rw [RunStart.potentialTop_spend start preset step budget epochs within]
+    slashed := by rw [RunStart.potentialTop_spend start preset step budget epochs fork within]
                   exact covers.slashed }
 
 /-- Times 512, the whistleblower rewards for a rise of the slashed balances are at most the rise. -/
