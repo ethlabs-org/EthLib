@@ -64,7 +64,7 @@ private theorem stored_setValidatorAt {pos i : Nat} {old new : Validator}
   · rfl
 
 /-- Registry updates write activation and exit dates, leaving stored maxima alone. -/
-private theorem stored_registryUpdates (electra : .pectra ≤ fork)
+theorem stored_registryUpdates (electra : .pectra ≤ fork)
     (ok : processRegistryUpdates config state = .ok after) (i : Nat) :
     (after.validators.data[i]?).map Validator.maxEffectiveBalance =
       (state.validators.data[i]?).map Validator.maxEffectiveBalance := by
