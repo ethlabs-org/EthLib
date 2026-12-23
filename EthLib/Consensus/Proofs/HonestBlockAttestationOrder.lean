@@ -317,10 +317,10 @@ The gap before the block may be of any length; only the source-timely singles ar
 
 The other premises are those of `processBlock_honestBlock_collected`, read on the singles.
 
-On mainnet, with 1,024 signatures, the room fails for an orbit scale above about 16,939 even
-at budget 0, and above 16,806 at budget `2^57` (`signerRoom_mainnet`). With the old ceiling it
-held up to 67,227 at budget `2^57`, which covered the scales up to 65,704 that
-`orbitIssuanceRoot_mainnet_epochs` allows. -/
+On mainnet, with 1,024 signatures, the room holds for an orbit scale of at most 16,939 with no
+budget, or 16,806 at a budget of `2^57` (`signerRoom_mainnet`). This has no practical effect: the
+first pool that fails has about 17.2 million candidates outside the core, about 551M ETH at
+32 ETH each, and the `2^57` budget already fails at that stake. -/
 theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody preset .pq)]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] {config : Config} {budget scoreBound scale : Nat}
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
