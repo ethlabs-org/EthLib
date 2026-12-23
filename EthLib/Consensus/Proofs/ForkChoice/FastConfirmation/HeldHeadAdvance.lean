@@ -142,6 +142,10 @@ structure HeldHeadAdvanceInputs (start : RunStart) (step : BlockStep) (limits : 
 
   The chain law asks it at every slot that ends at PQ, with or without an upgrade. -/
   delays : config.UpgradeDelayFits
+  /-- From Izar the stored maximum is a whole number of increments, and the increment is small.
+
+  As on mainnet and minimal, and empty before Izar. -/
+  params : IzarAlignment preset fork
   /-- The conditions of the chain hold. -/
   conditions : ChainConditions preset config start step budget epochs lastEpoch
   /-- The candidates fill the slots at each epoch end that a held honest state reaches. -/
@@ -222,8 +226,8 @@ theorem HeldHeadAdvanceInputs.chainWitness {start : RunStart} {step : BlockStep}
     intro s heldS withinS run opened
     have budgeted := inputs.depositBudget s heldS run
     obtain ⟨count, chain⟩ := run.chainHolds_of_inputs inputs.conditions fits inputs.covers
-      inputs.inclusion inputs.activationIncrement (fun _ => inputs.delays) inputs.consensus
-      inputs.fresh anchorHolds
+      inputs.inclusion inputs.activationIncrement (fun _ => inputs.delays) inputs.params
+      inputs.consensus inputs.fresh anchorHolds
       (show s.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs by omega)
       budgeted (Run.signersAtEnds_of_pq pq run) opened
       (inputs.charged s heldS run)
@@ -428,7 +432,7 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
       (epochsOpen count bound steps below reached reachedOk boundary cached cachedOk pq').supplyOpen
   obtain ⟨after, afterOk, afterHolds⟩ := ChainHolds.processSlotsAcross_exists_ok conditions fits
     inputs.delays holds later (by rw [startEpochEq]; omega) signers draws sized epochLimit pqOk
-    (epochsOpen count bound)
+    (epochsOpen count bound) fun _ _ _ _ _ => inputs.params (Nat.le_trans (by decide) pq)
   rw [processSlotsAcross_of_before before] at afterOk
   cases processed : processSlots config .bls state startSlot with
   | error => simp [processed, Except.map] at afterOk
