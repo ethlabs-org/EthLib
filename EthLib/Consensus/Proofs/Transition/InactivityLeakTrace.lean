@@ -3,6 +3,11 @@ module
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 public import EthLib.Consensus.Proofs.Transition.InactivityLeak
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakEpoch
+import EthLib.Consensus.Proofs.Transition.BuilderPayments
+import EthLib.Consensus.Proofs.Transition.EpochPending
+import EthLib.Consensus.Proofs.Transition.EpochRewards
+import EthLib.Consensus.Proofs.Transition.EpochUpdates
+import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 
 /-!
@@ -33,13 +38,113 @@ private theorem balance_of_processEffectiveBalanceUpdates
     ∃ balance, state.balances.data[index]? = some balance :=
   processEffectiveBalanceUpdates_owned computed (Array.getElem?_eq_getElem inside)
 
-/-- The largest effective balance of a validator depends only on its credentials. -/
+/-- Equal credentials suffice before Izar. From Izar the stored maxima must agree. -/
 theorem withdrawalMaxEffectiveBalance_of_credentials {old new : Validator}
-    (same : new.withdrawalCredentials = old.withdrawalCredentials) :
+    (same : new.withdrawalCredentials = old.withdrawalCredentials)
+    (stored : .izar ≤ fork → new.maxEffectiveBalance = old.maxEffectiveBalance) :
     withdrawalMaxEffectiveBalance preset fork new =
       withdrawalMaxEffectiveBalance preset fork old := by
-  unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
-  rw [same]
+  unfold withdrawalMaxEffectiveBalance
+  split
+  · exact stored ‹_›
+  · unfold getMaxEffectiveBalance hasCompoundingWithdrawalCredential
+    rw [same]
+
+private theorem stored_setValidatorAt {pos i : Nat} {old new : Validator}
+    (set : state.setValidatorAt pos new = .ok after) (read : getValidatorAt state pos = .ok old)
+    (same : new.maxEffectiveBalance = old.maxEffectiveBalance) :
+    (after.validators.data[i]?).map Validator.maxEffectiveBalance =
+      (state.validators.data[i]?).map Validator.maxEffectiveBalance := by
+  obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+    Array.getElem?_set]
+  split
+  · subst i
+    rw [getValidatorAt_eq_ok_iff.mp read]
+    exact congrArg some same
+  · rfl
+
+/-- Registry updates write activation and exit dates, leaving stored maxima alone. -/
+theorem stored_registryUpdates (electra : .pectra ≤ fork)
+    (ok : processRegistryUpdates config state = .ok after) (i : Nat) :
+    (after.validators.data[i]?).map Validator.maxEffectiveBalance =
+      (state.validators.data[i]?).map Validator.maxEffectiveBalance := by
+  refine processRegistryUpdates_invariant_of_electra electra
+    (fun s => (s.validators.data[i]?).map Validator.maxEffectiveBalance =
+      (state.validators.data[i]?).map Validator.maxEffectiveBalance) ?_ rfl ok
+  intro _ _ s _ t held step
+  refine Eq.trans ?_ held
+  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at step
+  obtain ⟨_, read, step⟩ := step
+  split at step
+  · simp only [bind_ok_iff, liftAccessor_ok] at step
+    obtain ⟨_, _, set⟩ := step
+    exact stored_setValidatorAt set read rfl
+  split at step
+  · simp only [bind_ok_iff, liftAccessor_ok] at step
+    obtain ⟨_, _, exit⟩ := step
+    obtain ⟨v, found, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok exit
+    · rfl
+    obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+    rw [setValidator_eq_setValidatorAt] at set
+    rw [getValidator_eq_getValidatorAt] at found
+    have kept := stored_setValidatorAt (i := i) (old := v) set (by exact found) rfl
+    exact kept
+  split at step
+  · exact stored_setValidatorAt (liftAccessor_ok.mp step) read rfl
+  · cases step; rfl
+
+/-- Threshold requests run in blocks. An epoch retains each existing stored maximum. -/
+theorem stored_epoch {altair : .altair ≤ fork}
+    (ok : processEpochAltair config checks state altair = .ok after)
+    {i : Nat} {v w : Validator} (found : state.validators.data[i]? = some v)
+    (later : after.validators.data[i]? = some w) (izar : .izar ≤ fork) :
+    w.maxEffectiveBalance = v.maxEffectiveBalance := by
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) izar
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) izar
+  have late : ¬ fork < .hegota := Nat.not_lt.mpr (Nat.le_trans (by decide) izar)
+  rw [processEpochAltair_eq_run] at ok
+  obtain ⟨run⟩ := (EpochTrace.run_ok_iff.mp ok).through_payments
+  match run with
+  | { justified, justifiedOk, scored, scoredOk, rewarded, rewardedOk, registered, registeredOk,
+      slashed, slashedOk, reset, resetOk, deposited, depositedOk, consolidated, consolidatedOk,
+      paid, paidOk, settled, settledOk, updated, updatedOk, laterOk, .. } =>
+    have scores := EpochStage.action_cases.mp scoredOk
+    have resetEq := EpochStage.action_cases.mp resetOk
+    have deposits := EpochStage.action_cases.mp depositedOk
+    have moves := EpochStage.action_cases.mp consolidatedOk
+    have payments := EpochStage.action_cases.mp paidOk
+    simp only [EpochStage.Edge, altair, late, electra, gloas, ↓reduceDIte]
+      at scores resetEq deposits moves payments
+    have justifiedSame := (processJustificationAndFinalization_keeps
+      (EpochStage.action_cases.mp justifiedOk)).2.2.2.2.2.1
+    have atRewards : rewarded.validators.data[i]? = some v := by
+      rw [processRewardsAndPenalties_frame (EpochStage.action_cases.mp rewardedOk)]
+      change scored.validators.data[i]? = _
+      rw [processInactivityUpdates_frame scores]
+      change justified.validators.data[i]? = _
+      rwa [justifiedSame]
+    have caps := stored_registryUpdates electra (EpochStage.action_cases.mp registeredOk) i
+    rw [atRewards] at caps
+    obtain ⟨entry, atEntry, same⟩ := Option.map_eq_some_iff.mp caps
+    have atReset : reset.validators.data[i]? = some entry := by
+      rw [← resetEq, processSlashings_frame (EpochStage.action_cases.mp slashedOk)]
+      exact atEntry
+    have atDeposit := processPendingDeposits_getElem? deposits i entry atReset
+    have kept := (processPendingConsolidations_kept moves).1.2.2 i
+    rw [atDeposit] at kept
+    obtain ⟨current, atCurrent, fields⟩ := Option.map_eq_some_iff.mp kept
+    have atSettled : settled.validators.data[i]? = some current := by
+      rw [(sameBalancesRegistryScores_between settledOk).2.1,
+        processBuilderPendingPayments_eq payments]
+      exact atCurrent
+    have update : processEffectiveBalanceUpdates settled = .ok updated :=
+      EpochStage.action_cases.mp updatedOk
+    obtain ⟨_, owned⟩ := processEffectiveBalanceUpdates_owned update atSettled
+    obtain ⟨_, written, -⟩ := processEffectiveBalanceUpdates_effectiveBalance update atSettled owned
+    rw [(sameBalancesRegistryScores_tail altair laterOk).2.1, written, Option.some.injEq] at later
+    subst w
+    exact (congrArg Validator.maxEffectiveBalance fields).trans same
 
 /-- One leak epoch of a validator, from Altair: its balance does not rise.
 
@@ -79,7 +184,7 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
       after.balances.data[index]? = some settled ∧ settled ≤ balance ∧
       -- Its new effective balance is the update of the old one from that balance.
       --
-      -- The cap of the update is the largest effective balance of its credentials.
+      -- From Izar the largest effective balance is the stored maximum.
       --
       -- From PQ it is instead its own effective balance while it is active without a seat.
       (∃ cap, (cap = validator.effectiveBalance ∨
@@ -174,9 +279,12 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
   -- The update reads the cap of the validator as it enters the pass.
   obtain ⟨cap, effective, capCases, capEarly, atUpdated, effectiveOk⟩ :=
     processEffectiveBalanceUpdates_effectiveBalance_eq_cap updatedOk atKept owned
-  -- The validator at the update has the effective balance and credentials of the start.
+  -- The update writes only the effective balance. Its input and output share the stored cap.
+  have written := atUpdated
+  rw [← afterValidators] at written
+  have stored := stored_epoch altairRun found written
   have capSame := withdrawalMaxEffectiveBalance_of_credentials (preset := preset) (fork := fork)
-    keptCredentials
+    keptCredentials stored
   rw [keptEffective, capSame] at capCases
   rw [capSame] at capEarly
   rw [keptEffective] at effectiveOk
