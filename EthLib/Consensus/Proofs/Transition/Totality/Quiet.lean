@@ -191,27 +191,53 @@ private theorem kept_of_eq {xs ys : Array ParticipationFlags} (same : ys = xs) :
     ∀ (i : Nat) flags, ys[i]? = some flags → xs[i]? = some flags ∨ flags = 0 :=
   fun _ _ found => .inl (same ▸ found)
 
-/-- A successful upgrade to Izar carries both lists of participation flags. -/
-private theorem upgradeToIzar_participation {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
+/-- The direct upgrade to Izar carries both lists of flags. -/
+theorem upgradeToIzar1880_participation {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
     (post.previousEpochParticipation (by decide)).data =
         (pre.previousEpochParticipation (by decide)).data ∧
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
-  -- The filter does not write the flags.
-  obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToIzar_merged ok
-  subst midPost
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape mergedOk
-  replace midOk := upgradeToIzarMerged_redraw midOk
-  obtain ⟨_, _, midOk, -, rfl⟩ := midOk
-  unfold upgradeToIzarMergedLookahead at midOk
-  simp only [bind_ok_iff] at midOk
-  obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
-  split at midOk
-  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
-    obtain ⟨_, -, _, -, rfl⟩ := midOk
-    exact ⟨rfl, rfl⟩
-  · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at ok
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, _, -, updated,
+    updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
+  have firstEq : (first.previousEpochParticipation (by decide)).data =
+        (pre.previousEpochParticipation (by decide)).data ∧
+      (first.currentEpochParticipation (by decide)).data =
+        (pre.currentEpochParticipation (by decide)).data := by
+    unfold IzarUpgrade.initial at firstOk
+    dsimp only at firstOk
+    split at firstOk
+    · cases firstOk
+      exact ⟨rfl, rfl⟩
+    · cases firstOk
+  -- The consolidations of the upgrade move only balances.
+  have movedEq : moved.previousEpochParticipation = first.previousEpochParticipation ∧
+      moved.currentEpochParticipation = first.currentEpochParticipation := by
+    simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
+    obtain ⟨_, -, folded⟩ := movedOk
+    refine foldlM_ok_invariant
+      (fun s => s.previousEpochParticipation = first.previousEpochParticipation ∧
+        s.currentEpochParticipation = first.currentEpochParticipation) ?_ ⟨rfl, rfl⟩ folded
+    rintro s ⟨source, target⟩ t held step
+    simp only [bind_ok_iff] at step
+    obtain ⟨_, -, _, -, step⟩ := step
+    split at step
+    · simp only [applyConsolidation, bind_ok_iff] at step
+      obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := step
+      obtain ⟨_, low⟩ := decreaseBalance_ok lowered
+      obtain ⟨_, high⟩ := increaseBalance_ok raised
+      obtain ⟨_, rfl⟩ := setBalance_ok low
+      obtain ⟨_, rfl⟩ := setBalance_ok high
+      exact held
+    · cases step
+      exact held
+  change (sets.previousEpochParticipation (by decide)).data = _ ∧
+    (sets.currentEpochParticipation (by decide)).data = _
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
+  exact ⟨(congrArg (fun list => (list (by decide)).data) movedEq.1).trans firstEq.1,
+    (congrArg (fun list => (list (by decide)).data) movedEq.2).trans firstEq.2⟩
 
 /-- Each upgrade keeps the absence of signers, and of signers in the current epoch. -/
 private theorem upgradeNext_quiet {pre : ForkedBeaconState preset}
@@ -301,15 +327,8 @@ private theorem upgradeNext_quiet {pre : ForkedBeaconState preset}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨after, afterOk, rfl⟩ := computed
     -- The upgrade to Izar carries both lists of flags.
-    obtain ⟨previous, current⟩ := upgradeToIzar_participation afterOk
-    exact quiet_of_flags (fork := .hegota) (fork' := .izar) (by decide) (by decide)
-      (kept_of_eq previous) (kept_of_eq current)
-  | izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨after, afterOk, rfl⟩ := computed
-    -- The upgrade to PQ carries both lists of flags.
-    obtain ⟨-, -, previous, current, -⟩ := upgradeToPq_carry afterOk
-    exact quiet_of_flags (fork := .izar) (fork' := .pq) (by decide) (by decide)
+    obtain ⟨previous, current⟩ := upgradeToIzar1880_participation afterOk
+    exact quiet_of_flags (fork := .hegota) (fork' := .pq) (by decide) (by decide)
       (kept_of_eq previous) (kept_of_eq current)
   | _ => cases computed
 
