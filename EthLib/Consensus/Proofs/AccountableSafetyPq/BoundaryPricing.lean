@@ -18,12 +18,12 @@ theorem balanceChargesMin_eq_boundary {x u : ForkedBeaconState preset}
     (tail : Run config checks x u) (high : Nat) :
     balanceChargesMin tail high =
       2 * fallChargesAt x (tailEvents tail high) +
-        riseChargesMin tail (refKeys u.state) (tailEvents tail high) +
-        3 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state)
+        riseChargesMin x u (refKeys u.state) (tailEvents tail high) +
+        3 * riseChargesMin x u (recentRefKeys u.state \ refKeys u.state)
           (tailEvents tail high) := by
   classical
   have split := Finset.sum_sdiff (refKeys_subset_recentRefKeys u.state)
-    (f := fun k => riseMinAt tail (keyPosition u.state k) (tailEvents tail high))
+    (f := fun k => riseMinAt x u (keyPosition u.state k) (tailEvents tail high))
   unfold balanceChargesMin riseChargesMin
   omega
 
@@ -68,7 +68,7 @@ theorem Run.balanceChargesMin_le_boundary {g x u : ForkedBeaconState preset}
           (recentRefKeys u.state \ C).card * StakeFall.windowTerm preset +
           headroomOf x u (recentRefKeys u.state \ C) + deficitOf x u (recentRefKeys u.state \ C) +
           ∑ k ∈ C, creditRiseAt x (keyPosition u.state k) events) +
-        2 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) events := by
+        2 * riseChargesMin x u (recentRefKeys u.state \ refKeys u.state) events := by
   classical
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -88,20 +88,21 @@ theorem Run.balanceChargesMin_le_boundary {g x u : ForkedBeaconState preset}
       ∑ k ∈ refKeys x.state, StakeFall.penalties (keyPosition x.state k) events +
         partialsOf x (refKeys x.state) events := by
     simp only [fallChargesAt, partialsOf, Finset.sum_add_distrib]
-  have split := Finset.sum_sdiff sub (f := fun k => riseMinAt tail (keyPosition u.state k) events)
-  have credited : ∑ k ∈ C, riseMinAt tail (keyPosition u.state k) events ≤
+  have split := Finset.sum_sdiff sub (f := fun k => riseMinAt x u (keyPosition u.state k) events)
+  have credited : ∑ k ∈ C, riseMinAt x u (keyPosition u.state k) events ≤
       ∑ k ∈ C, creditRiseAt x (keyPosition u.state k) events :=
     Finset.sum_le_sum fun _ _ => Nat.min_le_right _ _
-  have each : ∀ k ∈ (recentRefKeys u.state \ C), riseMinAt tail (keyPosition u.state k) events ≤
+  have each : ∀ k ∈ (recentRefKeys u.state \ C), riseMinAt x u (keyPosition u.state k) events ≤
       (if keyPosition u.state k < x.state.validators.data.size then
           StakeFall.penalties (keyPosition u.state k) events else 0) +
         StakeFall.partials (keyPosition u.state k) events + StakeFall.windowTerm preset +
         (if keyPosition u.state k < x.state.validators.data.size then
             StakeFall.capAt u (keyPosition u.state k) - effectiveAt x (keyPosition u.state k)
-          else StakeFall.capAt u (keyPosition u.state k)) +
-        openingDeficitAt x (keyPosition u.state k) := by
+          else effectiveAt u (keyPosition u.state k)) +
+        (openingDeficitAt x (keyPosition u.state k) +
+          StakeFall.openingSweepExcessAt x (keyPosition u.state k)) := by
     intro k _
-    refine (riseMinAt_le_cap tail _ events).trans ((Nat.min_le_right _ _).trans ?_)
+    refine (riseMinAt_le_cap x u _ events).trans ((Nat.min_le_right _ _).trans ?_)
     by_cases here : keyPosition u.state k < x.state.validators.data.size
     · simp only [here, ↓reduceIte]; omega
     · simp only [here, ↓reduceIte]; omega
@@ -138,7 +139,7 @@ theorem Run.balanceChargesMin_le_boundary {g x u : ForkedBeaconState preset}
   unfold balanceChargesMin
   rw [tailEv]
   unfold riseChargesMin
-  simp only [partialsOf, headroomOf, deficitOf] at fallEq riseSum ⊢
+  simp only [partialsOf, headroomOf, deficitOf, Finset.sum_add_distrib] at fallEq riseSum ⊢
   omega
 
 open DirectSafety.Apriori.Internal in
