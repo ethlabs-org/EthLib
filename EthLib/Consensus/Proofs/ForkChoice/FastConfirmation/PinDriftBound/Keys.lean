@@ -4679,7 +4679,8 @@ theorem Run.new_key_effective_floor {g x y : ForkedBeaconState preset}
         · exact Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps) nEarly)
             (by decide)
         · have ahead : q.fork ≤ n.fork :=
-            Nat.le_trans (Step.slot stepOk).chainStep.fork_le (fork_le_of_chainSteps rest.chainSteps)
+            Nat.le_trans (Step.slot stepOk).chainStep.fork_le
+              (fork_le_of_chainSteps rest.chainSteps)
           exact Nat.lt_trans (Nat.lt_of_le_of_lt ahead nEarly) (by decide)
       have := UInt64.le_iff_toNat_le.mp (Internal.minimum_cap caps pEarly val)
       simpa [PinTerms.capAt, found] using this)
