@@ -134,10 +134,6 @@ def IzarAlignment (preset : Preset) (fork : Base.Fork) : Prop :=
   .izar ≤ fork → preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 48 ∧
     preset.MAX_EFFECTIVE_BALANCE_IZAR % preset.EFFECTIVE_BALANCE_INCREMENT = 0
 
-/-- The two alignment facts that pass through a frame. -/
-def RegistryAligned (state : BeaconState preset fork) : Prop :=
-  EffectiveBalancesAligned state ∧ (.izar ≤ fork → StoredCapsAligned state)
-
 /-- A replacement preserves alignment if both values it writes are aligned. -/
 def WriteAligned (state : BeaconState preset fork) (validator : Validator) : Prop :=
   MaxEffectiveBalancesAligned preset → RegistryAligned state →
@@ -563,20 +559,11 @@ theorem frame_setValidatorAt_of_whole {position : Nat} {validator old : Validato
     by rw [keys]; exact List.prefix_refl _, by unfold PubkeysDistinct; rw [keys]; exact id, ?_,
     balancesMatch_of_sameSizes sizes,
     fun ordered => ordered.putValidator inside (le ordered),
-    ?alignment,
+    fun caps _ holds => holds.setValidatorAt set (whole caps holds).1 (whole caps holds).2,
     .of_kept (Nat.le_of_eq sizes.1.symm) rfl, .of_kept (fun _ => Nat.le_refl _) rfl,
     .of_kept (Nat.le_of_eq sizes.1.symm) rfl, Nat.le_trans (Nat.le_of_eq sizes.1),
     by rw [fields]; exact List.prefix_refl _⟩,
     rfl, rfl, rfl, rfl, rfl⟩, .of_eq rfl rfl⟩
-  case alignment =>
-    intro caps _ holds
-    obtain ⟨effective, stored⟩ := whole caps holds
-    refine ⟨effectiveBalancesAligned_setValidatorAt holds.1 effective set, ?_⟩
-    intro izar other member
-    simp only [BeaconState.putValidator, RootedForkList.data_set] at member
-    rcases Array.mem_or_eq_of_mem_set (w := inside) member with previous | rfl
-    · exact holds.2 izar other previous
-    · exact stored izar
   -- Only the written position changes, and the new validator there is slashed if the old one was.
   intro i previous next before after marked
   simp only [BeaconState.putValidator, RootedForkList.data_set, Array.getElem?_set] at after
