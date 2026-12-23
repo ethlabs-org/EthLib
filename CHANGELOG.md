@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The deep producer without the idle and due charges
+
+pq-orbit-swarm task 496, leaf 4. No existing statement changes; no headline reads the new predicate.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinDeepReducedProducer.lean`: `pinDeepAllowanceReduced` (`pinDeepAllowance` without `12 * (pinDueAmounts + …)`, `5 * pinDueCaps` and `(12 + 5) * pinFinIdleFalls`) with `pinDeepAllowanceReduced_le`; `PinDeepBalanceDriftWithinChargedReduced`, the charged predicate at that allowance; and `pinDeepBalanceDriftWithinChargedReduced_of_transport`, from the inputs of `pinDeepBalanceDriftWithinCharged_of_transport` and leaf 3's `unpaid`. Helpers: `gated_endAmount_eq_zero` and `repricing_le_deepFallParts_of_unpaid`.
+
 ### Form B's rows at 256 and 1,575 epochs
 
 pq-orbit-swarm task 479, item 5. No existing statement changes.
