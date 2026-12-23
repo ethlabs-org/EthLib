@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.DepositBinding
 public import EthLib.Consensus.Proofs.Transition.BoundKeySteps
+public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 
 /-!
 # Proofs: the ledger of a deposit from Izar
@@ -317,20 +318,24 @@ theorem applyPendingDeposit_lost_judgedWhenApplied (pq : .izar ≤ fork)
 
 /-! ## (c): the upgrade -/
 
-/-- **The direct upgrade removes from the queue only case (c).**
+/-- **The direct upgrade keeps the sum of the balances, and removes from the queue only case (c).**
 
 The pending amounts after it, plus those of the deposits it removes, are those before it.
 
-It removes exactly the deposits that name an XMSS key for no validator (`keptAtPqUpgrade`). -/
+It removes exactly the deposits that name an XMSS key for no validator (`keptAtPqUpgrade`).
+
+Individual balances can change: a consolidation moves a balance from its source to its target. -/
 theorem upgradeToIzar1880_depositLedger {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
-    pendingAmount (post.pendingDeposits (by decide)).data.toList +
-        pendingAmount ((pre.pendingDeposits (by decide)).data.toList.filter
-          fun deposit => !keptAtPqUpgrade pre deposit) =
-      pendingAmount (pre.pendingDeposits (by decide)).data.toList ∧
-    ∀ deposit, keptAtPqUpgrade pre deposit = false ↔
-      deposit.pubkey ∉ validatorKeys pre ∧ isLegacyPubkey deposit.pubkey.bytes = false :=
-  ⟨upgradeToIzar1880_pendingAmount ok, fun _ => keptAtPqUpgrade_eq_false_iff⟩
+    balanceSum post = balanceSum pre ∧
+      pendingAmount (post.pendingDeposits (by decide)).data.toList +
+          pendingAmount ((pre.pendingDeposits (by decide)).data.toList.filter
+            fun deposit => !keptAtPqUpgrade pre deposit) =
+        pendingAmount (pre.pendingDeposits (by decide)).data.toList ∧
+      ∀ deposit, keptAtPqUpgrade pre deposit = false ↔
+        deposit.pubkey ∉ validatorKeys pre ∧ isLegacyPubkey deposit.pubkey.bytes = false :=
+  ⟨upgradeToIzar1880_balanceSum ok, upgradeToIzar1880_pendingAmount ok,
+    fun _ => keptAtPqUpgrade_eq_false_iff⟩
 
 /-! ## Postponed deposits hold the queue
 
