@@ -265,11 +265,9 @@ def parentBalanceReplay {fork : Fork} (gloas : .glamsterdam ≤ fork)
     let s ← (requests.builderExits gloas).data.toList.foldlM
       (processBuilderExitRequest config · gloas ·) s
     let s ← if izar : .izar ≤ fork then do
-        let s ← (requests.validatorPreregistrations izar).data.foldlM
-          (processValidatorPreregistrationRequest · izar ·) s
-        let s ← (requests.builderPreregistrations izar).data.foldlM
-          (processBuilderPreregistrationRequest · izar ·) s
-        (requests.voluntaryExits izar).data.foldlM (processVoluntaryExitRequest config · izar ·) s
+        let s ← (requests.voluntaryExits izar).data.foldlM
+          (processVoluntaryExitRequest config · izar ·) s
+        (requests.sweepThresholds izar).data.foldlM (processSetSweepThresholdRequest · izar ·) s
       else processParentPqRegistrations s requests
     let bits ← liftAccessor
       (writeCircular (s.executionPayloadAvailability gloas).bits parentSlot true)
@@ -636,7 +634,7 @@ private theorem record_fold_state {α : Type} {fork : Fork} (source : BalanceSou
 
 /-- From Gloas, a full parent settles the payment, runs its requests in order, then records it.
 
-From Izar the preregistrations and voluntary exits follow the requests of builders.
+From Izar the voluntary exits and the sweep thresholds follow the requests of builders.
 
 Before Izar the PQ registrations follow them. -/
 private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glamsterdam ≤ fork}
@@ -659,13 +657,11 @@ private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glams
         .ok builderDeposited ∧
       ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
         (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited ∧
-      (∀ izar : .izar ≤ fork, ∃ preregistered builderPreregistered,
-        ((body.parentExecutionRequests gloas).validatorPreregistrations izar).data.foldlM
-          (processValidatorPreregistrationRequest · izar ·) exited = .ok preregistered ∧
-        ((body.parentExecutionRequests gloas).builderPreregistrations izar).data.foldlM
-          (processBuilderPreregistrationRequest · izar ·) preregistered = .ok builderPreregistered ∧
+      (∀ izar : .izar ≤ fork, ∃ voluntarilyExited,
         ((body.parentExecutionRequests gloas).voluntaryExits izar).data.foldlM
-          (processVoluntaryExitRequest config · izar ·) builderPreregistered = .ok dispatched) ∧
+          (processVoluntaryExitRequest config · izar ·) exited = .ok voluntarilyExited ∧
+        ((body.parentExecutionRequests gloas).sweepThresholds izar).data.foldlM
+          (processSetSweepThresholdRequest · izar ·) voluntarilyExited = .ok dispatched) ∧
       (¬.izar ≤ fork →
         processParentPqRegistrations exited (body.parentExecutionRequests gloas) =
           .ok dispatched) ∧
@@ -690,8 +686,7 @@ private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glams
     paid, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, fun izar => ?_,
     fun before => ?_, written, rfl⟩
   · simp only [izar, ↓reduceDIte, bind_ok_iff] at tail
-    obtain ⟨preregistered, preregisteredOk, builderPreregistered, builderPre, exitedOk⟩ := tail
-    exact ⟨preregistered, builderPreregistered, preregisteredOk, builderPre, exitedOk⟩
+    exact tail
   · simpa only [before, ↓reduceDIte] using tail
 
 /-- From Gloas, the replay of a parent payload ends at the state after the real step. -/
@@ -720,9 +715,9 @@ theorem parentBalanceReplay_parent {fork : Fork} {gloas : .glamsterdam ≤ fork}
   rw [consolidationsOk, Except.ok.injEq] at folded
   have bitsLift := liftAccessor_ok.mpr bitsOk
   by_cases izar : .izar ≤ fork
-  · obtain ⟨_, _, preregisteredOk, builderPre, exitedOk⟩ := pqOk izar
-    simp only [carryBalance, ← folded, buildersOk, exitsOk, izar, ↓reduceDIte, preregisteredOk,
-      builderPre, exitedOk, bitsLift, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
+  · obtain ⟨_, exitedOk, thresholdsOk⟩ := pqOk izar
+    simp only [carryBalance, ← folded, buildersOk, exitsOk, izar, ↓reduceDIte, exitedOk,
+      thresholdsOk, bitsLift, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
     subst last
     rfl
   · simp only [carryBalance, ← folded, buildersOk, exitsOk, izar, ↓reduceDIte, hezeOk izar,
@@ -769,10 +764,10 @@ theorem parentBalanceReplay_result {fork : Fork} {gloas : .glamsterdam ≤ fork}
   simp only [pure, Except.pure] at recordedOk
   have bitsLift := liftAccessor_ok.mpr bitsOk
   by_cases izar : .izar ≤ fork
-  · obtain ⟨_, _, preregisteredOk, builderPre, exitedOk⟩ := pqOk izar
+  · obtain ⟨_, exitedOk, thresholdsOk⟩ := pqOk izar
     simp only [parentBalanceReplay, ok, full, ↓reduceIte, carryBalance,
       settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, izar, ↓reduceDIte,
-      preregisteredOk, builderPre, exitedOk, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
+      exitedOk, thresholdsOk, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
   · simp only [parentBalanceReplay, ok, full, ↓reduceIte, carryBalance,
       settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, izar, ↓reduceDIte,
       hezeOk izar, bitsLift, tEq, bind, Except.bind, pure, Except.pure]

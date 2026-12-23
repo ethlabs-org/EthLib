@@ -1837,6 +1837,24 @@ private theorem intervalLoss_exitRequest_step {fork : Fork} {s t : BeaconState p
       · exact ⟨v, found, UInt64.le_refl _⟩
       · exact (Internal.CapStep.exit exited).1.monotone i v found⟩
 
+/-- From Izar a sweep threshold request keeps the sites, the effective balances and the bounds.
+
+It can lower the stored maximum, but the bound of every validator is then the cap of 8192 ETH. -/
+private theorem intervalLoss_sweepThreshold_step {fork : Fork} {s t : BeaconState preset fork}
+    {izar : .izar ≤ fork} {request : SetSweepThresholdRequest}
+    (ok : processSetSweepThresholdRequest s izar request = .ok t) :
+    intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩ ∧ intervalLoss_KeepStep s t := by
+  refine ⟨.of_frame (registryLifecycle_processSetSweepThresholdRequest ok)
+    (frame_processSetSweepThresholdRequest ok).toFrame, ?_, fun _ i v found => ?_⟩
+  · rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
+    · exact .refl _
+    · exact effectiveKept_setValidatorAt (index := position.val)
+        (old := s.validators.data[position]) (by simp [getValidatorAt])
+        (by simp [BeaconState.setValidatorAt]) rfl
+  · obtain ⟨w, located, -⟩ :=
+      (registryLifecycle_processSetSweepThresholdRequest ok).validators i v found
+    exact ⟨w, located, by simp only [capBoundAt, izar, ↓reduceIte, UInt64.le_refl]⟩
+
 /-- The payload of the parent keeps the sites, the effective balances, the caps and the size. -/
 private theorem intervalLoss_parent_step {fork : Fork} {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
@@ -1864,7 +1882,9 @@ private theorem intervalLoss_parent_step {fork : Fork} {s t : BeaconState preset
       (sameSizes_processConsolidationRequest ok).1⟩)
     -- From PQ an exit request keeps the state or starts an exit.
     (fun ok => ⟨intervalLoss_exitRequest_step ok,
-      (sameSizes_processVoluntaryExitRequest ok).1⟩) ok
+      (sameSizes_processVoluntaryExitRequest ok).1⟩)
+    (fun ok => ⟨intervalLoss_sweepThreshold_step ok,
+      (sameSizes_processSetSweepThresholdRequest ok).1⟩) ok
 
 /-- From Gloas, the replay of the payload of the parent keeps the sites of a block.
 
@@ -1936,7 +1956,7 @@ private theorem intervalLoss_sites_parent {fork : Fork} {start : BeaconState pre
   have two := intervalLoss_sites_fold _ (fun _ _ _ ok => keep
     (frame_processBuilderExitRequest ok)
     (by obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) _ exitsOk
-  -- From PQ the preregistrations and the exit requests run; before PQ the registrations.
+  -- From Izar the exit requests and the sweep thresholds run; before it the registrations.
   obtain ⟨registered, mid, step⟩ : ∃ registered,
       (intervalLoss_SiteStep (config := config) ⟨fork, exited⟩ ⟨fork, registered⟩ ∧
         intervalLoss_KeepStep exited registered) ∧
@@ -1945,26 +1965,16 @@ private theorem intervalLoss_sites_parent {fork : Fork} {start : BeaconState pre
         latestBlockHash := fun _ => hash } := by
     split at step
     · rename_i pq
-      obtain ⟨preregistered, preregisteredOk, step⟩ := bind_ok_iff.mp step
-      obtain ⟨_, builderPreOk, step⟩ := bind_ok_iff.mp step
-      obtain ⟨registered, exitRequestsOk, step⟩ := bind_ok_iff.mp step
+      obtain ⟨_, exitRequestsOk, step⟩ := bind_ok_iff.mp step
+      obtain ⟨registered, thresholdsOk, step⟩ := bind_ok_iff.mp step
       simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
       obtain ⟨bits, -, rfl⟩ := step
-      rw [← Array.foldlM_toList] at preregisteredOk builderPreOk exitRequestsOk
-      have first := intervalLoss_sites_fold _ (fun _ _ _ ok => keep
-        (by obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
-            exact BlockFrame.of_validators ⟨rfl, rfl⟩)
-        (by obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok; rfl)) _
-        preregisteredOk
-      -- Builder preregistrations leave validators and their pending queues unchanged.
-      have second := intervalLoss_sites_fold _ (fun _ _ _ ok => keep
-        (by obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-            exact BlockFrame.of_validators ⟨rfl, rfl⟩)
-        (by obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok; rfl)) _ builderPreOk
-      have third := intervalLoss_sites_fold _ (fun _ _ _ ok =>
+      rw [← Array.foldlM_toList] at exitRequestsOk thresholdsOk
+      have first := intervalLoss_sites_fold _ (fun _ _ _ ok =>
         intervalLoss_exitRequest_step ok) _ exitRequestsOk
-      exact ⟨registered, ⟨(first.1.trans second.1).trans third.1,
-        (first.2.trans second.2 first.1.grows).trans third.2 (first.1.trans second.1).grows⟩,
+      have second := intervalLoss_sites_fold (config := config) _ (fun _ _ _ ok =>
+        intervalLoss_sweepThreshold_step ok) _ thresholdsOk
+      exact ⟨registered, ⟨first.1.trans second.1, first.2.trans second.2 first.1.grows⟩,
         bits, _, rfl⟩
     · obtain ⟨registered, registeredOk, step⟩ := bind_ok_iff.mp step
       simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
