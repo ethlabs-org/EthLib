@@ -108,15 +108,14 @@ theorem fresh_unslashed {g m n : ForkedBeaconState preset}
     exact fresh_unslashed_of_uncrossed toM (.block engine signed due ok) genesis keys
       (.refl _) fresh found
 
-/-- A state reached from genesis has its slashed keys activated and its registrations eligible.
+/-- A state reached from genesis has its slashed keys activated.
 
 That is the start premise of `Run.newly_slashed_withdrawableEpoch`. -/
 theorem slashedStart {g x : ForkedBeaconState preset} (run : Run config checks g x)
     (genesis : Genesis config checks g) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
-    SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
-      RegisteredValidatorsEligible x.state ⟨heze, before⟩ :=
-  ⟨run.slashedActivated genesis caps delay, run.registeredEligible genesis⟩
+    SlashedActivated x.state :=
+  run.slashedActivated genesis caps delay
 
 /-- A key that R slashed and C did not has waited the slashings vector. -/
 theorem slashed_waits {g : ForkedBeaconState preset}
