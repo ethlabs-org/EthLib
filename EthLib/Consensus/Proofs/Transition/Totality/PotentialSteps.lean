@@ -653,13 +653,13 @@ theorem potentialRise_depositRequest {epoch : Nat} {s t : BeaconState preset for
     {electra : .pectra ≤ fork} {request : DepositRequest}
     (ok : processDepositRequest s electra request = .ok t) :
     PotentialRise epoch request.amount.toNat s t := by
-  obtain ⟨start, pending, shape⟩ := processDepositRequest_fields ok
+  obtain ⟨regs, start, pending, shape⟩ := processDepositRequest_fields ok
   have validators : t.validators = s.validators := by rw [shape]
   have balances : t.balances = s.balances := by rw [shape]
   have slashings : t.slashings = s.slashings := by rw [shape]
   refine PotentialRiseOn.of_le slashings fun held =>
     ⟨held.of_frame (frame_processDepositRequest ok).toFrame validators, ?_⟩
-  -- From Izar a request that names a legacy key leaves the state unchanged.
+  -- From PQ a request whose preregistration does not match leaves the state unchanged.
   rcases processDepositRequest_unchanged_or_push ok with same | pushed
   · rw [same]
     exact Nat.le_add_right _ _
@@ -966,11 +966,11 @@ theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork
       consolidationsOk
     have builders := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
       (fun _ _ _ ok => by
-        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
         exact PotentialRise.of_same rfl rfl rfl rfl rfl) buildersOk
     have exits := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
       (fun _ _ _ ok => by
-        obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+        obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
         exact PotentialRise.of_same rfl rfl rfl rfl rfl) exitsOk
     exact ((settle.trans deposits).trans <| withdrawals.trans <| consolidations.trans <|
       builders.trans exits).mono (by simp)

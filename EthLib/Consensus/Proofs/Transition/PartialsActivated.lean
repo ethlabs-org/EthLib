@@ -255,10 +255,10 @@ private theorem keeps_parentRequests {fork : Fork}
       (registryLifecycle_processConsolidationRequest called)
       (frame_processConsolidationRequest called).slot) consolidationsOk
   have builders := Keeps.foldlM (fun _ _ _ called => by
-    obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders called
+    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders called
     exact .of_fields rfl (fun _ => rfl) rfl) buildersOk
   have exits := Keeps.foldlM (fun _ _ _ called => by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders called
+    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders called
     exact .of_fields rfl (fun _ => rfl) rfl) exitsOk
   exact first.trans (deposits.trans (withdrawals.trans (consolidations.trans
     (builders.trans exits))))
@@ -267,7 +267,7 @@ private theorem keeps_parentRequests {fork : Fork}
 
 Its withdrawal requests are the only ones that can append an entry.
 
-From PQ its preregistrations and exit requests keep the queue. -/
+From Izar its voluntary exits and its sweep thresholds keep the queue. -/
 private theorem keeps_parentPayload {fork : Fork} {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) : Keeps s t := by
@@ -278,25 +278,25 @@ private theorem keeps_parentPayload {fork : Fork} {s t : BeaconState preset fork
   · exact .refl _
   · exact (keeps_parentRequests settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk).trans (.of_fields rfl (fun _ => rfl) rfl)
-  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, preregistered,
-      builderPreregistered, requested, bits, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk,
-      requestedOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
-    have validators := Keeps.foldlM (fun _ _ _ called => by
-      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq called
-      exact .of_fields rfl (fun _ => rfl) rfl) preregisteredOk
-    have builders := Keeps.foldlM (fun _ _ _ called => by
-      obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq called
-      exact .of_fields rfl (fun _ => rfl) rfl) builderPreregisteredOk
+  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited,
+      voluntarilyExited, requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
+      applyParentExecutionPayload_ok_of_pq pq applied
     have exits := Keeps.foldlM (fun _ _ _ called => by
       rcases processVoluntaryExitRequest_cases called with rfl | ⟨_, exited⟩
       · exact .refl _
       · exact .of_same (partialsSame_initiateValidatorExit exited)
           (registryLifecycle_initiateValidatorExit exited)
-          (frame_initiateValidatorExit exited).slot) requestedOk
+          (frame_initiateValidatorExit exited).slot) voluntaryOk
+    -- A sweep threshold request keeps the epochs of the validator that it writes.
+    have thresholds := Keeps.foldlM (fun _ _ _ called => by
+      rcases processSetSweepThresholdRequest_frame called with rfl | ⟨position, -, rfl⟩
+      · exact .refl _
+      · exact .of_same (fun _ => rfl)
+          (RegistryLifecycle.putValidator position.isLt ⟨fun _ => rfl, fun _ => rfl⟩) rfl)
+      thresholdsOk
     exact (keeps_parentRequests settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
-      exitsOk).trans (validators.trans (builders.trans (exits.trans
-        (.of_fields rfl (fun _ => rfl) rfl))))
+      exitsOk).trans (exits.trans (thresholds.trans (.of_fields rfl (fun _ => rfl) rfl)))
 
 /-- The withdrawals pass drops a prefix of the queue and keeps the registry. -/
 private theorem keeps_processBlockExecution {fork : Fork} {s t : BeaconState preset fork}

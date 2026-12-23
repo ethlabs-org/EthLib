@@ -354,7 +354,6 @@ private theorem flagsLaws {f : Fork} :
   -- From PQ, the ring writes touch only the attesting sets and the core entry balance.
   coreEntryBalance _ _ := FlagsKept.of_validators
   attestingSets _ _ := FlagsKept.of_validators
-  preregistrationExpiry _ _ := FlagsKept.of_validators
 
 private theorem FlagsKept.keep {f : Fork} {s t : BeaconState preset f} (_ : BlockFrame s t)
     (same : t.validators = s.validators) : FlagsKept s t :=
