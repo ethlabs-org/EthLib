@@ -355,9 +355,13 @@ theorem quorumDrift_le_quorumReserve
             omega))
       -- Before PQ the base rewards read the total active balance, and no cap is exceeded.
       simp only [getBaseRewardTotal_of_lt_pq early,
+        show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early,
         show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt beforeIzar, capMaxAt, ↓reduceIte,
         Nat.add_zero] at fallLe
-      exact fallLe
+      obtain ⟨below, owed, belowOff, belowSum, falls⟩ := fallLe
+      refine ⟨below, owed, belowOff, belowSum.trans ?_, falls⟩
+      -- From Electra the largest cap before Izar is Electra's.
+      by_cases electra : Fork.pectra ≤ fork <;> simp only [electra, ↓reduceIte, Nat.le_refl]
   -- Each voter loses at most its computed fall, and a band and its share if it was credited.
   have each : ∀ v ∈ voters, balanceAt pulled v.toNat ≤ balanceAt state v.toNat + fall v.toNat +
       ((if v ∈ creditedKeys then inc + 2 * preset.downwardBand + syncPMax else 0) +
@@ -1009,7 +1013,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
         have factor := Nat.mul_le_mul_left
           ((getBaseReward pulled baseTotal (UInt64.ofNat v.toNat)).toOption.getD 0).toNat
           (scLe v voter)
-        simp (config := { zetaDelta := true }) only [altair, notIzar, and_false, ↓reduceIte,
+        simp (config := { zetaDelta := true }) only [pq, altair, notIzar, and_false, ↓reduceIte,
           ↓reduceDIte, UInt64.ofNat_toNat] at factor ⊢
         exact fall_mono (by omega)
       · rw [syncZero]
