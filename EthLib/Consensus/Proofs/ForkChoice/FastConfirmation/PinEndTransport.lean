@@ -380,6 +380,7 @@ theorem pinEndRise_sub_inflow_le_dueFreeRise {g y : ForkedBeaconState preset}
     (within : z.RegistryWithinLimit) (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (window : RingWindow preset) (delays : config.UpgradeDelayFits)
+    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (hysteresis : Hysteresis start)
     (zEpoch : getCurrentEpoch z = getCurrentEpoch start)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch start).toNat + 1)
@@ -390,11 +391,10 @@ theorem pinEndRise_sub_inflow_le_dueFreeRise {g y : ForkedBeaconState preset}
         pinUpcomingAt z windowEnd i = true ∧ i ∈ keys,
         (effectiveAt y i - balanceAt z i - pinInflowReadAt ⟨fork, z⟩ i) ≤
       dueFreeRise config z anc windowEnd := by
-  have kept := PinBranchDrift.pinEndRise_le_keptRise (anc := anc) pq genesis history toZ
-    (toZ.snoc (Step.slot ok)) within bands withdrawDelay caps window delays hysteresis zEpoch next
-    counted fixed keys
+  have kept := PinBranchDrift.pinEndRise_le_keptRise (anc := anc) pq genesis history toZ ok
+    within bands withdrawDelay caps window delays order hysteresis zEpoch next counted fixed keys
   have free := PinBranchDrift.pinEndRise_sub_inflow_le (anc := anc) pq genesis history toZ ok
-    within bands withdrawDelay caps window delays hysteresis zEpoch next counted fixed keys
+    within bands withdrawDelay caps window delays order hysteresis zEpoch next counted fixed keys
   have trigger := slot_last_of_crossing ok (UInt64.lt_iff_toNat_lt.mpr (by
     have := congrArg UInt64.toNat zEpoch
     dsimp only at this ⊢

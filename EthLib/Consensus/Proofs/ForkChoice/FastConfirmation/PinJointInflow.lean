@@ -240,6 +240,9 @@ theorem inflow_rise {g : ForkedBeaconState preset}
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
+    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (quarter : 4 * preset.downwardBand ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset .pq)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
     (hysteresis : Hysteresis b)
     (startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat)
@@ -263,8 +266,8 @@ theorem inflow_rise {g : ForkedBeaconState preset}
       simp [pinInflowRead, guarded]
     simp only [zero, Nat.sub_zero, pinRestRise, guarded, ↓reduceIte]
     exact (PinBranchDrift.end_bounds (anc := fin) genesis bands withdrawDelay caps activation window
-      delays toB toSplit hysteresis startSlot splitEpoch fixedB run computed member cross
-      within).1 V risers
+      delays order quarter aligned params toB toSplit hysteresis startSlot splitEpoch fixedB run
+      computed member cross within).1 V risers
   -- Before the call's epoch, the end's start reads each riser's inflow.
   obtain ⟨pre, -, -⟩ := Run.contains_split run (Step.slot computed) member
   obtain ⟨st, ⟨toSt⟩, ⟨fromSt⟩, banded, slotSt, epochM, fixedSt⟩ :=
@@ -290,7 +293,7 @@ theorem inflow_rise {g : ForkedBeaconState preset}
     exact blocks
   have perEnd := pinEndRise_sub_inflow_le_dueFreeRise (anc := fin)
     (windowEnd := getCurrentEpoch pulled + 1) (Nat.le_refl _) genesis toSt fromSt computed within
-    bands withdrawDelay caps window delays banded epochM nextNat counted fixedSt
+    bands withdrawDelay caps window delays order banded epochM nextNat counted fixedSt
     (V.image UInt64.toNat)
   -- No riser is charged, so each read is the inflow read at `z`.
   have notCharged : ∀ v ∈ V, ¬ pinInflowCharged pulled fin v.toNat := fun v key chargedV => by
@@ -322,6 +325,8 @@ It is `jointDrift_le_ends` with `pinInflowRead` and `pinRestRise`, both read at 
 
 The inflow term is at most the allowance's inflow charge, by the shares from `fin`.
 
+Drops to lowered maxima add the excess of `fin` and the bridge's bound, by `gapTerm_le`.
+
 It reads the runs from `fin` and the depth condition of the share bound. -/
 theorem jointDrift_le_inflowEnds {g : ForkedBeaconState preset}
     {b split pulled counted fin : BeaconState preset .pq}
@@ -329,6 +334,9 @@ theorem jointDrift_le_inflowEnds {g : ForkedBeaconState preset}
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
+    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (quarter : 4 * preset.downwardBand ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset .pq)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
     (hysteresis : Hysteresis b)
@@ -336,12 +344,14 @@ theorem jointDrift_le_inflowEnds {g : ForkedBeaconState preset}
     (splitEpoch : getCurrentEpoch split = getCurrentEpoch b)
     (fixedB : getCurrentEpoch pulled + 1 ≤ activityFixedEpoch b)
     (fixedS : getCurrentEpoch pulled + 1 ≤ activityFixedEpoch split)
+    (fixedFin : getCurrentEpoch pulled + 1 ≤ activityFixedEpoch fin)
     (finSplit : (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch split).toNat)
     (later : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch counted).toNat)
     (near : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
     (shallow : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch split).toNat + 2)
-    (within : ∀ z : BeaconState preset .pq, Nonempty (Run config checks ⟨.pq, split⟩ ⟨.pq, z⟩) →
-      (getCurrentEpoch z).toNat ≤ (getCurrentEpoch pulled).toNat → z.RegistryWithinLimit)
+    (within : ∀ z : ForkedBeaconState preset, Nonempty (Run config checks ⟨.pq, fin⟩ z) →
+      (getCurrentEpoch z.state).toNat ≤ (getCurrentEpoch pulled).toNat →
+        z.state.RegistryWithinLimit)
     (pq : .pq ≤ Fork.pq) (voters : Finset ValidatorIndex)
     (voting : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled))
     (cleanA : ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq,
@@ -382,7 +392,9 @@ theorem jointDrift_le_inflowEnds {g : ForkedBeaconState preset}
           PinBranchDrift.runEndPartWeighted config fin (getCurrentEpoch pulled + 1) (·.falls)
             (jointFallB ((getCurrentEpoch counted).toNat - (getCurrentEpoch split).toNat)) runB +
           pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin : ℕ) : ℤ) +
-        (pinConsolidationInflow (pinInflowCoeff (pinDepth pulled fin)) pulled fin : ℤ) := by
+        (pinConsolidationInflow (pinInflowCoeff (pinDepth pulled fin)) pulled fin : ℤ) +
+        ((12 * StakeFall.registrySweepExcess ⟨.pq, fin⟩ + pinBridgeBound pulled fin : ℕ) : ℤ)
+        := by
   obtain ⟨toPulled, -⟩ := branch_witness pq branchA
   have splitPulled := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps toPulled.chainSteps)
   dsimp only at splitPulled
@@ -404,18 +416,41 @@ theorem jointDrift_le_inflowEnds {g : ForkedBeaconState preset}
     have wLe := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps post.chainSteps)
     have zLt := UInt64.lt_iff_toNat_lt.mp crossing
     dsimp only at wLe
-    have registry := within z ⟨pre⟩ (by omega)
-    exact inflow_rise genesis bands withdrawDelay caps activation window delays toB toSplit
-      hysteresis startSlot splitEpoch fixedB history fromFin depth finPulled run computed member
-      crossing registry V risers
-  obtain ⟨runA, runB, joint⟩ := jointDrift_le_ends genesis bands withdrawDelay caps activation
-    window delays twoSlots toB toSplit hysteresis startSlot splitEpoch fixedB fixedS finSplit later
-    near shallow within pq voters voting cleanA cleanB branchA branchB creditsA creditsB
-    (pinRestRise config pulled) (pinInflowRead pulled fin)
+    have registry := within ⟨.pq, z⟩ ⟨fromFin.append pre⟩ (by dsimp only; omega)
+    exact inflow_rise genesis bands withdrawDelay caps activation window delays order quarter
+      aligned params toB toSplit hysteresis startSlot splitEpoch fixedB history fromFin depth
+      finPulled run computed member crossing registry V risers
+  -- Each faller's fall is its share of the end's falls and its gap.
+  have fall : ∀ {last : BeaconState preset .pq}, (getCurrentEpoch last).toNat ≤
+      (getCurrentEpoch pulled).toNat + 1 → ∀ (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
+      (z : BeaconState preset .pq) (w : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w),
+      run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch w.state →
+      ∀ C : Finset ValidatorIndex,
+        (∀ v ∈ C, pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true) →
+        (∀ v ∈ C, ((w.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false) →
+        ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat -
+            PinCapGap.gapRead ⟨.pq, fin⟩ ⟨.pq, z⟩ w v.toNat) ≤
+          (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls := by
+    intro last high run z w computed member crossing C risers clean
+    obtain ⟨pre, post, -⟩ := Run.contains_split run (Step.slot computed) member
+    have wLe := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps post.chainSteps)
+    have zLt := UInt64.lt_iff_toNat_lt.mp crossing
+    dsimp only at wLe
+    exact gap_fall genesis bands withdrawDelay caps activation window delays order quarter aligned
+      params toB toSplit hysteresis startSlot splitEpoch fixedB fixedFin fromFin run computed member
+      crossing (within ⟨.pq, z⟩ ⟨fromFin.append pre⟩ (by dsimp only; omega)) C risers clean
+  obtain ⟨runA, runB, joint⟩ := jointDrift_le_ends genesis window twoSlots (toB.append toSplit)
+    fixedS finSplit later near shallow pq voters voting cleanA cleanB branchA branchB creditsA
+    creditsB (pinRestRise config pulled) (pinInflowRead pulled fin)
+    (fun v z w => PinCapGap.gapRead ⟨.pq, fin⟩ z w v.toNat)
     (fun v z w late => pinInflowRead_guard pulled fin v z w late) (rise (by omega)) (rise near)
+    (fall (by omega)) (fall near)
   refine ⟨runA, runB, joint.trans ?_⟩
   have inflow := inflowTerm_le genesis history fromFin runA runB delays apart lookahead depth
     finSplit (jointKeys config pq pulled counted fin voters updatesA updatesB)
+  have gaps := gapTerm_le genesis bands caps activation quarter aligned params history fromFin runA
+    runB near depth within (jointKeys config pq pulled counted fin voters updatesA updatesB)
   linarith
 
 /-! ## The weighted ends within the call's allowance -/
@@ -544,7 +579,13 @@ The transport bounds those by the call's parts, so the ends fit `pinWeightedEnds
 
 The cohort's uplift fits its caps, and the inflow term the allowance's inflow charge.
 
-The withdrawal delay is at least three, which gives the inflow's depth condition at depth 4. -/
+The withdrawal delay is at least three, which gives the inflow's depth condition at depth 4.
+
+From Izar an owner can set a maximum below the effective balance, and an epoch end drops to it.
+
+One end of a branch at most reads such a drop from the finalized state's maximum or balance.
+
+Twelve times the finalized state's excess and the bridge's bound pay it on both branches. -/
 theorem pinBalanceDriftWithin_of_transport {anchor : Store preset fork}
     {g : ForkedBeaconState preset} {horizon : Epoch} {last : ℕ} (pq : .pq ≤ fork)
     (genesis : Genesis config checks g)
@@ -559,6 +600,11 @@ theorem pinBalanceDriftWithin_of_transport {anchor : Store preset fork}
     (withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (ringWindow : RingWindow preset) (delays : config.UpgradeDelayFits)
+    -- From Izar the largest cap of Electra is at most that of Izar.
+    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- Four downward bands fit one increment, and the caps are whole numbers of increments.
+    (quarter : 4 * preset.downwardBand ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset .pq)
     (transport : PinEndsTransport (e := e) g last) :
     PinBalanceDriftWithin (e := e) g last := by
   obtain rfl : fork = .pq := PinBranchDrift.eq_pq_of_le pq
@@ -619,17 +665,21 @@ theorem pinBalanceDriftWithin_of_transport {anchor : Store preset fork}
   have fixedS : (getCurrentEpoch pulled + 1) ≤ activityFixedEpoch split := by
     rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, WNat]
     omega
-  -- Each state of a branch up to the call's epoch has its registry within the limit.
-  have within : ∀ z : BeaconState preset .pq, Nonempty (Run config checks ⟨.pq, split⟩ ⟨.pq, z⟩) →
-      (getCurrentEpoch z).toNat ≤ (getCurrentEpoch pulled).toNat → z.RegistryWithinLimit :=
-    fun z ⟨run⟩ le => Run.registryWithinLimit_of_room ((anchorToFin.append fromFin).append run)
+  have fixedFin : (getCurrentEpoch pulled + 1) ≤ activityFixedEpoch fin := by
+    rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, WNat]
+    omega
+  -- Each state from the finalized one up to the call's epoch has its registry within the limit.
+  have within : ∀ z : ForkedBeaconState preset, Nonempty (Run config checks ⟨.pq, fin⟩ z) →
+      (getCurrentEpoch z.state).toNat ≤ (getCurrentEpoch pulled).toNat →
+        z.state.RegistryWithinLimit :=
+    fun z ⟨run⟩ le => Run.registryWithinLimit_of_room (anchorToFin.append run)
       (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr le) pulledInside) fun _ => room
   have shallowD : pinDepth pulled fin ≤ 4 := shallow
   obtain ⟨runA, runB, joint⟩ := jointDrift_le_inflowEnds genesis bands (by omega) caps activation
-    ringWindow delays twoSlots toB toSplit banded startSlot epochB.symm fixedB fixedS finSplit
-    pulledCounted near (by omega) within pq' voters (fun v member => (voting v member).2.1)
-    cleanA cleanB branchA branchB creditsA creditsB toFin fromFin (by omega) ringWindow.seedRoom
-    (by unfold pinDepth at shallowD ⊢; omega)
+    ringWindow delays order quarter aligned params twoSlots toB toSplit banded startSlot
+    epochB.symm fixedB fixedS fixedFin finSplit pulledCounted near (by omega) within pq' voters
+    (fun v member => (voting v member).2.1) cleanA cleanB branchA branchB creditsA creditsB
+    toFin fromFin (by omega) ringWindow.seedRoom (by unfold pinDepth at shallowD ⊢; omega)
   -- The transport bounds each end of both runs by the call's parts.
   have bound : ∀ (z : BeaconState preset .pq) (u : ForkedBeaconState preset)
       (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok u),
@@ -656,7 +706,7 @@ theorem pinBalanceDriftWithin_of_transport {anchor : Store preset fork}
     (fun z u computed member crossing => bound z u computed (.inl member) crossing)
     (fun z u computed member crossing => bound z u computed (.inr member) crossing)
   have uplift := pinUplift_le_pinCohort (split := split) (fin := fin)
-    (within pulled ⟨toPulled⟩ le_rfl).indexable
+    (within ⟨.pq, pulled⟩ ⟨fromFin.append toPulled⟩ le_rfl).indexable
   have cohort := Nat.mul_le_mul_left (pinCohortCoeff (pinDepth pulled fin)) uplift
   have maxLe := Nat.le_max_right (quorumReserve config pulled anc)
     (pinWeightedEnds (pinCallParts config pulled fin) (pinDepth pulled fin))
@@ -670,13 +720,12 @@ theorem pinBalanceDriftWithin_of_transport {anchor : Store preset fork}
       PinBranchDrift.runEndPartWeighted config fin (getCurrentEpoch pulled + 1) (·.falls)
         (jointFallB ((getCurrentEpoch counted).toNat - (getCurrentEpoch split).toNat)) runB +
       pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin +
-      pinConsolidationInflow (pinInflowCoeff (pinDepth pulled fin)) pulled fin ≤
+      pinConsolidationInflow (pinInflowCoeff (pinDepth pulled fin)) pulled fin +
+      pinBridgeBound pulled fin ≤
         pinCallAllowance config pulled anc fin := by
     unfold pinCallAllowance
     omega
   have allowanceZ := Int.ofNat_le.mpr allowance
-  -- The sweep excess only adds to the bound: the ends' falls do not read it yet.
-  have excess := Int.natCast_nonneg (StakeFall.registrySweepExcess ⟨.pq, fin⟩)
   push_cast at joint allowanceZ ⊢
   linarith
 
