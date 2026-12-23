@@ -339,9 +339,6 @@ theorem quorumDrift_le_quorumReserve
       have fallLe := effectiveFall_le (scale := 1) genesis history edge tailP tailS caps bands
         withdrawDelay delays
         (fun izar => absurd izar (Nat.not_le_of_lt beforeIzar))
-        (fun izar => absurd izar (Nat.not_le_of_lt beforeIzar))
-        (fun izar => absurd izar (Nat.not_le_of_lt beforeIzar))
-        (fun izar => absurd izar (Nat.not_le_of_lt beforeIzar))
         (fun pq => absurd pq (Nat.not_le_of_lt early))
         (fun pq => absurd pq (Nat.not_le_of_lt early)) hysteresis within middleEpoch callEpoch next
         (.refl _) single counted (fun v => pc v + deposit v)
@@ -353,11 +350,10 @@ theorem quorumDrift_le_quorumReserve
           · simp only [izar, and_false, syncSeats, ↓reduceDIte, ↓reduceIte, Nat.zero_mul,
               Nat.mul_zero, Nat.add_zero]
             omega))
-      -- Before PQ the base rewards read the total active balance, and no cap is exceeded.
+      -- Before PQ the base rewards read the total active balance.
       simp only [getBaseRewardTotal_of_lt_pq early,
         show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early,
-        show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt beforeIzar, capMaxAt, ↓reduceIte,
-        Nat.add_zero] at fallLe
+        show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt beforeIzar, capMaxAt, ↓reduceIte] at fallLe
       obtain ⟨below, owed, belowOff, belowSum, falls⟩ := fallLe
       refine ⟨below, owed, belowOff, belowSum.trans ?_, falls⟩
       -- From Electra the largest cap before Izar is Electra's.
@@ -906,7 +902,6 @@ theorem quorumDrift_le_quorumReserve_of_pq
   -- Across it the voters' stake falls by at most the reserve's loss.
   obtain ⟨below, owed, belowOff, belowSum, falls⟩ := effectiveFall_le_of_scales (scale := sc)
     genesis history edge tailP tailS caps bands withdrawDelay (fun _ => delays) izarCap
-    (fun _ => by have := bands.1; omega) (fun _ => maxAligned) params
     (fun _ => window.seedRoom) scFit hysteresis within middleEpoch callEpoch next (.refl _) single
     counted
     (fun v => pc v + deposit v)
@@ -943,17 +938,11 @@ theorem quorumDrift_le_quorumReserve_of_pq
     intro v voter
     have active : current v.toNat = true := voterActive v voter
     have bound := falls v active (voting v voter).2
-    simp only [izar, ↓reduceIte] at bound
-    have kept : balanceAt pulled v.toNat =
-        effectiveAt (⟨fork, middle⟩ : ForkedBeaconState preset) v.toNat :=
-      keptMP _ (voterMiddle v voter)
     have fallen : balanceAt pulled v.toNat - balanceAt state v.toNat ≤ fall v.toNat +
         (if pc v + deposit v = 0 then 0
          else inc + 2 * preset.downwardBand + syncP v.toNat +
-           min (pc v + deposit v) (below v)) + gap v.toNat := by
-      refine bound.trans (Nat.add_le_add (Nat.add_le_add ?_ ?_) (Nat.le_of_eq ?_))
-      rotate_left 2
-      · rw [kept]
+           min (pc v + deposit v) (below v)) := by
+      refine bound.trans (Nat.add_le_add ?_ ?_)
       · -- The fall at the voter's factor is at most the fall at the reserve's factor.
         have factor := Nat.mul_le_mul_left
           ((getBaseReward pulled baseTotal (UInt64.ofNat v.toNat)).toOption.getD 0).toNat
