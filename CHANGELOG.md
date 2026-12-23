@@ -57,6 +57,7 @@ Two priced examples show the size. They are arithmetic for a core of 7,168 membe
 From Izar no stored maximum changes, so no epoch end drops an effective balance to a lower one. The proofs of the pin no longer charge for that drop. The reserve of a call is unchanged.
 
 - Changed: `confirmedWalk_end_on_honest_heads_pq` and its `_of_windowsRead` form lose the premise `quarter`. Drop that argument at each call. The mainnet and minimal forms are unchanged.
+- Changed: `justifiedPinnedAt_of_pq_setting` and `walkPinned_of_pq_setting` lose the argument `caps : CapOrder preset`.
 - Changed: `PinBalanceDriftWithin`, `PinDeepBalanceDriftWithin` and `PinJointWithin` lose the term for that drop, so they are stronger.
 - Changed: `pinBalanceDriftWithin_of_transport`, `pinJointWithin_of_run`, `PinBranchDrift.end_bounds` and `PinBranchDrift.pinEndFall_le_falls` lose `quarter`, `aligned` and `params`. The last two also lose the gap and the premise `known`.
 - Removed: the files `PinCapGap.lean` and `StakeFall/CapDrop.lean`, with `PinJointRun.gapTerm_le` and `PinJointRun.gap_fall`.

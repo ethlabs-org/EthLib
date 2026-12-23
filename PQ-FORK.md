@@ -47,9 +47,11 @@ The [historical floor check](scripts/xmss-review/README.md) and [two-step bounda
 **Status: approved, subject to a build and a source review.**
 
 From Izar no request changes a validator's stored maximum, and every effective balance on a run from genesis is within it (`Run.effectiveBalance_le_maxEffectiveBalance`).
+That fact needs `CapOrder`, the order of the largest effective balances.
 So an epoch end cannot drop an effective balance to a lower maximum.
 Such a drop was possible in the earlier Izar draft, and the pin proofs charged for it.
-The charge is gone, and each fall at an epoch end is read from the balance alone.
+The charge is gone.
+The pin still bounds the falls of unslashed risers at each epoch end: it reads the balance less penalties and due partial withdrawals, then applies the band and the rounding.
 
 The call's allowance and its reserve are unchanged, so the rule tolerates the same Byzantine share as before.
 `pinBridgeBound` stays in the allowance, although the proof of the headlines no longer needs it.
@@ -66,6 +68,11 @@ It says nothing, because it only covers calls past depth 4 up to `pinDeepLimit`,
 | `pinBalanceDriftWithin_of_transport`, `pinJointWithin_of_run` | lose `4 · downwardBand ≤ EFFECTIVE_BALANCE_INCREMENT`, `MaxEffectiveBalancesAligned` and `IzarAlignment` |
 | `PinBranchDrift.pinEndFall_le_falls`, `PinBranchDrift.end_bounds` | lose the subtracted gap, the same three premises, and the premise that the finalized state holds each validator |
 | `justifiedPinnedAt_of_pq_setting`, `walkPinned_of_pq_setting` | lose `CapOrder` |
+
+These bounds changed earlier, and the pin proofs read them:
+
+| Statement | Change |
+|---|---|
 | `effectiveFall_at_crossing_of_pq` | reads the fall at `balance − pen` alone; takes `CapOrder` |
 | `effectiveFall_le` and its `_of_scales` and `_of_scales_risers` forms | lose the charge for a maximum below the effective balance, and the premises `small`, `aligned` and `params` |
 | `effectiveRise_le_pq` and its `_risers`, `_risers_inside`, `_risers_split` and `_credits` forms | lose the charge for each validator marked `raised`, and the premises on the marks and on the maximum |
@@ -87,7 +94,8 @@ They have not been proved again for fixed maxima, and nothing reads them.
 Both prove `PinBalanceDriftWithin`, and neither assumption is known to imply the other.
 The replacement drops `BridgeFits` and assumes these, which the old theorem did not:
 
-- `PinEndsTransport`: each branch end's kept rise and falls are at most the call's.
+- `PinEndsTransport`: each branch end's falls are at most the call's falls, and its rise at most the call's kept rise.
+  Before the call's epoch that rise leaves out the due consolidations (`dueFreeRise`); from the call's epoch on it is the full kept rise.
   This is an assumption on the run, and an ordinary chain can break it.
   One more proposer reward on a branch can lift a validator past its upward band there, with no adversary and no fork.
   Where it fails, the theorem says nothing.

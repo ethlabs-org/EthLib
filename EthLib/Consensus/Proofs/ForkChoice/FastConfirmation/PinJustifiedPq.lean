@@ -1225,7 +1225,9 @@ The ledgers are those of any core updates of the branches, with their credits cl
 
 It covers every pair of branches, including those that part before the target's epoch.
 
-The named terms are the call's allowance `pinCallAllowance`, one quorum reserve per epoch end.
+The named terms are the call's allowance `pinCallAllowance`.
+
+It is the larger of the quorum reserve and the weighted epoch ends, plus separate terms.
 
 No core member of the split state or of either branch's state is slashed there. -/
 def PinBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
