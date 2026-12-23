@@ -46,7 +46,9 @@ With no lowered maximum, no due partial and no such deficit, the charge is 0.
 
 ### Removed: the separate branch-drift route
 
-These theorems of `PinBranchDrift.lean` are gone, with the helpers that only they used: `key_le`, `keys_sum_le`, `drift_le_of_ends` and `runEndPart_le_pinEndReserve`, and the two weight examples `weightA_prev_next` and `weightB_other`.
+Three theorems of `PinBranchDrift.lean` are gone.
+Their helpers `key_le`, `keys_sum_le`, `drift_le_of_ends` and `runEndPart_le_pinEndReserve` went with them, and so did the coefficient identities `weightA_prev_next` and `weightB_other`.
+These six are still true; nothing else uses them.
 A version for runs before Izar would say nothing, because the statements hold only from PQ.
 
 - **`branch_ends`** bounded the falls of any set of validators on a branch by the ends' falls.
@@ -62,9 +64,22 @@ A version for runs before Izar would say nothing, because the statements hold on
   This is arithmetic on a model row, not a reached run.
   Replaced by `PinJointRun.jointDrift_le_inflowEnds`; `PinBranchDriftWithin` stays as a condition that nothing proves.
 - **`pinBalanceDriftWithin_of_bridgeFits_run`** combined that theorem with the premise `BridgeFits`.
-  No example refutes it: its conclusion now has the charge `12 · registrySweepExcess fin`, but its proof used `pinBranchDriftWithin_of_run`.
+  It is not known to be false, but its proof is lost: that proof rested on `pinBranchDriftWithin_of_run`.
   The recorded failure of `BridgeFits` on mainnet rows is not the reason, because it concerns an earlier allowance.
-  Replaced by `PinJointRun.pinBalanceDriftWithin_of_transport`, which does not take `BridgeFits`.
+
+`PinJointRun.pinBalanceDriftWithin_of_transport` replaces the third theorem **with a different assumption**.
+Both prove `PinBalanceDriftWithin`, and neither assumption is known to imply the other.
+The replacement drops `BridgeFits` and assumes these, which the old theorem did not:
+
+- `PinEndsTransport`: each branch end's kept rise and falls are at most the call's.
+  This is an assumption on the run, and an ordinary chain can break it.
+  One more proposer reward on a branch can lift a validator past its upward band there, with no adversary and no fork.
+  Where it fails, the theorem says nothing.
+- A withdrawal delay of at least 3 epochs, where the old theorem asked for at least 1.
+- `MIN_SEED_LOOKAHEAD + 3 < EPOCHS_PER_HISTORICAL_VECTOR`.
+- The four preset premises in the table above.
+
+Mainnet and minimal meet all of these but the first.
 
 `inflowWeights_le` is now `jointKeyWeights_le`, which also bounds the fall weights.
 

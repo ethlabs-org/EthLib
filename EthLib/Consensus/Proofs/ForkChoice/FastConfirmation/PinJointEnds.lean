@@ -7,9 +7,7 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
 /-!
 # The PQ pin's per-end bounds at each epoch end of a branch run
 
-`branch_ends` sums a branch's rises and falls from the split to its last state.
-
-The joint producer needs the same bounds one end at a time, since its weights differ by end.
+The joint producer needs the bounds one end at a time, since its weights differ by end.
 
 `end_bounds` gives them at each slot step of a branch run that ends an epoch.
 
