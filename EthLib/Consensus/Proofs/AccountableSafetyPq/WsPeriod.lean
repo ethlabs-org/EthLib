@@ -629,9 +629,13 @@ def wsWindowsMainnet : Nat × Nat :=
 
 **Arithmetic on the definitions only, not a guarantee for Izar runs.**
 
-`directChargesPq` reads the churns of `pinCoreTotal`. At Izar that total can reach 8,192 members of
-8,192 ETH, so a run's churn can exceed the one read here. No theorem bounds an Izar run's churn at
-this level without a ceiling on its stake (`StakeCeiling`).
+`directChargesPq` reads the churns of `pinCoreTotal`.
+
+At Izar that total can reach 8,192 members of 8,192 ETH.
+
+So a run's churn can exceed the one read here.
+
+No theorem bounds an Izar run's churn at this level without a ceiling on its stake.
 
 At a capped ring, 860 epochs leave at least 24.97% of the core's 14,680,064 ETH accountable.
 
@@ -655,9 +659,13 @@ theorem directShare_mainnet :
 
 **Arithmetic on the definitions only, not a guarantee for Izar runs.**
 
-`directChargesPq` reads the churns of `pinCoreTotal`. At Izar that total can reach 8,192 members of
-8,192 ETH, so a run's churn can exceed the one read here. No theorem bounds an Izar run's churn at
-this level without a ceiling on its stake (`StakeCeiling`).
+`directChargesPq` reads the churns of `pinCoreTotal`.
+
+At Izar that total can reach 8,192 members of 8,192 ETH.
+
+So a run's churn can exceed the one read here.
+
+No theorem bounds an Izar run's churn at this level without a ceiling on its stake.
 
 At a capped ring, 1,116 epochs leave 22.59%; with a 32 ETH orbit, 1,223 epochs leave 21.60%.
 
@@ -681,9 +689,13 @@ theorem directShare_fullPeriod_mainnet :
 
 **Arithmetic on the definitions only, not a guarantee for Izar runs.**
 
-`directChargesPq` reads the churns of `pinCoreTotal`. At Izar that total can reach 8,192 members of
-8,192 ETH, so a run's churn can exceed the one read here. No theorem bounds an Izar run's churn at
-this level without a ceiling on its stake (`StakeCeiling`).
+`directChargesPq` reads the churns of `pinCoreTotal`.
+
+At Izar that total can reach 8,192 members of 8,192 ETH.
+
+So a run's churn can exceed the one read here.
+
+No theorem bounds an Izar run's churn at this level without a ceiling on its stake.
 
 With the churn-variation term at zero, `wsChargesPq` keeps only its fixed charges.
 
