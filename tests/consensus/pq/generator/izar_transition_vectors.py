@@ -1097,8 +1097,9 @@ def write_epoch_steps():
     half = votes(set(range(0, VALIDATORS, 2)))
     for index in range(VALIDATORS):
         half.inactivity_scores[index] = 100 * index
-    half.validators[3].slashed = half.validators[4].slashed = True
-    for index in (3, 4):
+    # A slashed member of the orbit pays the penalty of a flag without the factor of the orbit.
+    for index in (sets[epoch - 1].core[0], sets[epoch - 1].orbit[0], sets[epoch - 1].orbit[1]):
+        half.validators[index].slashed = True
         half.validators[index].withdrawable_epoch = 60
     write_epoch_step(handler, "half_of_the_votes_with_slashed", half)
     leaking = leaking_state(half)
@@ -1317,8 +1318,17 @@ def write_blocks(name, pre, blocks, expected="applied", values=None):
         for block in blocks[:-1]:
             izar.state_transition(state, block)
         post = run(case, expected, lambda after: izar.state_transition(after, blocks[-1]), state)
+        # A rejected block has no right state root, so the case says whether its processing fails.
+        fails = False
+        try:
+            izar.state_transition(state, blocks[-1], validate_result=False)
+        except AssertionError:
+            fails = True
     inputs = {f"blocks_{number}": block for number, block in enumerate(blocks)}
     write(case, values, pre, post, **inputs)
+    if post is None:
+        line = f"processing_fails: {str(fails).lower()}\n"
+        (OUT / case / "data.yaml").write_text(line)
     return post
 
 

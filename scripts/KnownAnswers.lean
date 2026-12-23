@@ -287,6 +287,12 @@ def izarBlocks (config : Consensus.Config) (case : System.FilePath)
       -- Only the last block of a case can fail.
       if ← (case / s!"blocks_{number}.ssz_snappy").pathExists then
         return .error "a block before the last one is rejected"
+      -- The block fails without the checks of its signature and state root where the case says so.
+      let processed := Consensus.stateTransition config .bls (.constant true) state block
+        (validateResult := false)
+      let fails := field (← IO.FS.readFile (case / "data.yaml")) "processing_fails"
+      if fails != some (toString !processed.isOk) then
+        return .error "the processing of the rejected block has another outcome"
       return .ok none
   if number == 0 then return .error "the case has no block"
   return stepOutcome (.ok state)

@@ -38,6 +38,7 @@ The cases of `attesting_set_update` include an entry budget at the cost of an en
 `sanity/`, for the family `izar-slots-and-blocks`, runs whole transitions with every signature checked.
 In `slots/core_and_orbit_change` a deposit takes a validator into the core, an exit takes one out of it, and each epoch has another orbit.
 In `blocks/every_request_type` one block commits to two requests of each type, one valid and one ignored, and the next block carries them.
+A rejected block has a `data.yaml` that says whether its processing fails even without the checks of its signature and state root, and the family compares that too.
 Each `invalid_*_not_committed` block leaves out one request of one type, and is rejected.
 The other blocks cover a parent before the fork, a builder's bid, the header, the VRF proof and the three limits on signatures.
 
