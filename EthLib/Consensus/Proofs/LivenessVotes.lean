@@ -654,7 +654,6 @@ private theorem laws {fork : Fork} :
   ptcWindow _ _ := of_validators
   coreEntryBalance _ _ := of_validators
   attestingSets _ _ := of_validators
-  preregistrationExpiry _ _ := of_validators
   bookConsolidation _ _ _ _ _ _ _ _ _ := of_validators
 
 /-- A block with no proposer slashing and no attester slashing sets no slashed flag. -/

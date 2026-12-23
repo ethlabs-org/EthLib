@@ -179,7 +179,6 @@ theorem growsLaws : EpochFrameLaws (@FlagKeeps preset fork) where
   -- From PQ, the attester record writes touch only the attester records.
   coreEntryBalance _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
   attestingSets _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
-  preregistrationExpiry _ _ := FlagKeeps.of_flags (Nat.le_refl _) ⟨rfl, rfl⟩
 
 /-- From PQ, the members of each attesting set of an epoch up to the current one are active there.
 
