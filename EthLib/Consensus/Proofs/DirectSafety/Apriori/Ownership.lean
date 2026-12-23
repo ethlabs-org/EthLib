@@ -592,7 +592,7 @@ inductive FrameStep (config : Config) (checks : SignatureChecks) :
   | slot {fork : Fork} {s : BeaconState preset fork} (checked : addChecked s.slot 1 = .ok next) :
       FrameStep config checks ⟨fork, s⟩ ⟨fork, { s with slot := next }⟩
   | upgrade (ok : upgradeNext config checks s = .ok t)
-      (silent : s.fork ≠ .dencun) : FrameStep config checks s t.val
+      (silent : s.fork ≠ .dencun) (early : t.val.fork < .izar) : FrameStep config checks s t.val
   | header {fork : Fork} {s t : BeaconState preset fork} {block : BeaconBlock preset fork}
       (ok : processBlockHeader s block = .ok t) : FrameStep config checks ⟨fork, s⟩ ⟨fork, t⟩
   | randao {fork : Fork} {s t : BeaconState preset fork} {body : BeaconBlockBody preset fork}
@@ -1216,6 +1216,15 @@ private theorem exitsFall_processVoluntaryExitRequest {pq : .izar ≤ fork}
   · exact .refl _
   · exact .of_lifecycle (registryLifecycle_initiateValidatorExit exited)
 
+/-- From Izar, a sweep threshold request changes at most one stored maximum. -/
+private theorem exitsFall_processSetSweepThresholdRequest {pq : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (ok : processSetSweepThresholdRequest state pq request = .ok after) :
+    ExitsFall state after := by
+  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
+  · exact .refl _
+  · exact .of_lifecycle (.putValidator position.isLt ⟨fun _ => rfl, fun _ => rfl⟩)
+
 /-- A block lets no assigned exit rise or become unassigned. -/
 private theorem processBlock_exitsFall {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
@@ -1230,7 +1239,8 @@ private theorem processBlock_exitsFall {block : BeaconBlock preset fork}
             (fun _ same => .of_lifecycle (.of_data (by rw [same])))
             (fun ok => exitsFall_processWithdrawalRequest ok)
             (fun ok => .of_lifecycle (registryLifecycle_processConsolidationRequest ok))
-            (fun ok => exitsFall_processVoluntaryExitRequest ok) ok
+            (fun ok => exitsFall_processVoluntaryExitRequest ok)
+            (fun ok => exitsFall_processSetSweepThresholdRequest ok) ok
           header := fun ok => .of_lifecycle (registryLifecycle_processBlockHeader ok)
           execution := fun ok => .of_lifecycle
             (.of_data (congrArg (·.data) (processBlockExecution_validators ok)))
@@ -1261,9 +1271,7 @@ private theorem advanceSlot_exitsFall (computed : advanceSlot config checks stat
 
 /-- An upgrade lets no assigned exit rise or become unassigned.
 
-Before Izar it keeps every assigned epoch. The upgrade to Izar moves an exit only down.
-
-The upgrade to PQ carries the registry. -/
+Before Izar it keeps every assigned epoch. The upgrade to Izar moves an exit only down. -/
 private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) :
@@ -1273,65 +1281,50 @@ private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
   by_cases started : .izar ≤ pre.fork
   · exact .of_lifecycle (.of_data (upgradeNext_validators_of_izar_le computed started))
   -- Only the upgrade from Heze reaches Izar, and it lowers an assigned exit to its epoch.
-  have izar := upgradeNext_eq_izar_of_crossing computed (Nat.lt_of_not_le started)
-    (Nat.le_of_not_lt beforeIzar)
-  obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toIzar computed izar
-  rw [reached]
+  obtain ⟨heze, rfl, -, size, dates⟩ := upgradeNext_validators_of_pq computed
+    (upgradeNext_pq_of_izar_le computed (Nat.le_of_not_lt beforeIzar))
   intro index validator found set
-  obtain ⟨later, laterFound, life⟩ :=
-    (registryLifecycleTo_upgradeToIzar upgradeOk).validators index validator found
-  have le : later.exitEpoch.toNat ≤ validator.exitEpoch.toNat := by
-    rcases life.exitEpoch set with same | ⟨lower, same⟩
-    · rw [same]
-    · rw [same]
-      exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp lower)
-  exact ⟨later, laterFound, ExitsFall.set_of_le set le, le⟩
+  have inside : index < post.val.state.validators.data.size := by
+    rw [size]
+    exact (Array.getElem?_eq_some_iff.mp found).1
+  have read := Array.getElem?_eq_getElem inside
+  obtain ⟨-, -, -, exit, -⟩ := dates index validator _ found read
+  have le : post.val.state.validators.data[index].exitEpoch.toNat ≤
+      validator.exitEpoch.toNat := by
+    rw [exit]
+    unfold legacyValidatorExit
+    repeat' split
+    all_goals first
+      | exact Nat.le_refl _
+      | exact absurd ‹validator.exitEpoch = FAR_FUTURE_EPOCH› set
+      | -- A legacy validator with an exit exits at the earlier of it and the upgrade epoch.
+        change (min validator.exitEpoch _).toNat ≤ _
+        rw [UInt64.min_def]
+        split
+        · exact Nat.le_refl _
+        · exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp ‹_›))
+  exact ⟨_, read, ExitsFall.set_of_le set le, le⟩
 
-/-- A chain step lets no assigned exit rise or become unassigned, at every fork.
-
-It also keeps each Heze registration naming an unexited validator, before Izar. -/
+/-- A chain step lets no assigned exit rise or become unassigned, at every fork. -/
 private theorem ChainStep.exitsFall {x y : ForkedBeaconState preset}
-    (step : ChainStep config checks x y)
-    (eligible : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
-      RegisteredValidatorsEligible x.state ⟨heze, before⟩) :
-    ExitsFall x.state y.state ∧
-      ∀ (heze : .hegota ≤ y.fork) (before : y.fork < .izar), RegisteredValidatorsEligible y.state
-        ⟨heze, before⟩ := by
+    (step : ChainStep config checks x y) : ExitsFall x.state y.state := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
-    have rest := processUpgrades_induction (forked := ⟨_, advanced⟩)
-      (property := fun post => ExitsFall advanced post.state ∧
-        ∀ (heze : .hegota ≤ post.fork) (before : post.fork < .izar),
-          RegisteredValidatorsEligible post.state ⟨heze, before⟩)
-      (fun {_ _} before stepOk => ⟨before.1.trans (upgradeNext_exitsFall stepOk),
-        fun heze early => upgradeNext_registeredEligible stepOk before.2 heze early⟩)
-      ⟨.refl _, fun heze early => advanceSlot_registeredEligible slotOk (eligible heze early)⟩
-      upgrades
-    exact ⟨(advanceSlot_exitsFall slotOk).trans rest.1, rest.2⟩
+    exact (advanceSlot_exitsFall slotOk).trans <|
+      processUpgrades_induction (forked := ⟨_, advanced⟩)
+        (property := fun post => ExitsFall advanced post.state)
+        (fun before stepOk => before.trans (upgradeNext_exitsFall stepOk)) (.refl _) upgrades
   | block engine signed validate ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    exact ⟨processBlock_exitsFall blockRun.processedOk, fun heze early =>
-      processBlock_registeredEligible blockRun.processedOk (eligible heze early)⟩
+    exact processBlock_exitsFall blockRun.processedOk
 
-/-- A run lets no assigned exit rise or become unassigned, at every fork.
-
-Its start must have each Heze registration name an unexited validator, before Izar.
-
-`Run.registeredEligible` gives that for a state that a run from genesis reaches. -/
-theorem Run.exitsFall {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (eligible : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
-      RegisteredValidatorsEligible x.state ⟨heze, before⟩) :
+/-- A run lets no assigned exit rise or become unassigned, at every fork. -/
+theorem Run.exitsFall {x y : ForkedBeaconState preset} (run : Run config checks x y) :
     ExitsFall x.state y.state := by
-  suffices both : ExitsFall x.state y.state ∧
-      ∀ (heze : .hegota ≤ y.fork) (before : y.fork < .izar), RegisteredValidatorsEligible y.state
-        ⟨heze, before⟩ from
-    both.1
   induction run with
-  | nil => exact ⟨.refl _, eligible⟩
-  | snoc _ step ih =>
-    have next := ChainStep.exitsFall step.chainStep ih.2
-    exact ⟨ih.1.trans next.1, next.2⟩
+  | nil => exact .refl _
+  | snoc _ step ih => exact ih.trans (ChainStep.exitsFall step.chainStep)
 
 end ExitsFall
 
@@ -1354,9 +1347,6 @@ structure Stop {x y : ForkedBeaconState preset} (tail : Run config checks x y) (
 private theorem Stop.selected_prefix_exit_unset {x y m : ForkedBeaconState preset}
     {tail : Run config checks x y} (stop : Stop tail i)
     (chosen : stop.charge = some c) (rest : Run config checks m stop.state)
-    -- At `m` each Heze registration names an unexited validator, before Izar.
-    (eligible : ∀ (heze : .hegota ≤ m.fork) (before : m.fork < .izar), RegisteredValidatorsEligible
-      m.state ⟨heze, before⟩)
     (v : Validator) (found : m.state.validators.data[i]? = some v) :
     v.exitEpoch = FAR_FUTURE_EPOCH := by
   have actual := stop.selected
@@ -1365,26 +1355,20 @@ private theorem Stop.selected_prefix_exit_unset {x y m : ForkedBeaconState prese
     atStop, atNext, unset, assigned, epoch⟩ := actual.2.2.2
   -- An assigned exit at `m` would stay assigned at the stop, where the exit is unset.
   by_contra set
-  obtain ⟨last, located, stillSet, -⟩ := Run.exitsFall rest eligible i v found set
+  obtain ⟨last, located, stillSet, -⟩ := Run.exitsFall rest i v found set
   have same := Option.some.inj (located.symm.trans atStop)
   subst last
   exact stillSet unset
 theorem Stop.selected_prefix_exit_gt {x y m : ForkedBeaconState preset}
     {tail : Run config checks x y} (stop : Stop tail i)
     (chosen : stop.charge = some c) (rest : Run config checks m stop.state)
-    -- At `m` each Heze registration names an unexited validator, before Izar.
-    (eligible : ∀ (heze : .hegota ≤ m.fork) (before : m.fork < .izar), RegisteredValidatorsEligible
-      m.state ⟨heze, before⟩)
     (v : Validator) (found : m.state.validators.data[i]? = some v)
     (finite : cutoff < FAR_FUTURE_EPOCH.toNat) : cutoff < v.exitEpoch.toNat := by
-  rw [stop.selected_prefix_exit_unset chosen rest eligible v found]
+  rw [stop.selected_prefix_exit_unset chosen rest v found]
   exact finite
 theorem prefix_exit_gt_of_endpoint
     {i cutoff : Nat}
     (rest : Run config checks m y)
-    -- At `m` each Heze registration names an unexited validator, before Izar.
-    (eligible : ∀ (heze : .hegota ≤ m.fork) (before : m.fork < .izar), RegisteredValidatorsEligible
-      m.state ⟨heze, before⟩)
     (v w : Validator)
     (before : m.state.validators.data[i]? = some v)
     (after : y.state.validators.data[i]? = some w)
@@ -1395,7 +1379,7 @@ theorem prefix_exit_gt_of_endpoint
     have value : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
     rw [set, value]
     omega
-  obtain ⟨last, found, -, le⟩ := Run.exitsFall rest eligible i v before set
+  obtain ⟨last, found, -, le⟩ := Run.exitsFall rest i v before set
   have same := Option.some.inj (found.symm.trans after)
   subst last
   omega
