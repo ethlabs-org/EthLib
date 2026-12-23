@@ -137,71 +137,11 @@ theorem active_late_of_held {fork : Fork} {s : BeaconState preset fork} (pq : .p
       rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
       omega⟩
 
-/-- From genesis, no held key has the exit that the upgrade to Izar assigns, `IZAR_FORK_EPOCH`.
-
-Its current and next cores are active past that epoch.
-
-A PQ state is at the Izar fork epoch or later.
-
-The previous core can hold it only in the fork epoch, where the upgrade left that core empty. -/
-theorem not_held_of_exit_fork {g m : ForkedBeaconState preset}
-    (genesis : Genesis (config := config) (checks := checks) g) (run : Run config checks g m)
-    (pq : .pq ≤ m.fork) (active : AttestingSetsActive m.state) (unique : PubkeysDistinct m.state)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {v : Validator}
-    (listed : v ∈ m.state.validators.data.toList) (held : v.pubkey ∈ heldRefKeys m.state)
-    (atFork : v.exitEpoch = config.IZAR_FORK_EPOCH) : False := by
-  classical
-  have late := UInt64.le_iff_toNat_le.mp (run.pqForkEpoch_le genesis pq)
-  have exitOf : ∀ e, isActiveValidator v e = true → e.toNat < config.IZAR_FORK_EPOCH.toNat :=
-    fun e h => by
-      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at h
-      rw [← atFork]; exact UInt64.lt_iff_toNat_lt.mp h.2
-  simp only [heldRefKeys, recentRefKeys, nextRefKeys, justificationKeys, Finset.mem_union,
-    Finset.mem_filter] at held
-  rcases held with ⟨(current | previous), -⟩ | ⟨next, -⟩
-  · have := exitOf _ (active_of_mem_keysAt_voters pq active unique listed current)
-    omega
-  · have early := exitOf _ (active_of_mem_keysAt_voters pq active unique listed previous)
-    -- The previous epoch is the fork epoch less one, so the state is in the fork epoch.
-    have previousNat : (getPreviousEpoch m.state).toNat =
-        (getCurrentEpoch m.state).toNat - 1 := by
-      unfold getPreviousEpoch Uint64.saturatingSub
-      split
-      · rename_i above
-        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt above)]
-        simp
-      · rename_i notAbove
-        have := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp notAbove)
-        simp only [UInt64.toNat_one, UInt64.toNat_zero] at this ⊢
-        omega
-    have positive : 0 < config.IZAR_FORK_EPOCH.toNat := by omega
-    have atEpoch : (getCurrentEpoch m.state).toNat = config.IZAR_FORK_EPOCH.toNat := by omega
-    have previousEq : getPreviousEpoch m.state = config.IZAR_FORK_EPOCH - 1 :=
-      UInt64.toNat_inj.mp (by
-        rw [previousNat, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]
-        simp only [UInt64.toNat_one]
-        omega)
-    -- The upgrade left the core of that epoch empty, so no key is in it.
-    unfold justificationVoters at previous
-    simp only [pq, ↓reduceDIte] at previous
-    split at previous
-    · rename_i attesters read
-      rw [previousEq] at read
-      have empty := run.previousSet_empty_of_genesis genesis positive pq (by omega) read
-      subst empty
-      simp [AttestingSet.empty, keysAt] at previous
-    · simp [keysAt] at previous
-  · have := exitOf _ (active_of_mem_keysAt_voters pq active unique listed next)
-    have succ := getCurrentEpoch_succ_lt_farFuture twoSlots m.state
-    have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)] at this
-    omega
-
 /-- From PQ, an unslashed key held at `m` cannot withdraw at the first state `R` of its epoch.
 
 The run starts at genesis.
 
-Its exit waits the withdrawal delay, of at least one epoch; the upgrade's exit is never held. -/
+Its exit waits the withdrawal delay, of at least one epoch. -/
 theorem unwithdrawn_of_held {g R m : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (seg : Run config checks R m) (pq : .pq ≤ R.fork)
@@ -263,19 +203,8 @@ theorem unwithdrawn_of_held {g R m : ForkedBeaconState preset}
       have wdEq : later.withdrawableEpoch = w.withdrawableEpoch :=
         moved.resolve_left (by rw [unslashedV]; decide)
       rw [← wdEq, same]
-      rcases reach.withdrawable_eq_exit_delay genesis fits i later found unslashedV with
-        ⟨laterFar, -⟩ | delayed | ⟨-, unqueued⟩
-      · exact absurd (exitEq ▸ laterFar) wFar
-      · exact UInt64.lt_iff_toNat_lt.mpr (by omega)
-      · rcases unqueued with activationFar | atFork | before
-        · -- An activation at the far future is never reached.
-          have := congrArg UInt64.toNat activationFar
-          omega
-        · exact (not_held_of_exit_fork genesis reach pqM sets.active unique twoSlots listed held
-            atFork).elim
-        · -- An exit before entry is never active.
-          have := UInt64.lt_iff_toNat_lt.mp before.1
-          omega
+      have delayed := reach.exit_withdrawable_delay_all genesis fits i later found (exitEq ▸ wFar)
+      exact UInt64.lt_iff_toNat_lt.mpr (by omega)
   · -- A slash at `R` persists to `m`, where the key is unslashed.
     obtain ⟨w', read', marked⟩ := kept.slashed i w foundR flag
     rw [found, Option.some.injEq] at read'
@@ -567,11 +496,12 @@ theorem size_le_of_same_epoch {a b : ForkedBeaconState preset} (run : Run config
 /-- From PQ, a position rises from a state `m` of the tail to its end `u` by at most its charges.
 
 They are its credits in the tail's replay, the window term and its opening surplus at `x`.
+
 A position absent at `x` starts with zero balance, so its credits cover its later balance. -/
 theorem position_rise {g x m u : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (pre : Run config checks x m) (rest : Run config checks m u)
-    (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (pq : .pq ≤ x.fork) (_caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
     {i : Nat} (insideM : i < m.state.validators.data.size)
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)}

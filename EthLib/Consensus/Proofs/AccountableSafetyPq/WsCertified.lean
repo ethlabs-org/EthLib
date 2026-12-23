@@ -50,8 +50,9 @@ theorem windowQueuedCoreExitStake_mono (x : ForkedBeaconState preset) {high high
 
 The queued core exits are read at the window's last epoch, `epoch(x) + W − 1`.
 
-The others are the opening rotation, the carried excess, the opening deficit and the slashed core.
--/
+The others are the opening rotation, the carried excess, the opening deficit and the sweep excess.
+
+The last one is the slashed core. -/
 noncomputable def xTermsPq (x : ForkedBeaconState preset) (W : Nat) : Nat :=
   4 * windowQueuedCoreExitStake x ((getCurrentEpoch x.state).toNat + W - 1) +
     2 * openingRotation x + 4 * pinCarryExcess (config := config) x.state +
@@ -199,7 +200,9 @@ theorem accountable_of_certifiedWindowPqAt {g x a b : ForkedBeaconState preset}
 
 /-- The terms that `x` determines on the net reading at a ceiling `A`, other than its queued exits.
 
-They are the opening rotation, the carry at `A`, the opening deficit and the slashed core. -/
+They are the opening rotation, the carry at `A`, the opening deficit and the sweep excess.
+
+The last one is the slashed core. -/
 noncomputable def xTermsPqNetAt (x : ForkedBeaconState preset) (A : Gwei) : Nat :=
   2 * openingRotation x +
     4 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)

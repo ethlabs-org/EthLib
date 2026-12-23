@@ -3,7 +3,7 @@ module
 public import EthLib.Consensus.Proofs.DirectSafety.Safety
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCarriesDrain
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
 public import EthLib.Consensus.Proofs.StakeFall.Opening
 public import EthLib.Consensus.Proofs.StakeFall.Window
 public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns

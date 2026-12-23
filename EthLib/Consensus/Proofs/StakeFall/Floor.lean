@@ -96,31 +96,6 @@ theorem parent_floor {fork : Fork} (izar : .izar ≤ fork) {s t : BeaconState pr
       Option.getD_some, withdrawalMaxEffectiveBalance, izar, ↓reduceIte, same] using
       sweepThresholds_floor batch i
 
-/-- The payload of the parent keeps a validator's record and its effective balance.
-
-It needs no bound of the effective balance by the stored maximum, which Izar does not give.
-
-The record cannot withdraw in full, as the premise on its later state says.
--/
-private theorem processParentExecutionPayload_record_of_later {f : Fork}
-    {s parented : BeaconState preset f} {gloas : .glamsterdam ≤ f}
-    {body : BeaconBlockBody preset f}
-    (computed : processParentExecutionPayload config checks s gloas body = .ok parented)
-    {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
-    (laterAt : ∀ wp, parented.validators.data[v.toNat]? = some wp →
-      getCurrentEpoch s < wp.withdrawableEpoch) :
-    ∃ wp, parented.validators.data[v.toNat]? = some wp ∧
-      wp.effectiveBalance = val.effectiveBalance ∧ getCurrentEpoch s < wp.withdrawableEpoch := by
-  obtain ⟨kept, size⟩ := effectiveKept_parentPayload computed
-  have inside := (Array.getElem?_eq_some_iff.mp found).1
-  obtain ⟨wp, foundP⟩ : ∃ wp, parented.validators.data[v.toNat]? = some wp :=
-    ⟨_, Array.getElem?_eq_getElem (by rw [size]; exact inside)⟩
-  have effP : wp.effectiveBalance = val.effectiveBalance := by
-    have same := kept v.toNat inside
-    simp only [effectiveAt, foundP, found, Option.map_some, Option.getD_some] at same
-    exact UInt64.toNat_inj.mp same
-  exact ⟨wp, foundP, effP, laterAt wp foundP⟩
-
 /-- What one recorded pass takes from position `i` as a penalty.
 
 The penalty passes are the penalties and inactivity penalties of the rewards pass, and slashings.

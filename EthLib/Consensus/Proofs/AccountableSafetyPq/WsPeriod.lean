@@ -299,7 +299,7 @@ def directChargesPq (config : Config) (preset : Preset) (W : Nat) : Nat :=
 
 /-- The observed terms of the direct reading, at their weights.
 
-Four times: the queued core exits, the carried excess and the opening deficit.
+Four times: the queued core exits, the carried excess, the opening deficit and the sweep excess.
 
 Twice: the opening rotation and the larger tail balance charges. Once: the slashed core stake. -/
 noncomputable def directObservedPq (x : ForkedBeaconState preset) (high : Nat)
@@ -419,7 +419,27 @@ theorem accountable_share_direct_net {g x a b : ForkedBeaconState preset}
 
 This is `accountableDriftBoundPq` over any window of `W` epochs, read directly.
 
-It is `accountable_share_direct_net` with `directChargesPqNet_le`. -/
+It is `accountable_share_direct_net` with `directChargesPqNet_le`.
+
+The accountable stake is weighed by the effective balances at `x`.
+
+It is not the stake that a slashing can still take later.
+
+`openingSweepExcess x` pays for a core key whose effective balance at `x` exceeds its maximum.
+
+For example, a validator has a maximum of 4,009 ETH and an effective balance of 8,007 ETH at `x`.
+
+Its balance is 8,007.16 ETH, so its sweep excess is 3,998.16 ETH.
+
+A reward past 8,008.25 ETH updates its effective balance to 4,009 ETH.
+
+It then falls by 3,998 ETH with no penalty and no partial withdrawal.
+
+Each core key pays this excess once, at `x`, and later epochs add none.
+
+An accepted sweep threshold covers the balance at that time.
+
+So an excess that builds up after `x` needs debits, and the tail balance charges hold them. -/
 theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)

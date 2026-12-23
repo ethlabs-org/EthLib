@@ -277,7 +277,9 @@ theorem quorumAllowance_le_membershipDrift {x y : ForkedBeaconState preset}
 
 /-- The fall charges of the keys `S` of `x` other than their penalties.
 
-Each key pays its partials in the tail's replay, the window term and its opening deficit at `x`. -/
+Each key pays its partials in the tail's replay and the window term.
+
+It also pays its opening deficit and sweep excess at `x`. -/
 noncomputable def fixedFallChargesOn (x : ForkedBeaconState preset) (S : Finset BLSPubkey)
     (events : List (BalanceEvent preset)) : Nat :=
   ∑ k ∈ S, (StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
@@ -514,7 +516,7 @@ open Classical in
 /-- **What form B's drift step leaves at weight 1, on a tail to `u`.**
 
 - each newly slashed position's slashing charge, three times, for the three priced fall sets;
-- twice the partials, the window terms and the opening deficits of `x`'s keys;
+- twice the partials, the window terms, the opening deficits and sweep excesses of `x`'s keys;
 - the rise charges by headroom: the recent keys once, the boundary keys twice more;
 - the rises of `x`'s recent keys twice more. -/
 noncomputable def formBDriftChargesAt {x u : ForkedBeaconState preset}
