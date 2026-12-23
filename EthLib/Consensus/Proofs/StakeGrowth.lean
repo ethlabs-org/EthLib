@@ -133,8 +133,9 @@ def displacedStake (config : Config) (preset : Preset) (o : StakeObserved) (W A 
 
 It adds the members of the core, since a displaced member becomes a candidate. -/
 def candidatesAt (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
-  config.CORE_SIZE.toNat + o.candidates + (o.depositCarry + W * activationChurnAt config preset (UInt64.ofNat A)) /
-    preset.MIN_ACTIVATION_BALANCE.toNat
+  config.CORE_SIZE.toNat + o.candidates +
+    (o.depositCarry + W * activationChurnAt config preset (UInt64.ofNat A)) /
+      preset.MIN_ACTIVATION_BALANCE.toNat
 
 /-- What the source and target penalties of the rewards pass take from the core, at most.
 
