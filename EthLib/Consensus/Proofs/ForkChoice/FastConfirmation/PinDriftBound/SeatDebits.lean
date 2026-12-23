@@ -108,24 +108,26 @@ private theorem NoSync.record {fork : Fork} {source : BalanceSource}
   · rw [new]
     exact notSync
 
-/-- The top cap of a fork is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`, which PQ keeps. -/
-theorem capMaxAt_le_electra {fork : Fork} (caps : CapOrder preset) :
+/-- Before Izar, the top cap of a fork is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+theorem capMaxAt_le_electra {fork : Fork} (caps : CapOrder preset) (early : fork < .izar) :
     (capMaxAt preset fork).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   have activation := UInt64.le_iff_toNat_le.mp caps.activation
   have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
-  unfold capMaxAt
+  have before : ¬ Fork.izar ≤ fork := Nat.not_le_of_lt early
+  simp only [capMaxAt, before, ↓reduceIte]
   split <;> omega
 
-/-- The effective balance of a key at a run state from genesis is at most its fork's top cap. -/
-theorem effectiveAt_le_capMax {g m : ForkedBeaconState preset}
+/-- Before Izar, a key's effective balance on a run from genesis is at most the cap of Electra. -/
+theorem effectiveAt_le_electra {g m : ForkedBeaconState preset}
     (run : Run config checks g m) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (v : ℕ) :
-    effectiveAt m v ≤ (capMaxAt preset m.fork).toNat := by
+    (caps : CapOrder preset) (early : m.fork < .izar) (v : ℕ) :
+    effectiveAt m v ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   cases found : m.state.validators.data[v]? with
   | none => simp [effectiveAt, found]
   | some w =>
-    simpa [effectiveAt, found] using UInt64.le_iff_toNat_le.mp
-      (run.effectiveBalance_capped genesis caps w (Array.mem_of_getElem? found))
+    have capped := UInt64.le_iff_toNat_le.mp (run.effectiveBalance_capped genesis caps
+      (fun late => absurd late (Nat.not_le_of_lt early)) w (Array.mem_of_getElem? found))
+    simpa [effectiveAt, found] using capped.trans (capMaxAt_le_electra caps early)
 
 /-- The replay of a block from Altair ends with its one sync pass, after events of other sources.
 

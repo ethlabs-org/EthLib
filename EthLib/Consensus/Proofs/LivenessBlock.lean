@@ -985,10 +985,15 @@ It is a step of an honest continuation, and it gathers the votes of the gap up t
 
 Or the honest vote data of two slots of the epoch before it differ but have one `hash_tree_root`.
 
-On mainnet, with 1,024 signatures, the room holds for an orbit scale of at most 16,939 with no
-budget, or 16,806 at a budget of `2^57` (`signerRoom_mainnet`). This has no practical effect: the
-first pool that fails has about 17.2 million candidates outside the core, about 551M ETH at
-32 ETH each, and the `2^57` budget already fails at that stake.
+On mainnet, with 1,024 signatures, the room holds for an orbit scale of at most 16,939.
+
+That is with no budget; at a budget of `2^57` it is 16,806 (`signerRoom_mainnet`).
+
+At 32 ETH per candidate and a budget of `2^57` Gwei, funding binds before signer room does.
+
+The first pool that fails has about 17.2 million candidates outside the core.
+
+That is about 551M ETH at 32 ETH each, and the `2^57` budget already fails at that stake.
 -/
 theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset .pq)]
     [LawfulSszProjection (BeaconState preset .pq)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
