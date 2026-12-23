@@ -4,7 +4,6 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBalanceDrif
 public import EthLib.Consensus.Proofs.Transition.EffectiveRise
 public import EthLib.Consensus.Proofs.Transition.BranchLedger
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCapGap
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
 import EthLib.Base.Proofs.Nat
 import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
@@ -25,7 +24,7 @@ The drift of the pin splits into one term per key (pq-orbit-swarm task 324).
 
 At one epoch end the keys rise by at most the end's kept rise.
 
-They fall by at most the end's falls and the gaps to their lowered maxima.
+They fall by at most the end's falls.
 -/
 
 @[expose] public section
@@ -346,9 +345,7 @@ theorem pinEndRise_sub_inflow_le {g y : ForkedBeaconState preset}
 
 /-! ## The fall at one branch end, within the end's loss -/
 
-/-- From PQ, the unslashed risers of an end fall over it by at most the end's falls and gaps.
-
-A gap is the drop to a lowered maximum that the due partials do not pay, `PinCapGap.gapRead`.
+/-- From PQ, the unslashed risers of an end fall over it by at most the end's falls.
 
 The epoch's last state `z` reads each fall, so the queue that `anc` holds only lowers the read.
 
@@ -363,18 +360,12 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
     (within : z.RegistryWithinLimit) (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (window : RingWindow preset) (delays : config.UpgradeDelayFits)
-    (quarter : 4 * preset.downwardBand ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-    (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset fork)
     {keys : Finset ValidatorIndex}
-    -- The finalized state `anc` holds each key.
-    (known : ∀ v ∈ keys, v.toNat < anc.validators.data.size)
     (active : ∀ v ∈ keys, pinUpcomingAt z windowEnd v.toNat = true)
     (clean : ∀ v ∈ keys, ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false) :
-    ∑ v ∈ keys, (balanceAt z v.toNat - effectiveAt y v.toNat -
-        PinCapGap.gapRead ⟨fork, anc⟩ ⟨fork, z⟩ z' v.toNat) ≤
+    ∑ v ∈ keys, (balanceAt z v.toNat - effectiveAt y v.toNat) ≤
       (pinEndGainLoss config z anc windowEnd).falls := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
   have notEarly : ¬ fork < .pq := Nat.not_lt.mpr pq
   have notIzar : ¬ fork < .izar := fun izar => notEarly (Nat.lt_trans izar (by decide))
   have edge := Run.nil.snoc (Step.slot ok)
@@ -397,7 +388,6 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
       simp only [read, UInt64.ofNat_toNat, Array.contains_iff_mem.mpr member, ↓reduceIte]
       exact Nat.le_max_right _ _
     exact (le_ceil_mul positive).trans (Nat.mul_le_mul_right _ factor)
-  have whole := (Run.invariant genesis.invariant history).aligned aligned params
   unfold pinEndGainLoss reserveGainLoss
   extract_lets epoch inc slots p positions validator effective actual cap capMax current before
     recent slashed baseTotal base seatReward seats sync depositChurn credit penalty syncProposer
@@ -410,8 +400,7 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
     intro i
     simp only [syncP, sync, seats, notIzar, and_false, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero]
   -- Each riser falls over the end by at most its fall, read at `z`.
-  have each : ∀ v ∈ keys, balanceAt z v.toNat - effectiveAt y v.toNat -
-      PinCapGap.gapRead ⟨fork, anc⟩ ⟨fork, z⟩ z' v.toNat ≤ fall v.toNat := by
+  have each : ∀ v ∈ keys, balanceAt z v.toNat - effectiveAt y v.toNat ≤ fall v.toNat := by
     intro v key
     obtain ⟨ep, low, -, activeZ⟩ := pinUpcomingAt_active noWrap (active v key)
     obtain ⟨old, found, isActive⟩ := isActiveAt_eq_true_iff.mp activeZ
@@ -434,27 +423,12 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
         Nat.max_eq_right (one_le_pinOrbitScaleAt z _), balanceAt, found, Option.map_some,
         Option.getD_some]
       exact le_refl _)
-    have wholeE : old.effectiveBalance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
-      have one := congrArg UInt64.toNat (whole.1 old (Array.mem_of_getElem? found))
-      rwa [UInt64.toNat_mod] at one
-    have wholeC : StakeFall.capAt ⟨fork, z⟩ v.toNat %
-        preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
-      have one := congrArg UInt64.toNat (whole.2 izar old (Array.mem_of_getElem? found))
-      rw [UInt64.toNat_mod] at one
-      simpa [StakeFall.capAt, found, withdrawalMaxEffectiveBalance, izar] using one
-    -- A read that the maximum also bounds is lower, so its fall is at least as large.
+    -- The end reads at least the balance less its penalty, so at least the reserve's read.
+    have actualEq : actual v.toNat = actualBalanceAt ⟨fork, z⟩ v.toNat := rfl
+    rw [← actualEq] at penLe
     have floors := Base.rounded_mono preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-      (Nat.min_le_left (actual v.toNat - penalty v.toNat) (StakeFall.capAt ⟨fork, z⟩ v.toNat))
-    -- The drop is the reserve's fall and what the due partials do not pay of the gap.
-    have split := PinCapGap.fall_split (E := old.effectiveBalance.toNat)
-      (C := StakeFall.capAt ⟨fork, z⟩ v.toNat) (act := actual v.toNat) (pen := penalty v.toNat)
-      (due := partials v.toNat) (band := preset.downwardBand)
-      (inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-      (drop := old.effectiveBalance.toNat - effectiveAt z' v.toNat) quarter bands.1 wholeE wholeC
-      (by
-        have same : actual v.toNat = actualBalanceAt ⟨fork, z⟩ v.toNat := rfl
-        rw [← same] at penLe
-        split at penLe <;> split <;> omega)
+      (show min (actual v.toNat) old.effectiveBalance.toNat -
+          (partials v.toNat + penalty v.toNat) ≤ actual v.toNat - penalty v.toNat by omega)
     have fallEq : fall v.toNat = (if effective v.toNat ≤ min (actual v.toNat - syncP v.toNat)
         (effective v.toNat) - (partials v.toNat + penalty v.toNat) + preset.downwardBand then 0
         else effective v.toNat - ((min (actual v.toNat - syncP v.toNat) (effective v.toNat) -
@@ -462,27 +436,8 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
             (effective v.toNat) - (partials v.toNat + penalty v.toNat)) %
               preset.EFFECTIVE_BALANCE_INCREMENT.toNat)) := rfl
     have effV : effective v.toNat = old.effectiveBalance.toNat := effZ
-    -- The key is live at `z`, so a gap that opens is the one that `gapRead` reads.
-    have live : PinCapGap.liveAt ⟨fork, z⟩ v.toNat = true := by
-      simp only [PinCapGap.liveAt, found, Option.any_some, unslashed, Bool.not_false,
-        Bool.true_and, decide_eq_true_eq]
-      exact exits
-    have effZ' : effectiveAt ⟨fork, z⟩ v.toNat = old.effectiveBalance.toNat := effZ
-    have dueEq : PinCapGap.dueBy ⟨fork, anc⟩ (getCurrentEpoch z) v.toNat = partials v.toNat := rfl
-    have gapEq : PinCapGap.gapRead ⟨fork, anc⟩ ⟨fork, z⟩ z' v.toNat =
-        if effectiveAt z' v.toNat < old.effectiveBalance.toNat ∧
-          StakeFall.capAt ⟨fork, z⟩ v.toNat + preset.downwardBand + partials v.toNat <
-            old.effectiveBalance.toNat then
-          old.effectiveBalance.toNat - StakeFall.capAt ⟨fork, z⟩ v.toNat -
-            (if partials v.toNat ≤ preset.downwardBand then 0 else partials v.toNat)
-        else 0 := by
-      have inside := known v key
-      simp only [PinCapGap.gapRead, inside, live, effZ', dueEq, true_and]
-    rw [fallEq, effV, effY, effZ, gapEq, syncZero, Nat.sub_zero]
-    by_cases drops : effectiveAt z' v.toNat < old.effectiveBalance.toNat
-    · simp only [drops, true_and]
-      omega
-    · omega
+    rw [fallEq, effV, effY, effZ, syncZero, Nat.sub_zero]
+    split at penLe <;> split <;> omega
   rw [fallsEq]
   refine (Finset.sum_le_sum each).trans (voters_sum_le fall
     (positions := positions.filter fun i => pinUpcomingAt z windowEnd i = true) fun v key => ?_)

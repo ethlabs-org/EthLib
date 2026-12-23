@@ -13,7 +13,7 @@ The joint producer needs the bounds one end at a time, since its weights differ 
 
 The risers of the end rise over it by at most its kept rise (`pinEndRise_le_keptRise`).
 
-Its unslashed risers fall by at most its falls and their gaps (`pinEndFall_le_falls`).
+Its unslashed risers fall by at most its falls (`pinEndFall_le_falls`).
 -/
 
 @[expose] public section
@@ -93,9 +93,7 @@ Take a slot step of the run that ends an epoch, from its input `z` to its output
 
 Keys that are risers of the pin at `z` rise over it by at most the end's kept rise.
 
-Those that are also unslashed at `w` fall over it by at most the end's falls and their gaps.
-
-A gap is what the due partials do not pay of a drop to a lowered maximum. -/
+Those that are also unslashed at `w` fall over it by at most the end's falls. -/
 theorem end_bounds {g : ForkedBeaconState preset} {b split last anc : BeaconState preset .pq}
     {windowEnd : Epoch} (genesis : Genesis config checks g)
     (bands : preset.IncrementWithinUpwardBand)
@@ -103,8 +101,6 @@ theorem end_bounds {g : ForkedBeaconState preset} {b split last anc : BeaconStat
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (quarter : 4 * preset.downwardBand ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-    (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset .pq)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
     (hysteresis : Hysteresis b)
     (startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat)
@@ -119,11 +115,9 @@ theorem end_bounds {g : ForkedBeaconState preset} {b split last anc : BeaconStat
     (∀ V : Finset ValidatorIndex, (∀ v ∈ V, pinUpcomingAt z windowEnd v.toNat = true) →
       ∑ v ∈ V, (effectiveAt w v.toNat - balanceAt z v.toNat) ≤
         (pinEndGainLoss config z anc windowEnd).keptRise) ∧
-    (∀ C : Finset ValidatorIndex, (∀ v ∈ C, v.toNat < anc.validators.data.size) →
-      (∀ v ∈ C, pinUpcomingAt z windowEnd v.toNat = true) →
+    (∀ C : Finset ValidatorIndex, (∀ v ∈ C, pinUpcomingAt z windowEnd v.toNat = true) →
       (∀ v ∈ C, ((w.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false) →
-      ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat -
-          PinCapGap.gapRead ⟨.pq, anc⟩ ⟨.pq, z⟩ w v.toNat) ≤
+      ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat) ≤
         (pinEndGainLoss config z anc windowEnd).falls) := by
   obtain ⟨pre, post, -⟩ := Run.contains_split full (Step.slot computed) member
   obtain ⟨st, ⟨toSt⟩, ⟨fromSt⟩, banded, slotSt, epochM, fixedSt⟩ :=
@@ -147,7 +141,7 @@ theorem end_bounds {g : ForkedBeaconState preset} {b split last anc : BeaconStat
     have blocks := fromSt.blocks_le_slots (a := st.slot.toNat) (b := z.slot.toNat) le_rfl le_rfl
     rw [slotSt, ← epochM] at blocks
     exact blocks
-  refine ⟨fun V risers => ?_, fun C known risers clean => ?_⟩
+  refine ⟨fun V risers => ?_, fun C risers clean => ?_⟩
   · have endRise := pinEndRise_le_keptRise (anc := anc) (windowEnd := windowEnd) (Nat.le_refl _)
       genesis toSt fromSt computed within bands withdrawDelay caps window delays order banded
       epochM nextNat counted fixedSt (V.image UInt64.toNat)
@@ -163,7 +157,6 @@ theorem end_bounds {g : ForkedBeaconState preset} {b split last anc : BeaconStat
   · exact pinEndFall_le_falls (anc := anc) (windowEnd := windowEnd) (Nat.le_refl _) genesis
       (toSt.append fromSt) computed .nil rfl (by
         have h3 : (getCurrentEpoch z).toNat = (getCurrentEpoch st).toNat := congrArg _ epochM
-        dsimp only; omega) within bands withdrawDelay caps window delays quarter aligned params
-      known risers clean
+        dsimp only; omega) within bands withdrawDelay caps window delays risers clean
 
 end EthLib.Consensus.Models.Network.PinBranchDrift
