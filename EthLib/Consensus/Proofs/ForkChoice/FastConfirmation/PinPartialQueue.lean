@@ -237,22 +237,12 @@ private theorem parent_payload {fork : Fork} {s t : BeaconState preset fork}
     RequestsKeep (config := config) s t := by
   refine ⟨(frame_processParentExecutionPayload ok).slot, ?_⟩
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, -, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩ |
-    ⟨-, pq, applied⟩
+    ⟨-, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
+      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
   · exact fun cutoff _ => Inherited.refl cutoff _
   · exact fun cutoff short =>
       (parent_requests settledOk depositsOk withdrawalsOk consolidationsOk
         buildersOk exitsOk cutoff short).trans (.of_same fun _ => rfl)
-  · obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, requested,
-      bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-      voluntaryOk, thresholdsOk, -, rfl⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq applied
-    exact fun cutoff short =>
-      (parent_requests settledOk depositsOk withdrawalsOk consolidationsOk
-        buildersOk exitsOk cutoff short).trans (.of_same
-          ((partialsSame_parentPq voluntaryOk thresholdsOk).trans
-            fun _ => rfl))
 
 private theorem execution_queue {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) {engine : ExecutionEngine preset fork}

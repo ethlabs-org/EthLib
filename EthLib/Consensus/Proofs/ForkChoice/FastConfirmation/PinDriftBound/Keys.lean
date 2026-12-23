@@ -2927,9 +2927,7 @@ private theorem parentPayload_size {f : Fork} {s t : BeaconState preset f}
     (fun a b : BeaconState preset f => b.validators.data.size = a.validators.data.size)
     (fun _ => rfl) (fun one two => two.trans one) (fun _ same => by rw [same])
     (fun ok => (sameSizes_processWithdrawalRequest ok).1)
-    (fun ok => (sameSizes_processConsolidationRequest ok).1)
-    (fun ok => (sameSizes_processVoluntaryExitRequest ok).1)
-    (fun ok => (sameSizes_processSetSweepThresholdRequest ok).1) computed
+    (fun ok => (sameSizes_processConsolidationRequest ok).1) computed
 
 /-- The steps of a block before its operations keep the size of the registry, at every fork. -/
 private theorem OperationsInput.size_eq {f : Fork} {engine : ExecutionEngine preset f}

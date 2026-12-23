@@ -218,37 +218,6 @@ private theorem IndexedPqPartialSites.consolidationRequest {fork : Fork}
   rw [epoch, balance]
   exact .nil _ _
 
-/-- A voluntary exit request of a parent payload keeps the state or initiates an exit. -/
-private theorem IndexedPqPartialSites.exitRequest {fork : Fork} (pq : .izar ≤ fork)
-    (electra : .pectra ≤ fork) {s t : BeaconState preset fork} {request : VoluntaryExitRequest}
-    (ok : processVoluntaryExitRequest config s pq request = .ok t) :
-    IndexedPqPartialSites config electra s t := by
-  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-  · exact .refl _
-  · exact .exit electra exited
-
-/-- From Izar a sweep threshold request makes no call.
-
-It writes at most the stored maximum effective balance of one validator. -/
-private theorem IndexedPqPartialSites.thresholdRequest {fork : Fork} {pq : .izar ≤ fork}
-    (electra : .pectra ≤ fork) {s t : BeaconState preset fork} {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest s pq request = .ok t) :
-    IndexedPqPartialSites config electra s t := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-  · exact .refl _
-  have found : getValidatorAt s position.val = .ok s.validators.data[position] := by
-    simp [getValidatorAt]
-  have set : s.setValidatorAt position.val { s.validators.data[position] with
-      maxEffectiveBalance := request.threshold } = .ok (s.putValidator position.val position.isLt
-        { s.validators.data[position] with maxEffectiveBalance := request.threshold }) := by
-    simp [BeaconState.setValidatorAt]
-  exact fun indexable => ⟨.of_queues
-      ⟨Nat.le_of_eq (by simp [BeaconState.putValidator]),
-        activeStep_setValidatorAt found (by exact fun _ _ => rfl) set,
-        effectiveKept_setValidatorAt found set rfl⟩
-      ⟨⟨rfl, rfl⟩, by simp [BeaconState.putValidator]⟩
-      rfl, (sameSizes_setValidatorAt set).1.trans_le indexable⟩
-
 /-- From PQ, the parent payload's exit calls append their partial withdrawals to the queue.
 
 Each call reads the churn and the epoch of the state before the payload. -/
@@ -257,15 +226,12 @@ private theorem parentPayload_partials_pq {fork : Fork} (pq : .izar ≤ fork)
     {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok parented) :
     IndexedPqPartialSites config electra s parented := by
-  rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ | ⟨-, early, -⟩ | ⟨-, -, applied⟩
+  rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
+    ⟨-, settled, deposited, withdrawn, consolidated, builderDeposited, exited,
+      validatorRegistrations, builderRegistrations, bits, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
   -- An empty parent runs no request.
   · exact .refl _
-  -- The arm before PQ does not occur.
-  · exact absurd pq (Nat.not_le_of_lt early)
-  obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, voluntarilyExited,
-    requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-    voluntaryOk, thresholdsOk, -, rfl⟩ :=
-    applyParentExecutionPayload_ok_of_pq pq applied
   have settledSites : IndexedPqPartialSites config electra s settled := by
     obtain ⟨kept, validators, queues⟩ := settle_sitePrefix electra settledOk
     exact .of_same electra validators kept.active.1 queues
@@ -284,17 +250,14 @@ private theorem parentPayload_partials_pq {fork : Fork} (pq : .izar ≤ fork)
     .fold (fun _ _ _ step => by
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders step
       exact .of_same electra rfl rfl rfl ⟨rfl, rfl⟩) exitsOk
-  have voluntarySites : IndexedPqPartialSites config electra exited voluntarilyExited :=
-    .fold (fun _ _ _ step => .exitRequest pq electra step) voluntaryOk
-  have thresholdSites : IndexedPqPartialSites config electra voluntarilyExited requested :=
-    .fold (fun _ _ _ step => .thresholdRequest electra step) thresholdsOk
-  have recordedSites : IndexedPqPartialSites config electra requested { requested with
+  have recordedSites : IndexedPqPartialSites config electra exited { exited with
+      validatorPqRegistrations := validatorRegistrations
+      builderPqRegistrations := builderRegistrations
       executionPayloadAvailability := fun _ => ⟨bits⟩
       latestBlockHash := fun _ => (s.latestExecutionPayloadBid gloas).blockHash } :=
     .of_same electra rfl rfl rfl ⟨rfl, rfl⟩
   exact settledSites.trans (depositedSites.trans (withdrawnSites.trans (consolidatedSites.trans
-    (builderSites.trans (builderExitSites.trans (voluntarySites.trans
-    (thresholdSites.trans recordedSites)))))))
+    (builderSites.trans (builderExitSites.trans recordedSites)))))
 
 /-- From PQ, a block's exit calls trace the exit queue and append their partial withdrawals.
 

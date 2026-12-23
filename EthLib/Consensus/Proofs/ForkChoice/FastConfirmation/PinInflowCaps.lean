@@ -309,22 +309,6 @@ private theorem exitedCapKept_processConsolidationRequest {electra : .pectra ≤
       (by exact getValidator_eq_ok_iff.mpr accepted.sourceAt) run.writtenOk
       (.of_far accepted.sourceStays id)).trans (.of_data rfl)
 
-/-- A sweep threshold request sets the maximum of a validator with no exit only. -/
-private theorem exitedCapKept_processSetSweepThresholdRequest {izar : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
-    ExitedCapKept state after := by
-  unfold processSetSweepThresholdRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' first | split at computed | contradiction | (cases computed; exact .refl _)
-  rename_i position _ _ index converted _ unexited _ _ _ _ _ _ _ _ _
-  simp only [liftAccessor, liftArith, mapError_ok_iff, ofNatChecked_ok_iff] at converted
-  rw [liftAccessor, mapError_ok_iff] at computed
-  refine .setValidator (old := state.validators.data[position])
-    (getValidator_eq_ok_iff.mpr ?_) computed (.of_far (by simpa using unexited) id)
-  rw [converted.2]
-  exact Array.getElem?_eq_getElem position.isLt
-
 private theorem exitedCapKept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
@@ -332,12 +316,7 @@ private theorem exitedCapKept_processParentExecutionPayload {gloas : .glamsterda
   processParentExecutionPayload_step_of ExitedCapKept .refl (fun one two => one.trans two)
     (fun _ same => .of_data (by rw [same]))
     (fun ok => exitedCapKept_processWithdrawalRequest ok)
-    (fun ok => exitedCapKept_processConsolidationRequest ok)
-    (fun ok => by
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-      · exact .refl _
-      · exact exitedCapKept_initiateValidatorExit exited)
-    (fun ok => exitedCapKept_processSetSweepThresholdRequest ok) computed
+    (fun ok => exitedCapKept_processConsolidationRequest ok) computed
 
 private theorem exitedCapKept_processExecutionRequests {body : BeaconBlockBody preset fork}
     {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
