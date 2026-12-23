@@ -1699,7 +1699,7 @@ private theorem increaseBalance_credit_eligible {fork : Fork} {s t : BeaconState
         (s.validators.data[i]?.map (fun v =>
           decide (v.withdrawableEpoch.toNat ≤ (getCurrentEpoch s).toNat))).getD false = false := by
   refine ⟨by rw [increaseBalance_validators ok],
-    by simp only [getCurrentEpoch, (frame_increaseBalance ok).slot], fun i grew => ?_⟩
+    (frame_increaseBalance ok).epochs.1, fun i grew => ?_⟩
   by_cases same : index.toNat = i
   · exact same ▸ notDue
   -- Every other balance is unchanged, so it cannot have grown.
@@ -3845,7 +3845,7 @@ private theorem reservedReplay_rewards_owned {fork : Fork} {s t : BeaconState pr
       rfl
     exact extend held (by decide) (by decide)
       (congrArg (·.data) (increaseBalance_validators action))
-      (by simp only [getCurrentEpoch, (frame_increaseBalance action).slot])
+      (frame_increaseBalance action).epochs.1
       (balancesMatch_of_sameSizes (sameSizes_increaseBalance action) held.choose_spec.2.2.2.1)
       queueSame (credits_increase action).1.le
   · intro source pre post index penalty sourceOk held step
@@ -3859,7 +3859,7 @@ private theorem reservedReplay_rewards_owned {fork : Fork} {s t : BeaconState pr
     exact extend held (by rcases sourceOk with rfl | rfl <;> decide)
       (by rcases sourceOk with rfl | rfl <;> decide)
       (congrArg (·.data) (decreaseBalance_validators action))
-      (by simp only [getCurrentEpoch, (frame_decreaseBalance action).slot])
+      (frame_decreaseBalance action).epochs.1
       (balancesMatch_of_sameSizes (sameSizes_decreaseBalance action) held.choose_spec.2.2.2.1)
       queueSame (debits_decrease action).1.le
   · exact ⟨owned, .nil initial,

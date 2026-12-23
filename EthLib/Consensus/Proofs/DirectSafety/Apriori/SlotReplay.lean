@@ -93,7 +93,7 @@ theorem runFacts_of_frame {x : ForkedBeaconState preset} {fork : Fork}
     getCurrentEpoch b = getCurrentEpoch a ∧
     (BalancesMatch a → ExitsOrdered a → RegistryLifecycle x.state a →
       BalancesMatch b ∧ ExitsOrdered b ∧ RegistryLifecycle x.state b) :=
-  ⟨by simp only [getCurrentEpoch, frame.slot], fun matched ordered start =>
+  ⟨frame.epochs.1, fun matched ordered start =>
     ⟨frame.balancesMatch matched, frame.exitsOrdered ordered, start.trans life⟩⟩
 
 theorem runFacts_proposerSlashing {x : ForkedBeaconState preset} {fork : Fork}
