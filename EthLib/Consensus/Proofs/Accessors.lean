@@ -243,17 +243,23 @@ theorem maxEffectiveBalancesAligned_minimal : MaxEffectiveBalancesAligned Preset
   unfold MaxEffectiveBalancesAligned
   decide
 
-/-- With aligned largest values in the preset, the largest of each validator is aligned. -/
+/-- With aligned largest values in the preset, the largest of each validator is aligned.
+
+From Izar the largest is the validator's stored maximum, so `cap` asks that it be aligned. -/
 theorem withdrawalMaxEffectiveBalance_aligned (maxAligned : MaxEffectiveBalancesAligned preset)
-    (validator : Validator) :
+    (validator : Validator)
+    (cap : .izar ≤ fork → validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     withdrawalMaxEffectiveBalance preset fork validator % preset.EFFECTIVE_BALANCE_INCREMENT =
       0 := by
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
   split
+  · rename_i izar
+    exact cap izar
   · split
-    · exact maxAligned.2.2
-    · exact maxAligned.2.1
-  · exact maxAligned.1
+    · split
+      · exact maxAligned.2.2
+      · exact maxAligned.2.1
+    · exact maxAligned.1
 
 /-- A registry within the limit of the preset fits 64-bit validator indices. -/
 theorem BeaconState.RegistryWithinLimit.indexable {state : BeaconState preset fork}
