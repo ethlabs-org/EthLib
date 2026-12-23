@@ -59,10 +59,6 @@ structure RunStart where
   builderWithdrawals : UInt64
   /-- From Gloas, a bound on the builders at the start, beyond those that pending deposits make. -/
   builders : UInt64
-  /-- From PQ, a bound on the preregistrations of validators. -/
-  validatorPreregistrations : UInt64
-  /-- From PQ, a bound on the preregistrations of builders. -/
-  builderPreregistrations : UInt64
 
 /-- The rise of the exit ceiling in one epoch.
 
@@ -156,9 +152,9 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
     (state.pendingConsolidations electra).data.size ≤ preset.PENDING_CONSOLIDATIONS_LIMIT.toNat
   /-- The sum of the slashed balances does not grow. -/
   slashed : slashedBalanceSum state ≤ start.slashed
-  /-- From PQ the core entry budget is at most the largest PQ effective balance. -/
+  /-- From PQ the core entry budget is below three times the largest effective balance, or 0. -/
   coreEntry : CoreEntryWithin state
-  -- From Gloas EIP-7688 makes the five lists below progressive, with no limit in their type.
+  -- From Gloas EIP-7688 makes the three lists below progressive, with no limit in their type.
   --
   -- A block adds at most one builder pending withdrawal and the cap of builder deposit requests.
   --
@@ -187,20 +183,6 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
   partialWithdrawals : ∀ electra : .pectra ≤ fork,
     (state.pendingPartialWithdrawals electra).data.size ≤
       preset.PENDING_PARTIAL_WITHDRAWALS_LIMIT.toNat
-  /-- From Izar, the validator preregistrations are at most their start or `PREREGISTRATIONS_LIMIT`.
-
-  They are at most whichever of the two is larger.
-
-  A request joins them only while their number is below that limit. -/
-  validatorPreregistrations : ∀ pq : .izar ≤ fork,
-    (state.validatorPreregistrations pq).data.size ≤
-      max start.validatorPreregistrations.toNat preset.PREREGISTRATIONS_LIMIT.toNat
-  /-- From Izar, the builder preregistrations are at most their start or `PREREGISTRATIONS_LIMIT`.
-
-  They are at most whichever of the two is larger. -/
-  builderPreregistrations : ∀ pq : .izar ≤ fork,
-    (state.builderPreregistrations pq).data.size ≤
-      max start.builderPreregistrations.toNat preset.PREREGISTRATIONS_LIMIT.toNat
 
 /-- The consolidation churn a run carries fits the budget, when its start and the least churn do.
 
@@ -230,9 +212,7 @@ theorem RunBounded.of_processSlot {config : Config} {start : RunStart} {budget e
     holds.consolidations, holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn,
     holds.consolidationChurn, holds.consolidationQueue, holds.slashed, holds.coreEntry,
     fun gloas => by rw [header]; exact holds.builderWithdrawals gloas,
-    fun gloas => by rw [header]; exact holds.builders gloas, holds.partialWithdrawals,
-    holds.validatorPreregistrations,
-    holds.builderPreregistrations⟩
+    fun gloas => by rw [header]; exact holds.builders gloas, holds.partialWithdrawals⟩
 
 /-- A new slot number keeps the bounds of a run, since none of them reads the slot. -/
 theorem RunBounded.withSlot {config : Config} {start : RunStart} {budget elapsed : Nat}
@@ -241,8 +221,7 @@ theorem RunBounded.withSlot {config : Config} {start : RunStart} {budget elapsed
   exact ⟨holds.supply, holds.effective, holds.load, holds.scores, holds.exits, holds.queue,
     holds.consolidations, holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn,
     holds.consolidationChurn, holds.consolidationQueue, holds.slashed, holds.coreEntry,
-    holds.builderWithdrawals, holds.builders, holds.partialWithdrawals,
-    holds.validatorPreregistrations, holds.builderPreregistrations⟩
+    holds.builderWithdrawals, holds.builders, holds.partialWithdrawals⟩
 
 /-! ## The lists without a type limit, across an epoch -/
 
@@ -364,25 +343,6 @@ private theorem payments_lists {gloas : .glamsterdam ≤ fork}
 
 It keeps the builders and the pending partial withdrawals. -/
 theorem processEpoch_lists {config : Config} {checks : SignatureChecks}
-    -- Draft: these two arguments state theorems of the epoch frame laws for this relation.
-    --
-    -- The proofs of those theorems still read the expiry of preregistrations, which Izar removed.
-    --
-    -- The epoch from Altair splits at the payments and at the rotation of the flags.
-    (paymentSplit : EpochFrameLaws (@ListsKept preset fork) → ∀ {altair : .altair ≤ fork},
-      processEpochAltair config checks state altair = .ok after →
-      ∃ pending paid rooted,
-        epochBeforePayments config checks state = .ok pending ∧
-        (if gloas : .glamsterdam ≤ fork then
-          liftAccessor (processBuilderPendingPayments pending gloas) else pure pending) =
-            (Except.ok paid : Except TransitionError _) ∧
-        ListsKept paid rooted ∧ ListsKept (processParticipationFlagUpdates rooted altair) after)
-    -- The steps before the payments are justification, then steps in the relation.
-    (beforeSplit : EpochFrameLaws (@ListsKept preset fork) →
-      ∀ {pending : BeaconState preset fork},
-      epochBeforePayments config checks state = .ok pending →
-      ∃ justified, processJustificationAndFinalization state = .ok justified ∧
-        ListsKept justified pending)
     (computed : processEpoch config checks state = .ok after) :
     (∀ gloas : .glamsterdam ≤ fork, after.builders gloas = state.builders gloas ∧
       (after.builderPendingWithdrawals gloas).data.size ≤
@@ -398,8 +358,8 @@ theorem processEpoch_lists {config : Config} {checks : SignatureChecks}
       fun electra => absurd electra (early _ (by decide)), fun later => absurd later altair⟩
   rw [processEpoch_of_altair altair] at computed
   obtain ⟨pending, paid, rooted, pendingOk, paidOk, middle, tail⟩ :=
-    paymentSplit listsEpochFrameLaws computed
-  obtain ⟨justified, justifiedOk, head⟩ := beforeSplit listsEpochFrameLaws pendingOk
+    listsEpochFrameLaws.processEpochAltair_paymentSplit computed
+  obtain ⟨justified, justifiedOk, head⟩ := listsEpochFrameLaws.epochBeforePayments_split pendingOk
   have justifiedKept : ListsKept state justified := by
     obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedOk
     · exact .refl _
@@ -918,35 +878,6 @@ private theorem listsRise_parentRequests {config : Config} {checks : SignatureCh
 It keeps the other lists within their bounds. -/
 private theorem listsRise_processParentExecutionPayload {config : Config}
     {checks : SignatureChecks} {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
-    -- Draft: this argument states the requests of a full parent from Izar, in their order.
-    (izarSteps : ∀ izar : .izar ≤ fork,
-      applyParentExecutionPayload config checks state gloas (body.parentExecutionRequests gloas) =
-        .ok after →
-      ∃ settled deposited withdrawn consolidated builderDeposited exited voluntaryExited requested
-        bits,
-        settleParentPayment state gloas = .ok settled ∧
-        (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
-          (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited ∧
-        (body.parentExecutionRequests gloas).withdrawals.data.toList.foldlM
-          (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
-          .ok withdrawn ∧
-        (body.parentExecutionRequests gloas).consolidations.data.toList.foldlM
-          (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
-          .ok consolidated ∧
-        ((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.foldlM
-          (processBuilderDepositRequest config checks · gloas ·) consolidated =
-          .ok builderDeposited ∧
-        ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
-          (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited ∧
-        ((body.parentExecutionRequests gloas).voluntaryExits izar).data.toList.foldlM
-          (processVoluntaryExitRequest config · izar ·) exited = .ok voluntaryExited ∧
-        ((body.parentExecutionRequests gloas).sweepThresholds izar).data.toList.foldlM
-          (processSetSweepThresholdRequest · izar ·) voluntaryExited = .ok requested ∧
-        writeCircular (requested.executionPayloadAvailability gloas).bits
-          state.latestBlockHeader.slot true = .ok bits ∧
-        after = { requested with
-          executionPayloadAvailability := fun _ => ⟨bits⟩
-          latestBlockHash := fun _ => (state.latestExecutionPayloadBid gloas).blockHash })
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     ListsRise 1 preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat state after := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
@@ -958,7 +889,8 @@ private theorem listsRise_processParentExecutionPayload {config : Config}
     exact ((listsRise_settleParentPayment settledOk).trans
       (tail.trans (ListsRise.of_eq (state := _)))).mono (by omega) (by omega)
   · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ := izarSteps izar applied
+      buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
+      applyParentExecutionPayload_ok_of_pq izar applied
     have tail := listsRise_parentRequests depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk
     have voluntary := ListsRise.foldlM_zero (fun _ _ _ ok => by
@@ -978,44 +910,13 @@ It raises the slot of the latest block header by at least one. -/
 theorem processBlock_lists {config : Config} {checks : SignatureChecks}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     (gloas : .glamsterdam ≤ fork)
-    -- Draft: this argument states the requests of a full parent from Izar, in their order.
-    --
-    -- The proof of that statement still runs the preregistration requests, which Izar removed.
-    (izarSteps : ∀ (izar : .izar ≤ fork) {parented : BeaconState preset fork},
-      applyParentExecutionPayload config checks state gloas
-        (block.body.parentExecutionRequests gloas) = .ok parented →
-      ∃ settled deposited withdrawn consolidated builderDeposited exited voluntaryExited requested
-        bits,
-        settleParentPayment state gloas = .ok settled ∧
-        (block.body.parentExecutionRequests gloas).deposits.data.toList.foldlM
-          (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited ∧
-        (block.body.parentExecutionRequests gloas).withdrawals.data.toList.foldlM
-          (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
-          .ok withdrawn ∧
-        (block.body.parentExecutionRequests gloas).consolidations.data.toList.foldlM
-          (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
-          .ok consolidated ∧
-        ((block.body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.foldlM
-          (processBuilderDepositRequest config checks · gloas ·) consolidated =
-          .ok builderDeposited ∧
-        ((block.body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
-          (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited ∧
-        ((block.body.parentExecutionRequests gloas).voluntaryExits izar).data.toList.foldlM
-          (processVoluntaryExitRequest config · izar ·) exited = .ok voluntaryExited ∧
-        ((block.body.parentExecutionRequests gloas).sweepThresholds izar).data.toList.foldlM
-          (processSetSweepThresholdRequest · izar ·) voluntaryExited = .ok requested ∧
-        writeCircular (requested.executionPayloadAvailability gloas).bits
-          state.latestBlockHeader.slot true = .ok bits ∧
-        parented = { requested with
-          executionPayloadAvailability := fun _ => ⟨bits⟩
-          latestBlockHash := fun _ => (state.latestExecutionPayloadBid gloas).blockHash })
     (computed : processBlock config checks engine state block = .ok after) :
     ListsRise 1 preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat state after ∧
       state.latestBlockHeader.slot.toNat + 1 ≤ after.latestBlockHeader.slot.toNat := by
   obtain ⟨parented, headed, withdrawn, bidded, revealed, voted, operated, _, parentOk, headedOk,
     withdrawnOk, biddedOk, revealedOk, votedOk, kept, operatedOk, synced⟩ :=
     processBlock_gloas_ok gloas computed
-  have parent := listsRise_processParentExecutionPayload (fun izar => izarSteps izar) parentOk
+  have parent := listsRise_processParentExecutionPayload parentOk
   have header : ListsRise 0 0 parented headed := by
     obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headedOk
     exact .of_eq
@@ -1189,12 +1090,10 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     .of_processEpoch caps computed capped holds.coreEntry, fun gloas => ?_,
     fun gloas => by
       rw [((processEpoch_lists computed).1 gloas).1,
-        (processEpoch_lists computed).2.2.2 (Nat.le_trans (by decide) gloas)]
+        (processEpoch_lists computed).2.2 (Nat.le_trans (by decide) gloas)]
       exact holds.builders gloas,
     fun electra => by
-      rw [(processEpoch_lists computed).2.1 electra]; exact holds.partialWithdrawals electra,
-    fun pq => ((processEpoch_lists computed).2.2.1 pq).1.trans (holds.validatorPreregistrations pq),
-    fun pq => ((processEpoch_lists computed).2.2.1 pq).2.trans (holds.builderPreregistrations pq)⟩
+      rw [(processEpoch_lists computed).2.1 electra]; exact holds.partialWithdrawals electra⟩
   · exact supplyAfter
   · -- The effective balances follow the balances, which the bound on the supply covers.
     exact .inr (effectiveLe.trans (Nat.mul_le_mul_right _
@@ -1238,7 +1137,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
   · -- An epoch end adds at most `SLOTS_PER_EPOCH` builder pending withdrawals.
     have := ((processEpoch_lists computed).1 gloas).2
     have := holds.builderWithdrawals gloas
-    have header := (processEpoch_lists computed).2.2.2 (Nat.le_trans (by decide) gloas)
+    have header := (processEpoch_lists computed).2.2 (Nat.le_trans (by decide) gloas)
     dsimp only
     rw [header, Nat.add_mul, Nat.one_mul]
     omega
