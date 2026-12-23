@@ -317,10 +317,15 @@ The gap before the block may be of any length; only the source-timely singles ar
 
 The other premises are those of `processBlock_honestBlock_collected`, read on the singles.
 
-On mainnet, with 1,024 signatures, the room holds for an orbit scale of at most 16,939 with no
-budget, or 16,806 at a budget of `2^57` (`signerRoom_mainnet`). This has no practical effect: the
-first pool that fails has about 17.2 million candidates outside the core, about 551M ETH at
-32 ETH each, and the `2^57` budget already fails at that stake. -/
+On mainnet, with 1,024 signatures, the room holds for an orbit scale of at most 16,939.
+
+That is with no budget; at a budget of `2^57` it is 16,806 (`signerRoom_mainnet`).
+
+This has no practical effect:
+
+The first pool that fails has about 17.2 million candidates outside the core.
+
+That is about 551M ETH at 32 ETH each, and the `2^57` budget already fails at that stake. -/
 theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody preset .pq)]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] {config : Config} {budget scoreBound scale : Nat}
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -480,14 +485,21 @@ theorem wide_minimal : Preset.minimal.baseRewardCeilingAt .pq * 2 ^ 26 < 2 ^ 64 
 /-- On mainnet the signer room of a full block holds at the PQ ceiling.
 
 Take a budget of `2^57` Gwei and an orbit scale `C / K` of 516, today's ratio.
+
 A block has `MAX_ATTESTATION_SIGNATURES_PER_BLOCK = 1,024` signatures.
+
 Each earns at most `B * 516` for `B = 16,579,846,144`.
-The undivided term is `1,024 × 64 × B × 516 = 560,673,627,196,882,944`, and its share over 448
-is `1,251,503,632,135,899`.
+
+The undivided term is `1,024 × 64 × B × 516 = 560,673,627,196,882,944`.
+
+Its share over 448 is `1,251,503,632,135,899`.
+
 With the budget the sum is `706,040,318,904,874,715`, about 3.8% of `2^64`.
+
 At this budget the room holds for every scale up to 16,806.
 
 This is the `signerRoom` of `exists_honestBlock_gathersVotesPq`.
+
 It is also the `room` of `processBlock_honestBlock_gathersTimely`. -/
 theorem signerRoom_mainnet :
     2 ^ 57 + Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *

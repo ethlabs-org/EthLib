@@ -430,10 +430,17 @@ At each, the core's timely-target stake is two thirds of its stake (`CoreTargetQ
 
 Or an honest run from `x` reaches two slots whose honest vote data collide under `hash_tree_root`.
 
-On mainnet, with 1,024 signatures, the room inside `PqProposalConditions` holds for an orbit
-scale of at most 16,939 with no budget, or 16,806 at a budget of `2^57` (`signerRoom_mainnet`).
-This has no practical effect: the first pool that fails has about 17.2 million candidates outside
-the core, about 551M ETH at 32 ETH each, and the `2^57` budget already fails at that stake.
+The room here is the one inside `PqProposalConditions`.
+
+On mainnet, with 1,024 signatures, the room holds for an orbit scale of at most 16,939.
+
+That is with no budget; at a budget of `2^57` it is 16,806 (`signerRoom_mainnet`).
+
+This has no practical effect:
+
+The first pool that fails has about 17.2 million candidates outside the core.
+
+That is about 551M ETH at 32 ETH each, and the `2^57` budget already fails at that stake.
 -/
 theorem plausible_liveness_pq
     [∀ fork, LawfulSszProjection (BeaconState preset fork)]
@@ -573,7 +580,7 @@ theorem plausible_liveness_pq
     -- The run from genesis keeps every stored maximum at most the Izar cap.
     · intro u run
       exact (Run.shaped genesis caps (fun _ => order)
-        (shared.append (pre.append run))).storedBound (by decide)
+        (shared.append (pre.append run))).storedBound (show Fork.izar ≤ Fork.pq by decide)
   -- The justification test at the end of a stage, from the honest core quorum.
   have counted : ∀ (t u : BeaconState preset .pq) (pre : Run config .bls ⟨.pq, x⟩ ⟨.pq, u⟩)
       (kept : RunKept t u),
