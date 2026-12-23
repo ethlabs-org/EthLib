@@ -665,6 +665,48 @@ theorem unwithdrawnOneShare_mainnet :
       2 * boundaryExitPq Config.mainnet Preset.mainnet = 38912 * 10 ^ 9 := by
   decide
 
+/-- **Arithmetic at a ceiling that no theorem proves for a run, so not a guarantee.**
+
+The value of the ceiling is proved (`realCoreCeiling`), for 1,048,576 orbit candidates.
+
+**With the stake that has left counted once, the lower bound is 22.14% at 641 epochs.**
+
+The core holds 14,680,064 ETH.
+
+The share is its stake that is accountable and still there to be slashed.
+
+It uses the charges of `accountable_unwithdrawn_share_one`, with the churns at the ceiling.
+
+They leave at least 22.14% of the core at 641 epochs, 17.40% at 860 and 14.88% at 967.
+
+All three are below 23.33%. Each is a gap in what is proved, not a shown failure. -/
+theorem realCoreUnwithdrawnOneShare_mainnet :
+    (2214 * (3 * capCoreMainnet) ≤ 10000 * (capCoreMainnet -
+        unwithdrawnOneChargesPqAt Config.mainnet Preset.mainnet 641
+          (realCoreCeiling (2 ^ 20) 641)) ∧
+      10000 * (capCoreMainnet -
+        unwithdrawnOneChargesPqAt Config.mainnet Preset.mainnet 641
+          (realCoreCeiling (2 ^ 20) 641)) <
+        2215 * (3 * capCoreMainnet)) ∧
+    (1740 * (3 * capCoreMainnet) ≤ 10000 * (capCoreMainnet -
+        unwithdrawnOneChargesPqAt Config.mainnet Preset.mainnet 860
+          (realCoreCeiling (2 ^ 20) 860)) ∧
+      10000 * (capCoreMainnet -
+        unwithdrawnOneChargesPqAt Config.mainnet Preset.mainnet 860
+          (realCoreCeiling (2 ^ 20) 860)) <
+        1741 * (3 * capCoreMainnet)) ∧
+    (1488 * (3 * capCoreMainnet) ≤ 10000 * (capCoreMainnet -
+        unwithdrawnOneChargesPqAt Config.mainnet Preset.mainnet 967
+          (realCoreCeiling (2 ^ 20) 967)) ∧
+      10000 * (capCoreMainnet -
+        unwithdrawnOneChargesPqAt Config.mainnet Preset.mainnet 967
+          (realCoreCeiling (2 ^ 20) 967)) <
+        1489 * (3 * capCoreMainnet)) := by
+  rw [realCoreCeiling_eq (A := 27151778484587742) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 28696004371316448) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 29497402420994653) 8 (by decide +kernel) (by decide +kernel)]
+  decide +kernel
+
 /-- **The rejoin control: with the drift read as its largest state, 3 is forced.**
 
 It models a pop and a later re-admission, not an exit, since an exited key is not seated again.

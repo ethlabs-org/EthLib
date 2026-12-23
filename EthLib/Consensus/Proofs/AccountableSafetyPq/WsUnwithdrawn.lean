@@ -796,4 +796,144 @@ theorem exitOnlyShare_mainnet :
           wsWindowsMainnet.2) < 2176 * (3 * maxRingCore) := by
   decide
 
+/-! ## The unwithdrawn share of the core of 14,680,064 ETH
+
+Each row states a share of that core: the stake that is accountable and still there to be slashed.
+
+A key is accountable if two of its votes, or a slashing in a block, show a slashable offence.
+
+Its stake is still there if it is slashed already or cannot withdraw by the later finalized epoch.
+
+`c` is how many times the bound charges the accountable stake that can withdraw by then.
+
+The state and the ceiling are those of `realCoreShare_mainnet`, and the observed terms are 0.
+
+Each row is the lower bound on the share, and every one is below 23.33%, also at 641 epochs.
+
+That is the longest window at which the direct reading keeps 23.33% (`realCoreWindow_mainnet`).
+
+Each is a gap in what is proved, not a shown failure. -/
+
+/-- The charges of `unwithdrawnChargesPq` with every churn read at the cap of a ceiling `A`. -/
+def unwithdrawnChargesPqAt (config : Config) (preset : Preset) (c W : Nat) (A : Gwei) : Nat :=
+  directChargesPqAt config preset W A + c * (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+    (W - 1 - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat - preset.MAX_SEED_LOOKAHEAD.toNat) *
+      (exitCapAt config preset A + consolidationCapAt config preset A))
+
+/-- The charges of `exitOnlyChargesPq`, which is not sound, with every churn at a ceiling `A`. -/
+def exitOnlyChargesPqAt (config : Config) (preset : Preset) (c W : Nat) (A : Gwei) : Nat :=
+  directChargesPqAt config preset W A + c * (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+    (W - 1 - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat - preset.MAX_SEED_LOOKAHEAD.toNat) *
+      exitCapAt config preset A)
+
+/-- **Arithmetic at a ceiling that no theorem proves for a run, so not a guarantee.**
+
+The value of the ceiling is proved (`realCoreCeiling`), for 1,048,576 orbit candidates.
+
+**At c = 3 the lower bound is 20.00% at 641 epochs, with the charges that are proved.**
+
+The bound counts the stake that has left three times (`accountable_unwithdrawn_share_exited`).
+
+It leaves at least 20.00% of the core at 641 epochs, 13.84% at 860 and 10.56% at 967. -/
+theorem realCoreUnwithdrawnShare_mainnet :
+    (2000 * (3 * capCoreMainnet) ≤ 10000 * (capCoreMainnet -
+        unwithdrawnChargesPqAt Config.mainnet Preset.mainnet 3 641
+          (realCoreCeiling (2 ^ 20) 641)) ∧
+      10000 * (capCoreMainnet -
+        unwithdrawnChargesPqAt Config.mainnet Preset.mainnet 3 641
+          (realCoreCeiling (2 ^ 20) 641)) <
+        2001 * (3 * capCoreMainnet)) ∧
+    (1384 * (3 * capCoreMainnet) ≤ 10000 * (capCoreMainnet -
+        unwithdrawnChargesPqAt Config.mainnet Preset.mainnet 3 860
+          (realCoreCeiling (2 ^ 20) 860)) ∧
+      10000 * (capCoreMainnet -
+        unwithdrawnChargesPqAt Config.mainnet Preset.mainnet 3 860
+          (realCoreCeiling (2 ^ 20) 860)) <
+        1385 * (3 * capCoreMainnet)) ∧
+    (1056 * (3 * capCoreMainnet) ≤ 10000 * (capCoreMainnet -
+        unwithdrawnChargesPqAt Config.mainnet Preset.mainnet 3 967
+          (realCoreCeiling (2 ^ 20) 967)) ∧
+      10000 * (capCoreMainnet -
+        unwithdrawnChargesPqAt Config.mainnet Preset.mainnet 3 967
+          (realCoreCeiling (2 ^ 20) 967)) <
+        1057 * (3 * capCoreMainnet)) := by
+  rw [realCoreCeiling_eq (A := 27151778484587742) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 28696004371316448) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 29497402420994653) 8 (by decide +kernel) (by decide +kernel)]
+  decide +kernel
+
+/-- **Arithmetic at a ceiling that no theorem proves for a run, so not a guarantee.**
+
+The value of the ceiling is proved (`realCoreCeiling`), for 1,048,576 orbit candidates.
+
+**At a hypothetical c = 1, the lower bound would be 22.22% at 641 epochs.**
+
+The bound would count the stake that has left once.
+
+It would leave at least 22.22% of the core at 641 epochs, 17.48% at 860 and 14.96% at 967.
+
+The proved form at c = 1 adds a one-epoch term (`accountable_unwithdrawn_share_one`). -/
+theorem realCoreUnwithdrawnShare_c1_mainnet :
+    (2222 * (3 * capCoreMainnet) ≤ 10000 * (capCoreMainnet -
+        unwithdrawnChargesPqAt Config.mainnet Preset.mainnet 1 641
+          (realCoreCeiling (2 ^ 20) 641)) ∧
+      10000 * (capCoreMainnet -
+        unwithdrawnChargesPqAt Config.mainnet Preset.mainnet 1 641
+          (realCoreCeiling (2 ^ 20) 641)) <
+        2223 * (3 * capCoreMainnet)) ∧
+    (1748 * (3 * capCoreMainnet) ≤ 10000 * (capCoreMainnet -
+        unwithdrawnChargesPqAt Config.mainnet Preset.mainnet 1 860
+          (realCoreCeiling (2 ^ 20) 860)) ∧
+      10000 * (capCoreMainnet -
+        unwithdrawnChargesPqAt Config.mainnet Preset.mainnet 1 860
+          (realCoreCeiling (2 ^ 20) 860)) <
+        1749 * (3 * capCoreMainnet)) ∧
+    (1496 * (3 * capCoreMainnet) ≤ 10000 * (capCoreMainnet -
+        unwithdrawnChargesPqAt Config.mainnet Preset.mainnet 1 967
+          (realCoreCeiling (2 ^ 20) 967)) ∧
+      10000 * (capCoreMainnet -
+        unwithdrawnChargesPqAt Config.mainnet Preset.mainnet 1 967
+          (realCoreCeiling (2 ^ 20) 967)) <
+        1497 * (3 * capCoreMainnet)) := by
+  rw [realCoreCeiling_eq (A := 27151778484587742) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 28696004371316448) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 29497402420994653) 8 (by decide +kernel) (by decide +kernel)]
+  decide +kernel
+
+/-- **Arithmetic at a ceiling that no theorem proves for a run, so not a guarantee.**
+
+The value of the ceiling is proved (`realCoreCeiling`), for 1,048,576 orbit candidates.
+
+**The exit-only reading at c = 3, which is not sound, gives 21.07% at 641 epochs.**
+
+It leaves out the stake that leaves as a consolidation's source.
+
+It gives 21.07% of the core at 641 epochs, 15.62% at 860 and 12.72% at 967. -/
+theorem realCoreExitOnlyShare_mainnet :
+    (2107 * (3 * capCoreMainnet) ≤ 10000 * (capCoreMainnet -
+        exitOnlyChargesPqAt Config.mainnet Preset.mainnet 3 641
+          (realCoreCeiling (2 ^ 20) 641)) ∧
+      10000 * (capCoreMainnet -
+        exitOnlyChargesPqAt Config.mainnet Preset.mainnet 3 641
+          (realCoreCeiling (2 ^ 20) 641)) <
+        2108 * (3 * capCoreMainnet)) ∧
+    (1562 * (3 * capCoreMainnet) ≤ 10000 * (capCoreMainnet -
+        exitOnlyChargesPqAt Config.mainnet Preset.mainnet 3 860
+          (realCoreCeiling (2 ^ 20) 860)) ∧
+      10000 * (capCoreMainnet -
+        exitOnlyChargesPqAt Config.mainnet Preset.mainnet 3 860
+          (realCoreCeiling (2 ^ 20) 860)) <
+        1563 * (3 * capCoreMainnet)) ∧
+    (1272 * (3 * capCoreMainnet) ≤ 10000 * (capCoreMainnet -
+        exitOnlyChargesPqAt Config.mainnet Preset.mainnet 3 967
+          (realCoreCeiling (2 ^ 20) 967)) ∧
+      10000 * (capCoreMainnet -
+        exitOnlyChargesPqAt Config.mainnet Preset.mainnet 3 967
+          (realCoreCeiling (2 ^ 20) 967)) <
+        1273 * (3 * capCoreMainnet)) := by
+  rw [realCoreCeiling_eq (A := 27151778484587742) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 28696004371316448) 8 (by decide +kernel) (by decide +kernel),
+    realCoreCeiling_eq (A := 29497402420994653) 8 (by decide +kernel) (by decide +kernel)]
+  decide +kernel
+
 end EthLib.Consensus.DirectSafety
