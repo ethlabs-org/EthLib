@@ -527,8 +527,10 @@ theorem runHypotheses_of_quiet_altair {forked : ForkedBeaconState preset} {count
         rw [show FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 from rfl]
         omega
       · rw [holds.atCap.capped]
-        simp only [drawCap, show ¬Fork.pectra ≤ reached.fork from Nat.not_le_of_lt holds.before,
-          ↓reduceIte]
+        have beforeIzar : ¬Fork.izar ≤ reached.fork :=
+          Nat.not_le_of_lt (Nat.lt_trans holds.before (by decide))
+        simp only [drawCap, beforeIzar,
+          show ¬Fork.pectra ≤ reached.fork from Nat.not_le_of_lt holds.before, ↓reduceIte]
   -- The run stays before Electra, so it reaches no state of Gloas.
   · intro steps short reached computed gloas
     obtain ⟨holds, -⟩ := run steps short reached computed
