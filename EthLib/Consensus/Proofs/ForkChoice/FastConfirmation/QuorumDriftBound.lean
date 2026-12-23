@@ -205,6 +205,12 @@ theorem quorumDrift_le_quorumReserve
   have invG : Invariant g.state := genesis.invariant
   have invR := Run.invariant invG history
   have invM := Run.invariant invG (history.append edge)
+  -- No run from genesis is at Izar before PQ, so no request moves a stored maximum.
+  have beforeIzar : fork < .izar := by
+    have other : fork ≠ .izar := history.fork_ne_izar genesis
+    clear * - other early
+    revert other early
+    cases fork <;> decide
   -- Inside the epoch, the balances at the call differ from those at its start.
   --
   -- Bounded corrections cover the difference.
@@ -298,7 +304,7 @@ theorem quorumDrift_le_quorumReserve
           simp only [izar, and_false, syncSeats, ↓reduceDIte, ↓reduceIte, Nat.zero_mul,
             Nat.mul_zero, Nat.add_zero] at gain ⊢
           exact gain)
-      capsKept
+      (capsKept beforeIzar)
     exact bound
   have split : ∑ i ∈ positions with upcoming i = true, effectiveAt ⟨fork, state⟩ i ≤
       ∑ i ∈ positions with upcoming i = true, effective i +
