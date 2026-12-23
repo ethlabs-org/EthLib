@@ -126,7 +126,9 @@ def pinMemberFall (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState
   let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
   let low := balance - loss
   if pinQuiet preset gain loss then
-    if effective ≤ low + preset.downwardBand then 0 else effective - (low - low % inc)
+    (if effective ≤ low + preset.downwardBand then 0 else effective - (low - low % inc)) +
+      -- Zero unless a preset's downward band is wider than an increment.
+      (preset.downwardBand - inc)
   else loss + (effective - balance) + ends * (inc + preset.downwardBand)
 
 /-- The validators that are active at some epoch of the window. -/
@@ -271,7 +273,7 @@ def pinLateLandings (state fin : BeaconState preset fork) : List PendingConsolid
 
 /-- What slashings that the call already shows can take from core members, on one branch.
 
-Each costs its initial penalty at the largest balance, and two increments for the rounding.
+Each costs its initial penalty at the largest balance, one increment and one downward band.
 
 A slashing before the two branches split is on both of them, so the call shows it. -/
 def pinShownSlashings (pq : .pq ≤ fork) (state fin : BeaconState preset fork) : ℕ :=
@@ -279,7 +281,7 @@ def pinShownSlashings (pq : .pq ≤ fork) (state fin : BeaconState preset fork) 
       (state.validators.data[v.toNat]?).any (·.slashed)).card *
     (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
         (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat +
-      2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.downwardBand)
 
 /-- All rises and falls of effective balance that both branches can have since `fin`.
 

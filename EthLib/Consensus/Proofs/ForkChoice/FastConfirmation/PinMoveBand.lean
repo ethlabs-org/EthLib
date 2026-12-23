@@ -91,6 +91,26 @@ theorem Path.loud (path : Path inc up down cap balance effective n b e g l s q d
       generalize b' % inc = m at *
       constructor <;> omega
 
+/-- The effective balance falls below the start by at most the losses, the debits and one increment.
+
+An update sets it within one increment of the capped balance at that end. -/
+theorem Path.low (path : Path inc up down cap balance effective n b e g l s q d x r f)
+    (positive : 0 < inc) (within : effective ≤ cap) :
+    min balance cap ≤ min b cap + l + d ∧
+      min (min balance effective) cap ≤ e + l + d + inc := by
+  induction path with
+  | start => constructor <;> omega
+  | @next n b e g l s q d x r f b' e' g' l' s' q' d' x' prior one ih =>
+    obtain ⟨capped, least⟩ := ih
+    have low := one.falls
+    have rest := Nat.mod_lt b' positive
+    rcases one.update with same | ⟨-, moved⟩
+    · subst same
+      constructor <;> omega
+    · subst moved
+      generalize b' % inc = m at *
+      constructor <;> omega
+
 /-- What a quiet validator can rise by itself: once, and only past the upward band. -/
 def quietRise (up cap balance effective gain : ℕ) : ℕ :=
   if effective + up < balance + gain then min (balance + gain) cap - effective else 0
