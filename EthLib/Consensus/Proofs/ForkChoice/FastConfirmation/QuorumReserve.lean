@@ -1808,23 +1808,11 @@ def pinBridgeExposure (state finalizedState : BeaconState preset fork) (i : ℕ)
   pinPartialDueAmount state finalizedState i + pinOriginDeficit finalizedState i +
     (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1)
 
-/-- Five times the exposure of the finalized-state envelope, without the cohort uplift.
-
-From Izar the origin deficit counts twelve times.
-
-Those extra counts paid for a maximum lowered to the balance after a payment.
-
-From Izar a stored maximum is fixed, so they are only extra. -/
-def pinBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
-  5 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i +
-    if .izar ≤ fork then
-      7 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinOriginDeficit finalizedState i
-    else 0
-
 /-- The falls of the validators with a partial due in the window, three times on each branch.
 
 It charges each one's whole effective balance at the finalized state, and `0` when nothing is due.
--/
+
+Only the allowance past depth 4 reads it, `pinDeepAllowance`. -/
 def pinSeparatorTerm (state finalizedState : BeaconState preset fork) : ℕ :=
   6 * ∑ v ∈ ((pinPartialsDue state finalizedState).map (·.validatorIndex.toNat)).toFinset,
     balanceAt finalizedState v
@@ -2090,7 +2078,7 @@ Its branch part weighs each epoch end that the branches cross, `pinWeightedEnds`
 
 Each end is read at a full epoch, with the partials of the finalized state, as the pin-only reserve.
 
-It adds the bridge's exposure and its validators' falls, read at the finalized state.
+The epoch ends also pay for the falls that due partial withdrawals cause.
 
 It adds the cohort's caps at its joint coefficient.
 
@@ -2108,9 +2096,7 @@ def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconSt
   max (quorumReserve config state ancestor)
       (pinWeightedEnds (pinCallParts config state finalizedState)
         (pinDepth state finalizedState)) +
-    pinBridgeBound state finalizedState +
     pinCohortCoeff (pinDepth state finalizedState) * pinCohort state finalizedState +
-    pinSeparatorTerm state finalizedState +
     pinConsolidationInflow (pinInflowCoeff (pinDepth state finalizedState)) state finalizedState +
     9 * pinCorrelation state finalizedState
 
@@ -2139,7 +2125,9 @@ At depth 5 one key's events weigh at most `5` on the counted branch and `3` on t
 At every depth `keyBridge_le` bounds one key's events by `3` per branch (`PinDeepGeneric.lean`). -/
 def pinDeepBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
   8 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i +
-    -- From Izar the origin deficit counts twelve times, as in `pinBridgeBound`.
+    -- From Izar the origin deficit counts twelve times.
+    --
+    -- The extra counts paid for a maximum lowered to the balance after a payment.
     if .izar ≤ fork then
       4 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinOriginDeficit finalizedState i
     else 0

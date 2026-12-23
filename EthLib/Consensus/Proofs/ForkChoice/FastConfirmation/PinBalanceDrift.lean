@@ -152,13 +152,6 @@ theorem pinDueCharge_le_call (config : Config) (split pulled fin : BeaconState p
         min (pinDueCaps pulled fin) (pinDueCallReach config pulled fin) :=
   Nat.mul_le_mul_left _ (min_le_min_right _ (pinDueUplift_le_pinDueCaps split pulled fin))
 
-/-- An empty exposure envelope and no due partials give zero bridge and separator charges. -/
-theorem pinBridgeTerms_of_no_exposure {state finalizedState : BeaconState preset fork}
-    (none : pinPartialsDue state finalizedState = [])
-    (empty : pinBridgeEnvelope state finalizedState = ∅) :
-    pinBridgeBound state finalizedState = 0 ∧ pinSeparatorTerm state finalizedState = 0 := by
-  simp [pinBridgeBound, pinSeparatorTerm, none, empty]
-
 /-- Both branches' weighted end reserves, with the window ending after the call's epoch. -/
 def pinBranchEnds (config : Config) (fin split pulled counted : BeaconState preset fork)
     (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)

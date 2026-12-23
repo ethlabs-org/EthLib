@@ -6,17 +6,15 @@ import EthLib.Consensus.Proofs.Transition.SlashedPersistence
 import EthLib.Consensus.Proofs.Transition.SlashedFlags
 
 /-!
-# The finalized-state envelope covers the bridge's exposed event keys
+# Facts about the pin's ledger bridge
 
-A charged admission or displacement is active and unslashed at the epoch the update writes.
+At depth 2 no core update of either branch matters, so the bridge is at most zero.
 
-Permanent slashing and assigned exits exclude keys already slashed or exited at the origin.
+An update admits only validators that are active and unslashed at the epoch it writes.
 
-Queue validity and the default effective-balance read exclude keys absent at the origin.
+The spend of both branches at the pin's prices is at most the ledgers' spend and the price gaps.
 
-Thus the restricted event sum is at most the call-readable envelope's charge.
-
-This comparison does not bound the price gap or native departure-credit repricing.
+The epoch ends of the call's allowance pay for those gaps (`PinJointInflow.lean`).
 -/
 
 @[expose] public section
@@ -65,91 +63,6 @@ theorem bridge_nonpositive_of_depth_two {fin split pulled counted : BeaconState 
   subst a
   subst b
   simp [pinLedgerBridge, coreAdmittedSet, corePoppedSet, coreAdmittedSum, corePoppedSum, stake]
-
-/-- An unslashed candidate at an update was unslashed and not exited at the origin. -/
-private theorem input_live_at_origin {fin event : BeaconState preset fork} (pq : .pq ≤ fork)
-    (input : UpdateInputOn config checks fin event)
-    {i : Nat} {before after : Validator} {written : Epoch}
-    (found : fin.validators.data[i]? = some before)
-    (read : event.validators.data[i]? = some after)
-    (active : isActiveValidator after written = true)
-    (unslashed : after.slashed = false)
-    (later : getCurrentEpoch fin ≤ written) :
-    before.slashed = false ∧ getCurrentEpoch fin < before.exitEpoch := by
-  obtain ⟨state, slotRun, next, ⟨run⟩, _, head, _⟩ := input
-  obtain ⟨_, cachedEq⟩ := processSlot_ok slotRun.cachedOk
-  have cachedValidators : slotRun.cached.validators = state.validators := by rw [cachedEq]
-  have life : RegistryLifecycle fin event := by
-    apply (run.registryLifecycle_of_pq (Nat.le_trans (by decide) pq)).trans
-    apply (RegistryLifecycle.of_data (congrArg (·.data) cachedValidators)).trans
-    exact head.transport RegistryLifecycle .refl (fun a b => a.trans b)
-      (fun _ _ _ _ ok => (EpochStage.action_cases.mp ok).registryLifecycle_atFork)
-  have clean : before.slashed = false := by
-    cases flag : before.slashed
-    · rfl
-    · obtain ⟨w, atW, slashed⟩ := run.slashedPersistence i before found flag
-      have same := head.slashedFlagAt_eq i
-      simp [slashedFlagAt, read, unslashed, cachedValidators, atW, slashed] at same
-  refine ⟨clean, ?_⟩
-  have activeExit : written < after.exitEpoch := by
-    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
-    exact active.2
-  have belowFar : (getCurrentEpoch fin).toNat < FAR_FUTURE_EPOCH.toNat := by
-    have upper := after.exitEpoch.toNat_lt
-    have left := UInt64.le_iff_toNat_le.mp later
-    have right := UInt64.lt_iff_toNat_lt.mp activeExit
-    change _ < 18446744073709551615
-    omega
-  by_cases assigned : before.exitEpoch = FAR_FUTURE_EPOCH
-  · rw [assigned]
-    exact UInt64.lt_iff_toNat_lt.mpr belowFar
-  · obtain ⟨w, atW, lifecycle⟩ := life.validators i before found
-    rw [read, Option.some.injEq] at atW
-    subst w
-    rw [lifecycle.exitEpoch assigned] at activeExit
-    exact UInt64.lt_of_le_of_lt later activeExit
-
-/-- A due queued payment or a positive origin deficit names an existing registry entry. -/
-private theorem exposed_inside {call fin : BeaconState preset fork} {i : Nat}
-    (holds : PartialWithdrawalsInside fin)
-    (exposed : 0 < pinPartialDueAmount call fin i ∨
-      preset.downwardBand < pinOriginDeficit fin i) : i < fin.validators.data.size := by
-  by_contra outside
-  have missing : fin.validators.data[i]? = none := Array.getElem?_eq_none (by omega)
-  have deficit : pinOriginDeficit fin i = 0 := by
-    simp [pinOriginDeficit, balanceAt, missing]
-  have noPartials : (pinPartialsDue call fin).filter
-      (fun w => w.validatorIndex.toNat = i) = [] := by
-    apply List.eq_nil_iff_forall_not_mem.mpr
-    intro w member
-    obtain ⟨due, same⟩ := List.mem_filter.mp member
-    simp only [decide_eq_true_eq] at same
-    unfold pinPartialsDue at due
-    split at due
-    · rename_i electra
-      have queued := (List.mem_filter.mp due).1
-      have inside := holds electra w (by simpa using queued)
-      omega
-    · simp at due
-  have payment : pinPartialDueAmount call fin i = 0 := by
-    simp [pinPartialDueAmount, noPartials]
-  rcases exposed with exposed | exposed <;> omega
-
-/-- An exposed candidate at an update belongs to the finalized-state envelope. -/
-private theorem input_mem_envelope {call fin event : BeaconState preset fork} (pq : .pq ≤ fork)
-    (input : UpdateInputOn config checks fin event) (holds : PartialWithdrawalsInside fin)
-    {i : Nat} {after : Validator} {written : Epoch}
-    (read : event.validators.data[i]? = some after)
-    (active : isActiveValidator after written = true)
-    (unslashed : after.slashed = false)
-    (later : getCurrentEpoch fin ≤ written)
-    (exposed : 0 < pinPartialDueAmount call fin i ∨
-      preset.downwardBand < pinOriginDeficit fin i) : i ∈ pinBridgeEnvelope call fin := by
-  have inside := exposed_inside holds exposed
-  have found := Array.getElem?_eq_getElem inside
-  have live := input_live_at_origin pq input found read active unslashed later
-  apply Finset.mem_filter.mpr
-  exact ⟨Finset.mem_range.mpr inside, by simpa [found] using And.intro live exposed⟩
 
 /-- Each written core member outside the core read is active and unslashed at its written epoch.
 
@@ -224,134 +137,6 @@ theorem written_live (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     have readSet : updateRead pq u = previous.core.data.toList.toFinset :=
       heldCore_of_ok previousOk
     exact absurd (readSet ▸ List.mem_toFinset.mpr inPrevious) outside
-
-/-- Each exposed admission or displacement belongs to the finalized-state envelope. -/
-private theorem event_mem_envelope {call fin event : BeaconState preset fork} (pq : .pq ≤ fork)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (input : UpdateInputOn config checks fin event) (holds : PartialWithdrawalsInside fin)
-    {v : ValidatorIndex}
-    (charged : v ∈ updateWritten config pq event \ updateRead pq event ∨
-      v ∈ updateDisplaced config pq event)
-    (exposed : 0 < pinPartialDueAmount call fin v.toNat ∨
-      preset.downwardBand < pinOriginDeficit fin v.toNat) :
-    v.toNat ∈ pinBridgeEnvelope call fin := by
-  obtain ⟨state, slotRun, next, ⟨run⟩, _, head, updated⟩ := input
-  have input : UpdateInputOn config checks fin event :=
-    ⟨state, slotRun, next, ⟨run⟩, by assumption, head, updated⟩
-  have computed := EpochStage.action_cases.mp updated
-  simp only [EpochStage.Edge, pq, ↓reduceDIte] at computed
-  obtain ⟨fits, written⟩ := written_live lookahead computed
-  obtain ⟨_, cachedEq⟩ := processSlot_ok slotRun.cachedOk
-  have cachedSlot : slotRun.cached.slot = state.slot := by rw [cachedEq]
-  have kept := (stepKeeps_epochTrace (Nat.le_trans (by decide) pq) head).2.1
-  have epochEq : getCurrentEpoch event = getCurrentEpoch state := by
-    simp only [getCurrentEpoch, kept, cachedSlot]
-  have later : getCurrentEpoch fin ≤ getCurrentEpoch event + 2 := by
-    have low := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps run.chainSteps)
-    dsimp only at low
-    rw [← epochEq] at low
-    apply UInt64.le_iff_toNat_le.mpr
-    rw [UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl, Nat.mod_eq_of_lt fits]
-    omega
-  obtain ⟨w, read, active, clean⟩ : ∃ w, event.validators.data[v.toNat]? = some w ∧
-      isActiveValidator w (getCurrentEpoch event + 2) = true ∧ w.slashed = false := by
-    rcases charged with admitted | displaced
-    · exact written v admitted
-    · have stays := (Finset.mem_filter.mp displaced).2.2
-      unfold leftCandidates at stays
-      split at stays
-      · rename_i w read
-        refine ⟨w, read, ?_, ?_⟩
-        · cases h : isActiveValidator w (getCurrentEpoch event + 2) <;> simp_all
-        · cases h : w.slashed <;> simp_all
-      · simp at stays
-  exact input_mem_envelope pq input holds read active clean later exposed
-
-/-- Each update of a pin branch follows a run from the finalized state. -/
-private theorem branch_input {fin split last u : BeaconState preset fork} {pq : .pq ≤ fork}
-    {updates : List (BeaconState preset fork)}
-    (toSplit : Run config checks ⟨fork, fin⟩ ⟨fork, split⟩)
-    (branch : PinBranchUpdates config checks pq split last updates)
-    (member : u ∈ updates) : UpdateInputOn config checks fin u := by
-  obtain ⟨mid, run, churn, ledger, _, _⟩ := branch
-  obtain ⟨i, bound, rfl⟩ := List.mem_iff_getElem.mp member
-  obtain ⟨state, input, _, ⟨pre⟩⟩ := ledger.onRun i bound
-  obtain ⟨slotRun, next, _, _, _, epoched, head, updated⟩ := input
-  exact ⟨state, slotRun, next, ⟨toSplit.append pre⟩, epoched, head, updated⟩
-
-/-- Each key in the admitted or displaced union occurs at an update in the list. -/
-private theorem event_of_union {pq : .pq ≤ fork} {v : ValidatorIndex} :
-    ∀ updates : List (BeaconState preset fork),
-      v ∈ coreAdmittedSet config pq updates ∪ coreDisplacedSet config pq updates →
-      ∃ u ∈ updates, v ∈ updateWritten config pq u \ updateRead pq u ∨
-        v ∈ updateDisplaced config pq u := by
-  intro updates
-  induction updates with
-  | nil => simp [coreAdmittedSet, coreDisplacedSet]
-  | cons u rest ih =>
-    intro member
-    simp only [coreAdmittedSet, coreDisplacedSet, Finset.mem_union] at member
-    rcases member with (here | later) | (here | later)
-    · exact ⟨u, List.mem_cons_self, Or.inl here⟩
-    · obtain ⟨w, inRest, event⟩ := ih (Finset.mem_union_left _ later)
-      exact ⟨w, List.mem_cons_of_mem _ inRest, event⟩
-    · exact ⟨u, List.mem_cons_self, Or.inr here⟩
-    · obtain ⟨w, inRest, event⟩ := ih (Finset.mem_union_right _ later)
-      exact ⟨w, List.mem_cons_of_mem _ inRest, event⟩
-
-/-- Each exposed admitted or displaced key on a pin branch is in the origin envelope. -/
-private theorem branch_mem_envelope {call fin split last : BeaconState preset fork}
-    (pq : .pq ≤ fork)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (toSplit : Run config checks ⟨fork, fin⟩ ⟨fork, split⟩)
-    (holds : PartialWithdrawalsInside fin) {updates : List (BeaconState preset fork)}
-    (branch : PinBranchUpdates config checks pq split last updates) {v : ValidatorIndex}
-    (member : v ∈ coreAdmittedSet config pq updates ∪ coreDisplacedSet config pq updates)
-    (exposed : 0 < pinPartialDueAmount call fin v.toNat ∨
-      preset.downwardBand < pinOriginDeficit fin v.toNat) :
-    v.toNat ∈ pinBridgeEnvelope call fin := by
-  obtain ⟨u, inUpdates, event⟩ := event_of_union updates member
-  exact event_mem_envelope pq lookahead (branch_input toSplit branch inUpdates) holds event exposed
-
-/-- The admission and displacement keys with a due payment or an above-band origin deficit. -/
-def chargedKeys (config : Config) (pq : .pq ≤ fork) (call fin : BeaconState preset fork)
-    (a b : List (BeaconState preset fork)) : Finset ValidatorIndex :=
-  (coreAdmittedSet config pq a ∪ coreAdmittedSet config pq b ∪
-    coreDisplacedSet config pq b).filter fun v =>
-      0 < pinPartialDueAmount call fin v.toNat ∨
-        preset.downwardBand < pinOriginDeficit fin v.toNat
-
-/-- The call-readable envelope covers the restricted exposure sum of both pin branches. -/
-theorem restricted_sum_le {fin split pulled counted : BeaconState preset fork} (pq : .pq ≤ fork)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (toSplit : Run config checks ⟨fork, fin⟩ ⟨fork, split⟩)
-    (holds : PartialWithdrawalsInside fin) {a b : List (BeaconState preset fork)}
-    (branchA : PinBranchUpdates config checks pq split pulled a)
-    (branchB : PinBranchUpdates config checks pq split counted b) :
-    5 * ∑ v ∈ chargedKeys config pq pulled fin a b,
-      pinBridgeExposure pulled fin v.toNat ≤ pinBridgeBound pulled fin := by
-  have covered : (chargedKeys config pq pulled fin a b).image UInt64.toNat ⊆
-      pinBridgeEnvelope pulled fin := by
-    intro i member
-    obtain ⟨v, inKeys, rfl⟩ := Finset.mem_image.mp member
-    obtain ⟨event, exposed⟩ := Finset.mem_filter.mp inKeys
-    rcases Finset.mem_union.mp event with ab | db
-    · rcases Finset.mem_union.mp ab with aa | ba
-      · exact branch_mem_envelope pq lookahead toSplit holds branchA
-          (Finset.mem_union_left _ aa) exposed
-      · exact branch_mem_envelope pq lookahead toSplit holds branchB
-          (Finset.mem_union_left _ ba) exposed
-    · exact branch_mem_envelope pq lookahead toSplit holds branchB
-        (Finset.mem_union_right _ db) exposed
-  have sumImage : ∑ i ∈ (chargedKeys config pq pulled fin a b).image UInt64.toNat,
-      pinBridgeExposure pulled fin i = ∑ v ∈ chargedKeys config pq pulled fin a b,
-        pinBridgeExposure pulled fin v.toNat :=
-    Finset.sum_image (fun _ _ _ _ eq => UInt64.toNat_inj.mp eq)
-  unfold pinBridgeBound
-  refine Nat.le_trans ?_ (Nat.le_add_right _ _)
-  apply Nat.mul_le_mul_left
-  rw [← sumImage]
-  exact Finset.sum_le_sum_of_subset covered
 
 private theorem admitted_net (pq : .pq ≤ fork) (price exposure : ValidatorIndex → Nat)
     (updates : List (BeaconState preset fork))
