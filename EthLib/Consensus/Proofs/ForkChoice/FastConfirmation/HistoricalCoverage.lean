@@ -1050,9 +1050,9 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
         --
         -- From PQ the anchor, reached from genesis, is in the upgrade epoch or later.
         have lateUpgraded : .pq ≤ fork →
-            config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset epochBegin := by
+            config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset epochBegin := by
           intro pq
-          have upgraded : config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot := by
+          have upgraded : config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot := by
             rw [anchorSlot]
             exact pre.pqForkEpoch_le genesis pq
           have anchorLe := UInt64.le_iff_toNat_le.mp (UInt64.le_trans

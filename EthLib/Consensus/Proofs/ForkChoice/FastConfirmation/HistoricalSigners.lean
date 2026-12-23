@@ -37,6 +37,7 @@ private theorem counted_stake_large {anchor : Store preset fork} {g : ForkedBeac
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    (possessed : pre.RegistrationsPossessed)
     (keys : NoLegacyKeyCollision pre)
     (absent : AnchorParentAbsent (e := e) last) (heldEarly : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
@@ -74,7 +75,7 @@ private theorem counted_stake_large {anchor : Store preset fork} {g : ForkedBeac
     rw [stake_justificationKeys_eq
       (Store.ForwardReachableWith.Internal.pubkeysDistinct_of_blockState reached
       (UInt64.le_of_eq anchorSlot)
-      (absent w honest k bound) early pre genesis keys held)] at floor
+      (absent w honest k bound) early pre genesis possessed keys held)] at floor
     exact floor
   -- An epoch step on the way to a held child counts in an epoch call of the run to that child.
   --
@@ -82,7 +83,8 @@ private theorem counted_stake_large {anchor : Store preset fork} {g : ForkedBeac
   · -- An epoch step: the run floor at the epoch call.
     exact Store.ForwardReachableWith.Internal.countedRun_enoughStake reached
       (UInt64.le_of_eq anchorSlot) (absent w honest k bound)
-      early pre keys (enough w honest k bound) genesis held childFound parent before path boundary
+      early pre possessed keys (enough w honest k bound) genesis held childFound parent before
+        path boundary
       countedOk later upper
 
 /-- A store's justified checkpoint after an epoch has a signer from a set the count can't miss.
@@ -105,6 +107,7 @@ theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store 
     (window : .pq ≤ fork → RingWindow preset)
     (delay : preset.InclusionDelayPositive)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    (possessed : pre.RegistrationsPossessed)
     (roots : HeldBlockStateRootsNonzero (e := e) last) (absent : AnchorParentAbsent (e := e) last)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) last)
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
@@ -303,7 +306,8 @@ theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store 
   -- The count reads the active stake above the floor of one increment, from the stake floors.
   --
   -- The count's active stake is above one and a half increments.
-  have large := counted_stake_large anchored start anchorSlot genesis pre keys absent heldEarly
+  have large := counted_stake_large anchored start anchorSlot genesis pre possessed keys absent
+    heldEarly
     enough terminal honest high held shape countedLater upper
   -- The count passed, so a validator among the quorum voters of that set voted for the checkpoint.
   --
@@ -361,6 +365,7 @@ theorem Execution.justifiedHonestlySigned [DecidablePred (· ∈ J)] {anchor : S
     (delay : preset.InclusionDelayPositive)
     -- The anchor state ends a run from a deposited genesis.
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    (possessed : pre.RegistrationsPossessed)
     (roots : HeldBlockStateRootsNonzero (e := e) last) (absent : AnchorParentAbsent (e := e) last)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) last)
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
@@ -388,7 +393,7 @@ theorem Execution.justifiedHonestlySigned [DecidablePred (· ∈ J)] {anchor : S
   --
   -- The store reads that block's attestation with a valid signature, and the block was sent.
   exact (Execution.justifiedSigned_at anchored start anchorSlot anchorHeader anchorZero slots
-    parameters window delay genesis pre roots absent heldEarly bounded enough terminal
+    parameters window delay genesis pre possessed roots absent heldEarly bounded enough terminal
     afterAnchor honest high slotOk later (· ∈ J)
     fun root base state total held shape _ epochLt _ _ _ totalOk =>
       byzantine w honest k state total low high upToDate
