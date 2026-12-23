@@ -11,12 +11,41 @@ Keep the Izar conjunct of `forkEpochs_mem_digestEpochs` and drop the separate PQ
 With `IZAR_FORK_EPOCH = 1` and `PQ_FORK_EPOCH = 2`, both tags ignore preferences for epoch 1, not epoch 2.
 The two claims for `.pq` that reverse those answers are false.
 
+## The clock gates attester-slashing gossip
+
+At `.pq`, a node whose clock has not reached `IZAR_FORK_EPOCH` ignores an attester slashing before checking its contents.
+The later checks in `Proofs/Gossip/Operations` therefore require `(enabled : Fork.pq ≤ fork → store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)`.
+This premise is vacuous before `.pq`.
+The separate `validateAttesterSlashing_of_early` case covers a clock that returns `.ok true`.
+
+## A zero credential prefix no longer identifies an old validator
+
+At Izar a new validator can have the BLS prefix because its withdrawal credentials are a zero placeholder.
+The conclusion of `applyPendingDeposit_blsValidator` that this record already existed therefore needs `fork < .izar` in addition to the Heze lower bound.
+
+In the [compiled example](https://github.com/ethlabs-org/pq-orbit-swarm/issues/551#issuecomment-7990394580), the minimal Izar state has zero or empty fields and no validators.
+At slot 0, `applyPendingDeposit` with `SignatureChecks.acceptAll` accepts a 32 ETH deposit with an XMSS request key, a zero signature and credentials starting with `0x01`.
+The validator at index 0 has credentials starting with `0x00`, although there was no record at that index before the deposit.
+The example uses `#eval`, not a kernel proof of the transition.
+
 ## Izar withdrawals read the stored address
 
 Consider a validator with zero withdrawal credentials, a nonzero execution address, an effective balance and stored maximum of 32 ETH each, and a balance of 33 ETH.
 From Izar it has a withdrawal address and qualifies for a partial withdrawal, although neither credential prefix matches.
 The credential tests in `hasWithdrawalAddress_eq_true_iff` and `isPartiallyWithdrawableValidator_eq_true_iff_of_pectra` apply only before Izar.
 Their `_of_izar` counterparts use the stored address and, for the partial withdrawal, the stored maximum.
+
+## A parent payload can lower the withdrawal threshold
+
+An authorized sweep request can lower the stored maximum of a validator that has not started to exit.
+In a checked mainnet example at `.izar`, the validator holds 32 ETH and has a stored maximum of 8,192 ETH.
+The request sets the maximum to 64 ETH, which exceeds the balance, respects the increment and lies within the allowed range.
+The check evaluates one request, not a full block.
+
+`processParentExecutionPayload_step_of` therefore needs a case for `processSetSweepThresholdRequest` after the voluntary exit case.
+The monotonicity conclusion of `withdrawalMaxEffectiveBalance_processParentExecutionPayload` applies only before Izar.
+From Izar, if the initial stored maxima are within `MAX_EFFECTIVE_BALANCE_IZAR`, the resulting maxima remain within it.
+`CapStepR.block` and `intervalLoss_parent_step` need a fixed ceiling from `.izar` onward, independent of the stored maximum.
 
 ## The Izar maximum changes draws and rank deficits
 
@@ -28,6 +57,8 @@ These are probabilities for one draw, not for the final selection.
 On the minimal preset, take a seed of 32 zero bytes, draw index 3 and a balance of 2,048 ETH.
 The draw accepts at `.pectra` and rejects at `.izar`.
 So `proposerDraw_of_pectra` and `proposerDraw_eq_of_electra_iff` also require both forks to lie on the same side of Izar.
+The additional hypothesis is `(izar : .izar ≤ fork' ↔ .izar ≤ fork)`.
+It permits different forks on the same side of Izar.
 The search comparison in `ProposerLookahead` cannot use this equality across Izar.
 The example distinguishes one draw; it does not establish that the final lookaheads differ.
 
