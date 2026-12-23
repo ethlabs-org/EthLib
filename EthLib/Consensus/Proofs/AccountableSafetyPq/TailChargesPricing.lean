@@ -135,7 +135,10 @@ theorem slot_slashingFalls_zero {checks : SignatureChecks} {x m n : ForkedBeacon
   have cacheStep : CapStep config m.state cached := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     exact CapStep.data
-  have span := ((CapStep.run pre caps).1.trans cacheStep).trans (CapStep.epochTrace fixed)
+  -- The run starts at PQ, so it does not cross into Izar.
+  have uncrossed := CapStep.run pre caps fun early _ =>
+    absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt early)
+  have span := (uncrossed.1.trans cacheStep).trans (CapStep.epochTrace fixed)
   have notDue : ∀ w, epoch.registered.validators.data[j]? = some w →
       ¬ SlashingPenaltyDue preset (getCurrentEpoch epoch.registered) w := by
     intro w found
@@ -1026,7 +1029,11 @@ theorem slot_depositCredits_le {checks : SignatureChecks} {g m n u : ForkedBeaco
       rw [far] at laterLe
       omega
     obtain ⟨v, atU, exitU⟩ := live j member
-    rcases ((CapStep.run rest caps).1.frozen j later v laterFound atU laterAssigned).1 with
+    -- The rest of the run starts at PQ, so it does not cross into Izar.
+    have uncrossed := CapStep.run rest caps fun early _ =>
+      absurd (Nat.le_trans (by decide) (Nat.le_trans pq (Step.slot ok).chainStep.fork_le))
+        (Nat.not_le_of_lt early)
+    rcases (uncrossed.1.frozen j later v laterFound atU laterAssigned).1 with
       same | ⟨-, lowered⟩
     · rcases exitU with far | late
       · exact laterAssigned (same ▸ far)
