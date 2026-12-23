@@ -50,11 +50,11 @@ def stepGain (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config chec
   | .slot _ => credits i ((stepEvents step).filter fun e => decide (e.source = .rewards))
   | .block .. => 0
 
-/-- Every other credit of a step to validator `i`. -/
+/-- Every other credit of a step to validator `i`. A block counts what the balance gains in all. -/
 def stepShared (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
   match step with
   | .slot _ => credits i ((stepEvents step).filter fun e => decide (e.source ≠ .rewards))
-  | .block .. => credits i (stepEvents step)
+  | .block .. => actualBalanceAt y i - actualBalanceAt x i
 
 /-- What a step takes from validator `i` without a slashing. -/
 def stepLoss (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y) : ℕ :=
@@ -109,13 +109,28 @@ private theorem charged_filter (i : ℕ) (p : BalanceEvent preset → Prop) [Dec
       simp only [h, decide_true, decide_false, Bool.not_true, Bool.not_false, Bool.false_eq_true,
         ↓reduceIte, List.map_cons, List.sum_cons] <;> omega
 
-/-- The credits of a step are its own gains and its shared credits. -/
+/-- The credits of a slot are its own gains and its shared credits. -/
 theorem stepGain_add_stepShared (i : ℕ) {x y : ForkedBeaconState preset}
-    (step : Step config checks x y) :
-    stepGain i step + stepShared i step = credits i (stepEvents step) := by
+    (ok : advanceSlotAcross config checks x = .ok y) :
+    stepGain i (Step.slot (checks := checks) ok) + stepShared i (Step.slot (checks := checks) ok) =
+      credits i (stepEvents (Step.slot (checks := checks) ok)) :=
+  credits_filter i (fun e => e.source = .rewards) _
+
+/-- From PQ, a step raises a balance by at most its own gain and its shared credit. -/
+theorem step_rise (i : ℕ) {x y : ForkedBeaconState preset} (step : Step config checks x y)
+    (pq : .pq ≤ x.fork) :
+    actualBalanceAt y i ≤ actualBalanceAt x i + stepGain i step + stepShared i step := by
   cases step with
-  | block => simp [stepGain, stepShared]
-  | slot => exact credits_filter i (fun e => e.source = .rewards) _
+  | block => simp only [stepGain, stepShared]; omega
+  | slot ok =>
+    obtain ⟨events, eventsOk⟩ :=
+      (Step.slot ok : Step config checks x y).balanceEvents_ok_any_fork
+    have same : stepEvents (Step.slot (checks := checks) ok) = events := by
+      simp [stepEvents, eventsOk]
+    have level := slot_level ok pq i eventsOk
+    have gains := stepGain_add_stepShared (checks := checks) i ok
+    rw [same] at gains
+    omega
 
 /-- Up to the stored maximum, the charges of a step are its own losses and its debits. -/
 theorem charged_le_stepLoss_add_stepDebit (i : ℕ) {x y : ForkedBeaconState preset}
@@ -293,11 +308,11 @@ theorem step_balance {g x m n : ForkedBeaconState preset} {i last : ℕ}
   have level := run_level (Run.nil.snoc step) forkM (Nat.le_succ _) replayed i
   have floor := step_floor genesis history run step pq delays twoSlots present reach
     within eventsOk
-  have gains := stepGain_add_stepShared i step
   have losses := charged_le_stepLoss_add_stepDebit i step
   rw [run.capAt_eq_of_izar izar inside] at floor losses
   rw [(run.snoc step).capAt_eq_of_izar izar inside] at floor
-  rw [same] at gains losses
+  rw [same] at losses
+  have rise := step_rise i step forkM
   constructor <;> omega
 
 /-- The path of a validator up to its last epoch end, and its moves since then. -/

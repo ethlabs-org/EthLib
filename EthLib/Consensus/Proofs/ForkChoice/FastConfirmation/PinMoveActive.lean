@@ -84,20 +84,21 @@ theorem losses_le (setup : Setup history state) {y : ForkedBeaconState preset}
   exact Nat.add_le_add (own_votes setup run inside deep short active).2
     (paid_le_due setup run early (setup.small inside))
 
-/-- **A steady validator keeps at least its low balance up to the call's epoch.** -/
-theorem low_effective (setup : Setup history state) {m : ForkedBeaconState preset}
-    (run : Run config checks ⟨.pq, fin⟩ m) {i T : ℕ} (steady : i ∈ pinSteady fin)
+/-- **A present, unslashed validator keeps its low balance up to the call's epoch.** -/
+theorem low_of_present (setup : Setup history state) {m : ForkedBeaconState preset}
+    (run : Run config checks ⟨.pq, fin⟩ m) {i T : ℕ} {v : Validator}
+    (found : fin.validators.data[i]? = some v) (clean : v.slashed = false)
+    (present : Present config ⟨.pq, fin⟩ i ((getCurrentEpoch fin).toNat + 3))
     (early : (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch state).toNat)
     (active : ∀ {k : ForkedBeaconState preset} (_pre : Run config checks ⟨.pq, fin⟩ k)
       (_rest : Run config checks k m), getCurrentEpoch k.state < getCurrentEpoch m.state →
       ∀ total, getBaseRewardTotal config k.state = .ok total → T ≤ total.toNat) :
     pinLowBalance config (Nat.le_refl _) state fin T i ≤ effectiveAt m i := by
-  obtain ⟨live, v, found, clean, -⟩ := steady_facts steady
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   have shallow := setup.shallow
   obtain ⟨n, b, g1, l1, s1, q1, d1, t1, g', l', s', q', d', t', path, -, -, -, -, -, -, losses,
     -, -, debits, -⟩ := followed setup.genesis history run (Nat.le_refl _) setup.delays
-      setup.twoSlots inside (present_of_active setup (Nat.le_refl _) (by omega) live) (by omega)
+      setup.twoSlots inside present (by omega)
       (setup.within m ⟨run⟩ early)
   have capped : effectiveAt ⟨.pq, fin⟩ i ≤ capAt ⟨.pq, fin⟩ i :=
     setup.effective_le_cap .nil inside
@@ -117,6 +118,18 @@ theorem low_effective (setup : Setup history state) {m : ForkedBeaconState prese
   generalize capAt ⟨.pq, fin⟩ i / (parameters preset .pq).MIN_SLASHING_PENALTY_QUOTIENT.toNat =
     initial at debit ⊢
   omega
+
+/-- **A steady validator keeps at least its low balance up to the call's epoch.** -/
+theorem low_effective (setup : Setup history state) {m : ForkedBeaconState preset}
+    (run : Run config checks ⟨.pq, fin⟩ m) {i T : ℕ} (steady : i ∈ pinSteady fin)
+    (early : (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch state).toNat)
+    (active : ∀ {k : ForkedBeaconState preset} (_pre : Run config checks ⟨.pq, fin⟩ k)
+      (_rest : Run config checks k m), getCurrentEpoch k.state < getCurrentEpoch m.state →
+      ∀ total, getBaseRewardTotal config k.state = .ok total → T ≤ total.toNat) :
+    pinLowBalance config (Nat.le_refl _) state fin T i ≤ effectiveAt m i := by
+  obtain ⟨live, v, found, clean, -⟩ := steady_facts steady
+  exact low_of_present setup run found clean
+    (present_of_active setup (Nat.le_refl _) (by omega) live) early active
 
 /-- **Up to the call's epoch, the base reward reads at least the floor.** -/
 theorem floor_le_total (setup : Setup history state) {m : ForkedBeaconState preset}
