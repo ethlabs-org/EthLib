@@ -3,9 +3,14 @@ module
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadUpgrades
 public import EthLib.Consensus.Proofs.Transition.Totality.RunBounds
 import Batteries.Data.UInt
+import EthLib.Base.Proofs.FilterM
+import EthLib.Base.Proofs.Toolchain.ListControl
+import EthLib.Consensus.Proofs.Transition.IzarConsolidations
+import EthLib.Consensus.Proofs.Transition.IzarEffectiveBalance
+import EthLib.Consensus.Proofs.Transition.IzarValidators
+import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
 import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.UpgradePq
-import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
 /-!
 # Proofs: the upgrades keep the bounds of a run of slots
@@ -31,147 +36,111 @@ private theorem effectiveBalanceSum_eq_of_validators {fork post : Fork}
   unfold effectiveBalanceSum
   rw [same]
 
-/-- At the upgrade to PQ, each effective balance and each balance is that of the filtered state. -/
-private theorem upgradeToIzar_reads {config : Config} {pre merged : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
-    (merge : removeUnfinalizedPqRegistrations pre = merged) :
-    post.validators.data.size = merged.validators.data.size ∧
-      (∀ i : Nat, ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
-        ((merged.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0) ∧
-      post.balances.data = merged.balances.data := by
-  have computed := upgradeToIzar_validators ok merge
-  have size := (computeValidators_spec computed).1
-  refine ⟨size, fun i => ?_, upgradeToIzar_balances ok merge⟩
-  by_cases inside : i < merged.validators.data.size
-  · have kept := (computeValidators_kept computed i inside (size ▸ inside)).2.1
-    simp [Array.getElem?_eq_getElem inside,
-      Array.getElem?_eq_getElem (size ▸ inside : i < post.validators.data.size), kept]
-  · have outside : post.validators.data.size ≤ i := by omega
-    simp [Array.getElem?_eq_none outside, Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
+private theorem length_le_of_filterAuxM_ok {α ε : Type} {f : α → Except ε Bool} :
+    ∀ {l kept out : List α}, List.filterAuxM f l kept = .ok out →
+      out.length ≤ l.length + kept.length
+  | [], kept, out, ok => by
+    simp only [Toolchain.List.filterAuxM_nil, pure, Except.pure, Except.ok.injEq] at ok
+    simp [← ok]
+  | x :: l, kept, out, ok => by
+    simp only [Toolchain.List.filterAuxM_cons, bind_ok_iff] at ok
+    obtain ⟨keep, -, ok⟩ := ok
+    have := length_le_of_filterAuxM_ok ok
+    cases keep <;> simp only [Bool.cond_true, Bool.cond_false, List.length_cons] at this ⊢ <;> omega
 
-/-- Two states whose effective balances agree at each position have the same sum. -/
-theorem effectiveBalanceSum_eq_of_reads {fork post : Fork}
-    {state : BeaconState preset fork} {other : BeaconState preset post}
-    (size : other.validators.data.size = state.validators.data.size)
-    (reads : ∀ i : Nat, ((other.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
-      ((state.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0) :
-    effectiveBalanceSum other = effectiveBalanceSum state := by
-  rw [effectiveBalanceSum_eq_sum_range, effectiveBalanceSum_eq_sum_range, size]
-  exact congrArg List.sum (List.map_congr_left fun i _ => reads i)
+/-- A filter that a computation runs does not lengthen an array. -/
+private theorem size_le_of_filterM_ok {α ε : Type} {f : α → Except ε Bool} {xs ys : Array α}
+    (ok : xs.filterM f = .ok ys) : ys.size ≤ xs.size := by
+  rw [← Array.toArray_toList (xs := xs), List.filterM_toArray] at ok
+  obtain ⟨out, filtered, rfl⟩ := map_ok_iff.mp ok
+  simp only [Toolchain.List.filterM_eq, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
+    at filtered
+  obtain ⟨reversed, filtered, rfl⟩ := filtered
+  simpa using length_le_of_filterAuxM_ok filtered
 
-/-- A successful upgrade to PQ carries every field that the bounds of a run read.
+/-- The consolidations of the upgrade to Izar move balance between validators and add none. -/
+private theorem processConsolidations_balances {pre : BeaconState preset .hegota} {epoch : Epoch}
+    {party : BeaconState preset .pq → ValidatorIndex → Except AccessorError ConsolidationParty}
+    {cap : BeaconState preset .pq → ValidatorIndex → Except AccessorError Gwei}
+    {s t : BeaconState preset .pq} (ok : processConsolidations pre epoch party cap s = .ok t) :
+    t = { s with balances := t.balances } ∧ t.balances.data.size = s.balances.data.size ∧
+      balanceSum t = balanceSum s := by
+  unfold processConsolidations at ok
+  obtain ⟨_, -, fold⟩ := bind_ok_iff.mp ok
+  unfold processConsolidationsWith at fold
+  refine foldlM_ok_invariant (fun a : BeaconState preset .pq =>
+    a = { s with balances := a.balances } ∧ a.balances.data.size = s.balances.data.size ∧
+      balanceSum a = balanceSum s) ?_ ⟨rfl, rfl, rfl⟩ fold
+  rintro a ⟨source, target⟩ b ⟨same, size, sum⟩ step
+  have swap : ∀ bs, { a with balances := bs } = { s with balances := bs } := by
+    intro bs
+    rw [same]
+  simp only [bind_ok_iff] at step
+  obtain ⟨_, -, _, -, applied⟩ := step
+  split at applied
+  · unfold applyConsolidation at applied
+    obtain ⟨_, -, applied⟩ := bind_ok_iff.mp applied
+    obtain ⟨_, -, applied⟩ := bind_ok_iff.mp applied
+    obtain ⟨held, read, applied⟩ := bind_ok_iff.mp applied
+    obtain ⟨locked, -, applied⟩ := bind_ok_iff.mp applied
+    obtain ⟨lowered, down, up⟩ := bind_ok_iff.mp applied
+    -- What moves is at most the balance of the source.
+    have fell := balanceSum_decreaseBalance read (by
+      have low : (Uint64.saturatingSub held locked).toNat ≤ held.toNat := by
+        rw [Uint64.toNat_saturatingSub]
+        exact Nat.sub_le _ _
+      rw [UInt64.le_iff_toNat_le, UInt64.min_def]
+      split
+      · rename_i le
+        exact (UInt64.le_iff_toNat_le.mp le).trans low
+      · exact low) down
+    have rose := balanceSum_increaseBalance up
+    have total : balanceSum b = balanceSum s := by omega
+    clear fell rose
+    obtain ⟨_, set⟩ := decreaseBalance_ok down
+    obtain ⟨_, rfl⟩ := setBalance_eq_ok set
+    obtain ⟨_, set⟩ := increaseBalance_ok up
+    obtain ⟨_, rfl⟩ := setBalance_eq_ok set
+    exact ⟨swap _, by simp [BeaconState.putBalance, size], total⟩
+  · cases applied
+    exact ⟨same, size, sum⟩
 
-It changes the registry and the balances.
-
-The pending deposits keep at most their amounts: the upgrade rewrites keys and removes some.
-
-The registration filter before it keeps the pending consolidations. -/
-theorem upgradeToIzar_carried {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
-    pendingAmount (post.pendingDeposits (by decide)).data.toList ≤
-      pendingAmount (pre.pendingDeposits (by decide)).data.toList ∧
-      (post.inactivityScores (by decide)).data = (pre.inactivityScores (by decide)).data ∧
-      post.historicalRoots = pre.historicalRoots ∧
-      (post.historicalSummaries (by decide)).data = (pre.historicalSummaries (by decide)).data ∧
-      post.depositBalanceToConsume (by decide) = pre.depositBalanceToConsume (by decide) ∧
-      post.consolidationBalanceToConsume (by decide) =
-        pre.consolidationBalanceToConsume (by decide) ∧
-      post.earliestConsolidationEpoch (by decide) =
-        pre.earliestConsolidationEpoch (by decide) ∧
-      (post.pendingConsolidations (by decide)).data.size =
-        (pre.pendingConsolidations (by decide)).data.size ∧
-      post.slashings = pre.slashings := by
-  obtain ⟨merged, mid, merge, mok, rfl⟩ := upgradeToIzar_merged ok
-  obtain ⟨g, retargeted, -⟩ := removeUnfinalizedPqRegistrations_retarget merge
-  have size : (merged.pendingConsolidations (by decide)).data.size =
-      (pre.pendingConsolidations (by decide)).data.size := by
-    rw [retargeted, Array.size_map]
-  -- The upgrade rewrites the key of a pending deposit it keeps, and keeps its amount.
-  have amounts : pendingAmount (mid.pendingDeposits (by decide)).data.toList ≤
-      pendingAmount (pre.pendingDeposits (by decide)).data.toList := by
-    have pending :
-        (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
-      obtain ⟨_, _, _, _, _, _, shape⟩ := removeUnfinalizedPqRegistrations_shape merge
-      rw [shape]
-    have bound := pendingAmount_le_of_amounts (upgradeToIzarMerged_pendingAmounts mok)
-    rwa [pending] at bound
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
-  refine ⟨amounts, ?_⟩
-  replace mok := upgradeToIzarMerged_redraw mok
-  obtain ⟨_, _, mok, -, rfl⟩ := mok
-  unfold upgradeToIzarMergedLookahead at mok
-  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
-  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
-  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
-  dsimp only at mok
-  split at mok
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at mok
-  simp only [pure, Except.pure, bind, Except.bind] at mok
-  split at mok
-  · cases mok
-  simp only [Except.ok.injEq] at mok
-  subst mok
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, size, rfl⟩
-
-/-- A successful upgrade to PQ carries the exit balance left to consume. -/
-theorem upgradeToIzar_exitBalanceToConsume {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
-    post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) := by
-  obtain ⟨merged, mid, merge, mok, rfl⟩ := upgradeToIzar_merged ok
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
-  replace mok := upgradeToIzarMerged_redraw mok
-  obtain ⟨_, _, mok, -, rfl⟩ := mok
-  unfold upgradeToIzarMergedLookahead at mok
-  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
-  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
-  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
-  dsimp only at mok
-  split at mok
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at mok
-  simp only [pure, Except.pure, bind, Except.bind] at mok
-  split at mok
-  · cases mok
-  simp only [Except.ok.injEq] at mok
-  subst mok
-  rfl
-
-/-- A successful upgrade to PQ keeps the latest block hash, and keeps at most its pending deposits.
--/
-theorem upgradeToIzar_hashAndDeposits {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
-    post.latestBlockHash (by decide) = pre.latestBlockHash (by decide) ∧
-      (post.pendingDeposits (by decide)).data.size ≤
-        (pre.pendingDeposits (by decide)).data.size := by
-  obtain ⟨merged, mid, merge, mok, rfl⟩ := upgradeToIzar_merged ok
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
-  replace mok := upgradeToIzarMerged_redraw mok
-  obtain ⟨_, _, mok, -, rfl⟩ := mok
-  unfold upgradeToIzarMergedLookahead at mok
-  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
-  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
-  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
-  dsimp only at mok
-  split at mok
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at mok
-  simp only [pure, Except.pure, bind, Except.bind] at mok
-  split at mok
-  · cases mok
-  simp only [Except.ok.injEq] at mok
-  subst mok
-  exact ⟨rfl, by simpa [computePendingDepositsWith] using Array.size_filterMap_le⟩
-
-private theorem length_le_of_filterMapM_ok {α β ε : Type} {f : α → Except ε (Option β)} :
-    ∀ {l : List α} {out : List β}, l.filterMapM f = .ok out → out.length ≤ l.length
-  | [], out, mapped => by
+/-- The deposits that the upgrade to Izar keeps have at most the amounts it reads. -/
+private theorem izarDeposits_le {pre : BeaconState preset .hegota} {validators : Array Validator}
+    {kept : Array PendingDeposit} (ok : IzarUpgrade.deposits pre validators = .ok kept) :
+    pendingAmount kept.toList ≤ pendingAmount (pre.pendingDeposits (by decide)).data.toList := by
+  unfold IzarUpgrade.deposits at ok
+  dsimp only at ok
+  rw [← Array.toArray_toList (xs := (pre.pendingDeposits (by decide)).data),
+    List.filterMapM_toArray] at ok
+  obtain ⟨out, mapped, rfl⟩ := map_ok_iff.mp ok
+  suffices ∀ {f : PendingDeposit → Except TransitionError (Option PendingDeposit)}
+      {l out : List PendingDeposit},
+      (∀ d y, f d = .ok (some y) → y.amount = d.amount) → l.filterMapM f = .ok out →
+      pendingAmount out ≤ pendingAmount l by
+    refine this ?_ mapped
+    intro d y step
+    split at step
+    · split at step <;> cases step
+      rfl
+    · split at step
+      · cases step
+        rfl
+      · cases step
+  intro f l
+  induction l with
+  | nil =>
+    intro out _ mapped
     simp only [List.filterMapM_nil, pure, Except.pure, Except.ok.injEq] at mapped
     simp [← mapped]
-  | x :: l, out, mapped => by
+  | cons d l ih =>
+    intro out same mapped
     rw [List.filterMapM_cons, bind_ok_iff] at mapped
-    obtain ⟨image, -, mapped⟩ := mapped
+    obtain ⟨image, first, mapped⟩ := mapped
     cases image with
     | none =>
-      have := length_le_of_filterMapM_ok mapped
-      simp only [List.length_cons]
+      have := ih same mapped
+      simp only [pendingAmount, List.map_cons, List.sum_cons] at this ⊢
       omega
     | some z =>
       simp only at mapped
@@ -179,70 +148,239 @@ private theorem length_le_of_filterMapM_ok {α β ε : Type} {f : α → Except 
       obtain ⟨tail, tailOk, mapped⟩ := mapped
       simp only [pure, Except.pure, Except.ok.injEq] at mapped
       subst mapped
-      have := length_le_of_filterMapM_ok tailOk
-      simp only [List.length_cons]
+      have := ih same tailOk
+      have amount := same d z first
+      simp only [pendingAmount, List.map_cons, List.sum_cons, amount]
+        at this ⊢
       omega
 
-/-- The upgrade to PQ adds at most `2 * SLOTS_PER_EPOCH` builder pending withdrawals.
+/-- A loop whose steps each append at most one entry appends at most one for each step. -/
+private theorem size_le_of_forIn'_ok {α β ε : Type} :
+    ∀ {xs : List Nat} {f : (a : Nat) → a ∈ xs → Array α × β → Except ε (ForInStep (Array α × β))}
+      {init out : Array α × β},
+      (∀ a member s r, f a member s = .ok r →
+        ∃ s', r = .yield s' ∧ s'.1.size ≤ s.1.size + 1) →
+      forIn' xs init f = .ok out → out.1.size ≤ init.1.size + xs.length
+  | [], _, _, _, _, ok => by
+    simp only [List.forIn'_nil, pure, Except.pure, Except.ok.injEq] at ok
+    simp [ok]
+  | x :: xs, f, init, out, step, ok => by
+    rw [List.forIn'_cons, bind_ok_iff] at ok
+    obtain ⟨_, first, rest⟩ := ok
+    obtain ⟨s, rfl, grown⟩ := step x _ init _ first
+    have := size_le_of_forIn'_ok (fun a member => step a (List.mem_cons_of_mem _ member)) rest
+    simp only [List.length_cons]
+    omega
 
-They come from the payments of two epochs. It keeps the number of builders. -/
-theorem upgradeToIzar_lists {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
-    post.latestBlockHeader.slot = pre.latestBlockHeader.slot ∧
-      (post.builders (by decide)).data.size = (pre.builders (by decide)).data.size ∧
-      (post.builderPendingWithdrawals (by decide)).data.size ≤
-        (pre.builderPendingWithdrawals (by decide)).data.size +
-          2 * preset.SLOTS_PER_EPOCH.toNat ∧
-      (post.pendingPartialWithdrawals (by decide)).data.size =
-        (pre.pendingPartialWithdrawals (by decide)).data.size ∧
-      (post.validatorPreregistrations (by decide)).data.size = 0 ∧
-      (post.builderPreregistrations (by decide)).data.size = 0 := by
-  obtain ⟨merged, mid, merge, mok, rfl⟩ := upgradeToIzar_merged ok
-  obtain ⟨_, header, builders, -, withdrawals, -⟩ := removeUnfinalizedPqRegistrations_frame merge
-  obtain ⟨_, ws, -, -, wOk, -, -, hdr, bld, -, bpw, -, -⟩ := upgradeToIzarMerged_steps mok
-  have partials : (merged.pendingPartialWithdrawals (by decide)).data.size =
-      (pre.pendingPartialWithdrawals (by decide)).data.size := by
-    subst merge
+/-- The upgrade to Izar keeps the number of builders.
+
+It adds at most one builder pending withdrawal for each payment of the last two epochs. -/
+private theorem buildersAndPayments_sizes {pre : BeaconState preset .hegota} {bs ps ws}
+    (ok : IzarUpgrade.buildersAndPayments pre = .ok (bs, ps, ws)) :
+    bs.data.size = (pre.builders (by decide)).data.size ∧
+      ws.data.size ≤ (pre.builderPendingWithdrawals (by decide)).data.size +
+        2 * preset.SLOTS_PER_EPOCH.toNat := by
+  unfold IzarUpgrade.buildersAndPayments at ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨⟨payments, withdrawals⟩, looped, result⟩ := bind_ok_iff.mp ok
+  simp only [pure, Except.pure, Except.ok.injEq] at result
+  cases result
+  refine ⟨by simp only [Array.size_map], ?_⟩
+  rw [Std.Legacy.Range.forIn'_eq_forIn'_range'] at looped
+  have grown := size_le_of_forIn'_ok (fun a member s r step => ?_) looped
+  · simpa [Std.Legacy.Range.size] using grown
+  dsimp only at step
+  split at step
+  · obtain ⟨_, -, step⟩ := bind_ok_iff.mp step
+    split at step
+    · split at step <;> cases step
+      · exact ⟨_, rfl, by simp⟩
+      · exact ⟨_, rfl, Nat.le_succ _⟩
+    · cases step
+      exact ⟨_, rfl, Nat.le_succ _⟩
+  · cases step
+    exact ⟨_, rfl, Nat.le_succ _⟩
+
+/-- An exit that the upgrade to Izar sets is at most the upgrade epoch.
+
+The registry keeps its length, and each effective balance is the old one. -/
+private theorem izarExits_fields {pre : BeaconState preset .hegota} {vs : Array IzarValidator}
+    {threshold : Validator → ValidatorPQRegistration → Gwei}
+    {epoch delay : Epoch} {out : Array Validator}
+    (converted : upgradeValidatorsToIzar LegacyKeccak.computeLegacyXmssPubkey
+      LegacyKeccak.computeLegacyVrfRoot threshold pre = .ok vs)
+    (exits : initiateLegacyValidatorExits IzarUpgrade.legacy epoch delay pre.validators.data
+      (vs.map IzarUpgrade.record) = .ok out) :
+    out.size = pre.validators.data.size ∧
+      ∀ v ∈ out, ∃ old ∈ pre.validators.data, v.effectiveBalance = old.effectiveBalance ∧
+        (v.exitEpoch = old.exitEpoch ∨ v.exitEpoch ≤ epoch) := by
+  unfold initiateLegacyValidatorExits at exits
+  obtain ⟨_, -, written⟩ := bind_ok_iff.mp exits
+  obtain ⟨size, each⟩ := legacyValidatorExitsWith_ok_iff.mp written
+  have sizes : out.size = pre.validators.data.size := by
+    rw [size, Array.size_map, upgradeValidatorsToIzar_size converted]
+  refine ⟨sizes, fun v member => ?_⟩
+  obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem member
+  have ho : i < pre.validators.data.size := by omega
+  have hv : i < vs.size := by rw [upgradeValidatorsToIzar_size converted]; exact ho
+  obtain ⟨old, found, keep, change⟩ := each i (by omega)
+  rw [Array.getElem?_eq_getElem ho, Option.some.injEq] at found
+  subst old
+  obtain ⟨-, -, balance, -, -, -, exit, -⟩ := upgradeValidatorsToIzar_fields converted
+    (Array.getElem?_eq_getElem ho) (Array.getElem?_eq_getElem hv)
+  refine ⟨_, Array.getElem_mem ho, ?_⟩
+  cases h : IzarUpgrade.legacy pre.validators.data[i] (vs.map IzarUpgrade.record)[i] with
+  | false =>
+    rw [keep h, Array.getElem_map]
+    exact ⟨balance, .inl exit⟩
+  | true =>
+    rw [change h, Array.getElem_map]
+    unfold legacyValidatorExit
+    split
+    · exact ⟨balance, .inl exit⟩
+    split
+    · exact ⟨balance, .inl exit⟩
+    split
+    · exact ⟨balance, .inr (UInt64.le_refl _)⟩
+    · refine ⟨balance, .inr ?_⟩
+      dsimp only
+      rw [UInt64.min_def]
+      split
+      · assumption
+      · exact UInt64.le_refl _
+
+/-- What the direct upgrade from Heze to Izar does to the fields that the bounds of a run read. -/
+structure IzarUpgradeCarried (pre : BeaconState preset .hegota) (post : BeaconState preset .pq) :
+    Prop where
+  /-- The consolidations move balance and add none. -/
+  balances : balanceSum post = balanceSum pre
+  /-- The pending deposits keep at most their amounts. -/
+  deposits : pendingDepositSum post ≤ pendingDepositSum pre
+  -- One update sets the effective balances, at Izar's larger cap, so their sum can rise.
+  /-- The effective balances are within the hysteresis multiple of the balances. -/
+  effective : BalancesMatch pre → EffectiveBalancesAligned pre →
+    effectiveBalanceSum post *
+        (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
+      balanceSum post * preset.HYSTERESIS_QUOTIENT.toNat
+  /-- An exit is an old one, or at most the upgrade epoch. -/
+  exits : ∀ v ∈ post.validators.data, (∃ old ∈ pre.validators.data, v.exitEpoch = old.exitEpoch) ∨
+    v.exitEpoch ≤ getCurrentEpoch pre
+  /-- The queue of consolidations is empty. -/
+  consolidations : (post.pendingConsolidations (by decide)).data.size = 0
+  /-- The pending partial withdrawals do not grow in number. -/
+  partials : (post.pendingPartialWithdrawals (by decide)).data.size ≤
+    (pre.pendingPartialWithdrawals (by decide)).data.size
+  /-- The builders keep their number. -/
+  builders : (post.builders (by decide)).data.size = (pre.builders (by decide)).data.size
+  /-- Each payment of the last two epochs adds at most one builder pending withdrawal. -/
+  withdrawals : (post.builderPendingWithdrawals (by decide)).data.size ≤
+    (pre.builderPendingWithdrawals (by decide)).data.size + 2 * preset.SLOTS_PER_EPOCH.toNat
+  /-- The core entry budget starts at zero. -/
+  coreEntry : post.coreEntryBalance (by decide) = 0
+  -- The upgrade carries the other fields.
+  scores : (post.inactivityScores (by decide)).data = (pre.inactivityScores (by decide)).data
+  roots : post.historicalRoots = pre.historicalRoots
+  summaries : post.historicalSummaries (by decide) = pre.historicalSummaries (by decide)
+  slashings : post.slashings = pre.slashings
+  header : post.latestBlockHeader = pre.latestBlockHeader
+  depositChurn : post.depositBalanceToConsume (by decide) = pre.depositBalanceToConsume (by decide)
+  exitChurn : post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide)
+  consolidationChurn : post.consolidationBalanceToConsume (by decide) =
+    pre.consolidationBalanceToConsume (by decide)
+  exitQueue : post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide)
+  consolidationQueue : post.earliestConsolidationEpoch (by decide) =
+    pre.earliestConsolidationEpoch (by decide)
+
+/-- A successful direct upgrade from Heze to Izar keeps what the bounds of a run read. -/
+theorem IzarUpgradeCarried.of_ok {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
+    (ok : upgradeToIzar1880 config pre = .ok post) : IzarUpgradeCarried pre post := by
+  unfold upgradeToIzar1880 at ok
+  obtain ⟨epoch, epochOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨vs, converted, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨⟨builders, payments, withdrawals⟩, paid, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨start, built, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨moved, transfers, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨pending, depositsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨partials, filtered, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨out, exits, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨updated, balances, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨sets, drawn, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, result⟩ := bind_ok_iff.mp ok
+  cases result
+  -- The epoch that the upgrade computes is the current one.
+  have epochIs : epoch = getCurrentEpoch pre := by
+    unfold Uint64.divChecked at epochOk
+    split at epochOk
+    · cases epochOk
+    · cases epochOk
+      rfl
+  subst epochIs
+  obtain ⟨movedFrame, count, total⟩ := processConsolidations_balances (mapError_ok_iff.mp transfers)
+  have finalFields := processEffectiveBalanceUpdates_frame balances
+  have drawnFrame := upgradeAttestingSets_frame (mapError_ok_iff.mp drawn)
+  unfold IzarUpgrade.initial at built
+  dsimp only at built
+  split at built
+  case isFalse => contradiction
+  cases built
+  have registry : moved.validators.data = vs.map IzarUpgrade.record := by
+    rw [movedFrame]
     rfl
-  -- The queue after the upgrade: the old queue, then at most one withdrawal for each payment.
-  have queued : ws.data.size ≤ (merged.builderPendingWithdrawals (by decide)).data.size +
-      2 * preset.SLOTS_PER_EPOCH.toNat := by
-    unfold computeBuilderPendingWithdrawals at wOk
-    obtain ⟨_, -, rest⟩ := bind_ok_iff.mp wOk
-    obtain ⟨added, addedOk, done⟩ := bind_ok_iff.mp rest
-    simp only [pure, Except.pure, Except.ok.injEq] at done
-    subst done
-    have := length_le_of_filterMapM_ok addedOk
-    simp only [Array.size_append, List.size_toArray]
-    simpa using this
-  -- The fields that the upgrade writes from the filtered state, after the attesting sets.
-  have fields : (mid.pendingPartialWithdrawals (by decide)).data.size =
-        (merged.pendingPartialWithdrawals (by decide)).data.size ∧
-      (mid.validatorPreregistrations (by decide)).data.size = 0 ∧
-      (mid.builderPreregistrations (by decide)).data.size = 0 := by
-    replace mok := upgradeToIzarMerged_redraw mok
-    obtain ⟨_, _, mok, -, rfl⟩ := mok
-    unfold upgradeToIzarMergedLookahead at mok
-    obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
-    obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
-    obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
-    dsimp only at mok
-    split at mok
-    case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at mok
-    simp only [pure, Except.pure, bind, Except.bind] at mok
-    split at mok
-    · cases mok
-    simp only [Except.ok.injEq] at mok
-    subst mok
-    exact ⟨rfl, rfl, rfl⟩
-  refine ⟨by rw [hdr, header], ?_, ?_,
-    fields.1.trans partials, fields.2⟩
-  · rw [bld]
-    unfold computeBuilders
-    dsimp only
-    rw [Array.size_map, builders]
-  · rw [bpw, ← withdrawals]
-    exact queued
+  replace exits := mapError_ok_iff.mp exits
+  rw [registry] at exits
+  obtain ⟨size, each⟩ := izarExits_fields converted exits
+  have finalSize := (sameSizes_processEffectiveBalanceUpdates balances).1.trans size
+  have amounts := izarDeposits_le depositsOk
+  obtain ⟨builderSize, withdrawalSize⟩ := buildersAndPayments_sizes paid
+  have finalBalances : balanceSum updated = balanceSum pre := by
+    rw [finalFields]
+    exact total
+  -- The registry before the last update keeps each old effective balance, so it stays aligned.
+  have ratio : BalancesMatch pre → EffectiveBalancesAligned pre → _ := fun matched aligned =>
+    processEffectiveBalanceUpdates_effectiveBalanceSum_le (by
+      unfold BalancesMatch at matched ⊢
+      change moved.balances.data.size = out.size
+      rw [count, size]
+      exact matched) (by
+      intro v member
+      obtain ⟨old, inside, same, -⟩ := each v member
+      rw [same]
+      exact aligned old inside) balances
+  have dates : ∀ v ∈ updated.validators.data,
+      (∃ old ∈ pre.validators.data, v.exitEpoch = old.exitEpoch) ∨
+        v.exitEpoch ≤ getCurrentEpoch pre := by
+    intro v member
+    obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem member
+    have ho : i < out.size := by rw [size, ← finalSize]; exact hi
+    obtain ⟨_, r, _, _, -, found, -⟩ :=
+      (IzarEffectiveBalance.processEffectiveBalanceUpdates_ok balances).2 i out[i]
+        (Array.getElem?_eq_getElem ho)
+    rw [Array.getElem?_eq_getElem hi, Option.some.injEq] at found
+    rw [found]
+    obtain ⟨old, inside, -, same | early⟩ := each _ (Array.getElem_mem ho)
+    · exact .inl ⟨old, inside, same⟩
+    · exact .inr early
+  have queued : pendingDepositSum updated ≤ pendingDepositSum pre := by
+    rw [pendingDepositSum_of_electra (fork := Fork.pq) (by decide),
+      pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), finalFields]
+    exact amounts
+  -- After the last update, only the attesting sets, the payments and the two lookaheads change.
+  refine {
+    balances := ?_, deposits := ?_, effective := ?_, exits := ?_, consolidations := ?_
+    partials := ?_, builders := ?_, withdrawals := ?_, coreEntry := ?_, scores := ?_
+    roots := ?_, summaries := ?_, slashings := ?_, header := ?_, depositChurn := ?_
+    exitChurn := ?_, consolidationChurn := ?_, exitQueue := ?_, consolidationQueue := ?_ }
+  case refine_1 => rw [drawnFrame]; exact finalBalances
+  case refine_2 => rw [drawnFrame]; exact queued
+  case refine_3 => rw [drawnFrame]; exact ratio
+  case refine_4 => rw [drawnFrame]; exact dates
+  case refine_6 => rw [drawnFrame, finalFields]; exact size_le_of_filterM_ok filtered
+  case refine_7 => rw [drawnFrame, finalFields, movedFrame]; exact builderSize
+  case refine_8 => rw [drawnFrame]; exact withdrawalSize
+  case refine_5 => rw [drawnFrame, finalFields, movedFrame]; rfl
+  case refine_10 => rw [drawnFrame, finalFields, movedFrame]; rfl
+  all_goals rw [drawnFrame, finalFields, movedFrame]
 
 /-- One pending deposit at the upgrade to Gloas makes at most one builder. -/
 private theorem onboardDeposit_builders {checks : SignatureChecks}
@@ -585,7 +723,7 @@ private theorem upgradeToElectra_bounds {pre : BeaconState preset .dencun}
 
 /-- An upgrade other than the one to Izar never raises the sum of the effective balances.
 
-The upgrade to Izar keeps every effective balance, so it does not raise it either. -/
+The upgrade to Izar updates them at a larger cap, so it can. -/
 private theorem upgradeNext_effectiveBalanceSum_le {pre : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (notHeze : pre.fork ≠ .hegota) (computed : upgradeNext config checks pre = .ok next) :
@@ -618,11 +756,6 @@ private theorem upgradeNext_effectiveBalanceSum_le {pre : ForkedBeaconState pres
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact (effectiveBalanceSum_eq_of_validators (upgradeHezeFields_lists state).1).le
   case hegota => exact absurd rfl notHeze
-  -- The upgrade to PQ carries the registry.
-  case izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    exact (effectiveBalanceSum_eq_of_validators (upgradeToPq_carry upgraded).1).le
   all_goals simp only [upgradeNext] at computed; cases computed
 
 /-- Two lists of balances that are the same sequence have the same sum. -/
@@ -672,9 +805,7 @@ private theorem RunBounded.of_early {fork post : Fork} {state : BeaconState pres
     .of_lt (Nat.lt_trans early (by decide)) _,
     fun gloas => absurd (Nat.le_trans (by decide) gloas) notElectra,
     fun gloas => absurd (Nat.le_trans (by decide) gloas) notElectra,
-    fun electra => absurd electra notElectra,
-    fun pq => absurd (Nat.le_trans (by decide) pq) notElectra,
-    fun pq => absurd (Nat.le_trans (by decide) pq) notElectra⟩
+    fun electra => absurd electra notElectra⟩
   · rw [balanceSum_eq_of_data balances, pendingDepositSum_of_lt early]
     have := holds.supply
     rw [pendingDepositSum_of_lt (Nat.lt_of_le_of_lt forward early)] at this
@@ -742,8 +873,7 @@ private theorem RunBounded.of_carried {fork post : Fork} {state : BeaconState pr
     (slashedBalanceSum_eq_of_slashings slashings).trans_le holds.slashed,
     .of_lt (Nat.lt_trans before (by decide)) _,
     fun gloas => by simpa [notPq] using (lists gloas).1, fun gloas => (lists gloas).2,
-    fun later => by rw [partials later electra]; exact holds.partialWithdrawals electra,
-    fun pq => absurd pq notPq, fun pq => absurd pq notPq⟩
+    fun later => by rw [partials later electra]; exact holds.partialWithdrawals electra⟩
   rw [scores later altair] at member
   exact holds.scores altair score member
 
@@ -836,8 +966,7 @@ private theorem RunBounded.of_upgradeToElectra {pre : BeaconState preset .dencun
     QueueCapped.of_lt_gloas after (by decide),
     (slashedBalanceSum_eq_of_slashings slashings).trans_le holds.slashed, .of_lt (by decide) _,
     fun gloas => absurd gloas (by decide), fun gloas => absurd gloas (by decide),
-    fun electra => (after.pendingPartialWithdrawals electra).bound (by decide),
-    fun pq => absurd pq (by decide), fun pq => absurd pq (by decide)⟩
+    fun electra => (after.pendingPartialWithdrawals electra).bound (by decide)⟩
   · rw [scores] at member
     exact holds.scores (by decide) score member
   · obtain ⟨old, oldMember, same⟩ := exits validator member
@@ -907,188 +1036,59 @@ private theorem RunBounded.of_upgradeToGloas {pre : BeaconState preset .fusaka}
       simp only at made ⊢
       omega⟩)
 
-/-- The exit churn of a state is at most its ceiling:
-
-the sum of the least churn, the effective balances and one increment. -/
-private theorem getExitChurnLimit_le {fork : Fork} {state : BeaconState preset fork}
-    {churn : Gwei} (computed : getExitChurnLimit config state = .ok churn) :
-    churn.toNat ≤ exitChurnCeiling config state := by
-  obtain ⟨total, totalOk, -, rfl⟩ := getExitChurnLimit_ok_iff.mp computed
-  have totalLe := (getTotalActiveBalance_bounds totalOk).2
-  have remainder : ∀ amount : Gwei, amount % preset.EFFECTIVE_BALANCE_INCREMENT ≤ amount :=
-    fun amount => Base.Uint64.mod_le _ _
-  have share : (total / config.CHURN_LIMIT_QUOTIENT_GLOAS).toNat ≤ total.toNat := by
-    rw [UInt64.toNat_div]
-    exact Nat.div_le_self _ _
-  rw [roundToIncrement, UInt64.toNat_sub_of_le _ _ (remainder _), UInt64.max_def]
-  unfold exitChurnCeiling
-  split <;> omega
-
 /-- The upgrade to Izar keeps the bounds of a run.
 
-From pq-orbit dcf80de99 it keeps every balance and effective balance.
+It moves balance between validators and adds none, and it can only remove pending deposits.
 
-An exit that the upgrade sets is at most the upgrade epoch, within the ceiling.
+It updates the effective balances at Izar's larger cap, so their sum can rise.
 
-The exit and consolidation queues carry their Heze values, so their bounds carry. -/
+The hysteresis multiple of the balances then bounds that sum.
+
+An exit that the upgrade sets is at most the upgrade epoch, within the ceiling. -/
 private theorem RunBounded.of_upgradeToIzar {start : RunStart} {budget elapsed : Nat}
-    {pre : BeaconState preset .hegota} {post : BeaconState preset .izar}
+    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (holds : RunBounded config start budget elapsed pre)
-    (covered : ∀ {f : Fork} (s : BeaconState preset f),
-      (effectiveBalanceSum s ≤ start.effective ∨
-        effectiveBalanceSum s *
-            (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
-          (start.supply + elapsed * preset.epochIssuanceBeforeAltair budget) *
-            preset.HYSTERESIS_QUOTIENT.toNat) →
-      effectiveBalanceSum s ≤ budget)
+    -- The effective balances before the upgrade must be whole numbers of increments.
+    (matched : BalancesMatch pre) (aligned : EffectiveBalancesAligned pre)
     (first : (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
-    (load : registryLoadFactor .izar * registryLoad post ≤ start.load)
-    (ok : upgradeToIzar config pre = .ok post) :
+    (load : registryLoadFactor .pq * registryLoad post ≤ start.load)
+    (ok : upgradeToIzar1880 config pre = .ok post) :
     RunBounded config start budget elapsed post := by
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged ok
-  -- The filter of the upgrade keeps every field but the registrations.
-  have epochEq : (getCurrentEpoch (removeUnfinalizedPqRegistrations pre)).toNat =
-      (getCurrentEpoch pre).toNat := rfl
-  have balanceEq : balanceSum (removeUnfinalizedPqRegistrations pre) = balanceSum pre := rfl
-  obtain ⟨size, reads, balances⟩ := upgradeToIzar_reads ok merge
-  obtain ⟨pending, scores, roots, summaries, deposit, consolidationChurn, consolidations,
-    queueSize, slashings⟩ := upgradeToIzar_carried ok
-  have positions := removeUnfinalizedPqRegistrations_positions merge
-  have pendingSum : pendingDepositSum post ≤ pendingDepositSum pre := by
-    rw [pendingDepositSum_of_electra (fork := Fork.izar) (by decide),
-      pendingDepositSum_of_electra (fork := Fork.hegota) (by decide)]
-    exact pending
-  have postBalances : balanceSum post = balanceSum merged := by
-    unfold balanceSum
-    rw [balances]
+  have kept := IzarUpgradeCarried.of_ok ok
   have supplied := holds.supply
-  -- The upgrade keeps the balance sum and the effective balances.
-  have balanceLe : balanceSum post ≤ balanceSum pre := by
-    subst merge
-    exact Nat.le_of_eq postBalances
-  have effective := by
-    subst merge
-    exact holds.effective_of_le (Nat.le_of_eq (effectiveBalanceSum_eq_of_reads size reads))
-  have budgeted := covered post effective
-  have lists := upgradeToIzar_lists ok
-  obtain ⟨exitChurn, earliest, -, -⟩ := upgradeToIzar_departureQueues ok
-  refine ⟨?_, effective, load, fun _ score member => ?_, ?_, fun _ => ?_, fun _ => ?_, ?_,
-    fun _ => ?_, fun _ => ?_, fun _ => ?_, fun _ => ?_, fun _ => ?_, ?_,
-    .of_lt (by decide) _,
+  have deposits := kept.deposits
+  have balances := kept.balances
+  refine ⟨by omega, .inr ((kept.effective matched aligned).trans
+      (Nat.mul_le_mul_right _ (by omega))), load, fun _ score member => ?_, ?_,
+    fun _ => by rw [kept.exitQueue]; exact holds.queue (by decide),
+    fun _ => by rw [kept.consolidationQueue]; exact holds.consolidations (by decide),
+    by rw [kept.roots]; exact holds.roots,
+    fun _ => by rw [kept.summaries]; exact holds.summaries (by decide),
+    fun _ => by rw [kept.depositChurn]; exact holds.depositChurn (by decide),
+    fun _ => by rw [kept.exitChurn]; exact holds.exitChurn (by decide),
+    fun _ => by rw [kept.consolidationChurn]; exact holds.consolidationChurn (by decide),
+    fun _ => by rw [kept.consolidations]; exact Nat.zero_le _,
+    (slashedBalanceSum_eq_of_slashings kept.slashings).trans_le holds.slashed,
+    fun _ => .inr (by rw [kept.coreEntry]; rfl),
     -- The upgrade adds at most twice `SLOTS_PER_EPOCH` builder pending withdrawals.
     fun _ => by
       have bound := holds.builderWithdrawals (by decide)
-      have grown := lists.2.2.1
-      rw [lists.1]
-      simp only [show Fork.izar ≤ Fork.izar from Nat.le_refl _, show ¬ Fork.izar ≤ Fork.hegota from
+      have grown := kept.withdrawals
+      rw [kept.header]
+      simp only [show Fork.izar ≤ Fork.pq from by decide, show ¬ Fork.izar ≤ Fork.hegota from
         by decide, ↓reduceIte] at bound ⊢
       omega,
-    fun _ => by rw [lists.2.1, lists.1]; exact holds.builders (by decide),
-    fun _ => by rw [lists.2.2.2.1]; exact holds.partialWithdrawals (by decide),
-    fun _ => by rw [lists.2.2.2.2.1]; exact Nat.zero_le _,
-    fun _ => by rw [lists.2.2.2.2.2]; exact Nat.zero_le _⟩
-  · omega
-  · rw [scores] at member
+    fun _ => by rw [kept.builders, kept.header]; exact holds.builders (by decide),
+    fun _ => kept.partials.trans (holds.partialWithdrawals (by decide))⟩
+  · rw [kept.scores] at member
     exact holds.scores (by decide) score member
-  -- An exit is its old one, kept by the filter, or at most the current epoch.
-  · intro w member set
-    obtain ⟨i, found⟩ := Array.mem_iff_getElem?.mp member
-    obtain ⟨v, mergedFound, -, -, -, -, same⟩ := upgradeToIzar_validator_bounds ok merge found
-    rcases same with same | low
+  · intro v member set
+    rcases kept.exits v member with ⟨old, inside, same⟩ | early
     · rw [same] at set ⊢
-      have inside : i < pre.validators.data.size := by
-        rw [← positions.1]
-        exact (Array.getElem?_eq_some_iff.mp mergedFound).1
-      obtain ⟨u, keep, kept⟩ := positions.2.2 i _ (Array.getElem?_eq_getElem inside)
-      rw [mergedFound, Option.some.injEq] at keep
-      subst keep
-      rcases kept.2.2.2.2.2.1 with ⟨exit, -⟩ | ⟨exit, -⟩
-      · rw [exit] at set ⊢
-        exact holds.exits _ (Array.getElem_mem inside) set
-      · rw [exit]
-        omega
-    · omega
-  · rw [earliest]
-    exact holds.queue (by decide)
-  · have := holds.consolidations (by decide)
-    rw [consolidations]
-    exact this
-  · rw [roots]
-    exact holds.roots
-  · rw [summaries]
-    exact holds.summaries (by decide)
-  · rw [deposit]
-    exact holds.depositChurn (by decide)
-  · rw [exitChurn]
-    exact holds.exitChurn (by decide)
-  · rw [consolidationChurn]
-    exact holds.consolidationChurn (by decide)
-  · rw [queueSize]
-    exact holds.consolidationQueue (by decide)
-  · exact (slashedBalanceSum_eq_of_slashings slashings).trans_le holds.slashed
-
-/-- The upgrade to PQ keeps the historical roots and the preregistrations of the Izar state. -/
-private theorem upgradeToPq_rootsAndPreregistrations {pre : BeaconState preset .izar}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    post.historicalRoots = pre.historicalRoots ∧
-      post.validatorPreregistrations (by decide) = pre.validatorPreregistrations (by decide) ∧
-      post.builderPreregistrations (by decide) = pre.builderPreregistrations (by decide) := by
-  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw ok
-  unfold upgradeToPqLookahead at midOk
-  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
-  obtain ⟨lookahead, -, midOk⟩ := bind_ok_iff.mp midOk
-  simp only [pure, Except.pure, Except.ok.injEq] at midOk
-  subst midOk
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  rw [upgradeAttestingSets_frame setsOk]
-  exact ⟨rfl, rfl, rfl⟩
-
-/-- The upgrade to PQ keeps the bounds of a run, since it carries every field that they read.
-
-Its attesting sets write the core entry budget, which stays within the largest PQ balance. -/
-private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : Nat}
-    {pre : BeaconState preset .izar} {post : BeaconState preset .pq}
-    (holds : RunBounded config start budget elapsed pre)
-    (load : registryLoadFactor .pq * registryLoad post ≤ start.load)
-    (ok : upgradeToPq config pre = .ok post) :
-    RunBounded config start budget elapsed post := by
-  obtain ⟨validators, balances, -, -, scores, pending, partials, consolidationQueue, -, -, -, -, -,
-    -, -, -, -, -, builders, -, slashings, earliest, exitChurn, depositChurn, consolidations,
-    consolidationChurn, summaries, -, withdrawals, header, -⟩ := upgradeToPq_carry ok
-  obtain ⟨roots, validatorPre, builderPre⟩ := upgradeToPq_rootsAndPreregistrations ok
-  have pendingSum : pendingDepositSum post = pendingDepositSum pre := by
-    rw [pendingDepositSum_of_electra (fork := Fork.pq) (by decide),
-      pendingDepositSum_of_electra (fork := Fork.izar) (by decide), pending]
-  have balanceEq : balanceSum post = balanceSum pre := by
-    unfold balanceSum
-    rw [balances]
-  have effectiveEq : effectiveBalanceSum post = effectiveBalanceSum pre :=
-    effectiveBalanceSum_eq_of_validators validators
-  refine ⟨by rw [balanceEq, pendingSum]; exact holds.supply,
-    by rw [effectiveEq]; exact holds.effective,
-    load, fun _ score member => ?_, fun v member => holds.exits v (validators ▸ member),
-    fun _ => by rw [earliest]; exact holds.queue (by decide),
-    fun _ => by rw [consolidations]; exact holds.consolidations (by decide),
-    by rw [roots]; exact holds.roots, fun _ => by rw [summaries]; exact holds.summaries (by decide),
-    fun _ => by rw [depositChurn]; exact holds.depositChurn (by decide),
-    fun _ => by rw [exitChurn]; exact holds.exitChurn (by decide),
-    fun _ => by rw [consolidationChurn]; exact holds.consolidationChurn (by decide),
-    fun _ => by rw [consolidationQueue]; exact holds.consolidationQueue (by decide),
-    (slashedBalanceSum_eq_of_slashings slashings).trans_le holds.slashed,
-    upgradeToPq_coreEntryWithin ok,
-    fun _ => by
-      have bound := holds.builderWithdrawals (by decide)
-      rw [withdrawals, header]
-      simp only [show Fork.izar ≤ Fork.pq from by decide, show Fork.izar ≤ Fork.izar from
-        Nat.le_refl _, ↓reduceIte] at bound ⊢
-      exact bound,
-    fun _ => by rw [builders, header]; exact holds.builders (by decide),
-    fun _ => by rw [partials]; exact holds.partialWithdrawals (by decide),
-    fun _ => by rw [validatorPre]; exact holds.validatorPreregistrations (by decide),
-    fun _ => by rw [builderPre]; exact holds.builderPreregistrations (by decide)⟩
-  rw [scores] at member
-  exact holds.scores (by decide) score member
+      exact holds.exits old inside set
+    · have := UInt64.le_iff_toNat_le.mp early
+      omega
 
 /-- An upgrade keeps the bounds of a run, with the same number of epochs.
 
@@ -1101,6 +1101,10 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
     {pre : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (holds : RunBounded config start budget elapsed pre.state)
+    -- The state keeps the invariant, and the largest effective balances are whole increments.
+    --
+    -- The upgrade to Izar reads both, to bound the effective balances that it updates.
+    (invariant : Invariant pre.state) (aligned : MaxEffectiveBalancesAligned preset)
     -- The budget covers each sum of effective balances within the bound of a run.
     (covered : ∀ {f : Fork} (s : BeaconState preset f),
       (effectiveBalanceSum s ≤ start.effective ∨
@@ -1165,16 +1169,13 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
           Nat.add_zero] at bound
         exact ⟨bound,
           holds.builders (Nat.le_refl _)⟩)
-  -- The upgrade to Izar rewrites the registry and carries both departure queues (1747ff569).
+  -- The upgrade to Izar rewrites the registry and carries both departure queues.
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact holds.of_upgradeToIzar covered first load upgraded
-  -- The upgrade to PQ carries every field that the bounds read.
-  case izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    exact holds.of_upgradeToPq load upgraded
+    -- At Heze, the alignment of Izar's cap says nothing.
+    exact holds.of_upgradeToIzar invariant.balancesMatch
+      (invariant.aligned aligned fun izar => absurd izar (by decide)).1 first load upgraded
   all_goals simp only [upgradeNext] at computed; cases computed
 
 /-- The upgrades due at a slot keep the bounds of a run, with the same number of epochs.
@@ -1185,6 +1186,7 @@ Each upgrade keeps the slot. -/
 theorem RunBounded.of_processUpgrades {start : RunStart} {budget elapsed : Nat}
     {forked after : ForkedBeaconState preset}
     (holds : RunBounded config start budget elapsed forked.state)
+    (invariant : Invariant forked.state) (aligned : MaxEffectiveBalancesAligned preset)
     (covered : ∀ {f : Fork} (s : BeaconState preset f),
       (effectiveBalanceSum s ≤ start.effective ∨
         effectiveBalanceSum s *
@@ -1198,14 +1200,14 @@ theorem RunBounded.of_processUpgrades {start : RunStart} {budget elapsed : Nat}
     RunBounded config start budget elapsed after.state := by
   refine (processUpgrades_induction
     (property := fun state => RunBounded config start budget elapsed state.state ∧
-      state.state.slot = forked.state.slot)
-    (fun {pre _} ⟨bounded, slot⟩ stepOk => ⟨?_,
+      Invariant state.state ∧ state.state.slot = forked.state.slot)
+    (fun {pre _} ⟨bounded, kept, slot⟩ stepOk => ⟨?_, (upgradeNext_invariant kept stepOk).1,
       (upgradeFrame_upgradeNext stepOk).slot.trans slot⟩)
-    ⟨holds, rfl⟩ computed).1
+    ⟨holds, invariant, rfl⟩ computed).1
   have epoch : getCurrentEpoch pre.state = getCurrentEpoch forked.state := by
     unfold getCurrentEpoch
     rw [slot]
-  exact bounded.of_upgradeNext covered (by rw [epoch]; exact first) stepOk
+  exact bounded.of_upgradeNext kept aligned covered (by rw [epoch]; exact first) stepOk
 
 /-- An upgrade does not raise the balances plus the pending deposits, and keeps the slashings. -/
 theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
@@ -1281,32 +1283,13 @@ theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact ⟨Nat.le_of_eq rfl, rfl⟩
-  -- The filter before the upgrade to Izar keeps the balances, and the upgrade carries the rest.
+  -- The upgrade to Izar moves balance between validators, and can only remove pending deposits.
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged upgraded
-    obtain ⟨-, -, balances⟩ := upgradeToIzar_reads upgraded merge
-    obtain ⟨pending, -, -, -, -, -, -, -, slashings⟩ := upgradeToIzar_carried upgraded
-    have lowered : balanceSum merged ≤ balanceSum state := by
-      subst merge
-      exact Nat.le_refl _
-    refine ⟨?_, slashedBalanceSum_eq_of_slashings slashings⟩
-    dsimp only
-    rw [balanceSum_eq_of_data balances,
-      pendingDepositSum_of_electra (fork := Fork.izar) (by decide),
-      pendingDepositSum_of_electra (fork := Fork.hegota) (by decide)]
-    omega
-  -- The upgrade to PQ carries the balances, the pending deposits and the slashings.
-  case izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    obtain ⟨-, balances, -, -, -, pending, -⟩ := upgradeToPq_carry upgraded
-    refine ⟨?_, slashedBalanceSum_eq_of_slashings
-      (upgradeToPq_carry upgraded).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
-    dsimp only
-    rw [balanceSum_eq_of_data balances, pendingDepositSum_of_electra (fork := Fork.pq) (by decide),
-      pendingDepositSum_of_electra (fork := Fork.izar) (by decide), pending]
+    have kept := IzarUpgradeCarried.of_ok upgraded
+    exact ⟨Nat.add_le_add (Nat.le_of_eq kept.balances) kept.deposits,
+      slashedBalanceSum_eq_of_slashings kept.slashings⟩
   all_goals simp only [upgradeNext] at computed; cases computed
 
 /-- An upgrade keeps the slashed balances, entry by entry. -/
@@ -1353,11 +1336,7 @@ theorem upgradeNext_slashings {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact (upgradeToIzar_carried upgraded).2.2.2.2.2.2.2.2
-  case izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    exact (upgradeToPq_carry upgraded).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    exact (IzarUpgradeCarried.of_ok upgraded).slashings
   all_goals simp only [upgradeNext] at computed; cases computed
 
 /-- The upgrades due at a slot do not raise the balances plus the pending deposits.
