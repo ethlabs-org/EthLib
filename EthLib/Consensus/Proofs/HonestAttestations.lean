@@ -539,7 +539,9 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
     subst sameData
     obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_lt altair
       (Nat.lt_trans beforePq (by decide : Fork.izar < .pq))
-      parentSlot roots gloasRoots slotRoom increment scaled holds participation room
+      parentSlot roots gloasRoots slotRoom increment scaled holds
+      (fun izar => absurd izar (Nat.not_le_of_lt beforePq)) participation
+      (by rw [preset.baseRewardCeilingAt_of_lt_izar beforePq]; exact room)
       (fun pq => absurd (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) (Nat.not_lt_of_le pq))
       recent slotEpoch past early
       deadline committees source payloadIndex paid valid proposer
@@ -588,7 +590,9 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
     subst sameData
     obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_lt altair
       (Nat.lt_trans beforePq (by decide : Fork.izar < .pq))
-      parentSlot roots gloasRoots slotRoom increment scaled holds participation room
+      parentSlot roots gloasRoots slotRoom increment scaled holds
+      (fun izar => absurd izar (Nat.not_le_of_lt beforePq)) participation
+      (by rw [preset.baseRewardCeilingAt_of_lt_izar beforePq]; exact room)
       (fun pq => absurd (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) (Nat.not_lt_of_le pq))
       recent slotEpoch past early
       deadline committees source payloadIndex paid valid proposer

@@ -1036,7 +1036,9 @@ theorem processAttestation_honestSlotAggregate {budget scoreBound : Nat}
     (Nat.lt_trans (lt_pq_of_honestSlotAggregate built) (by decide : Fork.izar < .pq))
     parentSlot roots
     gloasRoots slotRoom increment scaled
-    holds participation room
+    holds (fun izar => absurd izar (Nat.not_le_of_lt (lt_pq_of_honestSlotAggregate built)))
+    participation
+    (by rw [preset.baseRewardCeilingAt_of_lt_izar (lt_pq_of_honestSlotAggregate built)]; exact room)
     (fun pq => absurd (lt_pq_of_honestSlotAggregate built)
       (Nat.not_lt_of_le (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq))) recent
     slotEpoch past early deadline committeesChecked source payloadIndex paid valid proposer
