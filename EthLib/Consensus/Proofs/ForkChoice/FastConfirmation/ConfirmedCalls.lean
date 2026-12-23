@@ -173,7 +173,8 @@ def CallObligations [DecidablePred (· ∈ J)] (margin limit : ℕ) (u : Validat
       (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
         ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
       (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
-      TargetCountBounds (e := e) (margin + pinReserve config pulled anc fin) u n head.root) ∧
+      TargetCountBounds (e := e) (margin + callReserve config checks pulled anc fin) u n
+        head.root) ∧
     -- They include the realized justification guards of the accepted roots.
     AcceptedRealizedRecent ((e.world n).state u) (chain ++ [after.confirmedRoot]) ∧
     AcceptedRealizedHead ((e.world n).state u) config head.root (chain ++ [after.confirmedRoot]) ∧
@@ -1417,7 +1418,10 @@ structure StepCtx {g : ForkedBeaconState preset}
   caps : CapOrder preset
   -- Four attesting sets at the PQ cap fit the window weight in a Gwei value.
   pqFits : .pq ≤ fork →
-    4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64
+    4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64
+  -- From Izar the cap of Izar is at least that of Electra.
+  izarCap : .izar ≤ fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR
   -- From PQ the near receivers' committee windows read, an open assumption on the run.
   --
   -- It is asked only for a parent at or after the slot of the anchor block.
@@ -1449,6 +1453,7 @@ structure StepCtx {g : ForkedBeaconState preset}
   scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17)
   parameters : DirectSafety.Parameters preset
   genesis : Genesis config checks g
+  possessed : pre.RegistrationsPossessed
   heldEarly : HeldStatesBeforeUpgrade (e := e) limit
   enough : HeldRunStakeFloor (e := e) pre horizon limit
   terminal : HeldTerminalStakeFloor (e := e) horizon limit
@@ -1893,7 +1898,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
     subst readSlot
     exact ⟨v, honest, n, le_rfl, sentMessage, e.view_subset_sent n u inView, attestation.data,
       signed, past, voteDescends⟩
-  rcases (Execution.rootHeld_of_honest_vote pre ctx.sync ctx.slots ctx.fits
+  rcases (Execution.rootHeld_of_honest_vote pre ctx.possessed ctx.sync ctx.slots ctx.fits
       ctx.admitted ctx.prompt ctx.anchored ctx.sound ctx.anchorSlot
       ctx.anchorBoundary ctx.start ctx.bounded ctx.roots ctx.absent ctx.parameters ctx.genesis
       ctx.heldEarly ctx.enough ctx.terminal ctx.caller beginOk timeEq nBound blockFound
@@ -2155,7 +2160,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
     by_cases pq : .pq ≤ fork
     · have window := ctx.ringWindow pq
       exact (Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq ctx.anchored ctx.start
-        ctx.genesis pre pq window ctx.caps twoSlots
+        ctx.genesis pre pq window ctx.caps ctx.izarCap twoSlots
         (ctx.pqFits pq) ctx.caller sourceOk).resolve_right noCollision
     · have before : fork < .pq := Nat.lt_of_not_le pq
       exact (Execution.sourceWindowReadsAbove_of_sourceOnParentChain ctx.anchored ctx.start
@@ -2241,7 +2246,8 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       (fun w hw k le => ctx.roots w hw k (le.trans hT))
       (fun w hw k s le => ctx.unslashed w hw k s (le.trans hT))
       (fun w hw k c s le => ctx.ceiling w hw k c s (le.trans hT)) ctx.scoreFits
-      ctx.parameters ctx.genesis pre (fun w hw k le => ctx.heldEarly w hw k (le.trans hT))
+      ctx.parameters ctx.genesis pre ctx.possessed
+      (fun w hw k le => ctx.heldEarly w hw k (le.trans hT))
       (fun w hw k le => ctx.enough w hw k (le.trans hT))
       (fun w hw k le => ctx.terminal w hw k (le.trans hT)) headDescends
       historicalBelowParent epochOk historicalEpochOk near epochStartOk epochStartTimeOk
@@ -2333,7 +2339,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
       HonestHeadsCover (e := e) after.confirmedRoot (e.world n).time T →
       RootViableAt (e := e) after.confirmedRoot T (computeEpochAtSlot preset slot) :=
     fun T low high covers =>
-    ((e.rootViableAt_of_checked_or_evidence pre ctx.sync ctx.slots ctx.admitted
+    ((e.rootViableAt_of_checked_or_evidence pre ctx.possessed ctx.sync ctx.slots ctx.admitted
         ctx.fits
       ctx.prompt ctx.votes ctx.windows ctx.fit ctx.ringWindow ctx.callerWindows ctx.ring
       ctx.incrementPositive ctx.anchored

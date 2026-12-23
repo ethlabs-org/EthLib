@@ -96,7 +96,11 @@ The two sets cover the accountable keys, by `accountableKeys_subset`. -/
 theorem accountable_unwithdrawn_share {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -125,7 +129,8 @@ theorem accountable_unwithdrawn_share {g x a b : ForkedBeaconState preset}
   have covered := (Models.stake_mono (w := effectiveWeight x.state)
     (accountableKeys_subset shared left right upgraded
       b.state.finalizedCheckpoint.epoch.toNat)).trans (Models.stake_union_le _ _)
-  rcases accountable_share_direct shared left right parameters genesis caps window order fits
+  rcases accountable_share_direct shared left right parameters genesis possessed
+    caps raised window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
     with bound | collision
   · rcases bound with direct | hashes
@@ -252,9 +257,11 @@ noncomputable def exitPrice {x a : ForkedBeaconState preset} (left : Run config 
   ((left.departureCharges.find? (·.index == keyPosition x.state k)).map (·.amount)).getD
     (effectiveWeight x.state k)
 
-/-- The fixed part of the exited bound: two maximal balances and both PQ churns for `n` epochs. -/
+/-- The fixed part of the exited bound: two balances at Izar's maximum and `n` epochs of churn.
+
+The churn of an epoch is the sum of both PQ churns. -/
 def exitedChurnPq (config : Config) (preset : Preset) (n : Nat) : Nat :=
-  2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+  2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     n * (pinExitChurn config preset + pinConsolidationChurn config preset)
 
 /-- The epochs in which an exit can land after `x`'s lookahead and still be withdrawable by `E`. -/
@@ -376,8 +383,6 @@ theorem exitedKey_cases (window : RingWindow preset) (twoSlots : 2 ≤ preset.SL
   refine ⟨j, old, found, key, ?_⟩
   have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   have room := getCurrentEpoch_succ_lt_farFuture twoSlots x
-  have pqEpoch := UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
-  change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at pqEpoch
   have izarEpoch := UInt64.le_iff_toNat_le.mp
     (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
   change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at izarEpoch
@@ -487,6 +492,7 @@ theorem exitedAccountable_le {g x a b : ForkedBeaconState preset}
     (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (delays : config.UpgradeDelayFits)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (upgraded : PqInSharedPrefix x)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys) (E : Nat)
     (below : E < FAR_FUTURE_EPOCH.toNat) :
     ∑ k ∈ exitedAccountableKeys shared left right E, exitPrice left k ≤
@@ -500,8 +506,9 @@ theorem exitedAccountable_le {g x a b : ForkedBeaconState preset}
   obtain rfl : af = fork :=
     (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps left.chainSteps))).trans
       (fork_eq_pq pq).symm
-  have uniqueX := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+  have uniqueX := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
   have uniqueA := Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append left) genesis
+    (registrationsPossessed_append_of_izar shared left (Nat.le_trans (by decide) pq) possessed)
     (noLegacyKeyCollision_append_of_pq shared left (Nat.le_trans (by decide) pq) keys)
   have sets := (Run.attestingSetsWellFormed window.seedRoom shared
     (.of_lt (by rw [genesis.phase0]; decide) _)).active
@@ -605,7 +612,11 @@ That term counts the exits set at `x` to land by `E - delay + 1`.
 theorem accountable_unwithdrawn_share_exited {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -645,8 +656,8 @@ theorem accountable_unwithdrawn_share_exited {g x a b : ForkedBeaconState preset
     have := getCurrentEpoch_succ_lt_farFuture twoSlots b.state
     have := UInt64.le_iff_toNat_le.mp finalized
     omega
-  have exits := exitedAccountable_le shared left right genesis caps window order fits delays
-    twoSlots upgraded keys b.state.finalizedCheckpoint.epoch.toNat below
+  have exits := exitedAccountable_le shared left right genesis caps raised window order fits delays
+    twoSlots upgraded possessed keys b.state.finalizedCheckpoint.epoch.toNat below
   -- At `x` the exited keys weigh at most their exit prices and their fall.
   have weigh : Models.stake (effectiveWeight x.state)
       (exitedAccountableKeys shared left right b.state.finalizedCheckpoint.epoch.toNat) ≤
@@ -656,7 +667,8 @@ theorem accountable_unwithdrawn_share_exited {g x a b : ForkedBeaconState preset
     unfold Models.stake exitedFall
     rw [← Finset.sum_add_distrib]
     exact Finset.sum_le_sum fun k _ => by omega
-  rcases accountable_unwithdrawn_share shared left right parameters genesis caps window order fits
+  rcases accountable_unwithdrawn_share shared left right parameters genesis possessed
+    caps raised window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
     with bound | collision
   · rcases bound with split | hashes
@@ -688,80 +700,98 @@ def unwithdrawnChargesPq (config : Config) (preset : Preset) (c W : Nat) : Nat :
 
 A consolidation's source also becomes withdrawable, through the consolidation churn. -/
 def exitOnlyChargesPq (config : Config) (preset : Preset) (c W : Nat) : Nat :=
-  directChargesPq config preset W + c * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+  directChargesPq config preset W + c * (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     (W - 1 - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat - preset.MAX_SEED_LOOKAHEAD.toNat) *
       pinExitChurn config preset)
 
-/-- **At c = 3 the lower bound on the unwithdrawn share falls below 23.33% at both states.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-At a capped ring, 860 window epochs leave at least 22.01% of the core's 14,680,064 ETH.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-With a 32 ETH orbit, 967 epochs leave at least 20.45%. Both bounds are below 7/30.
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**At c = 3 the lower bound on the unwithdrawn share falls below 23.33% at both windows.**
+
+Of that ring's 58,720,256 ETH, 860 window epochs leave at least 22.08%.
+
+967 epochs leave at least 20.52%. Both bounds are below 7/30.
 
 The rows evaluate the bound's expression, not the accountable stake of any run.
 
-The exits there are at most 464,128 ETH and 546,304 ETH.
+The exits there are at most 1,856,512 ETH and 2,185,216 ETH.
 
-Those are 599 and 706 epochs at 768 ETH, and 4,096 ETH. -/
+Those are 599 and 706 epochs at 3,072 ETH, and 16,384 ETH. -/
 theorem unwithdrawnShare_mainnet :
-    2201 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - unwithdrawnChargesPq Config.mainnet Preset.mainnet 3
+    2208 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - unwithdrawnChargesPq Config.mainnet Preset.mainnet 3
           wsWindowsMainnet.1) ∧
-      10000 * (capCoreMainnet - unwithdrawnChargesPq Config.mainnet Preset.mainnet 3
-          wsWindowsMainnet.1) < 2202 * (3 * capCoreMainnet) ∧
-      2045 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - unwithdrawnChargesPq Config.mainnet Preset.mainnet 3
+      10000 * (maxRingCore - unwithdrawnChargesPq Config.mainnet Preset.mainnet 3
+          wsWindowsMainnet.1) < 2209 * (3 * maxRingCore) ∧
+      2052 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - unwithdrawnChargesPq Config.mainnet Preset.mainnet 3
           wsWindowsMainnet.2) ∧
-      10000 * (capCoreMainnet - unwithdrawnChargesPq Config.mainnet Preset.mainnet 3
-          wsWindowsMainnet.2) < 2046 * (3 * capCoreMainnet) ∧
-      30 * (capCoreMainnet - unwithdrawnChargesPq Config.mainnet Preset.mainnet 3
-          wsWindowsMainnet.1) < 7 * (3 * capCoreMainnet) ∧
+      10000 * (maxRingCore - unwithdrawnChargesPq Config.mainnet Preset.mainnet 3
+          wsWindowsMainnet.2) < 2053 * (3 * maxRingCore) ∧
+      30 * (maxRingCore - unwithdrawnChargesPq Config.mainnet Preset.mainnet 3
+          wsWindowsMainnet.1) < 7 * (3 * maxRingCore) ∧
       exitedChurnPq Config.mainnet Preset.mainnet (wsWindowsMainnet.1 - 1 -
           Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat -
-          Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat) = 464128 * 10 ^ 9 ∧
+          Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat) = 1856512 * 10 ^ 9 ∧
       exitedChurnPq Config.mainnet Preset.mainnet (wsWindowsMainnet.2 - 1 -
           Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat -
-          Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat) = 546304 * 10 ^ 9 := by
+          Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat) = 2185216 * 10 ^ 9 := by
   decide
 
-/-- **At a hypothetical c = 1, the capped ring's bound would stay above 23.33%.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-The 32 ETH orbit's would not.
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**At a hypothetical c = 1, the bound at 860 epochs would stay above 23.33%.**
+
+The bound at 967 epochs would not.
 
 The a priori form at c = 1 adds a one-epoch term (pq-orbit-swarm task 490).
 
-The bound would be 24.11% at a capped ring and 22.93% with a 32 ETH orbit. -/
+The bound would be 24.19% at 860 epochs and 23.00% at 967. -/
 theorem unwithdrawnShare_c1_mainnet :
-    2411 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - unwithdrawnChargesPq Config.mainnet Preset.mainnet 1
+    2419 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - unwithdrawnChargesPq Config.mainnet Preset.mainnet 1
           wsWindowsMainnet.1) ∧
-      10000 * (capCoreMainnet - unwithdrawnChargesPq Config.mainnet Preset.mainnet 1
-          wsWindowsMainnet.1) < 2412 * (3 * capCoreMainnet) ∧
-      7 * (3 * capCoreMainnet) < 30 * (capCoreMainnet - unwithdrawnChargesPq Config.mainnet
+      10000 * (maxRingCore - unwithdrawnChargesPq Config.mainnet Preset.mainnet 1
+          wsWindowsMainnet.1) < 2420 * (3 * maxRingCore) ∧
+      7 * (3 * maxRingCore) < 30 * (maxRingCore - unwithdrawnChargesPq Config.mainnet
           Preset.mainnet 1 wsWindowsMainnet.1) ∧
-      2293 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - unwithdrawnChargesPq Config.mainnet Preset.mainnet 1
+      2300 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - unwithdrawnChargesPq Config.mainnet Preset.mainnet 1
           wsWindowsMainnet.2) ∧
-      10000 * (capCoreMainnet - unwithdrawnChargesPq Config.mainnet Preset.mainnet 1
-          wsWindowsMainnet.2) < 2294 * (3 * capCoreMainnet) ∧
-      30 * (capCoreMainnet - unwithdrawnChargesPq Config.mainnet Preset.mainnet 1
-          wsWindowsMainnet.2) < 7 * (3 * capCoreMainnet) := by
+      10000 * (maxRingCore - unwithdrawnChargesPq Config.mainnet Preset.mainnet 1
+          wsWindowsMainnet.2) < 2301 * (3 * maxRingCore) ∧
+      30 * (maxRingCore - unwithdrawnChargesPq Config.mainnet Preset.mainnet 1
+          wsWindowsMainnet.2) < 7 * (3 * maxRingCore) := by
   decide
 
-/-- **The exit-only reading at c = 3, which is not sound: 23.05% and 21.68%.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**The exit-only reading at c = 3, which is not sound: 23.12% and 21.75%.**
 
 It leaves out the consolidation churn, through which a consolidation's source also exits. -/
 theorem exitOnlyShare_mainnet :
-    2305 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - exitOnlyChargesPq Config.mainnet Preset.mainnet 3
+    2312 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - exitOnlyChargesPq Config.mainnet Preset.mainnet 3
           wsWindowsMainnet.1) ∧
-      10000 * (capCoreMainnet - exitOnlyChargesPq Config.mainnet Preset.mainnet 3
-          wsWindowsMainnet.1) < 2306 * (3 * capCoreMainnet) ∧
-      2168 * (3 * capCoreMainnet) ≤
-        10000 * (capCoreMainnet - exitOnlyChargesPq Config.mainnet Preset.mainnet 3
+      10000 * (maxRingCore - exitOnlyChargesPq Config.mainnet Preset.mainnet 3
+          wsWindowsMainnet.1) < 2313 * (3 * maxRingCore) ∧
+      2175 * (3 * maxRingCore) ≤
+        10000 * (maxRingCore - exitOnlyChargesPq Config.mainnet Preset.mainnet 3
           wsWindowsMainnet.2) ∧
-      10000 * (capCoreMainnet - exitOnlyChargesPq Config.mainnet Preset.mainnet 3
-          wsWindowsMainnet.2) < 2169 * (3 * capCoreMainnet) := by
+      10000 * (maxRingCore - exitOnlyChargesPq Config.mainnet Preset.mainnet 3
+          wsWindowsMainnet.2) < 2176 * (3 * maxRingCore) := by
   decide
 
 end EthLib.Consensus.DirectSafety

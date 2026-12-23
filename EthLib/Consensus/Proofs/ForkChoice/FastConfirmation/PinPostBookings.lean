@@ -33,7 +33,8 @@ Take keys with no exit at a PQ split, each of which gets one on a run to `last`.
 
 Each exit lands after the split's epoch plus the seed lookahead, and by `last`'s epoch.
 
-Then the amounts their bookings charge fit two PQ caps and a churn per epoch past that lookahead.
+Then the amounts their bookings charge fit two caps of Izar and a churn per epoch past that
+lookahead.
 
 They also fit, once, what the queues of the finalized state `fin` carry above the PQ churns.
 
@@ -46,8 +47,11 @@ The split's carries fit a churn and their part of `pinCarryExcess fin` (`Run.pin
 An exit outside the queues would be at the PQ fork epoch, at or before the split's. -/
 theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset) (order : ExitChurnOrder config)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 2 * 10 ^ 17)
     (pq : .pq ≤ fork) {fin split last : BeaconState preset fork}
     (toFin : Run config checks g ⟨fork, fin⟩)
     (finToSplit : Run config checks ⟨fork, fin⟩ ⟨fork, split⟩)
@@ -58,7 +62,7 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
       (getCurrentEpoch split).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat ∧
       w.exitEpoch.toNat ≤ (getCurrentEpoch last).toNat) :
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks toLast post booked ∧
-      stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         ((getCurrentEpoch last).toNat -
             ((getCurrentEpoch split).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)) *
           (pinExitChurn config preset + pinConsolidationChurn config preset) +
@@ -67,10 +71,15 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
   let toSplit := toFin.append finToSplit
   set c := (getCurrentEpoch split).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
   set H := (getCurrentEpoch last).toNat
-  set M := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  set M := preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+  -- The carries are bounded under the cap of Electra, which the cap of Izar is at least.
+  have fitsElectra : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17 :=
+    Nat.le_trans (Nat.mul_le_mul_left _ (UInt64.le_iff_toNat_le.mp
+      (izarCap (Nat.le_trans (by decide) pq)))) fits
   -- An exit outside the queues is at the PQ fork epoch, at or before the split's.
-  have pqLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch split).toNat :=
+  have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch split).toNat :=
     UInt64.le_iff_toNat_le.mp (toSplit.pqForkEpoch_le genesis pq)
   -- An exit outside the queues is at the Izar fork epoch, which the split has passed.
   have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch split).toNat :=
@@ -81,7 +90,7 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
       ∀ total, getTotalActiveBalance a.state = .ok total →
         total.toNat ≤ (pinCoreTotal config preset).toNat := by
     obtain ⟨pre, -, -⟩ := toLast.contains_split step member
-    exact fun _ ok => pinCoreTotal_bounds genesis caps fits
+    exact fun _ ok => pinCoreTotal_bounds genesis caps fitsElectra
       (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)) (toSplit.append pre) ok
   obtain ⟨exitsBefore, exitsAfter, consolidations, matched, exitCases, consolidationTrace,
       exitRates, consolidationRates⟩ :=
@@ -113,7 +122,7 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
       rw [atFork] at landed
       omega
     have amount : charge.amount ≤ M := by
-      have bound := charge_amount_le genesis caps (toSplit.append toLast) charge
+      have bound := charge_amount_le genesis caps (toSplit.append toLast) izarCap charge
         (by rw [Run.departureCharges_append]; exact List.mem_append_right _ charged)
       simpa [capMaxAt_of_pq pq] using bound
     rcases matched charge charged with ⟨x, xIn, xIndex, xEpoch, xAmount⟩ | ⟨-, atFork⟩
@@ -158,7 +167,7 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
     exact ⟨callAfter v (sub inS), callWithin v (sub inS)⟩
   -- The split's carries, where they count, fit one churn and their part of the inherited carry.
   obtain ⟨exitCarry, consolidationCarry⟩ :=
-    Run.pinCarries_within genesis caps order fits pq toFin finToSplit
+    Run.pinCarries_within genesis caps order fitsElectra pq toFin finToSplit
   let inExit := fun v => call v ∈ exitsBefore
   have two : ∑ v ∈ post, (call v).call.amount.toNat =
       ∑ v ∈ post.filter inExit, (call v).call.amount.toNat +

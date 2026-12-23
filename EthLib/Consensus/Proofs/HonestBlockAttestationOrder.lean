@@ -343,6 +343,9 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     (incrementLe : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ preset.largestEffectiveBalance)
     (holds : WithinBudget budget scoreBound state)
     (participation : ParticipationMatches state)
+    -- Each stored maximum is at most the largest one that a request can set.
+    (storedBound : ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (paymentRoom : ∀ payment ∈ (state.builderPendingPayments (by decide)).elements.toList,
       payment.weight.toNat + budget < 2 ^ 64)
     (pqRoom : BaseRewardRoom state)
@@ -354,15 +357,15 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     (previousHeld : AttestingSetHeld state (getPreviousEpoch state))
     (fitPrevious : OrbitScaleFitAt state (by decide) (getPreviousEpoch state) scale)
     (fitCurrent : OrbitScaleFitAt state (by decide) (getCurrentEpoch state) scale)
-    (wide : preset.baseRewardCeiling * 2 ^ 26 < 2 ^ 64)
+    (wide : preset.baseRewardCeilingAt .pq * 2 ^ 26 < 2 ^ 64)
     (committeeRoom : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (timelyFit : preset.SLOTS_PER_EPOCH.toNat.sqrt ≤ preset.MAX_ATTESTATIONS_PQ.toNat)
     -- The budget has room for the rewards of a block of the most signatures.
     (room : budget + preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
-      (64 * (preset.baseRewardCeiling * max 1 scale)) / 448 +
+      (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) / 448 +
         preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
-          (64 * (preset.baseRewardCeiling * max 1 scale)) < 2 ^ 64)
+          (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) < 2 ^ 64)
     {singles : List SingleAttestationPq}
     -- The block carries the collector's attestations of the singles, given in the guide's order.
     --
@@ -411,12 +414,13 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     obtain ⟨mInput, mData, -⟩ := members m mIn
     exact ⟨m, mInput, mData⟩
   -- The groups hold at most the signature cap of members.
-  have signers := Nat.mul_le_mul_right (64 * (preset.baseRewardCeiling * max 1 scale))
+  have signers := Nat.mul_le_mul_right (64 * (preset.baseRewardCeilingAt .pq * max 1 scale))
     (Nat.le_of_add_right_le collected.2.1)
   have shares := Nat.div_le_div_right (c := 448) signers
   obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_collected apart honestBlock
     owned fresh inTree periodFits scores sized withdraws roots gloasRoots slotRoom increment
-    scaled incrementLe holds participation paymentRoom pqRoom positions signatureBudget collected
+    scaled incrementLe holds participation storedBound paymentRoom pqRoom positions signatureBudget
+    collected
     sets held previousHeld fitPrevious fitCurrent wide (by omega)
     (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact recent m mIn)
     (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact slotEpoch m mIn)

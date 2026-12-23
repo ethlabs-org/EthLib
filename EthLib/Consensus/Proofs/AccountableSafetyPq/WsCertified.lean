@@ -50,12 +50,13 @@ theorem windowQueuedCoreExitStake_mono (x : ForkedBeaconState preset) {high high
 
 The queued core exits are read at the window's last epoch, `epoch(x) + W − 1`.
 
-The others are the opening rotation, the carried excess, the opening deficit and the slashed core.
--/
+The others are the opening rotation, the carried excess, the opening deficit and the sweep excess.
+
+The last one is the slashed core. -/
 noncomputable def xTermsPq (x : ForkedBeaconState preset) (W : Nat) : Nat :=
   4 * windowQueuedCoreExitStake x ((getCurrentEpoch x.state).toNat + W - 1) +
     2 * openingRotation x + 4 * pinCarryExcess (config := config) x.state +
-    4 * openingDeficit x + slashedRefStake x.state
+    4 * openingDeficit x + 4 * openingSweepExcess x + slashedRefStake x.state
 
 /-- **Accountable safety at PQ over a window that `x` certifies.**
 
@@ -69,7 +70,11 @@ then the decayed core total is at most three times the accountable stake at `x`'
 theorem accountable_of_certifiedWindowPq {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -92,7 +97,8 @@ theorem accountable_of_certifiedWindowPq {g x a b : ForkedBeaconState preset}
         300 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) ∨
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     LegacyKeyCollision shared.legacyKeys := by
-  rcases accountable_share_direct shared left right parameters genesis caps window order fits
+  rcases accountable_share_direct shared left right parameters genesis possessed
+    caps raised window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
     core with bound | collision
   · rcases bound with direct | hashes
@@ -125,7 +131,7 @@ noncomputable def xTermsPqAt (x : ForkedBeaconState preset) (W : Nat) (A : Gwei)
     2 * openingRotation x +
     4 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
       x.state +
-    4 * openingDeficit x + slashedRefStake x.state
+    4 * openingDeficit x + 4 * openingSweepExcess x + slashedRefStake x.state
 
 /-- At the ceiling `pinCoreTotal` the terms are `xTermsPq`. -/
 theorem xTermsPqAt_pinCoreTotal (x : ForkedBeaconState preset) (W : Nat) :
@@ -140,7 +146,11 @@ It is `accountable_of_certifiedWindowPq` with the churns and the carry read at `
 theorem accountable_of_certifiedWindowPqAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -165,7 +175,8 @@ theorem accountable_of_certifiedWindowPqAt {g x a b : ForkedBeaconState preset}
         300 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) ∨
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     LegacyKeyCollision shared.legacyKeys := by
-  rcases accountable_share_directAt shared left right parameters genesis caps window order fits
+  rcases accountable_share_directAt shared left right parameters genesis possessed
+    caps raised window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
     core A ceilingLeft ceilingRight with bound | collision
   · rcases bound with direct | hashes
@@ -195,12 +206,14 @@ theorem accountable_of_certifiedWindowPqAt {g x a b : ForkedBeaconState preset}
 
 /-- The terms that `x` determines on the net reading at a ceiling `A`, other than its queued exits.
 
-They are the opening rotation, the carry at `A`, the opening deficit and the slashed core. -/
+They are the opening rotation, the carry at `A`, the opening deficit and the sweep excess.
+
+The last one is the slashed core. -/
 noncomputable def xTermsPqNetAt (x : ForkedBeaconState preset) (A : Gwei) : Nat :=
   2 * openingRotation x +
     4 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
       x.state +
-    4 * openingDeficit x + slashedRefStake x.state
+    4 * openingDeficit x + 4 * openingSweepExcess x + slashedRefStake x.state
 
 /-- **Accountable safety at PQ over a window that `x` certifies, on the net budget at a ceiling.**
 
@@ -212,7 +225,11 @@ The core exits queued at `x` are bounded from the run (`queueBoundAt`), not obse
 theorem accountable_of_certifiedWindowPqNetAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -254,13 +271,14 @@ theorem accountable_of_certifiedWindowPqNetAt {g x a b : ForkedBeaconState prese
     LegacyKeyCollision shared.legacyKeys := by
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
-  rcases accountable_share_direct_netAt shared left right parameters genesis caps window order
+  rcases accountable_share_direct_netAt shared left right parameters genesis possessed
+    caps raised window order
     fits bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
     core A ceilingLeft ceilingRight with bound | collision
   · rcases bound with direct | hashes
     · set high := b.state.finalizedCheckpoint.epoch.toNat
-      have queued := Run.windowQueuedCoreExitStake_le_queueBoundAt genesis caps window twoSlots
-        order upgraded shared keys A totals XE XC inherited r R rise riseSum high
+      have queued := Run.windowQueuedCoreExitStake_le_queueBoundAt genesis caps raised window
+        twoSlots order upgraded shared possessed keys A totals XE XC inherited r R rise riseSum high
       refine .inl (.inl (certified_of_charges
         (charges := directChargesPqNetAt config x high A +
           directObservedPqAt (config := config) x high A left right)
@@ -310,14 +328,16 @@ instance (eth W : Nat) : Decidable (certifiesMainnet eth W) := by
 
 /-- **The certified windows on mainnet, with `xTermsPq = 0` and `B = 0`.**
 
-Members at 2,048, 1,024, 512 and 128 ETH certify 1,057, 520, 251 and 49 epochs.
+Members at 2,048, 1,024, 512 and 128 ETH certify 259, 124, 57 and 7 epochs.
 
-Members at 32 ETH certify none: 71,681 ETH of fixed charges exceed 30% of 229,376 ETH. -/
+Members at 32 ETH certify none: 157,697 ETH of fixed charges exceed 30% of 229,376 ETH.
+
+The churns are the largest of any Izar ring: 2,048 ETH of exits and 1,024 ETH of consolidations. -/
 theorem certifiedWindow_mainnet :
-    (certifiesMainnet 2048 1057 ∧ ¬ certifiesMainnet 2048 1058) ∧
-      (certifiesMainnet 1024 520 ∧ ¬ certifiesMainnet 1024 521) ∧
-      (certifiesMainnet 512 251 ∧ ¬ certifiesMainnet 512 252) ∧
-      (certifiesMainnet 128 49 ∧ ¬ certifiesMainnet 128 50) ∧
+    (certifiesMainnet 2048 259 ∧ ¬ certifiesMainnet 2048 260) ∧
+      (certifiesMainnet 1024 124 ∧ ¬ certifiesMainnet 1024 125) ∧
+      (certifiesMainnet 512 57 ∧ ¬ certifiesMainnet 512 58) ∧
+      (certifiesMainnet 128 7 ∧ ¬ certifiesMainnet 128 8) ∧
       ¬ certifiesMainnet 32 0 := by
   decide
 
@@ -325,11 +345,16 @@ theorem certifiedWindow_mainnet :
 
 The direct charges read at `ceilingMainnet`, with the observed terms at zero. -/
 
-/-- The rows' ceiling: the core, a capped orbit, and 512 ETH an epoch of entries for 1,200 epochs.
--/
+/-- The rows' ceiling: the core, an orbit at 8,192 ETH a member, and entries for 1,200 epochs.
+
+From Izar an orbit member can hold 8,192 ETH, and a draw can fill the whole orbit with such members.
+
+The entries are 2,048 ETH an epoch, the largest entry churn of any Izar ring.
+
+No theorem here shows that a run stays below this value, so the rows are arithmetic only. -/
 def ceilingMainnet (m : Nat) : Gwei :=
   UInt64.ofNat (coreMainnetAt m +
-    Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     1200 * pinExitChurn Config.mainnet Preset.mainnet)
 
 /-- Whether the charges at the ceiling over `W` epochs fit the 10% decay target of the core. -/
@@ -342,27 +367,27 @@ instance (m W : Nat) : Decidable (certifiedAtMainnet m W) := by
 
 /-- **The rows at the ceiling, with the observed terms at zero.**
 
-For members at 1,024, 512 and 128 ETH, 870, 663 and 206 epochs are the largest windows.
+For members at 1,024, 512 and 128 ETH, 460, 266 and 40 epochs are the largest windows.
 
-The churns at the ceilings are 306/153, 194/97 and 128/55 ETH; 128 ETH is the exit floor.
+The churns at the ceilings are 555/277, 443/221 and 359/179 ETH.
 
-The 1,024 ETH ceiling is 10,051,584 ETH, so `UInt64.ofNat` does not wrap. -/
+The 1,024 ETH ceiling is 18,186,240 ETH, so `UInt64.ofNat` does not wrap. -/
 theorem certifiedAtMainnet_rows :
-    certifiedAtMainnet 1024 870 ∧ ¬ certifiedAtMainnet 1024 871 ∧
-      certifiedAtMainnet 512 663 ∧ ¬ certifiedAtMainnet 512 664 ∧
-      certifiedAtMainnet 128 206 ∧ ¬ certifiedAtMainnet 128 207 ∧
-      (ceilingMainnet 1024).toNat = 10051584 * 10 ^ 9 ∧
-      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 1024) = 306 * 10 ^ 9 ∧
-      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 1024) = 153 * 10 ^ 9 ∧
-      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 512) = 194 * 10 ^ 9 ∧
-      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 512) = 97 * 10 ^ 9 ∧
-      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 128) = 128 * 10 ^ 9 ∧
-      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 128) = 55 * 10 ^ 9 := by
+    certifiedAtMainnet 1024 460 ∧ ¬ certifiedAtMainnet 1024 461 ∧
+      certifiedAtMainnet 512 266 ∧ ¬ certifiedAtMainnet 512 267 ∧
+      certifiedAtMainnet 128 40 ∧ ¬ certifiedAtMainnet 128 41 ∧
+      (ceilingMainnet 1024).toNat = 18186240 * 10 ^ 9 ∧
+      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 1024) = 555 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 1024) = 277 * 10 ^ 9 ∧
+      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 512) = 443 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 512) = 221 * 10 ^ 9 ∧
+      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 128) = 359 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 128) = 179 * 10 ^ 9 := by
   decide
 
 /-- **A core of 32 ETH members is not covered over any window, at any ceiling.**
 
-Its fixed charges are 71,681 ETH, above 30% of its 229,376 ETH.
+Its fixed charges are 157,697 ETH, above 30% of its 229,376 ETH.
 
 Of them 43,008 ETH are four window terms of 7,168 members: the hysteresis bands, not the churn. -/
 theorem certified_32_mainnet (W : Nat) (A : Gwei) :
@@ -371,7 +396,7 @@ theorem certified_32_mainnet (W : Nat) (A : Gwei) :
       4 * (StakeFall.windowTerm Preset.mainnet * Config.mainnet.CORE_SIZE.toNat) =
         43008 * 10 ^ 9 := by
   have fixed : 3 * SAFETY_DECAY.toNat * coreMainnetAt 32 <
-      100 * (14 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      100 * (14 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         4 * (StakeFall.windowTerm Preset.mainnet * Config.mainnet.CORE_SIZE.toNat) +
         Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat) := by decide
   refine ⟨lt_of_lt_of_le fixed ?_, by decide⟩
@@ -382,7 +407,7 @@ theorem certified_32_mainnet (W : Nat) (A : Gwei) :
 
 Both queues open at `epoch(x) + 1 + MAX_SEED_LOOKAHEAD`, with `XE = XC = R = B = 0`.
 
-The other terms that `x` determines are zero. -/
+The other terms that `x` determines are zero, with the sweep excess `openingSweepExcess x`. -/
 
 /-- The certified charges of the net reading at `A` over `W` epochs, with `X = R = 0`.
 
@@ -392,10 +417,10 @@ def certifiedNetRowCharges (config : Config) (preset : Preset) (W : Nat) (A : Gw
   W * (2 * exitCapAt config preset A) +
     (W - preset.MAX_SEED_LOOKAHEAD.toNat) * (4 * exitCapAt config preset A) +
     (W - preset.MAX_SEED_LOOKAHEAD.toNat) * (4 * consolidationCapAt config preset A) +
-    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    14 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat +
-    4 * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    4 * (2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
       (1 + preset.MAX_SEED_LOOKAHEAD.toNat) *
         (exitCapAt config preset A + consolidationCapAt config preset A) + 0 + 0)
 
@@ -431,41 +456,41 @@ instance (m W : Nat) : Decidable (certifiedNetAtMainnet m W) := by
 
 /-- **The net rows at the ceiling, with the queued exits bounded from the run.**
 
-For members at 1,024, 512 and 128 ETH, 862, 651 and 188 epochs are the largest windows.
+For members at 1,024, 512 and 128 ETH, 445, 247 and 17 epochs are the largest windows.
 
-They are shorter than the gross rows (870, 663 and 206), whose queued exits are observed at zero.
+They are shorter than the gross rows (460, 266 and 40), whose queued exits are observed at zero.
 
 The queue bound charges 5 epochs of both churns and two maximal balances, four times.
 
 Counting from the openings saves 4 epochs of both, four times. -/
 theorem certifiedNetAtMainnet_rows :
-    certifiedNetAtMainnet 1024 862 ∧ ¬ certifiedNetAtMainnet 1024 863 ∧
-      certifiedNetAtMainnet 512 651 ∧ ¬ certifiedNetAtMainnet 512 652 ∧
-      certifiedNetAtMainnet 128 188 ∧ ¬ certifiedNetAtMainnet 128 189 := by
+    certifiedNetAtMainnet 1024 445 ∧ ¬ certifiedNetAtMainnet 1024 446 ∧
+      certifiedNetAtMainnet 512 247 ∧ ¬ certifiedNetAtMainnet 512 248 ∧
+      certifiedNetAtMainnet 128 17 ∧ ¬ certifiedNetAtMainnet 128 18 := by
   decide
 
 /-- **The windows at the ceiling against the spec's period, at nine reference states.**
 
 Each reference state is a ring of 7,168 core members at 1,024, 512 or 128 ETH.
 
-Its orbit of 1,024 members is capped at 2,048 ETH, at the core's balance, or at 32 ETH.
+Its period is read with an orbit at 2,048 ETH a member, at the core's balance, or at 32 ETH.
 
 Its period `P` is pinned by a `pq-ws-period` known answer from the executable specification.
 
-A cell is covered when the window reaches `P − 256`; no cell reaches `P`. -/
+A cell is covered when the window reaches `P − 256`; from Izar on none is, and none reaches `P`. -/
 theorem certifiedWindowAt_vs_period_mainnet :
     -- 1,024 ETH: `P − 256` is 709, 781 and 890, and `P` is 965, 1,037 and 1,146.
-    (certifiedAtMainnet 1024 709 ∧ certifiedAtMainnet 1024 781 ∧
+    (¬ certifiedAtMainnet 1024 709 ∧ ¬ certifiedAtMainnet 1024 781 ∧
       ¬ certifiedAtMainnet 1024 890 ∧ ¬ certifiedAtMainnet 1024 965 ∧
       ¬ certifiedAtMainnet 1024 1037 ∧ ¬ certifiedAtMainnet 1024 1146) ∧
-    (certifiedNetAtMainnet 1024 709 ∧ certifiedNetAtMainnet 1024 781 ∧
+    (¬ certifiedNetAtMainnet 1024 709 ∧ ¬ certifiedNetAtMainnet 1024 781 ∧
       ¬ certifiedNetAtMainnet 1024 890 ∧ ¬ certifiedNetAtMainnet 1024 965 ∧
       ¬ certifiedNetAtMainnet 1024 1037 ∧ ¬ certifiedNetAtMainnet 1024 1146) ∧
     -- 512 ETH: `P − 256` is 568, 781 and 809, and `P` is 824, 1,037 and 1,065.
-    (certifiedAtMainnet 512 568 ∧ ¬ certifiedAtMainnet 512 781 ∧
+    (¬ certifiedAtMainnet 512 568 ∧ ¬ certifiedAtMainnet 512 781 ∧
       ¬ certifiedAtMainnet 512 809 ∧ ¬ certifiedAtMainnet 512 824 ∧
       ¬ certifiedAtMainnet 512 1037 ∧ ¬ certifiedAtMainnet 512 1065) ∧
-    (certifiedNetAtMainnet 512 568 ∧ ¬ certifiedNetAtMainnet 512 781 ∧
+    (¬ certifiedNetAtMainnet 512 568 ∧ ¬ certifiedNetAtMainnet 512 781 ∧
       ¬ certifiedNetAtMainnet 512 809 ∧ ¬ certifiedNetAtMainnet 512 824 ∧
       ¬ certifiedNetAtMainnet 512 1037 ∧ ¬ certifiedNetAtMainnet 512 1065) ∧
     -- 128 ETH: `P − 256` is 211, 245 and 248, and `P` is 467, 501 and 504.
@@ -517,11 +542,11 @@ theorem balanceChurnPeriod_ring_mainnet :
 
 /-- **The certified window against the period's churn epochs and the period.**
 
-At 2,048 ETH members, 1,057 epochs reach `P − 256` at both pinned states (860 and 967).
+At 2,048 ETH members, 259 epochs miss `P − 256` at both pinned states (860 and 967).
 
-They do not reach `P` (1,116 and 1,223).
+So they miss `P` as well (1,116 and 1,223).
 
-Members at 1,024, 512 and 128 ETH certify 520, 251 and 49 epochs.
+Members at 1,024, 512 and 128 ETH certify 124, 57 and 7 epochs.
 
 They miss `P − 256`, which is 781, 781 and 245 at their rings, and so `P` as well.
 
@@ -529,7 +554,7 @@ Members at 32 ETH certify none, so they miss 65 and 321.
 
 Each miss is a gap in what is proved, not a shown failure. -/
 theorem certifiedWindow_vs_period_mainnet :
-    (certifiesMainnet 2048 (1116 - 256) ∧ certifiesMainnet 2048 (1223 - 256) ∧
+    (¬ certifiesMainnet 2048 (1116 - 256) ∧ ¬ certifiesMainnet 2048 (1223 - 256) ∧
         ¬ certifiesMainnet 2048 1116 ∧ ¬ certifiesMainnet 2048 1223) ∧
       ¬ certifiesMainnet 1024 (1037 - 256) ∧ ¬ certifiesMainnet 512 (1037 - 256) ∧
       ¬ certifiesMainnet 128 (501 - 256) ∧ ¬ certifiesMainnet 32 (321 - 256) ∧

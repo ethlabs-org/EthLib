@@ -1351,7 +1351,7 @@ theorem processParentExecutionPayload_capFloor {f : Fork} {s parented : BeaconSt
     min (actualBalanceAt ⟨f, s⟩ v.toNat) L ≤ actualBalanceAt ⟨f, parented⟩ v.toNat := by
   have electra : .pectra ≤ f := Nat.le_trans (by decide) gloas
   by_cases izar : .izar ≤ f
-  · obtain ⟨m, requests, balances, -, r, folded, -, after⟩ :=
+  · obtain ⟨m, requests, balances, -, r, folded, -, after, -⟩ :=
       BlockLedger.processParentExecutionPayload_before_thresholds izar computed
     have kept : r.balances = m.balances :=
       foldlM_ok_rel (fun a b : BeaconState preset f => b.balances = a.balances) (fun _ => rfl)

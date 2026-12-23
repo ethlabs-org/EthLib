@@ -587,7 +587,17 @@ private theorem Execution.mem_window_of_target_or_stale {anchor : Store preset f
 
 /-- Honest validators hold the count that the rule makes for the target, with a margin.
 
-The count follows from a bound on the Byzantine stake. -/
+The count follows from a bound on the Byzantine stake.
+
+From Izar the aligned balances also need `params`, the alignment of Izar's maximum balance.
+
+The theorem covers `.pq`, so the other premises do not imply `params`.
+
+At `.pq`, take an increment of 3 ETH, earlier maximums of 33, 33 and 2,049 ETH, and 8,192 for Izar.
+
+Then `maxAligned` holds, but 8,192 ETH is not a whole number of increments.
+
+Mainnet and minimal prove `params`: `izarAlignment_mainnet` and `izarAlignment_minimal`. -/
 theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· ∈ J)]
     {anchor : Store preset fork}
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
@@ -597,7 +607,12 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     -- Those are the balances of the pulled-up state of the head.
     --
     -- The second is a preset fact, proved for mainnet and minimal.
+    --
+    -- From Izar the third asks that the increment be below `2^48` and divide Izar's maximum.
+    --
+    -- It is empty before Izar.
     (sound : Invariant anchorState) (maxAligned : MaxEffectiveBalancesAligned preset)
+    (params : IzarAlignment preset fork)
     (slots : 0 < config.SLOT_DURATION_MS)
     -- From PQ the store runs the real signature checks (`SignatureChecks.bls`), as the rule does.
     --
@@ -642,7 +657,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     stateOk totalOk slotOk startOk windowOk ⟨last, lastOk, weightOk⟩
   have pulled := (e.reachable (fun w honest => (start w honest) ▸ Store.Reachable.anchor anchored)
     n u caller).getPulledUpHeadState_invariant sound stateOk
-  have aligned := pulled.aligned maxAligned
+  have aligned := (pulled.aligned maxAligned params).1
   -- The pulled-up state's attesting sets are well formed.
   have sets : AttestingSetsWellFormed state := by
     by_cases pq : .pq ≤ fork
