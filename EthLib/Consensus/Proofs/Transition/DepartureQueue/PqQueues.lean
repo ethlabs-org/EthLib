@@ -221,7 +221,7 @@ private theorem IndexedPqPartialSites.consolidationRequest {fork : Fork}
 /-- From PQ, the parent payload's exit calls append their partial withdrawals to the queue.
 
 Each call reads the churn and the epoch of the state before the payload. -/
-private theorem parentPayload_partials_pq {fork : Fork} (pq : .izar ≤ fork)
+private theorem parentPayload_partials_pq {fork : Fork}
     (gloas : .glamsterdam ≤ fork) (electra : .pectra ≤ fork) {s parented : BeaconState preset fork}
     {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok parented) :
@@ -299,7 +299,7 @@ private theorem block_partials_pq {fork : Fork} (pq : .izar ≤ fork)
   have inputSets := setsKept_operationsInput started
   obtain ⟨run, rfl⟩ := started.exists_run
   have parentedOk := run.parentedOk gloas
-  obtain ⟨parentSites, -⟩ := parentPayload_partials_pq pq gloas electra parentedOk indexable
+  obtain ⟨parentSites, -⟩ := parentPayload_partials_pq gloas electra parentedOk indexable
   obtain ⟨parentExits, parentTrace, parentAppended, parentRates⟩ := parentSites.calls
   have parentPrefix := parentPayload_sitePrefix parentedOk
   have headPrefix := blockHead_sitePrefix (Nat.le_trans (by decide) electra) run

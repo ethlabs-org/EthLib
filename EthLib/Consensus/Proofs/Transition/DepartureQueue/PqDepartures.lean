@@ -242,7 +242,7 @@ private theorem IndexedPqExitPartials.withdrawalRequest {fork : Fork} (electra :
     fun called member => read called member⟩,
     (sameSizes_processWithdrawalRequest ok).1.trans_le indexable⟩
 
-private theorem parentPayload_partials_calls_pq {fork : Fork} (pq : .pq ≤ fork)
+private theorem parentPayload_partials_calls_pq {fork : Fork}
     (gloas : .glamsterdam ≤ fork) (electra : .pectra ≤ fork) {s parented : BeaconState preset fork}
     {body : BeaconBlockBody preset fork} (indexable : s.RegistryIndexable)
     (ok : processParentExecutionPayload config checks s gloas body = .ok parented) :
@@ -403,7 +403,7 @@ private theorem block_departures_partials_pq {fork : Fork} (pq : .pq ≤ fork)
   have parentedOk := run.parentedOk gloas
   obtain ⟨parentExits, cons, parentLife, parentCoverage, parentAppended, parentExitTrace,
     parentConsTrace, parentExitRates, parentConsRates⟩ :=
-    parentPayload_partials_calls_pq pq gloas electra indexable parentedOk
+    parentPayload_partials_calls_pq gloas electra indexable parentedOk
   have parentPrefix := parentPayload_sitePrefix parentedOk
   have headPrefix := blockHead_sitePrefix (Nat.le_trans (by decide) electra) run
   obtain ⟨headData, headQueues⟩ := blockHead_queues electra run

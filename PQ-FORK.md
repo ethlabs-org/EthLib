@@ -8,8 +8,12 @@ Izar processes only the first five.
 A full withdrawal request can still initiate an exit.
 
 The stored maximum stays fixed for an existing validator from Izar onward.
-That fact alone does not prove that the effective balance stays below it.
+`Run.effectiveBalance_le_maxEffectiveBalance` separately proves that each effective balance fits its stored maximum on a run from genesis with `CapOrder`, including for exited validators.
 The lowered-maximum example below describes the earlier pin.
+
+The review witness `PqRing.LateWriteWitness` covers only the two-step upgrade (`upgrade_to_izar` then `upgrade_to_pq`).
+The direct upgrade at `IZAR_FORK_EPOCH` has no such example in EthLib.
+The consensus-specs fork test [test_fork_drops_unfinalized_registrations at 0a523c914](https://github.com/ethlabs-org/consensus-specs/blob/0a523c914337c6d275fbac8fed61fecace6a1ff3/tests/core/pyspec/eth_consensus_specs/test/izar/fork/test_izar_fork_finalized_registrations.py#L55-L75) covers that case: the upgrade keeps the validator registration at the finalized slot and drops the one written a slot later.
 
 ## The attester slashing pause from Gloas to Heze is not modeled
 

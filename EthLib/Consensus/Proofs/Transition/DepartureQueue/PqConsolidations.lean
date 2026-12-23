@@ -227,7 +227,7 @@ private theorem PqConsSites.request {fork : Fork} (electra : .pectra ≤ fork)
 /-- From PQ, the parent payload's consolidation calls append their entries to the queue.
 
 Each call reads the consolidation churn and the epoch of the state before the payload. -/
-private theorem parentPayload_cons_pq {fork : Fork} (pq : .pq ≤ fork)
+private theorem parentPayload_cons_pq {fork : Fork}
     (gloas : .glamsterdam ≤ fork) (electra : .pectra ≤ fork) {s parented : BeaconState preset fork}
     {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok parented) :
@@ -277,7 +277,7 @@ private theorem parentPayload_cons_pq {fork : Fork} (pq : .pq ≤ fork)
       latestBlockHash := fun _ => (s.latestExecutionPayloadBid gloas).blockHash } :=
     .of_same rfl rfl rfl rfl ⟨rfl, rfl⟩
   exact settledSites.trans (depositedSites.trans (withdrawnSites.trans (consolidatedSites.trans
-    (builderSites.trans (builderExitSites.trans recordedSites))))))
+    (builderSites.trans (builderExitSites.trans recordedSites)))))
 
 /-- From PQ, a block's consolidation calls trace the consolidation queue and append their entries.
 
@@ -301,7 +301,7 @@ private theorem block_cons_pq {fork : Fork} (pq : .pq ≤ fork)
   have inputSets := setsKept_operationsInput started
   obtain ⟨run, rfl⟩ := started.exists_run
   have parentedOk := run.parentedOk gloas
-  have parentSites := parentPayload_cons_pq pq gloas electra parentedOk
+  have parentSites := parentPayload_cons_pq gloas electra parentedOk
   have parentPrefix := parentPayload_sitePrefix parentedOk
   have headPrefix := blockHead_sitePrefix (Nat.le_trans (by decide) electra) run
   obtain ⟨headData, headQueues⟩ := blockHead_queues electra run

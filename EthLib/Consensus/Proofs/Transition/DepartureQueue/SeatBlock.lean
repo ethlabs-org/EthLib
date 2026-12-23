@@ -318,7 +318,7 @@ private theorem consolidationRequests_calls {fork : Fork} (electra : .pectra ≤
 /-- From PQ, the parent payload records its exit and consolidation calls in queue order.
 
 Each call reads the churn of the state before the payload. -/
-private theorem parentPayload_calls_pq {fork : Fork} (pq : .izar ≤ fork)
+private theorem parentPayload_calls_pq {fork : Fork}
     (gloas : .glamsterdam ≤ fork) (electra : .pectra ≤ fork) {s parented : BeaconState preset fork}
     {body : BeaconBlockBody preset fork} (indexable : s.RegistryIndexable)
     (ok : processParentExecutionPayload config checks s gloas body = .ok parented) :
@@ -453,7 +453,7 @@ private theorem block_seats_pq {fork : Fork} (pq : .izar ≤ fork)
   have parentedOk := run.parentedOk gloas
   obtain ⟨parentExits, cons, parentLife, parentCoverage, parentExitTrace, parentConsTrace,
     parentExitRates, parentConsRates⟩ :=
-    parentPayload_calls_pq pq gloas electra indexable parentedOk
+    parentPayload_calls_pq gloas electra indexable parentedOk
   have parentPrefix := parentPayload_sitePrefix parentedOk
   have headPrefix := blockHead_sitePrefix (Nat.le_trans (by decide) electra) run
   obtain ⟨headData, headQueues⟩ := blockHead_queues electra run
