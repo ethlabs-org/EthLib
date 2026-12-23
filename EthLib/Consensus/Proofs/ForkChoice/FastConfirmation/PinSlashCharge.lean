@@ -333,7 +333,7 @@ theorem slashLost_le_correlation {g : ForkedBeaconState preset} (pq : .pq ≤ Fo
       · split <;> simp
   have total : pinCorrelation pulled fin = ∑ v ∈ S, PinTerms.capAt ⟨.pq, fin⟩ v.toNat := by
     unfold pinCorrelation
-    exact dif_pos pq
+    exact dite_eq_left pq
   have inside : U.filter (· ∈ S) ⊆ S := fun v member => (Finset.mem_filter.mp member).2
   have subset := Finset.sum_le_sum_of_subset
     (f := fun v : ValidatorIndex => PinTerms.capAt ⟨.pq, fin⟩ v.toNat) inside

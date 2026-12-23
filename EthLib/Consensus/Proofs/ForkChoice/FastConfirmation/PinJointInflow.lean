@@ -721,7 +721,8 @@ theorem pinBalanceDriftWithin_of_transport {anchor : Store preset fork}
     (Nat.add_le_add_right callParts.2 _)
     (fun z u computed member crossing => bound z u computed (.inl member) crossing)
     (fun z u computed member crossing => bound z u computed (.inr member) crossing)
-  have slacked := pinWeightedEnds_slack_le (pinCallParts config pulled fin) slack shallowD
+  have slacked := ends.trans
+    (pinWeightedEnds_slack_le (pinCallParts config pulled fin) slack shallowD)
   have uplift := pinUplift_le_pinCohort (split := split) (pulled := pulled) (fin := fin)
     (within ⟨.pq, pulled⟩ ⟨fromFin.append toPulled⟩ le_rfl).indexable
   have cohort := Nat.mul_le_mul_left (pinCohortCoeff (pinDepth pulled fin)) uplift
