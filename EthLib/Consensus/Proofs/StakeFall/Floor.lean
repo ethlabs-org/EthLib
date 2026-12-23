@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoter
 public import EthLib.Consensus.Proofs.StakeFall.Opening
-import EthLib.Consensus.Proofs.StakeFall.SlotCap
+import EthLib.Consensus.Proofs.Transition.SlotCap
 import EthLib.Consensus.Proofs.Transition.BlockLedger
 import EthLib.Consensus.Proofs.Transition.IzarCapChange
 import EthLib.Consensus.Proofs.Mutators

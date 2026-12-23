@@ -18,10 +18,7 @@ open Base
 
 variable {preset : Preset}
 
-/-- The withdrawal maximum at position `i`, or zero past the registry. -/
-def capAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
-  ((s.state.validators.data[i]?).map
-    fun v => (withdrawalMaxEffectiveBalance preset s.fork v).toNat).getD 0
+export EthLib.Consensus (capAt)
 
 /-- The three amounts that a balance path reads at one position. -/
 def pointAt (s : ForkedBeaconState preset) (i : Nat) : BalancePoint :=
