@@ -893,7 +893,7 @@ private theorem settledKept_updateRegistryEntryElectra {fork : Fork}
       set⟩⟩ := initiateValidatorExit_ok exitOk
     · exact .refl _
     obtain ⟨inside, rfl⟩ := setValidator_ok set
-    have same := (exitQueue_validators_removed queue).1
+    have same := (exitQueue_validators queue).1
     have queuedSlot : queued.slot = a.slot := by
       simpa [BeaconState.putValidator] using slot
     have epoch : getCurrentEpoch queued = getCurrentEpoch a := by

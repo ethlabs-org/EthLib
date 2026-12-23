@@ -629,11 +629,12 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
       -- Both ends are before Gloas, so neither PQ premise applies.
       have lPq : ¬ Fork.izar ≤ _ := Nat.not_le_of_lt (Nat.lt_trans lEarly (by decide))
       have uPq : ¬ Fork.izar ≤ _ := Nat.not_le_of_lt (Nat.lt_trans uEarly (by decide))
-      have funded := funding_le_ceiling shared toNext genesis false (fun _ => lEarly) delay
+      have funded := funding_le_ceiling shared toNext genesis false (fun _ => lEarly)
+        (.inl (Nat.lt_trans lEarly (by decide))) delay
         (absurd · lPq) high
         lEpoch _ nextOk (start := start) (by omega)
       have uFunded := funding_le_ceiling shared (toR.append inner) genesis false (fun _ => uEarly)
-        delay (absurd · uPq) high uEpoch _ middleOk
+        (.inl (Nat.lt_trans uEarly (by decide))) delay (absurd · uPq) high uEpoch _ middleOk
         (start := start) (by omega)
       simp only [depositCapFor_false] at funded uFunded
       have previousNext := previousStake_le_ceiling (shared.append (toR.append inner)) genesis
@@ -931,12 +932,21 @@ theorem windowAssignments_le_budget {g x u : ForkedBeaconState preset}
   have xIzar : x.fork < .izar :=
     Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps head.chainSteps) early) (by decide)
   have xEarly : x.fork < .pq := Nat.lt_trans xIzar (by decide)
+  have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
+      i.toNat < x.state.validators.data.size := fun i member => by
+    obtain ⟨_, found, _⟩ := (mem_getActiveValidatorIndices_of_indexable
+      (run_justified_separated shared genesis).1.registryIndexable
+      (AttestingSetsInRange.of_lt xEarly _)).mp member
+    exact (Array.getElem?_eq_some_iff.mp found).1
   -- Before PQ the active registry positions are the active validators.
+  --
+  -- The run ends before Izar, so its keys are distinct without a premise on the upgrade.
   exact head.windowAssignments_le_initial_add_new.trans
     (Nat.add_le_add (Nat.add_le_add_right
       ((activeCount_eq_activePositionCount xEarly x.state).symm.le.trans
-        (activeCount_le_refCount shared genesis (AttestingSetsWellFormed.of_lt xEarly _).nodup
-          (.of_lt_pq shared xIzar))) _)
+        (activeCount_le_refCount_of_activeKeysDistinct shared genesis
+          (AttestingSetsWellFormed.of_lt xEarly _).nodup
+          (.of_pubkeysDistinct (shared.pubkeysDistinct genesis xIzar) inside))) _)
       (unassigned_assignment_count shared genesis head caps aligned electra early finite positive))
 
 /-- A newly slashed assigned key is a window assignment or an initially slashable exited key. -/

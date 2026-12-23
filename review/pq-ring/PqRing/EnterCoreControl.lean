@@ -35,10 +35,13 @@ namespace EthLib.Consensus.Ring.EnterCoreControl
 
 open Base Uint64 Serialization.Ssz
 
-/-- An active, non-exiting validator with effective balance `b` Gwei and a fixed key byte. -/
+/-- An active, non-exiting validator with effective balance `b` Gwei and a fixed key byte.
+
+Its stored maximum effective balance is 2048 ETH. -/
 def validatorWith (key : UInt8) (b : Gwei) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, b, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, Vector.replicate 20 0x11,
+    2048000000000, 0⟩
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .pq where
@@ -108,13 +111,8 @@ def s0 : BeaconState Preset.minimal .pq where
   latestExecutionPayloadBid := fun _ => anyBid
   payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
-  -- A PQ state reads no registration list, so the slot of each entry is a placeholder.
-  validatorPqRegistrations := fun _ =>
-    ⟨#[⟨0, Vector.replicate _ (1 : UInt8), 0, 0, 0⟩, ⟨1, Vector.replicate _ (2 : UInt8), 1, 0, 0⟩,
-      ⟨2, Vector.replicate _ (3 : UInt8), 2, 0, 0⟩]⟩
-  builderPqRegistrations := fun _ => ⟨#[]⟩
-  validatorPreregistrations := fun _ => ⟨#[]⟩
-  builderPreregistrations := fun _ => ⟨#[]⟩
+  validatorPqRegistrations := fun h => absurd h.2 (by decide)
+  builderPqRegistrations := fun h => absurd h.2 (by decide)
   attestingSets := fun _ => Vector.replicate _ default
   coreEntryBalance := fun _ => 0
 

@@ -131,11 +131,12 @@ From PQ the active validators are the attesting set, so it must not repeat a mem
 theorem activeCount_le_refCount {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
-    (sets : AttestingSetsNodup x.state) (keys : NoLegacyKeyCollision shared) :
+    (sets : AttestingSetsNodup x.state) (possessed : shared.RegistrationsPossessed)
+    (keys : NoLegacyKeyCollision shared) :
     activeCount x.state ≤ referenceCount x :=
-  -- Without a collision of derived keys, every validator of the run holds its own key.
+  -- Applied registrations must also avoid keys derived for other validators.
   activeCount_le_refCount_of_activeKeysDistinct shared genesis sets
-    (.of_pubkeysDistinct (shared.pubkeysDistinct_of_keys genesis keys)
+    (.of_pubkeysDistinct (shared.pubkeysDistinct_of_keys genesis possessed keys)
       (activeIndices_inside shared genesis))
 
 /-- The active validators at `x` are at most its active keys, on a run from genesis.
@@ -146,27 +147,27 @@ It needs `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, which holds on mainnet
 theorem activeCount_le_refCount_of_lookahead {g x : ForkedBeaconState preset}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (keys : NoLegacyKeyCollision shared) :
+    (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared) :
     activeCount x.state ≤ referenceCount x :=
   activeCount_le_refCount shared genesis
     (shared.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)).nodup
-        keys
+    possessed keys
 
 /-- On mainnet the active validators at `x` are at most its active keys, on a run from genesis. -/
 theorem activeCount_le_refCount_mainnet {g x : ForkedBeaconState Preset.mainnet}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (keys : NoLegacyKeyCollision shared) :
+    (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared) :
     activeCount x.state ≤ referenceCount x :=
   -- The same fact as `Preset.seedLookahead_mainnet`.
-  activeCount_le_refCount_of_lookahead (by decide) shared genesis keys
+  activeCount_le_refCount_of_lookahead (by decide) shared genesis possessed keys
 
 /-- On minimal the active validators at `x` are at most its active keys, on a run from genesis. -/
 theorem activeCount_le_refCount_minimal {g x : ForkedBeaconState Preset.minimal}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (keys : NoLegacyKeyCollision shared) :
+    (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared) :
     activeCount x.state ≤ referenceCount x :=
   -- The same fact as `Preset.seedLookahead_minimal`.
-  activeCount_le_refCount_of_lookahead (by decide) shared genesis keys
+  activeCount_le_refCount_of_lookahead (by decide) shared genesis possessed keys
 
 /-- Before Electra, the validators given an activation epoch in the window follow `A_t`.
 
@@ -182,13 +183,13 @@ theorem windowActivations_le_countPath {g x z : ForkedBeaconState preset}
           decide (getCurrentEpoch x.state < w.exitEpoch)).card ≤
       activeCountPath config (referenceCount x + scheduledActivationCount x)
         ((getCurrentEpoch z.state).toNat - (getCurrentEpoch x.state).toNat) :=
-  have xEarly : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
+  have xIzar : x.fork < .izar := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
     (Nat.lt_trans early (by decide))
+  have xEarly : x.fork < .pq := Nat.lt_trans xIzar (by decide)
   windowActivations_le tail early _
     (Nat.add_le_add_right (activeCount_le_refCount shared genesis
       (AttestingSetsWellFormed.of_lt xEarly _).nodup
-      (.of_lt_pq shared (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
-        (Nat.lt_trans early (by decide))))) _)
+      (shared.registrationsPossessed_of_uncrossed (.inl xIzar)) (.of_lt_pq shared xIzar)) _)
       fun _ => Nat.le_refl _
 
 /-- Before Electra, the active validators at each state of a branch from `x` follow `A_t`.
