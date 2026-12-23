@@ -266,12 +266,13 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
     have prefixOk := epoch.epochBeforePayments depositsOk consolidationsOk
     have kept :=
       effectiveKept_epochBeforePayments_of_lt prefixOk (Nat.lt_trans early (by decide))
-    -- Before PQ the bound that the epoch keeps is the cap.
-    have pqEarly : fork < .pq := Nat.lt_trans early (by decide)
+    -- Before Izar the bound that the epoch keeps is the cap.
+    have beforeIzar : fork < .izar := Nat.lt_trans early (by decide)
     have capsC : ∀ v ∈ consolidated.validators.data,
         v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v := fun v member =>
-      capBoundAt_of_lt_pq pqEarly v ▸ capped_epochBeforePayments prefixOk
-        (fun v member => (capBoundAt_of_lt_pq pqEarly v).symm ▸ caps v member) v member
+      capBoundAt_of_lt_izar beforeIzar v ▸ capped_epochBeforePayments prefixOk
+        (fun izar => absurd izar (Nat.not_le_of_lt beforeIzar))
+        (fun v member => (capBoundAt_of_lt_izar beforeIzar v).symm ▸ caps v member) v member
     obtain ⟨q, updated, zValidators, zBalances⟩ := epochSuffix_effective early trace
     have lowered : final.original i ≤ owned.original i := history.counters_original.2.2.1 i
     have zEffective : effectiveAt ⟨fork, z⟩ i = effectiveAt ⟨fork, q⟩ i := by
