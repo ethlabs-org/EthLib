@@ -18,8 +18,10 @@ open Base Uint64 Cryptography.Bls
 
 variable {preset : Preset} {fork : Fork} {credentials : Bytes32}
 
--- Byte 1 is the low byte and byte 2 the high byte. The product is checked before conversion.
-private theorem depositCap_cases :
+/-- The deposit maximum is the Izar cap or the bounded product checked before conversion.
+
+Credential byte 1 is the low byte and byte 2 the high byte of the increment count. -/
+theorem depositCap_cases :
     getDepositMaxEffectiveBalance preset credentials = preset.MAX_EFFECTIVE_BALANCE_IZAR ∨
       ((getDepositMaxEffectiveBalance preset credentials).toNat =
         (credentials[1].toNat + 256 * credentials[2].toNat) *
