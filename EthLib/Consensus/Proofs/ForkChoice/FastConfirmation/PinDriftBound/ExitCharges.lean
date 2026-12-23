@@ -810,11 +810,12 @@ private theorem cfloor_endpoint_of (h : Setting config checks g split fin pulled
     exact endpointFloor r1 r2 whole
   · intro p member
     obtain ⟨r1, r2, -⟩ := pathEndpoint member
-    obtain ⟨w, found, mono⟩ := r1.validatorCap_mono h.caps
-      i.toNat val initial
-    -- Before Izar the bound is the cap.
     have pEarly : p.fork < .izar :=
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforeIzar
+    -- The run ends before Izar, so the Izar cap is not read.
+    obtain ⟨w, found, mono⟩ := r1.validatorCap_mono h.caps
+      (fun _ late => absurd late (Nat.not_le_of_lt pEarly)) i.toNat val initial
+    -- Before Izar the bound is the cap.
     rw [capBoundAt_of_lt_izar h.beforeIzar, capBoundAt_of_lt_izar pEarly] at mono
     simpa [PinTerms.capAt, found] using UInt64.le_iff_toNat_le.mp mono
 
@@ -1424,9 +1425,11 @@ theorem key_credit_ceiling {n y : ForkedBeaconState preset}
   exact (third _ aligned startCap
     (fun z member => balances z member) capCeil).1
 
-/-- A cap above the activation balance belongs to a validator with compounding credentials. -/
+/-- A cap above the activation balance belongs to a validator with compounding credentials.
+
+From Izar the cap is the stored maximum, so the fork must be before Izar. -/
 private theorem compounding_of_cap {z : ForkedBeaconState preset} {i : ℕ}
-    (electra : .pectra ≤ z.fork)
+    (electra : .pectra ≤ z.fork) (early : z.fork < .izar)
     (large : preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt z i) :
     ∃ v, z.state.validators.data[i]? = some v ∧ hasCompoundingWithdrawalCredential v = true := by
   unfold PinTerms.capAt at large
@@ -1436,19 +1439,21 @@ private theorem compounding_of_cap {z : ForkedBeaconState preset} {i : ℕ}
     refine ⟨v, rfl, ?_⟩
     by_contra not
     have plain : hasCompoundingWithdrawalCredential v = false := by simpa using not
-    simp [found, withdrawalMaxEffectiveBalance, electra, getMaxEffectiveBalance, plain] at large
+    have before : ¬ Fork.izar ≤ z.fork := Nat.not_le_of_lt early
+    simp [found, withdrawalMaxEffectiveBalance, before, electra, getMaxEffectiveBalance,
+      plain] at large
 
-/-- Before PQ, the cap of a validator is the largest effective balance if it compounds.
+/-- Before Izar, the cap of a validator is the largest effective balance if it compounds.
 
 Otherwise it is the activation balance. -/
 theorem capAt_of_found {z : ForkedBeaconState preset} {i : ℕ} {v : Validator}
-    (electra : .pectra ≤ z.fork) (early : z.fork < .pq)
+    (electra : .pectra ≤ z.fork) (early : z.fork < .izar)
     (found : z.state.validators.data[i]? = some v) :
     PinTerms.capAt z i = if hasCompoundingWithdrawalCredential v = true then
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat else preset.MIN_ACTIVATION_BALANCE.toNat := by
   unfold PinTerms.capAt
   rw [found]
-  have after : ¬ Fork.pq ≤ z.fork := Nat.not_le_of_lt early
+  have after : ¬ Fork.izar ≤ z.fork := Nat.not_le_of_lt early
   by_cases compounds : hasCompoundingWithdrawalCredential v = true <;>
     simp [withdrawalMaxEffectiveBalance, electra, getMaxEffectiveBalance, compounds]
 
@@ -1459,15 +1464,17 @@ theorem cap_values_aligned (aligned : MaxEffectiveBalancesAligned preset) :
   ⟨by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.1,
     by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.2⟩
 
-/-- A key's cap is a whole number of increments. -/
+/-- Before Izar, a key's cap is a whole number of increments. -/
 theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
-    {z : ForkedBeaconState preset} (electra : .pectra ≤ z.fork) {i : ℕ} {w : Validator}
+    {z : ForkedBeaconState preset} (electra : .pectra ≤ z.fork) (early : z.fork < .izar)
+    {i : ℕ} {w : Validator}
     (found : z.state.validators.data[i]? = some w) :
     PinTerms.capAt z i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
   have values := Internal.cap_values_aligned aligned
   unfold PinTerms.capAt
   rw [found]
-  simp only [Option.map_some, Option.getD_some, withdrawalMaxEffectiveBalance, electra,
+  have before : ¬ Fork.izar ≤ z.fork := Nat.not_le_of_lt early
+  simp only [Option.map_some, Option.getD_some, withdrawalMaxEffectiveBalance, before, electra,
     ↓reduceIte, getMaxEffectiveBalance]
   split <;> first | exact values.1 | exact values.2
 
@@ -1701,7 +1708,7 @@ A slot step keeps whether each validator of its first state compounds.
 
 The step starts at or after Electra. -/
 theorem step_flip_not_slot {m n : ForkedBeaconState preset} (step : Step config checks m n)
-    (electra : .pectra ≤ m.fork) (early : n.fork < .pq)
+    (electra : .pectra ≤ m.fork) (early : n.fork < .izar)
     (i : ℕ) (inside : i < m.state.validators.data.size)
     (flat : ¬preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt m i)
     (large : preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt n i) :
@@ -1712,7 +1719,7 @@ theorem step_flip_not_slot {m n : ForkedBeaconState preset} (step : Step config 
   have electraN : .pectra ≤ n.fork := Nat.le_trans electraM (Step.slot ok).chainStep.fork_le
   obtain ⟨v, found⟩ : ∃ v, m.state.validators.data[i]? = some v :=
     ⟨_, Array.getElem?_eq_getElem inside⟩
-  obtain ⟨w, foundN, switched⟩ := compounding_of_cap electraN large
+  obtain ⟨w, foundN, switched⟩ := compounding_of_cap electraN early large
   have strict : preset.MIN_ACTIVATION_BALANCE.toNat <
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
     have large' := large
@@ -1725,7 +1732,7 @@ theorem step_flip_not_slot {m n : ForkedBeaconState preset} (step : Step config 
       (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) found, yes] at flat
     simp at flat
     omega
-  obtain ⟨w', found', same⟩ := slot_compounding_kept ok electra early found
+  obtain ⟨w', found', same⟩ := slot_compounding_kept ok electra (Nat.lt_trans early (by decide)) found
   have equal := Option.some.inj (found'.symm.trans foundN)
   subst equal
   simp [switched, plain] at same
@@ -1763,7 +1770,7 @@ private theorem step_flip_balance {m n : ForkedBeaconState preset} (step : Step 
         (Nat.lt_trans early (by decide)) i inside flat large ok)
     | @block f s t engine signed due ok =>
       have electraF : .pectra ≤ f := electra
-      obtain ⟨w, foundN, switched⟩ := compounding_of_cap electraF large
+      obtain ⟨w, foundN, switched⟩ := compounding_of_cap electraF (Nat.lt_trans early (by decide)) large
       have strict : preset.MIN_ACTIVATION_BALANCE.toNat <
           preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
         rw [Internal.capAt_of_found (z := ⟨f, t⟩) electraF (Nat.lt_trans early (by decide))
