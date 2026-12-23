@@ -297,7 +297,6 @@ private theorem epochInput_facts {g x u : ForkedBeaconState preset}
         c.sourceIndex ≠ c.targetIndex) ∧
       RegistryLifecycle x.state s ∧ getCurrentEpoch x.state ≤ getCurrentEpoch s ∧
       getCurrentEpoch s < FAR_FUTURE_EPOCH := by
-  have beforePq : u.fork < .pq := Nat.lt_trans beforeIzar (by decide)
   have run := shared.append pre
   have invariant := (run_justified_separated run genesis).1
   have start := currentEpoch_le_of_chainSteps pre.chainSteps
@@ -309,7 +308,7 @@ private theorem epochInput_facts {g x u : ForkedBeaconState preset}
     run.exit_withdrawable_delay_of_lt_pq genesis beforeIzar,
     fun v member => (run.activationExitOrder genesis v member).resolve_right
       fun pq => absurd pq.1 (Nat.not_le_of_lt beforeIzar),
-    run.effectiveBalance_capped_of_lt_pq genesis caps beforePq,
+    run.effectiveBalance_capped_of_lt_pq genesis caps beforeIzar,
     run.pendingConsolidations_apart genesis delay,
     (pre.registryLifecycle beforeIzar).trans (.of_data rfl), start,
     UInt64.lt_iff_toNat_lt.mpr (by
@@ -988,12 +987,13 @@ private theorem reservedReplay_run {g x y : ForkedBeaconState preset}
   have increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
     obtain ⟨increment, _⟩ := id guard
     exact increment
+  have beforeIzar : x.fork < .izar :=
+    Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) (by decide)
   -- The replay starts at `x` with the initial ownership and its initial reserved frame.
   obtain ⟨initialOwned, initial, frame, cover, future⟩ :=
     reservedFrame_initial shared genesis
-      (.of_lt_pq shared (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
-          early)
-        (by decide))) high electraX rounding (fun pq => absurd
+      (shared.registrationsPossessed_of_uncrossed (.inl beforeIzar))
+      (.of_lt_pq shared beforeIzar) high electraX rounding (fun pq => absurd
       (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)) early)
       (by decide)) fun pq => absurd
       (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)) early)

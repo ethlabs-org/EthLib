@@ -481,7 +481,8 @@ private theorem rise_epoch_carry {f : Fork} {c t : BeaconState preset f} (altair
         reset.validators.data[i]? = some w → v.slashed = true → w.slashed = true) ∧
       (∀ (i : ℕ) (v : Validator), c.validators.data[i]? = some v → ∃ w,
         reset.validators.data[i]? = some w ∧
-          w.withdrawalCredentials = v.withdrawalCredentials) ∧
+          w.withdrawalCredentials = v.withdrawalCredentials ∧
+          (.pectra ≤ f → w.maxEffectiveBalance = v.maxEffectiveBalance)) ∧
       (ExitsOrdered c → ExitsOrdered reset) ∧ (BalancesMatch c → BalancesMatch reset) ∧
       (PendingConsolidationInvariant config c → PendingConsolidationInvariant config reset) ∧
       reset.pendingConsolidations = c.pendingConsolidations ∧
@@ -575,12 +576,18 @@ private theorem rise_epoch_carry {f : Fork} {c t : BeaconState preset f} (altair
       reset.validators.data[i]? = some w → v.slashed = true → w.slashed = true :=
     fun i v w found read flag => frame.slashed i v w (by rw [jRec.1]; exact found) read flag
   -- The registry frame keeps the credentials; the other steps keep the registry.
+  --
+  -- The registry updates keep each stored maximum too.
   have credReset : ∀ (i : ℕ) (v : Validator), c.validators.data[i]? = some v → ∃ w,
-      reset.validators.data[i]? = some w ∧ w.withdrawalCredentials = v.withdrawalCredentials := by
+      reset.validators.data[i]? = some w ∧ w.withdrawalCredentials = v.withdrawalCredentials ∧
+        (.pectra ≤ f → w.maxEffectiveBalance = v.maxEffectiveBalance) := by
     intro i v found
     obtain ⟨w, read, same⟩ :=
       (processRegistryUpdates_kept gOk).1 i v (by rw [rewardedV]; exact found)
-    exact ⟨w, by rw [eRec.1, lSame]; exact read, same.2.2.1⟩
+    refine ⟨w, by rw [eRec.1, lSame]; exact read, same.2.2.1, fun electra => ?_⟩
+    have stored := stored_registryUpdates electra gOk i
+    rw [read, rewardedV, found] at stored
+    exact Option.some.inj stored
   -- Activity at the reset reads the registry after the epoch, which keeps it.
   have activeReset : ∀ epoch ≤ activityFixedEpoch c, ∀ i,
       isActiveAt reset epoch i = isActiveAt c epoch i := by
@@ -703,7 +710,7 @@ private theorem rise_edge_carry {z z' : ForkedBeaconState preset}
       --
       -- It rises to at most the balance after the pending balances and the largest value before.
       --
-      -- The slot's upgrade gain (`mergeGain`, always 0) is added on top.
+      -- The slot's upgrade gain (`mergeGain`) is added on top.
       ∀ (i : ℕ) (v : Validator), z.state.validators.data[i]? = some v →
         effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
             v.effectiveBalance.toNat ∨
@@ -738,7 +745,7 @@ private theorem rise_edge_carry {z z' : ForkedBeaconState preset}
     show (run.epoched.depositBalanceToConsume electra').toNat = _
     rw [carryT]
   have inside := (Array.getElem?_eq_some_iff.mp found).1
-  obtain ⟨w, read, sameKeys⟩ := cred i v found
+  obtain ⟨w, read, sameKeys, sameMax⟩ := cred i v found
   have insideReset := (Array.getElem?_eq_some_iff.mp read).1
   have readPaid : paid.validators.data[i]? = some w := by
     rw [paidEdge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩,
@@ -756,8 +763,9 @@ private theorem rise_edge_carry {z z' : ForkedBeaconState preset}
       effectiveAt ⟨z.fork, run.result⟩ i := by
     by_cases early : z.fork < .izar
     swap
-    · -- From Izar the only upgrade is the one to PQ, which raises no effective balance.
-      exact (Nat.sub_le _ _).trans (processUpgrades_effectiveAt_le upgraded i)
+    · -- From Izar no upgrade raises an effective balance.
+      exact (Nat.sub_le _ _).trans (processUpgrades_effectiveAt_le upgraded
+        (.of_izar_le (Nat.le_of_not_lt early)) i)
     by_cases crossed : Fork.izar ≤ z'.fork
     · simp only [Step.mergeGain, early, crossed, and_self, ↓reduceIte, advancedOk]
       omega
@@ -770,6 +778,10 @@ private theorem rise_edge_carry {z z' : ForkedBeaconState preset}
       withdrawalMaxEffectiveBalance preset z.fork v := by
     unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
     rw [sameKeys]
+    split
+    · rename_i izar
+      exact sameMax (Nat.le_trans (by decide) izar)
+    · rfl
   rw [← effective, ← capSame]
   rcases rise_update updated readPaid with low | ⟨crossed, belowBalance, belowCap⟩
   · exact .inl (by omega)
@@ -816,8 +828,16 @@ theorem effectiveRise_le_pq_credits
     (lookahead : .pq ≤ R.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delays : .izar ≤ R.fork → config.UpgradeDelayFits) (pq : .pq ≤ R.fork)
+    -- The largest cap of Electra is at most that of Izar.
+    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (callEpoch : getCurrentEpoch P.state = getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    -- The branch of `y` leaves the epoch at one slot, from its last state `z` in the epoch.
+    {z z' : ForkedBeaconState preset} (toZ : Run config checks R z)
+    (edge : advanceSlotAcross config checks z = .ok z') (fromZ' : Run config checks z' y)
+    (split : tailS = (toZ.snoc (Step.slot edge)).append fromZ')
+    (zEpochN : (getCurrentEpoch z.state).toNat = (getCurrentEpoch R.state).toNat)
+    (z'EpochN : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The premises read a block count `n` through the debited set and the sync amounts.
     {n : ℕ} (debitedKeys : Finset ValidatorIndex)
     -- The rises of the validators in `keys` are summed.
@@ -835,7 +855,13 @@ theorem effectiveRise_le_pq_credits
     (attesters : ∀ (pq : .pq ≤ P.fork) e set,
       (e = getPreviousEpoch P.state ∨ e = getCurrentEpoch P.state) →
       getAttestingSet P.state pq e = .ok set → ∀ i, UInt64.ofNat i ∈ set.orbit.data →
-        set.orbitCandidateCount.toNat ≤ attesterScale i * set.orbit.data.size) :
+        set.orbitCandidateCount.toNat ≤ attesterScale i * set.orbit.data.size)
+    -- `raised` marks each validator whose maximum rises from `R` to `z`.
+    --
+    -- The charge of a marked validator reads its balance at `T`, on the path from `R` to `z`.
+    (raised : ℕ → Bool) (T : ForkedBeaconState preset) (onPath : T ∈ toZ.balancePath)
+    (unraised : ∀ i < R.state.validators.data.size,
+      raised i = false → capAt z i ≤ capAt R i) :
     -- Every read is at `P`.
     let state := P.state
     let epoch := getCurrentEpoch state
@@ -848,7 +874,7 @@ theorem effectiveRise_le_pq_credits
     let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
     let cap (i : ℕ) :=
       ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset P.fork v).toNat).getD 0
-    -- The fork's largest cap: from PQ, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+    -- The fork's largest cap: from Izar, `MAX_EFFECTIVE_BALANCE_IZAR`.
     let capMax := (capMaxAt preset P.fork).toNat
     let current (i : ℕ) := isActiveAt state epoch i
     let upcoming (i : ℕ) := isActiveAt state (epoch + 1) i
@@ -944,16 +970,22 @@ theorem effectiveRise_le_pq_credits
       -- A conversion is a change of credentials.
       else (if preset.upwardBand < credit i then credit i else 0)
     let headroom := ∑ i ∈ positions with upcoming i, (capMax - effective i)
+    -- A request can raise a maximum on the branch of `y` only.
+    --
+    -- `crossing` misses that rise if the maximum at `P` is at most the effective balance.
+    --
+    -- It also misses it if the branch of `P` debits the balance.
+    let raiseCharge := ∑ i ∈ positions with upcoming i ∧ raised i ∧
+          (cap i ≤ effective i ∨ UInt64.ofNat i ∈ debitedKeys),
+        ((actualBalanceAt T i - (effective i + preset.upwardBand)) + 2 * preset.upwardBand)
     -- Take a set of debited validators, at most the payload limits per block.
     debitedKeys.card ≤ debited →
     -- Off that set, a balance at `R` exceeds that at `P` by at most the slashing and sync amounts.
     (∀ v, v ∉ debitedKeys → actualBalanceAt R v.toNat ≤
       actualBalanceAt P v.toNat + slashBack v.toNat + syncP v.toNat) →
-    -- Off that set, the largest effective balance stays.
-    (∀ v validator, v ∉ debitedKeys → R.state.validators.data[v.toNat]? = some validator →
-      ∃ later, P.state.validators.data[v.toNat]? = some later ∧
-        withdrawalMaxEffectiveBalance preset P.fork later =
-          withdrawalMaxEffectiveBalance preset R.fork validator) →
+    -- Off that set, the maximum falls at most to the balance at `R`.
+    (∀ v : ValidatorIndex, v ∉ debitedKeys →
+      capAt R v.toNat ≤ capAt P v.toNat ∨ actualBalanceAt R v.toNat ≤ capAt P v.toNat) →
     ∃ processed : ℕ,
       (∀ (electra : .pectra ≤ P.fork) (electraY : .pectra ≤ y.fork),
         processed + (y.state.depositBalanceToConsume electraY).toNat ≤
@@ -961,7 +993,8 @@ theorem effectiveRise_le_pq_credits
       ∑ i ∈ positions with upcoming i ∧ i ∈ keys,
           ((effectiveAt y i - effective i) - landedFrom i) ≤
         min headroom (crossing + (recipients + debited) * preset.upwardBand +
-          debited * creditMax + (processed + proposerCredit + whistleblower) + depositGain)
+          debited * creditMax + (processed + proposerCredit + whistleblower) + depositGain +
+          raiseCharge)
   := by
   have hPR : P.fork = R.fork := Run.fork_eq_of_same_epoch tailP callEpoch
   obtain ⟨fR, r⟩ := R
@@ -973,10 +1006,7 @@ theorem effectiveRise_le_pq_credits
     attesterFactor seatReward seats sync depositChurn credit syncProposer proposerCredit
     whistleblower due landedFrom
     proposers depositRecipients recipients debited depositGain slashBack syncP creditMax
-    crossing headroom debitedCard offDebited capsKept
-  -- The branch of `y` leaves the epoch at one slot, from its last state `z` in the epoch.
-  obtain ⟨z, z', toZ, edge, fromZ', split, zEpochN, z'EpochN⟩ :=
-    tailS.cross_split _ (Nat.le_refl _) (by omega)
+    crossing headroom raiseCharge debitedCard offDebited storedKept
   have zEpoch := UInt64.toNat_inj.mp zEpochN
   have z'Epoch := UInt64.toNat_inj.mp (z'EpochN.trans next.symm)
   -- The slot that leaves the epoch is one step of the branch, so its upgrade gain is charged.
@@ -1116,10 +1146,10 @@ theorem effectiveRise_le_pq_credits
       (resetEpoch.trans epochZ.symm) resetKept (fun _ pq' => resetSets.getAttestingSet_eq pq' _)
       wfZ.inRange (AttestingSetsInRange.of_kept resetSets resetSize wfZ.inRange)
   -- The slashings at the epoch end read the total, so the total read succeeds.
-  obtain ⟨T, totalOk⟩ : ∃ T, getTotalActiveBalance q = .ok T := by
+  obtain ⟨sum, totalOk⟩ : ∃ sum, getTotalActiveBalance q = .ok sum := by
     rw [totalPR, ← totalZR, ← totalResetZ]
     exact resetTotal
-  have totalGweiEq : totalGwei = T := by simp only [totalGwei, state, totalOk]; rfl
+  have totalGweiEq : totalGwei = sum := by simp only [totalGwei, state, totalOk]; rfl
   -- The states of the epoch read the base reward total of `P`, errors included.
   have baseTotalZP : getBaseRewardTotal config zs = getBaseRewardTotal config q :=
     (toZ.baseRewardTotal_of_same_epoch zEpoch).trans
@@ -1233,9 +1263,9 @@ theorem effectiveRise_le_pq_credits
       Option.getD_some, le_refl]
   -- The rewards read the total of `P`, from the state after justification.
   have totalJ : activeBalanceTotal justified = total := by
-    have read : getTotalActiveBalance justified = .ok T := by
+    have read : getTotalActiveBalance justified = .ok sum := by
       rw [totalJZ, totalZR, ← totalPR, totalOk]
-    rw [← getTotalActiveBalance_toNat read, show total = T.toNat by
+    rw [← getTotalActiveBalance_toNat read, show total = sum.toNat by
       simp only [total, totalGweiEq]]
   -- From PQ the rewards read the previous set of `P`, whose orbit names each validator once.
   have fitJ : ∀ (pq : .pq ≤ F), ∀ i ∈ keys, ∀ set,
@@ -1532,8 +1562,9 @@ theorem effectiveRise_le_pq_credits
     slashedZ totalZ baseZ seatRewardZ seatsZ syncZ syncProposerZ
     proposerCreditZ whistleblowerZ slashBackZ blocksZ debitedZ blockDepositsZ creditedZ at bc
   obtain ⟨debS, creditedKeys, pc, dep, -, -, -, upS, -, -, -,
-    ⟨slashedNow, slashedFacts, pcSlashed⟩, converted,
-    ⟨proposerKeys, depositKeys, credSplit, propCard, depCard, pcOff, depOff⟩, -, -, -⟩ := bc
+    ⟨slashedNow, slashedFacts, pcSlashed⟩, -,
+    ⟨proposerKeys, depositKeys, credSplit, propCard, depCard, pcOff, depOff⟩, -, -, risesS,
+    -⟩ := bc
   -- The reads of the branch of `y` are those of `P`.
   have totalZeq : totalZ = baseTotal := by
     simp only [totalZ, stateZ, baseTotal, state, baseTotalZP]
@@ -1683,19 +1714,36 @@ theorem effectiveRise_le_pq_credits
   have blocksLe : toZ.blockCount ≤ slots := by
     simpa only [epochZ, ← he, Nat.add_sub_cancel_left, Nat.one_mul] using
       toZ.blockCount_le_epochs slotsPos
-  -- The largest effective balances are at most the largest of the fork.
-  have capLe : ∀ v : Validator, (withdrawalMaxEffectiveBalance preset F v).toNat ≤ capMax :=
-    fun v => UInt64.le_iff_toNat_le.mp (UInt64.le_trans
-      (withdrawalMaxEffectiveBalance_le_capBoundAt v) (capBoundAt_le_capMaxAt caps F v))
-  -- Each effective balance at `R` is at most its bound, so at most the largest of the fork.
-  have boundR := history.effectiveBalance_le_capBoundAt genesis caps
-  -- The crossing of each validator.
+  have izar : .izar ≤ F := Nat.le_trans (by decide) pq
+  -- The largest effective balances at `z` are at most the largest of the fork.
+  --
+  -- From Izar the run keeps every stored maximum within that of Izar.
+  have capLe : ∀ v ∈ zs.validators.data,
+      (withdrawalMaxEffectiveBalance preset F v).toNat ≤ capMax := by
+    intro v member
+    refine UInt64.le_iff_toNat_le.mp (UInt64.le_trans
+      (withdrawalMaxEffectiveBalance_le_capBoundAt fun izar => ?_)
+      (capBoundAt_le_capMaxAt caps F v))
+    exact (Internal.CapStep.run histZ caps fun _ _ => order).1.stored
+      (fun _ v member => UInt64.le_trans (genesis.effectiveBalance_capped v member)
+        (withdrawalMaxEffectiveBalance_le_capBoundAt fun late =>
+          absurd (genesis.phase0 ▸ late) (by decide)))
+      (fun late => absurd (genesis.phase0 ▸ late) (by decide)) izar v member
+  -- What a raised maximum adds to the crossing of each validator.
+  obtain ⟨lift, liftEq⟩ : ∃ f : ℕ → ℕ, ∀ i, f i =
+      (if raised i = true ∧ (cap i ≤ effective i ∨ UInt64.ofNat i ∈ debitedKeys) then
+        (actualBalanceAt T i - (effective i + preset.upwardBand)) + 2 * preset.upwardBand
+      else 0) := ⟨_, fun _ => rfl⟩
+  -- The crossing of each validator, with the charge of a raised maximum.
   obtain ⟨cross, crossEq⟩ : ∃ f : ℕ → ℕ, ∀ i, f i = (if effective i < cap i then
       (if effective i + preset.upwardBand < actual i + slashBack i + syncP i + credit i then
         actual i + slashBack i + syncP i + credit i - effective i else 0)
-      else (if preset.upwardBand < credit i then credit i else 0)) := ⟨_, fun _ => rfl⟩
-  have crossingEq : crossing = ∑ i ∈ positions with upcoming i, cross i := by
-    simp only [crossing, crossEq]
+      else (if preset.upwardBand < credit i then credit i else 0)) + lift i := ⟨_, fun _ => rfl⟩
+  have crossingEq : crossing + raiseCharge = ∑ i ∈ positions with upcoming i, cross i := by
+    have lifts : raiseCharge = ∑ i ∈ positions with upcoming i, lift i := by
+      simp only [raiseCharge, liftEq]
+      rw [← Finset.sum_filter, Finset.filter_filter]
+    simp only [crossEq, Finset.sum_add_distrib, lifts, crossing]
   -- The rise of each validator active in the next epoch.
   have each : ∀ i ∈ positions, upcoming i = true → i ∈ keys →
       (effectiveAt y i - tailS.mergeGain i) - effective i ≤ capMax - effective i ∧
@@ -1706,7 +1754,7 @@ theorem effectiveRise_le_pq_credits
           else preset.upwardBand) + (pc (UInt64.ofNat i) + (pd i + cs i))) ∧
       (dep (UInt64.ofNat i) = 0 → UInt64.ofNat i ∈ debitedKeys →
         (effectiveAt y i - tailS.mergeGain i) - effective i ≤ preset.upwardBand +
-        credit i + (pc (UInt64.ofNat i) + (pd i + cs i))) := by
+        credit i + (pc (UInt64.ofNat i) + (pd i + cs i)) + cross i) := by
     intro i member up key
     have inside := insideU i up
     have idx := toIdx i inside
@@ -1752,76 +1800,59 @@ theorem effectiveRise_le_pq_credits
     have upI := upS (UInt64.ofNat i)
     rw [idx, syncZeq i inside] at upI
     have blocksI : blocksZ * sync i ≤ slots * sync i := Nat.mul_le_mul_right _ blocksLe
-    have convI : (withdrawalMaxEffectiveBalance preset F vZ).toNat ≠
-        (withdrawalMaxEffectiveBalance preset F vR).toNat →
-        actualBalanceAt ⟨F, zs⟩ i ≤ preset.MIN_ACTIVATION_BALANCE.toNat + blocksZ * sync i +
-          pc (UInt64.ofNat i) + dep (UInt64.ofNat i) := by
-      intro differ
-      have := converted (UInt64.ofNat i) vR vZ (by rw [idx]; exact readR)
-        (by rw [idx]; exact readZ) (fun same => differ (by rw [same]))
-      rw [idx, syncZeq i inside] at this
-      exact this
-    have actI : (withdrawalMaxEffectiveBalance preset F vR).toNat ≤ effective i →
-        (withdrawalMaxEffectiveBalance preset F vZ).toNat ≠
-          (withdrawalMaxEffectiveBalance preset F vR).toNat →
-        preset.MIN_ACTIVATION_BALANCE.toNat ≤ effective i := by
-      intro le differ
-      -- Before Electra the largest effective balance is the same for every validator.
-      by_cases electra : .pectra ≤ F
-      swap
-      · have notPq : ¬ Fork.pq ≤ F := fun pq => electra (Nat.le_trans (by decide) pq)
-        simp only [withdrawalMaxEffectiveBalance, electra,
-          ↓reduceIte, ne_eq, not_true_eq_false] at differ
-      have low := minActivation_le_withdrawalMax caps electra vR
-      omega
-    have one := rise_one (EB := effective i) (effY := effectiveAt y i - tailS.mergeGain i)
-      (band := preset.upwardBand) (bal := actualBalanceAt ⟨F, beforeState⟩ i)
-      (aZ := actualBalanceAt ⟨F, zs⟩ i) (aR := actualBalanceAt ⟨F, r⟩ i) (aP := actual i)
-      (flag := flagP i) (extra := 0 + pd i + cs i) (blocksSync := blocksZ * sync i)
-      (slotsSync := slots * sync i) (pc := pc (UInt64.ofNat i)) (dep := dep (UInt64.ofNat i))
-      (slashBack := slashBack i) (nSync := syncP i)
-      (capR := (withdrawalMaxEffectiveBalance preset F vR).toNat)
-      (capZ := (withdrawalMaxEffectiveBalance preset F vZ).toNat) (capP := cap i)
-      (minAct := preset.MIN_ACTIVATION_BALANCE.toNat) upd balChain upI blocksI convI actI
-    have capRle : vR.effectiveBalance.toNat ≤ capMax :=
-      UInt64.le_iff_toNat_le.mp (UInt64.le_trans (boundR vR (Array.mem_of_getElem? readR))
-        (capBoundAt_le_capMaxAt caps F vR))
-    refine ⟨?_, ?_, ?_⟩
-    · have := capLe vZ
-      have := capLe vR
-      rw [effR] at upd
-      apply Nat.sub_le_sub_right
+    -- The hysteresis at `R` bounds the balance of a validator below its maximum.
+    have debitedI : effective i < (withdrawalMaxEffectiveBalance preset F vR).toNat →
+        actualBalanceAt ⟨F, r⟩ i ≤ effective i + preset.upwardBand := by
+      intro below
+      obtain ⟨balance, readBal⟩ : ∃ b, r.balances.data[i]? = some b :=
+        ⟨_, Array.getElem?_eq_getElem (by rw [invR.balancesMatch]; exact inside)⟩
+      have hys := hysteresis.up i vR balance readR readBal
+        (UInt64.lt_iff_toNat_lt.mpr (by rw [← effR]; exact below))
+      simp only [actualBalanceAt, readBal, Option.map_some, Option.getD_some]
+      rw [effR]
+      exact hys
+    have headroomI : effectiveAt y i - tailS.mergeGain i - effective i ≤ capMax - effective i := by
+      have := capLe vZ (Array.mem_of_getElem? readZ)
       rcases upd with low | ⟨-, -, high⟩ <;> omega
-    · intro noDep absent
-      rw [noDep] at one
-      have nondebited := offDebited (UInt64.ofNat i) absent
-      rw [idx] at nondebited
-      obtain ⟨later, readP, sameCap⟩ :=
-        capsKept (UInt64.ofNat i) vR absent (by rw [idx]; exact readR)
-      rw [idx] at readP
-      have capEq : (withdrawalMaxEffectiveBalance preset F vR).toNat = cap i := by
-        simp only [cap, validator, state, readP, Option.map_some, Option.getD_some]
-        rw [sameCap]
-      have bound := one.1 nondebited capEq
-      rw [crossEq, creditEq]
-      simp only [Nat.zero_add, Nat.add_zero] at bound ⊢
-      exact bound
-    · intro noDep present
-      rw [noDep] at one
-      have debitedI : effective i < (withdrawalMaxEffectiveBalance preset F vR).toNat →
-          actualBalanceAt ⟨F, r⟩ i ≤ effective i + preset.upwardBand := by
-        intro below
-        obtain ⟨balance, readBal⟩ : ∃ b, r.balances.data[i]? = some b :=
-          ⟨_, Array.getElem?_eq_getElem (by rw [invR.balancesMatch]; exact inside)⟩
-        have hys := hysteresis.up i vR balance readR readBal
-          (UInt64.lt_iff_toNat_lt.mpr (by rw [← effR]; exact below))
-        simp only [actualBalanceAt, readBal, Option.map_some, Option.getD_some]
-        rw [effR]
-        exact hys
-      have bound := one.2 debitedI
-      rw [creditEq]
-      simp only [Nat.zero_add, Nat.add_zero] at bound ⊢
-      exact bound
+    -- From Izar the maximum can move inside the epoch.
+    have capR : capAt ⟨F, r⟩ i = (withdrawalMaxEffectiveBalance preset F vR).toNat := by
+      simp [capAt, readR]
+    have capZ : capAt ⟨F, zs⟩ i = (withdrawalMaxEffectiveBalance preset F vZ).toNat := by
+      simp [capAt, readZ]
+    have fromT := risesS T onPath (UInt64.ofNat i)
+    rw [idx, syncZeq i inside] at fromT
+    -- From Electra a block credits no deposit.
+    have one : dep (UInt64.ofNat i) = 0 → _ := fun noDep =>
+      rise_one_izar (EB := effective i) (effY := effectiveAt y i - tailS.mergeGain i)
+        (band := preset.upwardBand) (bal := actualBalanceAt ⟨F, beforeState⟩ i)
+        (aR := actualBalanceAt ⟨F, r⟩ i) (aT := actualBalanceAt T i) (aP := actual i)
+        (credit := credit i) (transfer := pc (UInt64.ofNat i) + (pd i + cs i))
+        (slash := slashBack i + syncP i) (capR := capAt ⟨F, r⟩ i) (capP := cap i)
+        (capZ := capAt ⟨F, zs⟩ i) (raised := raised i = true)
+        (debited := UInt64.ofNat i ∈ debitedKeys) (by rw [capZ]; exact upd)
+        (by rw [capR]; exact debitedI) (by rw [creditEq]; omega) (by rw [creditEq]; omega)
+        (fun off => unraised i inside (by simpa using off))
+        (fun off => by
+          have := offDebited (UInt64.ofNat i) off
+          rw [idx] at this
+          exact this.trans (Nat.le_of_eq (Nat.add_assoc _ _ _)))
+        (fun off => by
+          have := storedKept (UInt64.ofNat i) off
+          rw [idx] at this
+          exact this)
+    have liftI : lift i = if raised i = true ∧
+        (cap i ≤ effective i ∨ UInt64.ofNat i ∈ debitedKeys) then
+          (actualBalanceAt T i - (effective i + preset.upwardBand)) + 2 * preset.upwardBand
+        else 0 := by rw [liftEq]
+    refine ⟨headroomI, fun noDep absent => ?_, fun noDep present => ?_⟩
+    · have bound := (one noDep).1 absent
+      rw [← liftI] at bound
+      rw [crossEq]
+      simpa only [Nat.add_assoc] using bound
+    · have bound := (one noDep).2 present
+      rw [← liftI] at bound
+      rw [crossEq]
+      omega
   -- The recipients of the proposer credits fit the proposers.
   have inKeys : ∀ i, 0 < pc (UInt64.ofNat i) → UInt64.ofNat i ∈ proposerKeys := by
     intro i positive
@@ -2030,16 +2061,16 @@ theorem effectiveRise_le_pq_credits
   have transferU : ∑ i ∈ U, (pc (UInt64.ofNat i) + pd i) ≤
       ∑ i ∈ positions with upcoming i, (pc (UInt64.ofNat i) + pd i) :=
     Finset.sum_le_sum_of_subset subU
-  -- The upgrade gains are 0 (`Run.mergeGain_eq_zero_always`).
+  -- The branch starts at PQ, so its upgrade gains are 0.
   rw [show (∑ i ∈ positions with upcoming i, tailS.mergeGain i) = 0 by
-    simp [tailS.mergeGain_eq_zero_always], Nat.add_zero] at withGain
+    simp [tailS.mergeGain_eq_zero_of_pq pq], Nat.add_zero] at withGain
   refine withGain.trans (le_min ?_ ?_)
   · refine (Finset.sum_le_sum fun i memberU => (Nat.sub_le _ _).trans
       (each i (Finset.mem_filter.mp memberU).1 (Finset.mem_filter.mp memberU).2.1
         (Finset.mem_filter.mp memberU).2.2).1).trans ?_
     exact Finset.sum_le_sum_of_subset subU
   · refine sumBound.trans ?_
-    rw [crossingEq]
+    have charged := crossingEq
     have one := Nat.mul_le_mul_right preset.upwardBand cardA
     have two := Nat.mul_le_mul_right preset.upwardBand cardD
     have three := Nat.mul_le_mul_right creditMax cardD

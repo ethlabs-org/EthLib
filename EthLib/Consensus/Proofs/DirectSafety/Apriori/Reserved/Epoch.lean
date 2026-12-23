@@ -1793,11 +1793,12 @@ private theorem reservedReplay_epochReserved {fork : Fork}
   have capsD : ∀ (i : Nat) (w : Validator), deposited.validators.data[i]? = some w →
       w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork w := by
     intro i w found
-    -- Before PQ the bound that the epoch keeps is the cap.
+    -- Before Izar the bound that the epoch keeps is the cap.
     have bound := capped_epochBeforePayments before
-      (fun v member => (capBoundAt_of_lt_pq beforePq v).symm ▸ caps v member) w
+      (fun izar => absurd izar (Nat.not_le_of_lt beforeIzar))
+      (fun v member => (capBoundAt_of_lt_izar beforeIzar v).symm ▸ caps v member) w
       (by rw [kept]; exact Array.mem_of_getElem? found)
-    exact capBoundAt_of_lt_pq beforePq w ▸ bound
+    exact capBoundAt_of_lt_izar beforeIzar w ▸ bound
   obtain ⟨after, history, counters, originalSame, current, futureD, exitsD, slotD, lifeD,
       delayedD, rest⟩ :=
     reservedReplay_epoch_facts beforeIzar (callPosition := callPosition) electra indexable matched
