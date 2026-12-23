@@ -6810,7 +6810,8 @@ theorem withdrawalMaxEffectiveBalance_processParentExecutionPayload {f : Fork}
       exact ⟨x, atX, UInt64.le_trans le le'⟩)
     (fun _ validators _ v found => ⟨v, by rw [validators]; exact found, UInt64.le_refl _⟩)
     (fun ok => (CapStepR.withdrawalRequest ok).1.capRises (Nat.le_refl _) early)
-    (fun ok => (CapStepR.consolidationRequest caps ok).1.capRises (Nat.le_refl _) early) ok i v found
+    (fun ok => (CapStepR.consolidationRequest caps ok).1.capRises (Nat.le_refl _) early)
+    ok i v found
 
 /-- From Izar the parent payload keeps stored maxima within `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 theorem maxEffectiveBalance_le_izar_processParentExecutionPayload {f : Fork}
