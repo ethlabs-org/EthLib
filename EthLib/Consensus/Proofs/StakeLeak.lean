@@ -132,7 +132,8 @@ That is the sum that `level_keeps_of_rates` reads.
 
 The levels must fall by at most the charges in each epoch before `j`. -/
 theorem raised_of_effective_le_level {base extra : Nat}
-    (penalty withdrawn level effective : Nat → Nat) {W : Nat} (fall : ∀ j < W, level j ≤ level (j + 1) + penalty j + withdrawn j)
+    (penalty withdrawn level effective : Nat → Nat) {W : Nat}
+    (fall : ∀ j < W, level j ≤ level (j + 1) + penalty j + withdrawn j)
     (opening : level 0 ≤ base + extra)
     (bound : ∀ j < W, effective j ≤ max base
       (level j + ∑ i ∈ range j, (penalty i + withdrawn i))) :
