@@ -4,6 +4,8 @@ public import EthLib.Consensus.Proofs.DirectSafety.IntervalFunding
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoter
+import EthLib.Consensus.Proofs.Mutators
+import EthLib.Base.Proofs.Uint64
 import EthLib.Consensus.Proofs.Transition.BalanceCappedBlock
 import EthLib.Consensus.Proofs.Transition.BranchLedger
 import Batteries.Data.UInt
@@ -17,9 +19,11 @@ From PQ, the balance of a validator falls within an epoch only through three kin
 
 - The penalty passes: the penalties of the rewards pass, its inactivity penalties and the slashings.
 - The queue of partial withdrawals, which pays what was booked through the exit churn.
-- The sweep and the switch to compounding credentials, which leave at least the effective balance.
+- The sweep, which leaves at least the stored maximum when it pays an excess.
 
-So the smaller of the balance and the effective balance falls by at most what the first two take.
+An accepted threshold request sets the maximum at least as high as the current balance.
+
+So the smaller of the balance and the maximum falls by at most what the first two take.
 -/
 
 @[expose] public section
@@ -29,6 +33,49 @@ namespace EthLib.Consensus.StakeFall
 open Base DirectSafety
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+/-- The withdrawal maximum at position `i`, or zero past the registry. -/
+def capAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
+  ((s.state.validators.data[i]?).map
+    fun v => (withdrawalMaxEffectiveBalance preset s.fork v).toNat).getD 0
+
+/-- A sweep threshold request cannot lower the smaller of the balance and the stored maximum.
+
+Even a lower threshold must cover the balance when the request runs. -/
+theorem sweepThreshold_floor {fork : Fork} {izar : .izar ≤ fork}
+    {s t : BeaconState preset fork} {request : SetSweepThresholdRequest}
+    (ok : processSetSweepThresholdRequest s izar request = .ok t) (i : Nat) :
+    min (actualBalanceAt ⟨fork, s⟩ i) (capAt ⟨fork, s⟩ i) ≤
+      min (actualBalanceAt ⟨fork, t⟩ i) (capAt ⟨fork, t⟩ i) := by
+  unfold processSetSweepThresholdRequest at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
+  repeat' first | split at ok | contradiction | (cases ok; exact Nat.le_refl _)
+  have read := ‹liftAccessor (getBalance s _) = _›
+  rw [liftAccessor, mapError_ok_iff, getBalance_eq_ok_iff] at read
+  rw [liftAccessor, mapError_ok_iff] at ok
+  obtain ⟨_, rfl⟩ := setValidator_ok ok
+  simp only [actualBalanceAt, capAt, BeaconState.putValidator,
+    Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set]
+  split
+  · subst i
+    simp only [read, Option.map_some, Option.getD_some, withdrawalMaxEffectiveBalance, izar,
+      ↓reduceIte]
+    refine Nat.le_min.mpr ⟨Nat.min_le_left _ _, Nat.le_trans (Nat.min_le_left _ _) ?_⟩
+    exact UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp (by assumption))
+  · exact Nat.le_refl _
+
+/-- A batch preserves the floor even when successive requests change the same validator. -/
+theorem sweepThresholds_floor {fork : Fork} {izar : .izar ≤ fork}
+    {s t : BeaconState preset fork} {requests : List SetSweepThresholdRequest}
+    (ok : requests.foldlM (processSetSweepThresholdRequest · izar ·) s = .ok t) (i : Nat) :
+    min (actualBalanceAt ⟨fork, s⟩ i) (capAt ⟨fork, s⟩ i) ≤
+      min (actualBalanceAt ⟨fork, t⟩ i) (capAt ⟨fork, t⟩ i) := by
+  induction requests generalizing s with
+  | nil => cases ok; exact Nat.le_refl _
+  | cons request rest ih =>
+    rw [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨mid, first, others⟩ := ok
+    exact Nat.le_trans (sweepThreshold_floor first i) (ih others)
 
 /-- What one recorded pass takes from position `i` as a penalty.
 
