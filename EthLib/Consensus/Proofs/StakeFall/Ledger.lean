@@ -4,7 +4,6 @@ public import EthLib.Consensus.Proofs.DirectSafety.IntervalFunding
 public import EthLib.Consensus.Proofs.StakeFall.Opening
 import EthLib.Consensus.Proofs.Transition.BlockLedger
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
-import EthLib.Consensus.Proofs.Transition.IzarCapChange
 import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock
 import Batteries.Data.UInt
 
@@ -105,14 +104,14 @@ theorem replayRewards_level {fork : Fork} (i : Nat) {pre post : BalanceReplay pr
     (fun prior computed => (record_level i _ computed).trans prior)
     (fun _ prior computed => (record_level i _ computed).trans prior) rfl ok
 
-/-- From PQ, the payload of the parent books every move of a balance in its events.
+/-- From Gloas, the payload of the parent books every move of a balance in its events.
 
 Each consolidation request records an event.
 
 The payment of the builder, the deposit, withdrawal and builder requests keep the balances.
 
-So do the voluntary exits, the sweep threshold requests and the record of the payload. -/
-theorem parent_level {fork : Fork} {gloas : .glamsterdam ≤ fork} (pq : .pq ≤ fork) (i : Nat)
+So do the PQ registrations and the record of the payload. -/
+theorem parent_level {fork : Fork} {gloas : .glamsterdam ≤ fork} (i : Nat)
     {body : BeaconBlockBody preset fork} {pre post : BalanceReplay preset fork}
     (ok : parentBalanceReplay (config := config) (checks := checks) gloas body pre = .ok post) :
     level i post = level i pre := by
@@ -140,19 +139,11 @@ theorem parent_level {fork : Fork} {gloas : .glamsterdam ≤ fork} (pq : .pq ≤
       settleParentPayment_eq settledOk]
   have two := foldlM_level i (fun _ _ _ computed => record_level i _ computed) p2ok
   have three := carry_level i p3ok fun u acted => by
-    simp only [bind_ok_iff, show Fork.izar ≤ fork from Nat.le_trans (by decide) pq, ↓reduceDIte,
-      pure, Except.pure, Except.ok.injEq] at acted
-    obtain ⟨deposited, depositedOk, exited, exitedOk, afterExits, exitsOk, requested, sweepOk,
-      -, -, rfl⟩ := acted
-    rw [← Array.foldlM_toList] at exitsOk sweepOk
-    show requested.balances = p2.1.balances
-    rw [IzarCapChange.balances_of_requests sweepOk,
-      foldlM_balances (fun _ _ _ computed => by
-        rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-        · rfl
-        · exact (initiateValidatorExit_balances_eq_and_pendingConsolidations_eq exited).1)
-        exitsOk,
-      foldlM_balances (fun _ _ _ computed => by
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at acted
+    obtain ⟨deposited, depositedOk, exited, exitedOk, registered, registeredOk, -, -, rfl⟩ := acted
+    obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk
+    show exited.balances = p2.1.balances
+    rw [foldlM_balances (fun _ _ _ computed => by
         obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders computed
         rfl) exitedOk,
       foldlM_balances (fun _ _ _ computed => by
@@ -180,7 +171,7 @@ theorem block_level {fork : Fork} (pq : .pq ≤ fork) (i : Nat) {s t : BeaconSta
     lastOk⟩ := replayed
   simp only [pure, Except.pure, Except.ok.injEq] at p5ok lastOk
   subst p5ok lastOk
-  have one := parent_level (config := config) (checks := checks) pq i p1ok
+  have one := parent_level (config := config) (checks := checks) i p1ok
   have two := carry_level i p2ok fun u acted => by
     obtain ⟨_, _, rfl⟩ := processBlockHeader_eq acted
     rfl
