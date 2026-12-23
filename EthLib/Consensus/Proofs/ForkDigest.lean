@@ -119,9 +119,11 @@ theorem blobEpoch_mem_digestEpochs {entry : BlobScheduleEntry}
 theorem digestEpochs_sorted : config.digestEpochs.Pairwise (· < ·) := by
   exact digestEpochs_spec.2.1
 
-/-- The list has at most eleven epochs, plus one for each entry of the blob schedule. -/
+/-- The list has at most ten epochs, plus one for each entry of the blob schedule.
+
+The ten are epoch 0 and the first epoch of each consensus fork from Altair to Izar. -/
 theorem length_digestEpochs_le :
-    config.digestEpochs.length ≤ 11 + config.BLOB_SCHEDULE.length := by
+    config.digestEpochs.length ≤ 10 + config.BLOB_SCHEDULE.length := by
   have := (digestEpochs_spec (config := config)).2.2
   simp at this
   have := List.length_filter_le (config.FULU_FORK_EPOCH ≤ ·) (config.BLOB_SCHEDULE.map (·.EPOCH))
