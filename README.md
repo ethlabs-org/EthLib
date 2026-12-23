@@ -1,3 +1,17 @@
+> **Review only.** This branch shows the Izar rebuild of the PQ fork at consensus-specs `1880af939` so contributors can base draft work on it. Do not merge it or cite it as released.
+>
+> **The executable model builds and passes four upgrade tests.** Four direct Heze-to-Izar upgrades matched all 42 fields and the native state root. These checks do not establish transition equivalence.
+>
+> **The model fixes five differences identified in one source review:** obsolete preregistration fields, request layout and sweep dispatch, builder deposit credentials, legacy builder exits, and reward and penalty scaling for slashed orbit members. Earlier proof checks do not carry over. Some proofs still refer to the removed state fields or assume unconditional scaling even for slashed members.
+>
+> **The full `Proofs` library does not build.** `EthLib/Consensus/Proofs/Transition/Totality/Bound.lean:183` contains a false statement, `withdrawalMaxEffectiveBalance_le_capMaxAt`. Its tactic script is not a checked proof. It contains no `sorry` and does not declare the result as an axiom.
+>
+> The statement limits every validator’s cap to 2,048 ETH from Electra onward on mainnet. Izar allows an 8,192 ETH cap. For example, with that cap from a finalized self-registration, 2,048 ETH effective and 2,050 ETH actual, the upgrade raises the effective balance to 2,050 ETH. Rewards read that value.
+>
+> **Do not rely on the affected proofs.** The false lemma feeds proofs of epoch and slot totality, chain preservation, fast confirmation, the genesis quorum, and the PQ accountable-safety drift and share bounds. These proofs need repair. This does not establish that their conclusions are false.
+>
+> Treat `Totality/Bound`, its callers in `Totality/EpochElectra`, `Totality/RunStep`, `Transition/ValidatorStep` and `PinDriftBound/BalanceBounds`, and downstream proofs including `Totality/Rewards` and `Totality/ChainRun` as unverified. The direct Izar upgrade success theorem and its genesis-run form are also open. Do not rely on the full Totality, supply or direct safety proofs for this snapshot.
+
 # EthLib
 
 Formally verified Ethereum primitives, written in Lean.
