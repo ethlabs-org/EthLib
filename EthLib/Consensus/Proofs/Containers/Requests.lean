@@ -1,0 +1,336 @@
+module
+
+public import EthLib.Consensus.Containers.Requests
+public import EthLib.Consensus.Proofs.Containers.Builder
+public import EthLib.Consensus.Proofs.Containers.Execution
+public import EthLib.Consensus.Proofs.Containers.Misc
+import Batteries.Data.List.Lemmas
+import EthLib.Base.Proofs.MapM
+import EthLib.Serialization.Proofs.Ssz.Typed.Bounds
+public import Mathlib.Data.List.Forall2
+
+/-!
+# Proofs: the request and queue containers are lawful
+
+Each container has distinct field names, and converts to and from its fields.
+
+So its bytes decode back to it, at every fork.
+
+The list that the execution layer receives keeps the nonempty lists, in increasing order of type.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base Serialization.Ssz
+
+instance : LawfulSszType PendingDeposit := .container (by decide) (fun _ => rfl) (fun _ => rfl)
+
+instance : LawfulSszType PendingPartialWithdrawal :=
+  .container (by decide) (fun _ => rfl) (fun _ => rfl)
+
+instance : LawfulSszType PendingConsolidation :=
+  .container (by decide) (fun _ => rfl) (fun _ => rfl)
+
+instance : LawfulSszType DepositRequest := .container (by decide) (fun _ => rfl) (fun _ => rfl)
+
+instance : LawfulSszType WithdrawalRequest := .container (by decide) (fun _ => rfl) (fun _ => rfl)
+
+instance : LawfulSszType ConsolidationRequest :=
+  .container (by decide) (fun _ => rfl) (fun _ => rfl)
+
+instance : LawfulSszType ValidatorPQRegistrationRequest :=
+  .container (by decide) (fun _ => rfl) (fun _ => rfl)
+
+instance : LawfulSszType ValidatorPQRegistration :=
+  .container (by decide) (fun _ => rfl) (fun _ => rfl)
+
+instance : LawfulSszType BuilderPQRegistrationRequest :=
+  .container (by decide) (fun _ => rfl) (fun _ => rfl)
+
+instance : LawfulSszType BuilderPQRegistration :=
+  .container (by decide) (fun _ => rfl) (fun _ => rfl)
+
+namespace ExecutionRequests
+
+variable {preset : Preset} {fork : Fork}
+
+/-- The field names of the requests are distinct at every fork. -/
+theorem names_nodup : (names fork).Nodup := by
+  have all : (["deposits", "withdrawals", "consolidations", "builder_deposits",
+      "builder_exits", "validator_pq_registrations", "builder_pq_registrations"] :
+      List String).Nodup := by decide
+  exact all.sublist
+    (((List.Sublist.refl _).append (sinceNames_sublist _)).append (sinceNames_sublist _))
+
+instance : LawfulSszType (ExecutionRequests preset fork) :=
+  .forkContainer
+    (fun gloas => by
+      by_cases heze : Fork.hegota ≤ fork <;>
+        exact ⟨by simp [activeFields, heze], by simp [activeFields, heze, maxActiveFields],
+          by simp [activeFields, SszFields.descs, gloas, heze]⟩)
+    ⟨by
+      by_cases gloas : Fork.glamsterdam ≤ fork <;> by_cases heze : Fork.hegota ≤ fork <;>
+        simp [names, sinceNames, SszFields.descs, gloas, heze],
+     by simp [names],
+     names_nodup⟩
+    (fun _ => rfl) (fun _ => rfl)
+
+/-- The empty requests are sized at every fork, since every list of them is empty. -/
+theorem sized_empty : SszType.Sized (empty preset fork) := by
+  unfold SszType.Sized SszType.desc SszType.toValue instSszType SszType.forkContainer
+  by_cases gloas : Fork.glamsterdam ≤ fork <;> by_cases heze : Fork.hegota ≤ fork <;>
+    simp [gloas, heze, SszType.progressiveContainer, SszType.container, SszFields.descs,
+      SszFields.toValues, empty]
+  -- Each list holds no element, so its count is zero, at every fork.
+  all_goals first
+    | refine .progressiveContainer fun pair member => ?_
+    | refine .container fun pair member => ?_
+  all_goals
+    simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,
+      or_false] at member
+    repeat' rcases member with rfl | member
+    all_goals
+      simp only [SszType.desc, SszType.toValue, List.map_nil]
+      (try split) <;>
+        first
+          | refine .progressiveList ?_ ?_ <;> simp
+          | refine .list ?_ ?_ <;> simp
+
+/-- The request types in order: three at Electra, five at Gloas and seven from Heze. -/
+theorem typedLists_types (requests : ExecutionRequests preset fork) :
+    requests.typedLists.map (·.type) =
+      [DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE, CONSOLIDATION_REQUEST_TYPE] ++
+        (if .glamsterdam ≤ fork then [BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE]
+        else []) ++
+        if .hegota ≤ fork then
+          [VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, BUILDER_PQ_REGISTRATION_REQUEST_TYPE]
+        else [] := by
+  unfold typedLists
+  split <;> split <;> simp_all
+
+/-- The types of the request lists strictly increase. -/
+theorem typedLists_increasing (requests : ExecutionRequests preset fork) :
+    (requests.typedLists.map (·.type[0])).Pairwise (· < ·) := by
+  have types := congrArg (List.map (·[0])) (typedLists_types requests)
+  rw [List.map_map] at types
+  rw [show (fun list : TypedList => list.type[0]) = (fun type : Vector UInt8 1 => type[0]) ∘
+    (·.type) from rfl, types]
+  split <;> split <;> decide
+
+end ExecutionRequests
+
+/-- The list that the execution layer receives: the nonempty request lists, in their order.
+
+Each one gives its type byte followed by its SSZ bytes. -/
+theorem getExecutionRequestsList_spec {preset : Preset} {fork : Fork}
+    {requests : ExecutionRequests preset fork} {out : List ByteArray}
+    (made : getExecutionRequestsList requests = .ok out) :
+    List.Forall₂
+      (fun list bytes => ∃ data, list.bytes = .ok data ∧ bytes = ⟨list.type.toArray⟩ ++ data)
+      (requests.typedLists.filter (·.count != 0)) out := by
+  refine (List.mapM_eq_ok_iff_forall₂.mp made).imp fun list bytes step => ?_
+  cases data : list.bytes with
+  | error e => simp [data, bind, Except.bind] at step
+  | ok data' =>
+    simp only [data, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at step
+    exact ⟨data', rfl, step.symm⟩
+
+/-- In the list that the execution layer receives, every entry comes from a nonempty list. -/
+theorem getExecutionRequestsList_length {preset : Preset} {fork : Fork}
+    {requests : ExecutionRequests preset fork} {out : List ByteArray}
+    (made : getExecutionRequestsList requests = .ok out) :
+    out.length = (requests.typedLists.filter (·.count != 0)).length :=
+  (getExecutionRequestsList_spec made).length_eq.symm
+
+/-- Each list of requests that has a request has SSZ bytes of at least one byte. -/
+theorem ExecutionRequests.size_pos_of_mem_typedLists {preset : Preset} {fork : Fork}
+    {requests : ExecutionRequests preset fork} {list : ExecutionRequests.TypedList}
+    (mem : list ∈ requests.typedLists) (count : list.count ≠ 0) {data : ByteArray}
+    (bytes : list.bytes = .ok data) : 0 < data.size := by
+  unfold ExecutionRequests.typedLists at mem
+  have forkList := @Serialization.Ssz.forkList_size_eq_zero_iff
+  have progressive := @Serialization.Ssz.progressiveList_size_eq_zero_iff
+  have limitedFork := @Serialization.Ssz.limitedForkList_size_eq_zero_iff
+  split at mem <;> split at mem <;>
+    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
+  -- Each list is a list of SSZ, whose bytes are empty exactly when it has no request.
+  all_goals rcases mem with ((rfl | rfl | rfl) | rfl | rfl) | rfl | rfl
+  all_goals
+    simp only at count bytes
+    first
+      | exact Nat.pos_of_ne_zero fun zero => count ((forkList bytes).mpr zero)
+      | exact Nat.pos_of_ne_zero fun zero => count ((progressive bytes).mpr zero)
+      | exact Nat.pos_of_ne_zero fun zero => count ((limitedFork bytes).mpr zero)
+
+/-- Each entry of the request lists has its type byte and at least one byte of data. -/
+theorem getExecutionRequestsList_size_gt_one {preset : Preset} {fork : Fork}
+    {requests : ExecutionRequests preset fork} {out : List ByteArray}
+    (made : getExecutionRequestsList requests = .ok out) : ∀ b ∈ out, 1 < b.size := by
+  have spec := getExecutionRequestsList_spec made
+  have mem : ∀ list ∈ requests.typedLists.filter (·.count != 0),
+      list ∈ requests.typedLists ∧ list.count ≠ 0 := by
+    intro list h
+    simpa using List.mem_filter.mp h
+  clear made
+  generalize requests.typedLists.filter (·.count != 0) = lists at spec mem
+  induction spec with
+  | nil => simp
+  | @cons list _ _ _ head _ rest =>
+    obtain ⟨data, bytes, rfl⟩ := head
+    intro b hb
+    rcases List.mem_cons.mp hb with rfl | hb
+    · -- The entry is the type byte, then the bytes of a list that has a request.
+      obtain ⟨m, c⟩ := mem list (by simp)
+      have pos := ExecutionRequests.size_pos_of_mem_typedLists m c bytes
+      have one : (⟨list.type.toArray⟩ : ByteArray).size = 1 := by simp [ByteArray.size]
+      simp only [ByteArray.size_append]
+      omega
+    · exact rest (fun l hl => mem l (by simp [hl])) b hb
+
+/-- In the list that the execution layer receives, every entry has at least one byte. -/
+theorem getExecutionRequestsList_size_pos {preset : Preset} {fork : Fork}
+    {requests : ExecutionRequests preset fork} {out : List ByteArray}
+    (made : getExecutionRequestsList requests = .ok out) :
+    ∀ b ∈ out, 0 < b.size :=
+  fun b mem => Nat.lt_trans Nat.zero_lt_one (getExecutionRequestsList_size_gt_one made b mem)
+
+/-- In the list that the execution layer receives, each entry starts with the type of its list. -/
+theorem getExecutionRequestsList_types {preset : Preset} {fork : Fork}
+    {requests : ExecutionRequests preset fork} {out : List ByteArray}
+    (made : getExecutionRequestsList requests = .ok out) :
+    out.map (·.data[0]?) =
+      ((requests.typedLists.filter (·.count != 0)).map (·.type[0])).map some := by
+  have spec := getExecutionRequestsList_spec made
+  clear made
+  generalize requests.typedLists.filter (·.count != 0) = lists at spec ⊢
+  induction spec with
+  | nil => rfl
+  | cons head _ rest =>
+    obtain ⟨data, -, bytes⟩ := head
+    subst bytes
+    simp only [List.map_cons, rest, List.cons.injEq, and_true]
+    rw [ByteArray.data_append, Array.getElem?_append_left (by simp)]
+    simp
+
+/-- In the list that the execution layer receives, the type bytes strictly increase. -/
+theorem getExecutionRequestsList_increasing {preset : Preset} {fork : Fork}
+    {requests : ExecutionRequests preset fork} {out : List ByteArray}
+    (made : getExecutionRequestsList requests = .ok out) :
+    (out.map (·.data[0]?)).Pairwise (· < ·) := by
+  rw [getExecutionRequestsList_types made, List.pairwise_map]
+  simp only [Option.some_lt_some]
+  exact (ExecutionRequests.typedLists_increasing requests).sublist
+    ((List.filter_sublist).map _)
+
+/-- Requests that encode in SSZ give the list that the execution layer receives. -/
+theorem getExecutionRequestsList_exists_ok {preset : Preset} {fork : Fork}
+    {requests : ExecutionRequests preset fork}
+    (encoded : ∃ bytes, SszType.serialize requests = .ok bytes) :
+    ∃ out, getExecutionRequestsList requests = .ok out := by
+  obtain ⟨bytes, wrote⟩ := encoded
+  rw [SszType.serialize_ok_iff] at wrote
+  have sized := representable_of_serialize _ _ _ wrote
+  unfold SszType.desc SszType.toValue ExecutionRequests.instSszType SszType.forkContainer at sized
+  -- Each list of the requests is a field of their container, so it encodes too.
+  have lists : ∀ list ∈ requests.typedLists, ∃ data, list.bytes = .ok data := by
+    by_cases gloas : Fork.glamsterdam ≤ fork
+    · simp only [gloas, ↓reduceIte, SszType.progressiveContainer] at sized
+      obtain ⟨sizes, each⟩ := progressiveContainer_of_representable sized
+      by_cases heze : Fork.hegota ≤ fork
+      · simp only [SszFields.descs, SszFields.toValues, gloas, heze, ↓reduceIte, ↓reduceDIte,
+          List.zip_cons_cons, List.forall_mem_cons] at each
+        obtain ⟨deposits, withdrawals, consolidations, builderDeposits, builderExits,
+          validatorPqRegistrations, builderPqRegistrations, -⟩ := each
+        simp only [ExecutionRequests.typedLists, gloas, heze, ↓reduceDIte, List.cons_append,
+          List.nil_append, List.forall_mem_cons]
+        exact ⟨SszType.serialize_exists_ok_of_representable deposits,
+          SszType.serialize_exists_ok_of_representable withdrawals,
+          SszType.serialize_exists_ok_of_representable consolidations,
+          SszType.serialize_exists_ok_of_representable builderDeposits,
+          SszType.serialize_exists_ok_of_representable builderExits,
+          SszType.serialize_exists_ok_of_representable validatorPqRegistrations,
+          SszType.serialize_exists_ok_of_representable builderPqRegistrations, by simp⟩
+      · simp only [SszFields.descs, SszFields.toValues, gloas, heze, ↓reduceIte, ↓reduceDIte,
+          List.zip_cons_cons, List.forall_mem_cons] at each
+        obtain ⟨deposits, withdrawals, consolidations, builderDeposits, builderExits, -⟩ := each
+        simp only [ExecutionRequests.typedLists, gloas, heze, ↓reduceDIte, List.cons_append,
+          List.nil_append, List.append_nil, List.forall_mem_cons]
+        exact ⟨SszType.serialize_exists_ok_of_representable deposits,
+          SszType.serialize_exists_ok_of_representable withdrawals,
+          SszType.serialize_exists_ok_of_representable consolidations,
+          SszType.serialize_exists_ok_of_representable builderDeposits,
+          SszType.serialize_exists_ok_of_representable builderExits, by simp⟩
+    · simp only [gloas, ↓reduceIte, SszType.container] at sized
+      obtain ⟨sizes, each⟩ := container_of_representable sized
+      simp only [SszFields.descs, SszFields.toValues, gloas, ↓reduceIte, ↓reduceDIte,
+        List.zip_cons_cons, List.forall_mem_cons] at each
+      obtain ⟨deposits, withdrawals, consolidations, -⟩ := each
+      have heze : ¬Fork.hegota ≤ fork := fun heze => gloas (Nat.le_trans (by decide) heze)
+      simp only [ExecutionRequests.typedLists, gloas, heze, ↓reduceDIte, List.append_nil,
+        List.forall_mem_cons]
+      exact ⟨SszType.serialize_exists_ok_of_representable deposits,
+        SszType.serialize_exists_ok_of_representable withdrawals,
+        SszType.serialize_exists_ok_of_representable consolidations, by simp⟩
+  -- Then each nonempty list gives its type byte and its bytes.
+  unfold getExecutionRequestsList
+  refine mapM_exists_ok fun list member => ?_
+  obtain ⟨data, wrote⟩ := lists list (List.mem_filter.1 member).1
+  exact ⟨⟨list.type.toArray⟩ ++ data, by simp [wrote, bind, Except.bind, pure, Except.pure]⟩
+
+/-- At Gloas, with no builder request, the list is that of Electra for the same requests.
+
+The request lists then have the same bytes as at Electra, and the two new lists are empty. -/
+theorem getExecutionRequestsList_glamsterdam {preset : Preset}
+    {requests : ExecutionRequests preset .glamsterdam} {electra : ExecutionRequests preset .pectra}
+    (deposits : requests.deposits.data = electra.deposits.data)
+    (withdrawals : requests.withdrawals.data = electra.withdrawals.data)
+    (consolidations : requests.consolidations.data = electra.consolidations.data)
+    (noBuilderDeposits : (requests.builderDeposits (by decide)).data = #[])
+    (noBuilderExits : (requests.builderExits (by decide)).data = #[]) :
+    getExecutionRequestsList requests = getExecutionRequestsList electra := by
+  unfold getExecutionRequestsList ExecutionRequests.typedLists
+  simp [deposits, withdrawals, consolidations, noBuilderDeposits, noBuilderExits,
+    serialize_forkList_across (by decide) (by decide) deposits,
+    serialize_limitedForkList_across (by decide) (by decide) withdrawals,
+    serialize_limitedForkList_across (by decide) (by decide) consolidations, List.filter_cons,
+    (by decide : ¬Fork.glamsterdam ≤ Fork.pectra), (by decide : ¬Fork.hegota ≤ Fork.glamsterdam),
+    (by decide : ¬Fork.hegota ≤ Fork.pectra)]
+
+/-- The seven request types have distinct type bytes. -/
+theorem requestTypes_nodup :
+    [DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE, CONSOLIDATION_REQUEST_TYPE,
+      BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE,
+      VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, BUILDER_PQ_REGISTRATION_REQUEST_TYPE].Nodup := by
+  decide
+
+namespace NewPayloadRequest
+
+variable {preset : Preset} {fork : Fork}
+
+/-- The field names of a new payload request are distinct at every fork. -/
+theorem names_nodup : (names fork).Nodup := by
+  have all : (["execution_payload", "versioned_hashes", "parent_beacon_block_root",
+      "execution_requests"] : List String).Nodup := by decide
+  exact all.sublist (((List.Sublist.refl _).append (sinceNames_sublist _)).append
+    (sinceNames_sublist _))
+
+/-- At every fork, a new payload request is lawful, when its logs bloom has a byte. -/
+instance [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat] :
+    LawfulSszType (NewPayloadRequest preset fork) :=
+  .forkContainer
+    (fun gloas => by
+      have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) gloas
+      have deneb : Fork.dencun ≤ fork := Nat.le_trans (by decide) gloas
+      exact ⟨rfl, by decide, by simp [activeFields, SszFields.descs, electra, deneb]⟩)
+    ⟨by
+      by_cases deneb : Fork.dencun ≤ fork <;> by_cases electra : Fork.pectra ≤ fork <;>
+        simp [names, sinceNames, SszFields.descs, deneb, electra],
+     by simp [names],
+     names_nodup⟩
+    (fun _ => rfl) (fun _ => rfl)
+
+end NewPayloadRequest
+
+end EthLib.Consensus

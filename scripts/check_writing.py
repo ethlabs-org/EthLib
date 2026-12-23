@@ -1,0 +1,817 @@
+#!/usr/bin/env -S uv run --no-project --python 3.12 python
+"""Report optional editing suggestions for EthLib prose."""
+
+from __future__ import annotations
+
+import argparse
+import html
+import os
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from git_files import GitError, added_lines
+
+ROOT = Path(__file__).resolve().parent.parent
+VOCABULARY = ROOT / "WRITING.md"
+EXCLUDED_PREFIXES = (".lake/",)
+EXCLUDED_FILES = {"EthLib.lean"}
+
+# Rule S1: the most words in a sentence of instructions or a checklist, and in other prose.
+PROCEDURAL_LIMIT = 20
+DESCRIPTIVE_LIMIT = 25
+
+# Rule D1: the most lines of a module or section doc, and of a declaration doc, in Lean.
+# Blank lines, link reference definitions and fenced blocks with their fences do not count.
+MODULE_DOC_LIMIT = 6
+DECLARATION_DOC_LIMIT = 4
+# A Markdown link reference definition `[label]: target`.
+REFERENCE = re.compile(r"\s*\[[^\]\n]+\]:\s")
+# The opening or closing fence of a Markdown code block.
+DOC_FENCE = re.compile(r"\s*(?:```|~~~)")
+
+ABBREVIATIONS = {
+    "e.g.",
+    "i.e.",
+    "etc.",
+    "cf.",
+    "vs.",
+    "al.",
+    "fig.",
+    "no.",
+    "resp.",
+    "viz.",
+    "thm.",
+    "lem.",
+    "sec.",
+    "eq.",
+    "approx.",
+    "def.",
+    "prop.",
+    "cor.",
+}
+PHRASAL_PAIRS = {
+    "set up": "set|sets",
+    "carry out": "carry|carries|carried",
+    "figure out": "figure|figures|figured",
+    "point out": "point|points|pointed",
+    "rule out": "rule|rules|ruled",
+    "fill in": "fill|fills|filled",
+    "fill out": "fill|fills|filled",
+    "look up": "look|looks|looked",
+    "end up": "end|ends|ended",
+    "find out": "find|finds|found",
+    "pick up": "pick|picks|picked",
+    "check out": "check|checks|checked",
+    "come up with": "come|comes|came",
+}
+PHRASAL = re.compile(
+    "|".join(
+        rf"\b(?:{forms})\s+" + r"\s+".join(re.escape(word) for word in pair.split()[1:]) + r"\b"
+        for pair, forms in PHRASAL_PAIRS.items()
+    ),
+    re.IGNORECASE,
+)
+LATIN = re.compile(r"(?<![\w.])(?:e\.g\.|i\.e\.|etc\.|cf\.|resp\.|viz\.)", re.IGNORECASE)
+CONTRACTION = re.compile(
+    r"\b\w+n['’]t\b|\b\w+['’](?:re|ll|ve|d)\b"
+    r"|\b(?:it|that|there|here|what|let|who|where)['’]s\b",
+    re.IGNORECASE,
+)
+HISTORY_SCOPE = re.compile(
+    r"^(?:EthLib/|(?:README|ARCHITECTURE|BUILDING|SOUNDNESS|WRITING)\.md$)|\.lean$"
+)
+CITATION = re.compile(
+    r"\b(?:RFC|EIP|ERC|FIPS|SEC|SP)[ -]\d+(?:\s+v\d+(?:\.\d+)*)?"
+    r"(?:\s*§\s?\d+(?:\.\d+)*[a-z]?)?"
+)
+GENERATED_START = re.compile(r"<!--\s*generated:")
+GENERATED_END = re.compile(r"<!--\s*end generated\s*-->")
+
+
+@dataclass
+class Block:
+    """A block of prose, with its first line, its last line and its text type."""
+
+    path: str
+    line: int
+    text: str
+    procedural: bool
+    last_line: int
+
+
+@dataclass
+class Finding:
+    """A writing suggestion at a line, with its rule and an excerpt of the text."""
+
+    path: str
+    line: int
+    rule: str
+    message: str
+    excerpt: str
+
+
+# ---------------------------------------------------------------------------------------------
+# Vocabulary
+
+
+def avoid_words(vocabulary: Path = VOCABULARY) -> tuple[list[str], list[str]]:
+    """
+    Return the general words to avoid and the history words (rule C3) from the vocabulary.
+
+    The words are the quoted terms in the first column of the "Words to avoid" table.
+
+    A row whose second column names rule C3 gives history words, which apply only to library text.
+    """
+    text = vocabulary.read_text(encoding="utf-8")
+    table = vocabulary_section(text, "Words to avoid")
+    general: list[str] = []
+    history: list[str] = []
+    for row in table.splitlines():
+        cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
+        if len(cells) < 2 or not cells[0].startswith('"'):
+            continue
+        words = re.findall(r'"([^"]+)"', cells[0])
+        (history if "rule C3" in cells[1] else general).extend(words)
+    # "Now" and "new" alone have ordinary meanings, so they are never flagged as history words.
+    history = [word for word in history if word.lower() not in {"now", "new"}]
+    if not general:
+        raise ValueError(f"no words to avoid found in {vocabulary}")
+    return general, history
+
+
+def vocabulary_section(text: str, title: str) -> str:
+    """Read a named Markdown section, including numbered or nested headings."""
+    headings = list(re.finditer(r"^(#{1,6})\s+(.*?)\s*#*\s*$", text, re.MULTILINE))
+    for index, heading in enumerate(headings):
+        name = re.sub(r"^\d+(?:\.\d+)*[.)]?\s+", "", heading.group(2))
+        if name.casefold() != title.casefold():
+            continue
+        end = next(
+            (
+                other.start()
+                for other in headings[index + 1 :]
+                if len(other.group(1)) <= len(heading.group(1))
+            ),
+            len(text),
+        )
+        return text[heading.end() : end]
+    raise ValueError(f"missing vocabulary section: {title}")
+
+
+def word_pattern(words: list[str]) -> re.Pattern[str] | None:
+    """Return a pattern that matches the words and their inflected forms, or None."""
+    if not words:
+        return None
+
+    def alternative(word: str) -> str:
+        # A single word also matches its inflected forms: "utilize" matches "utilizes".
+        suffix = r"(?:s|es|d|ed|ing)?" if re.fullmatch(r"[a-z]+", word) else ""
+        pattern = re.escape(word).replace(r"\ ", r"\s+") + suffix
+        if word.endswith("e") and not word.endswith("ee") and suffix:
+            pattern = rf"(?:{pattern}|{re.escape(word[:-1])}ing)"
+        return pattern
+
+    alternatives = sorted((alternative(word) for word in words), key=len, reverse=True)
+    return re.compile(r"(?<![\w.])(?:" + "|".join(alternatives) + r")(?![\w])", re.IGNORECASE)
+
+
+# ---------------------------------------------------------------------------------------------
+# Extraction of prose blocks
+
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)", re.DOTALL)
+
+LIST_ITEM = re.compile(r"^(\s*)(?:[-*+]|(\d+)[.)])\s+(.*)$")
+
+
+def strip_html_comments(text: str, inside: bool, visible: str) -> tuple[str, bool]:
+    """Remove HTML comments on one line, retaining code spans and character positions."""
+    result = list(text)
+    index = 0
+    while index < len(text):
+        if inside:
+            end = text.find("-->", index)
+            stop = len(text) if end < 0 else end + 3
+            result[index:stop] = blank(text[index:stop])
+            inside = end < 0
+            index = stop
+        elif visible.startswith("<!--", index):
+            before = visible[:index]
+            escaped = (len(before) - len(before.rstrip("\\"))) % 2
+            if escaped:
+                index += 1
+            else:
+                inside = True
+        else:
+            index += 1
+    return "".join(result), inside
+
+
+def markdown_blocks(path: str, text: str, first_line: int = 1) -> list[Block]:
+    """Split Markdown into paragraphs, list items, and table cells, with their line numbers."""
+    blocks: list[Block] = []
+    current: list[str] = []
+    start = 0
+    last = 0
+    procedural = False
+    fence: tuple[str, int] | None = None
+    header_row = True
+    legal_section: int | None = None
+    comment = False
+    generated = False
+    list_context = False
+    procedural_context = Path(path).name == "AGENTS.md" or "/docs/skills/" in "/" + path
+    lines = text.split("\n")
+    visible_lines = CODE_SPAN.sub(lambda m: blank(m.group(), True), text).split("\n")
+
+    def flush() -> None:
+        nonlocal current
+        if current:
+            blocks.append(Block(path, start, "\n".join(current), procedural, last))
+        current = []
+
+    index = 0
+    if lines and lines[0].strip() == "---":
+        for index in range(1, len(lines)):
+            if lines[index].strip() == "---":
+                if any(re.match(r"[A-Za-z_][\w-]*:", line) for line in lines[1:index]):
+                    index += 1
+                else:
+                    index = 0  # Two thematic breaks do not imply YAML front matter.
+                break
+        else:
+            index = 0
+    for offset in range(index, len(lines)):
+        number = first_line + offset
+        raw = lines[offset]
+        stripped = raw.strip()
+        if generated:
+            if GENERATED_END.search(stripped):
+                generated = False
+            continue
+        if fence is not None:
+            character, width = fence
+            if re.fullmatch(re.escape(character) + "{" + str(width) + r",}\s*", stripped):
+                fence = None
+            continue
+        opening = re.match(r"(`{3,}|~{3,})", stripped) if not comment else None
+        if opening:
+            flush()
+            fence = (opening.group()[0], len(opening.group()))
+            continue
+        if Path(path).name == "SOUNDNESS.md":
+            if GENERATED_START.match(stripped):
+                flush()
+                generated = True
+                continue
+        if (
+            not path.endswith(".lean")
+            and raw.startswith(("    ", "\t"))
+            and not current
+            and not comment
+            and not list_context
+        ):
+            continue
+        raw, comment = strip_html_comments(raw, comment, visible_lines[offset])
+        stripped = raw.strip()
+        stripped = re.sub(r"^(?:>\s?)+", "", stripped)
+        heading = re.fullmatch(r"(#{1,6})\s+(.+?)(?:\s+#+)?", stripped)
+        if heading:
+            flush()
+            level = len(heading.group(1))
+            if legal_section is not None and level <= legal_section:
+                legal_section = None
+            title = heading.group(2).casefold()
+            if legal_section is None and (
+                title in {"license", "licence", "licensing"}
+                or title.startswith("copyright")
+                or (
+                    Path(path).name == "CONTRIBUTING.md" and title == "material from other projects"
+                )
+            ):
+                legal_section = level
+            header_row = True
+            continue
+        if legal_section is not None:
+            continue
+        if not stripped or re.fullmatch(r"[-*_=]{3,}", stripped):
+            flush()
+            header_row = True
+            continue
+        if stripped.startswith("|"):
+            flush()
+            if re.fullmatch(r"\|[\s:|-]+\|?", stripped):
+                continue
+            if not header_row:
+                for cell in stripped.strip("|").split("|"):
+                    if cell.strip():
+                        blocks.append(Block(path, number, cell.strip(), False, number))
+            header_row = False
+            continue
+        header_row = True
+        item = LIST_ITEM.match(raw)
+        if item:
+            flush()
+            list_context = True
+            start = number
+            procedural = procedural_context or bool(re.match(r"\[[ xX]\]\s", item.group(3)))
+            current.append(item.group(3))
+            last = number
+            continue
+        if raw and not raw[0].isspace():
+            list_context = False
+        if not current:
+            start = number
+            procedural = procedural_context
+        current.append(stripped)
+        last = number
+    flush()
+    return blocks
+
+
+CHAR_LITERAL = re.compile(r"'(?:\\(?:u\{[0-9A-Fa-f]+\}|x[0-9A-Fa-f]{2}|.)|[^\\'\n])'")
+
+
+def lean_blocks(
+    path: str, text: str, docs: list[tuple[int, str, str]] | None = None
+) -> list[Block]:
+    """
+    Return the prose blocks of the doc comments, block comments, and line comments.
+
+    When a list is given, each doc comment is appended to it as its line, its opener and its body.
+    """
+    blocks: list[Block] = []
+    index = 0
+    line = 1
+    length = len(text)
+    comment_lines: list[tuple[int, str]] = []
+
+    def flush_line_comments() -> None:
+        if comment_lines:
+            first = comment_lines[0][0]
+            body = "\n".join(content for _, content in comment_lines)
+            blocks.extend(markdown_blocks(path, body, first))
+            comment_lines.clear()
+
+    while index < length:
+        char = text[index]
+        if char == "\n":
+            line += 1
+            index += 1
+            continue
+        literal = CHAR_LITERAL.match(text, index) if char == "'" else None
+        if literal and not (index and (text[index - 1].isalnum() or text[index - 1] in "_'.")):
+            # A character literal such as '"' does not start a string.
+            index = literal.end()
+            continue
+        raw_string = re.match(r'r(#+)?"', text[index:]) if char == "r" else None
+        if raw_string and not (index and (text[index - 1].isalnum() or text[index - 1] in "_'.")):
+            terminator = '"' + (raw_string.group(1) or "")
+            end = text.find(terminator, index + raw_string.end())
+            end = length if end == -1 else end + len(terminator)
+            line += text.count("\n", index, end)
+            index = end
+            continue
+        if char == '"':
+            index += 1
+            while index < length and text[index] != '"':
+                if text[index] == "\\":
+                    if index + 1 < length and text[index + 1] == "\n":
+                        line += 1
+                    index += 1
+                elif text[index] == "\n":
+                    line += 1
+                index += 1
+            index += 1
+            continue
+        if text.startswith("/-", index):
+            flush_line_comments()
+            body_start = index + 2
+            if text.startswith(("/--", "/-!"), index):
+                body_start = index + 3
+            depth = 1
+            cursor = index + 2
+            while cursor < length and depth:
+                if text.startswith("/-", cursor):
+                    depth += 1
+                    cursor += 2
+                elif text.startswith("-/", cursor):
+                    depth -= 1
+                    cursor += 2
+                else:
+                    cursor += 1
+            body = text[body_start : cursor - 2 if depth == 0 else cursor]
+            if docs is not None and body_start == index + 3:
+                docs.append((line, text[index : index + 3], body))
+            blocks.extend(markdown_blocks(path, body, line))
+            line += text.count("\n", index, cursor)
+            index = cursor
+            continue
+        if text.startswith("--", index):
+            end = text.find("\n", index)
+            end = length if end == -1 else end
+            before = text[text.rfind("\n", 0, index) + 1 : index]
+            content = text[index + 2 : end].strip()
+            if before.strip():
+                flush_line_comments()
+                blocks.extend(markdown_blocks(path, content, line))
+            else:
+                if comment_lines and comment_lines[-1][0] != line - 1:
+                    flush_line_comments()
+                comment_lines.append((line, content))
+            index = end
+            continue
+        if not char.isspace() and comment_lines and comment_lines[-1][0] != line:
+            flush_line_comments()
+        index += 1
+    flush_line_comments()
+    return blocks
+
+
+def file_blocks(path: str, text: str) -> list[Block]:
+    """Return the prose blocks of a Lean or Markdown file, and none for a licence file."""
+    if Path(path).name.casefold() in {
+        "license",
+        "licence",
+        "copying",
+        "license.md",
+        "licence.md",
+        "copying.md",
+    }:
+        return []
+    return lean_blocks(path, text) if path.endswith(".lean") else markdown_blocks(path, text)
+
+
+def long_docs(path: str, text: str) -> list[Finding]:
+    """Return a suggestion for each doc comment of a Lean file that is longer than its limit."""
+    if not path.endswith(".lean"):
+        return []
+    docs: list[tuple[int, str, str]] = []
+    lean_blocks(path, text, docs)
+    found = []
+    for line, opener, body in docs:
+        count = 0
+        fenced = False
+        for part in body.split("\n"):
+            if DOC_FENCE.match(part):
+                fenced = not fenced
+            elif part.strip() and not fenced and not REFERENCE.match(part):
+                count += 1
+        module = opener == "/-!"
+        limit = MODULE_DOC_LIMIT if module else DECLARATION_DOC_LIMIT
+        if count <= limit:
+            continue
+        if module:
+            message = (
+                f"This module or section doc has {count} lines, more than {limit}. "
+                "Keep a title, what the module provides and its source."
+            )
+        else:
+            message = (
+                f"This declaration doc has {count} lines, more than {limit}. "
+                "Keep what it states or returns."
+            )
+        message += " Move each detail to a comment above its line in the body."
+        excerpt = next((part.strip() for part in body.split("\n") if part.strip()), "")[:80]
+        found.append(Finding(path, line, "D1", message, excerpt))
+    return found
+
+
+# ---------------------------------------------------------------------------------------------
+# Masking and sentences
+
+
+def blank(text: str, token: bool = False) -> str:
+    """Hide content without changing its length or newline positions."""
+    result = re.sub(r"[^\r\n]", " ", text)
+    if token:
+        positions = [i for i, char in enumerate(result) if char == " "]
+        if positions:
+            index = positions[min(1, len(positions) - 1)]
+            result = result[:index] + "X" + result[index + 1 :]
+    return result
+
+
+def mask(
+    text: str,
+    collapse_parentheses: bool,
+    parentheticals: list[str] | None = None,
+    parenthetical_offsets: list[int] | None = None,
+) -> str:
+    """Mask exempt elements with one word, preserving source offsets and newlines."""
+    text = CODE_SPAN.sub(lambda m: blank(m.group(), True), text)
+    for pattern, token in ((r"\$\$.*?\$\$|\$[^$]+\$", True), (r"&[A-Za-z]+;|&#\d+;", False)):
+        text = re.sub(
+            pattern, lambda m, token=token: blank(m.group(), token), text, flags=re.DOTALL
+        )
+
+    def link(match: re.Match[str]) -> str:
+        start, end = match.span(1)
+        return (
+            blank(match.group()[: start - match.start()])
+            + match.group(1)
+            + blank(match.group()[end - match.start() :])
+        )
+
+    text = re.sub(r"!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)", link, text)
+    text = re.sub(r"\[([^\]]+)\]\[[^\]]*\]", link, text)
+    # EthLib keeps a document reference and its section together in the estimate.
+    text = CITATION.sub(lambda match: blank(match.group(), True), text)
+    for pattern, token in (
+        (r"\[[A-Z][A-Za-z+-]*\d{2}[a-z]?(?:,[^\]]*)?\]", True),
+        (r"<https?://[^>]+>|https?://\S+", True),
+        (r"</?[A-Za-z][^>]*>", False),
+        (r'"[^"]*"|“[^”]*”', True),
+        (r"\*\*|__|(?<!\w)[*_]|[*_](?!\w)", False),
+    ):
+        text = re.sub(pattern, lambda m, token=token: blank(m.group(), token), text)
+    if collapse_parentheses:
+        while re.search(r"\([^()]*\)", text):
+
+            def parenthesis(match: re.Match[str]) -> str:
+                if parentheticals is not None:
+                    parentheticals.append(match.group()[1:-1])
+                if parenthetical_offsets is not None:
+                    parenthetical_offsets.append(match.start() + 1)
+                return blank(match.group(), True)
+
+            text = re.sub(r"\([^()]*\)", parenthesis, text)
+    return text
+
+
+def sentence_spans(text: str) -> list[tuple[int, int]]:
+    """Return sentence spans in the supplied text without losing source offsets."""
+    spans: list[tuple[int, int]] = []
+    start = 0
+    boundaries = list(
+        re.finditer(r"(?<=[.!?])\s+(?=[A-Z0-9(\[]|[a-z][\w-]*\.[\w-]+(?:\s|$))", text)
+    )
+    for boundary in boundaries:
+        part = text[start : boundary.start()]
+        if part.split() and part.split()[-1].lower() in ABBREVIATIONS:
+            continue
+        spans.append((start, boundary.start()))
+        start = boundary.end()
+    spans.append((start, len(text)))
+    return [
+        (a + len(text[a:b]) - len(text[a:b].lstrip()), b - len(text[a:b]) + len(text[a:b].rstrip()))
+        for a, b in spans
+        if text[a:b].strip()
+    ]
+
+
+def sentences(text: str) -> list[str]:
+    """Split a text into its sentences."""
+    return [text[a:b] for a, b in sentence_spans(text)]
+
+
+def word_count(sentence: str) -> int:
+    """Count the tokens of a sentence that hold a letter or a digit."""
+    return sum(1 for token in sentence.split() if re.search(r"[^\W_]", token))
+
+
+# ---------------------------------------------------------------------------------------------
+# Rules
+
+
+def check_block(
+    block: Block, general: re.Pattern[str] | None, history: re.Pattern[str] | None
+) -> list[Finding]:
+    """Return the suggestions for one prose block."""
+    found: list[Finding] = []
+
+    def add(rule: str, message: str, offset: int, end: int) -> None:
+        excerpt = re.sub(r"\s+", " ", block.text[offset:end]).strip()[:80]
+        line = block.line + block.text.count("\n", 0, offset)
+        found.append(Finding(block.path, line, rule, message, excerpt))
+
+    parentheticals: list[str] = []
+    parenthetical_offsets: list[int] = []
+    counted = mask(block.text, True, parentheticals, parenthetical_offsets)
+    plain = mask(block.text, False)
+    suggested_length = PROCEDURAL_LIMIT if block.procedural else DESCRIPTIVE_LIMIT
+    sentence_parts = [(counted, 0)] + list(zip(parentheticals, parenthetical_offsets, strict=True))
+    for text, offset in sentence_parts:
+        for start, end in sentence_spans(text):
+            words = word_count(text[start:end])
+            if words > suggested_length:
+                add(
+                    "S1",
+                    f"This sentence has about {words} words. Consider a split if it "
+                    "improves clarity.",
+                    offset + start,
+                    offset + end,
+                )
+    for pattern, rule, message in (
+        (LATIN, "W7", "Consider spelling out this Latin abbreviation."),
+        (PHRASAL, "W6", "Consider a direct verb if it preserves this meaning."),
+        (CONTRACTION, "S5", "Consider the full form of this contraction."),
+        (general, "W1", "Review this wording using WRITING.md. Preserve its meaning."),
+    ):
+        if pattern is None:
+            continue
+        for match in pattern.finditer(plain):
+            if rule == "W1" and LATIN.fullmatch(match.group()):
+                continue
+            add(rule, message, match.start(), match.end())
+    if history is not None and HISTORY_SCOPE.search(block.path):
+        for match in history.finditer(plain):
+            add(
+                "C3",
+                "Review whether this history belongs in reference documentation.",
+                match.start(),
+                match.end(),
+            )
+    return found
+
+
+def check_blocks(blocks: list[Block], vocabulary: Path = VOCABULARY) -> list[Finding]:
+    """Return the suggestions for each block, with the words of the vocabulary."""
+    general_words, history_words = avoid_words(vocabulary)
+    general = word_pattern(general_words)
+    history = word_pattern(history_words)
+    return [item for block in blocks for item in check_block(block, general, history)]
+
+
+# ---------------------------------------------------------------------------------------------
+# Changed lines
+
+
+def checked_path(path: str) -> bool:
+    """Return whether the checker reads the prose of a path."""
+    return (
+        path.endswith((".md", ".lean"))
+        and path not in EXCLUDED_FILES
+        and not path.startswith(EXCLUDED_PREFIXES)
+    )
+
+
+def read_source(path: Path, label: str, diagnostics: list[Finding]) -> str | None:
+    """Report unsupported source input as advisory data, retaining other file checks."""
+    if path.is_symlink():
+        diagnostics.append(
+            Finding(
+                label,
+                1,
+                "Input",
+                "This is a symlink. Check its target separately as a source file.",
+                "",
+            )
+        )
+        return None
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        line = error.object.count(b"\n", 0, error.start) + 1
+        diagnostics.append(
+            Finding(label, line, "Input", "This file is not UTF-8. Prose was not checked.", "")
+        )
+    return None
+
+
+def changed_blocks(
+    base: str, diagnostics: list[Finding] | None = None, lengths: list[Finding] | None = None
+) -> list[Block]:
+    """
+    Return the prose blocks that contain a line added since the merge base.
+
+    When a list is given, the doc length suggestions of every changed Lean file are appended to it.
+    """
+    blocks: list[Block] = []
+    diagnostics = [] if diagnostics is None else diagnostics
+    for path, lines in sorted(added_lines(ROOT, base, checked_path).items()):
+        text = read_source(ROOT / path, path, diagnostics)
+        if text is None:
+            continue
+        if lengths is not None:
+            lengths.extend(long_docs(path, text))
+        for block in file_blocks(path, text):
+            if any(block.line <= number <= block.last_line for number in lines):
+                blocks.append(block)
+    return blocks
+
+
+# ---------------------------------------------------------------------------------------------
+# Output
+
+
+def escape(message: str) -> str:
+    """Escape a message for a GitHub workflow command."""
+    return message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def report(found: list[Finding], github: bool, label_is_file: bool) -> None:
+    """Print the suggestions and their summary, as text or GitHub annotations."""
+    for item in found:
+        if github:
+            location = (
+                f"file={escape(item.path).replace(':', '%3A').replace(',', '%2C')},"
+                f"line={item.line},"
+                if label_is_file
+                else ""
+            )
+            print(
+                f"::warning {location}title=Writing {item.rule}::"
+                f"{escape(item.message + ' ' + repr(item.excerpt))}"
+            )
+        else:
+            print(f"{item.path}:{item.line}: [{item.rule}] {item.message} {item.excerpt!r}")
+    rules = sorted({item.rule for item in found})
+    summary = (
+        f"{len(found)} writing suggestion(s) for {', '.join(rules)}. Review in context; "
+        "leave clear, correct text alone."
+        if found
+        else "No writing suggestions."
+    )
+    print(summary)
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY") if github else None
+    if summary_path:
+        lines = [
+            f"{item.path}:{item.line}: [{item.rule}] {item.message} {item.excerpt!r}"
+            for item in found
+        ]
+        with open(summary_path, "a", encoding="utf-8", errors="backslashreplace") as output:
+            output.write(
+                "\n### Writing check\n\n"
+                + html.escape(summary)
+                + "\n\n<pre>"
+                + html.escape("\n".join(lines))
+                + "</pre>\n"
+            )
+
+
+def main(argv: list[str]) -> int:
+    """Check the prose that the arguments name, and return the exit code."""
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Rules: S1 sentence length, W6 phrasal verbs, W7 Latin abbreviations, "
+        "S5 contractions, the words to avoid of the guide, C3 history words in library text, "
+        "and D1 the length of a Lean doc comment, in each Lean file checked. "
+        "Exit status: 1 on suggestions with --strict, 2 on a usage, git or configuration error, "
+        "0 otherwise.",
+    )
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        "--base",
+        help="check each paragraph, list item or table cell of a tracked file "
+        "with a line added since the merge base",
+    )
+    mode.add_argument("--stdin", metavar="LABEL", help="check Markdown from standard input")
+    mode.add_argument("files", nargs="*", default=[], help="check all prose in these files")
+    parser.add_argument("--github", action="store_true", help="print GitHub annotations")
+    parser.add_argument("--strict", action="store_true", help="exit with 1 on suggestions")
+    parser.add_argument(
+        "--guide",
+        "--vocabulary",
+        dest="vocabulary",
+        type=Path,
+        default=VOCABULARY,
+        help="the guide with its vocabulary (default: WRITING.md)",
+    )
+    args = parser.parse_args(argv[1:])
+    label_is_file = True
+    diagnostics: list[Finding] = []
+    lengths: list[Finding] = []
+    try:
+        if args.base:
+            blocks = changed_blocks(args.base, diagnostics, lengths)
+        elif args.stdin is not None:
+            try:
+                text = sys.stdin.read()
+            except UnicodeDecodeError:
+                diagnostics.append(
+                    Finding(
+                        args.stdin, 1, "Input", "Input is not UTF-8. Prose was not checked.", ""
+                    )
+                )
+                text = ""
+            if any(0xDC80 <= ord(char) <= 0xDCFF for char in text):
+                diagnostics.append(
+                    Finding(
+                        args.stdin, 1, "Input", "Input is not UTF-8. Prose was not checked.", ""
+                    )
+                )
+                text = ""
+            blocks = markdown_blocks(args.stdin, text)
+            label_is_file = False
+        elif args.files:
+            blocks = []
+            for name in args.files:
+                text = read_source(Path(name), name, diagnostics)
+                if text is not None:
+                    blocks.extend(file_blocks(name, text))
+                    lengths.extend(long_docs(name, text))
+        else:
+            parser.error("give --base, --stdin, or at least one file")
+        found = diagnostics + check_blocks(blocks, args.vocabulary) + lengths
+    except GitError as error:
+        parser.error(str(error))
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    report(found, args.github, label_is_file)
+    return 1 if found and args.strict else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

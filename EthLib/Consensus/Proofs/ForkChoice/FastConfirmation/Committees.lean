@@ -1,0 +1,261 @@
+module
+
+public import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Sets
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Supporters
+
+/-!
+# Proofs: each supporter of a tested block is in the committees that the rule reads
+
+Lemmas 4 and 3 of [arXiv 2405.00549v4][fcr] need each supporter of the block in a set `W`.
+
+For a range of the adversary with part of an epoch, `W` is the active members of its committees.
+
+Each supporter is a member of the committees that the rule reads, with no assumption.
+
+[fcr]: https://arxiv.org/abs/2405.00549v4
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base Uint64 Models Models.ForkChoice
+
+variable {preset : Preset} {fork : Fork} {config : Config}
+  {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
+  {store : Store preset fork} {optimistic : OptimisticStore preset fork}
+
+/-- In a range of slots without a whole epoch, each slot is at most one epoch after the start.
+
+So is the slot after the end. -/
+theorem epochAtSlot_le_of_not_isFullValidatorSetCovered {startSlot endSlot slot : Slot}
+    (partialRange : isFullValidatorSetCovered preset startSlot endSlot = .ok false)
+    (le : slot.toNat ≤ endSlot.toNat + 1) :
+    (computeEpochAtSlot preset slot).toNat ≤ (computeEpochAtSlot preset startSlot).toNat + 1 := by
+  simp only [isFullValidatorSetCovered, bind_ok_iff, mapError_ok_iff] at partialRange
+  obtain ⟨afterFirst, first, lastOfFirst, last, afterEnd, after, notLater⟩ := partialRange
+  have one : (1 : UInt64).toNat = 1 := rfl
+  rw [Uint64.addChecked_ok_iff] at first after
+  rw [Uint64.subChecked_ok_iff] at last
+  rw [one] at last after
+  have notLater : (afterEnd / preset.SLOTS_PER_EPOCH).toNat ≤
+      (lastOfFirst / preset.SLOTS_PER_EPOCH).toNat := by
+    simpa [pure, Except.pure, computeEpochAtSlot, UInt64.lt_iff_toNat_lt] using notLater
+  rw [UInt64.toNat_div, UInt64.toNat_div] at notLater
+  simp only [computeEpochAtSlot, UInt64.toNat_div]
+  rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
+  · simp [zero]
+  calc slot.toNat / preset.SLOTS_PER_EPOCH.toNat
+      ≤ afterEnd.toNat / preset.SLOTS_PER_EPOCH.toNat := Nat.div_le_div_right (by omega)
+    _ ≤ lastOfFirst.toNat / preset.SLOTS_PER_EPOCH.toNat := notLater
+    _ ≤ (startSlot.toNat + preset.SLOTS_PER_EPOCH.toNat) / preset.SLOTS_PER_EPOCH.toNat :=
+      Nat.div_le_div_right (by omega)
+    _ = startSlot.toNat / preset.SLOTS_PER_EPOCH.toNat + 1 := Nat.add_div_right _ positive
+
+/-- Each supporter of a block is a member of the committees that the rule reads for a range. -/
+theorem Store.ForwardReachableWith.supportersOf_mem_committees_of_near
+    {checks : SignatureChecks}
+    -- The anchor block is not after its state.
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The store is built with one setting of the checks.
+    (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
+    -- Both lookaheads of the seed are at least one epoch.
+    (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The ring of mixes is longer than the minimum lookahead plus two epochs.
+    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {head root : Root} {block : BeaconBlock preset fork} {balanceSource : BeaconState preset fork}
+    {currentSlot startSlot lastSlot : Slot} {participants : Std.TreeSet ValidatorIndex}
+    (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    -- The range starts at or before the slot of the block.
+    (blockOk : store.block root = .ok block) (startLe : startSlot ≤ block.slot)
+    -- The range ends at the last slot before the current one.
+    (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    -- The head descends from the block.
+    (descends : store.isAncestor ⟨head, .pending⟩ ⟨root, .pending⟩ = .ok true)
+    -- The current slot is at most one epoch after the start of the range.
+    (near : (computeEpochAtSlot preset currentSlot).toNat ≤
+      (computeEpochAtSlot preset startSlot).toNat + 1)
+    -- The rule reads the committees in the state of the head.
+    (participantsOk : store.getCommitteesBetweenSlots config head startSlot lastSlot = .ok participants)
+    -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
+    (window : .pq ≤ fork → RingWindow preset) :
+    ∀ v ∈ store.supportersOf balanceSource ⟨root, .pending⟩, v ∈ participants := by
+  intro v supporter
+  have found : store.blocks[root]? = some block := Store.block_ok_iff.mp blockOk
+  -- The vote of the supporter comes from an attestation of a slot of the range.
+  obtain ⟨attestation, latest, origin, low, high⟩ :=
+    reached.forwardReachable.votesHaveOrigins.slot_mem_range_of_mem_supportersOf blockOk startLe
+      slotOk lastOk supporter
+  -- It votes for a node that descends from the block.
+  obtain ⟨message, voted, latest', -, supported, voteDescends⟩ :=
+    store.exists_of_voteCountsFor (store.voteCountsFor_of_mem_supportersOf supporter)
+  rw [latest, Option.some.injEq] at latest'
+  subst latest'
+  have votedRoot : voted.root = attestation.data.beaconBlockRoot :=
+    Store.getSupportedNode_root supported
+  -- The head has a state, at or before the current slot.
+  obtain ⟨headBlock, headBlockFound, -⟩ := Store.slot_le_of_isAncestor found descends
+  obtain ⟨headState, headFound, -, -⟩ := reached.reachable.blockStatesFromParents headBlockFound
+  have headLe := reached.forwardReachable.slot_le_of_blockState_of_getCurrentSlot headFound
+    slotOk
+  -- The vote is at most one epoch after the block, and the head state one epoch after the vote.
+  --
+  -- The head state is at or before the current slot, which gives the second bound.
+  obtain ⟨lastLe, lastValue⟩ := subChecked_ok_iff.mp lastOk
+  have one : (1 : UInt64).toNat = 1 := rfl
+  rw [one] at lastLe lastValue
+  rw [UInt64.le_iff_toNat_le] at low high startLe headLe
+  have voteNear := epoch_le_of_slot_le (preset := preset) attestation.data.slot currentSlot
+    (by omega)
+  have startBlock := epoch_le_of_slot_le (preset := preset) startSlot block.slot startLe
+  have startVote := epoch_le_of_slot_le (preset := preset) startSlot attestation.data.slot low
+  have headCurrent : (getCurrentEpoch headState).toNat ≤
+      (computeEpochAtSlot preset currentSlot).toNat := by
+    rw [getCurrentEpoch_toNat]
+    exact epoch_le_of_slot_le _ _ headLe
+  -- The store checks each vote against the committees in the state of its target.
+  obtain ⟨targetState, index, committee, targetFound, below, committeeOk, member⟩ :=
+    origin.exists_mem_committee
+  have voteBlock : (computeEpochAtSlot preset attestation.data.slot).toNat ≤
+      (computeEpochAtSlot preset block.slot).toNat + 1 := by omega
+  have headRing : (getCurrentEpoch headState).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
+      (computeEpochAtSlot preset attestation.data.slot).toNat +
+        preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat := by omega
+  rw [← UInt64.le_iff_toNat_le] at low high
+  by_cases pq : .pq ≤ fork
+  -- From PQ the rule reads the slot of the vote in its shuffling source on the head's branch.
+  --
+  -- That source and the target state agree on the committees of the vote, on any branch.
+  · obtain ⟨members, membersOk⟩ :=
+      Store.getSlotCommittee_ok_of_getCommitteesBetweenSlots participantsOk low high
+    obtain ⟨shuffled, sourceOk, -⟩ := Store.exists_slotShufflingSource_of_getSlotCommittee pq membersOk
+    obtain ⟨kept, count⟩ := reached.committeesKept_of_slotShufflingSource_of_voteOrigin anchorSlot
+      (window pq) maxLookahead (by omega) found descends origin votedRoot voteDescends voteBlock
+      targetFound sourceOk
+    exact Store.mem_getCommitteesBetweenSlots_of_pq pq participantsOk low high sourceOk
+      (count ▸ below) ((kept _ _ rfl).trans committeeOk) member
+  -- Before PQ the rule reads the shuffle from the head state.
+  --
+  -- The target state and the head state agree on the committees of the vote.
+  · have before : fork < .pq := Nat.lt_of_not_le pq
+    obtain ⟨kept, count⟩ := reached.committeesKept_of_voteOrigin anchorSlot minLookahead
+      maxLookahead (by omega) found descends origin votedRoot voteDescends voteBlock targetFound
+      headFound headRing (fun pq => absurd pq (Nat.not_le_of_lt before))
+    exact Store.mem_getCommitteesBetweenSlots before participantsOk low high
+      (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
+      ((kept _ _ rfl).trans committeeOk) member
+
+/-- Each supporter of a block is a member of the committees that the rule reads for a range. -/
+theorem Store.ForwardReachableWith.supportersOf_mem_committees {checks : SignatureChecks}
+    -- The anchor block is not after its state.
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The store is built with one setting of the checks.
+    (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
+    -- Both lookaheads of the seed are at least one epoch.
+    (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The ring of mixes is longer than the minimum lookahead plus two epochs.
+    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {head root : Root} {block : BeaconBlock preset fork} {balanceSource : BeaconState preset fork}
+    {currentSlot startSlot lastSlot : Slot} {participants : Std.TreeSet ValidatorIndex}
+    (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    -- The range starts at or before the slot of the block.
+    (blockOk : store.block root = .ok block) (startLe : startSlot ≤ block.slot)
+    -- The range ends at the last slot before the current one.
+    (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    -- The head descends from the block.
+    (descends : store.isAncestor ⟨head, .pending⟩ ⟨root, .pending⟩ = .ok true)
+    -- The range holds no whole epoch.
+    (partialRange : isFullValidatorSetCovered preset startSlot lastSlot = .ok false)
+    -- The rule reads the committees in the state of the head.
+    (participantsOk : store.getCommitteesBetweenSlots config head startSlot lastSlot = .ok participants)
+    -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
+    (window : .pq ≤ fork → RingWindow preset) :
+    ∀ v ∈ store.supportersOf balanceSource ⟨root, .pending⟩, v ∈ participants :=
+  reached.supportersOf_mem_committees_of_near anchorSlot minLookahead maxLookahead ring slotOk
+    blockOk startLe lastOk descends
+    -- A range without a whole epoch ends at most one epoch after its start.
+    (epochAtSlot_le_of_not_isFullValidatorSetCovered partialRange (by
+      obtain ⟨-, value⟩ := subChecked_ok_iff.mp lastOk
+      simp only [UInt64.toNat_one] at value
+      omega))
+    participantsOk window
+
+/-- Lemmas 4 and 3 for a confirmed block whose range of the adversary holds part of an epoch.
+
+Here `W` is the active members of the committees of the range, as in Section 2.1 of the paper.
+
+Each supporter is a member of those committees, which the theorem proves, not assumes. -/
+theorem Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRange
+    {checks : SignatureChecks} {J : Set ValidatorIndex} [DecidablePred (· ∈ J)]
+    -- The anchor block must not be after its state.
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The store must be built with one setting of the checks.
+    (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
+    -- Both lookaheads of the seed must be at least one epoch.
+    (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The ring of mixes must be longer than the minimum lookahead plus two epochs.
+    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {head root : Root} {balanceSource : BeaconState preset fork}
+    {currentSlot firstSlot lastSlot startSlot : Slot} {block parentBlock : BeaconBlock preset fork}
+    {participants : Std.TreeSet ValidatorIndex}
+    {proposerScore maximumSupport discount adversary : Gwei}
+    -- The registry of the source of balances must stay within the limit of the preset.
+    (within : balanceSource.RegistryWithinLimit)
+    (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    (blockOk : store.block root = .ok block)
+    (parentOk : store.block block.parentRoot = .ok parentBlock)
+    (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
+    (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    -- The range ends at the slot before the current one.
+    (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    (maximumOk : store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
+      .ok maximumSupport)
+    (discountOk :
+      store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount)
+    (adversaryOk : store.getAdversarialWeight config head balanceSource root = .ok adversary)
+    -- The range starts at or before the slot of the block.
+    (startLe : startSlot ≤ block.slot)
+    -- The adversary of the range must be the adversary of the block.
+    --
+    -- The range that the rule uses for the block is one such range.
+    (rangeOk : store.computeAdversarialWeight config head balanceSource startSlot lastSlot =
+      .ok adversary)
+    (partialRange : isFullValidatorSetCovered preset startSlot lastSlot = .ok false)
+    (participantsOk : store.getCommitteesBetweenSlots config head startSlot lastSlot = .ok participants)
+    -- The head descends from the block.
+    (descends : store.isAncestor ⟨head, .pending⟩ ⟨root, .pending⟩ = .ok true)
+    (confirmed : store.isOneConfirmed config optimistic head balanceSource
+      (store.tallyVotes balanceSource) root = .ok true)
+    -- Assume that each effective balance of the source is a whole number of increments.
+    (aligned : EffectiveBalancesAligned balanceSource)
+    -- An increment must be a whole number of 100 Gwei, as 10^9 Gwei in the presets is.
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
+    -- Assume that no known equivocator is honest.
+    (dishonest : ∀ v ∈ store.equivocatingIndices, v ∉ J)
+    -- Assume that the Byzantine validators hold at most β of the stake of `W`, Assumption 2.
+    --
+    -- Here β is the threshold of the configuration, in percent.
+    (byzantine : ByzantineStakeAtMost (fun v => balanceAt balanceSource v.toNat)
+      (Store.activeMembers balanceSource participants) J
+      config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100)
+    -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
+    (window : .pq ≤ fork → RingWindow preset)
+    -- At PQ the current core covers the active members of these committees.
+    (cover : Store.ForkChoiceVotersCover balanceSource (Store.activeMembers balanceSource participants)) :
+    -- A validator weighs its effective balance in the source of balances, and is active there.
+    --
+    -- The supporters are the validators that the tally of that source counts for the block.
+    maximumSupport.toNat + proposerScore.toNat <
+      discount.toNat + 2 * stake (fun v => balanceAt balanceSource v.toNat)
+        {v ∈ store.supportersOf balanceSource ⟨root, .pending⟩ | v ∈ J} :=
+  Store.lt_two_mul_honest_supportersOf_of_isOneConfirmed within cover slotOk blockOk parentOk boostOk
+    firstOk lastOk maximumOk discountOk adversaryOk rangeOk participantsOk confirmed
+    (reached.supportersOf_mem_committees anchorSlot minLookahead maxLookahead ring slotOk
+      blockOk startLe lastOk descends partialRange participantsOk window)
+    aligned increment dishonest byzantine
+
+end EthLib.Consensus

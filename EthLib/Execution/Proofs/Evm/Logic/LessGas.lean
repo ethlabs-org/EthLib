@@ -1,0 +1,320 @@
+module
+
+public import EthLib.Execution.Proofs.Evm.Logic.Fault
+
+/-!
+# Proofs: runs with less gas
+
+By steps that are monotone in gas, a run with less gas follows the run with more gas, or it fails.
+
+A run that reverts fails too, so these facts say nothing of its gas.
+
+The facts here are for the meter of one counter of gas, the meter of every fork before Glamsterdam.
+
+GAS is not monotone in gas, since it pushes the gas left.
+
+A step that sends a message is no step of the logic.
+
+So no fact here covers GAS, the calls and the creations.
+-/
+
+@[expose] public section
+
+namespace EthLib.Execution.Evm.Logic
+
+open EthLib.Base (Fork U256)
+open GasCosts
+
+variable {fork : Fork}
+
+variable {code : ByteArray} {message : Message fork} {pc : Nat} {stack : List U256}
+  {memory : ByteArray} {gas : Nat} {state : State.TransactionState} {substate : Substate}
+  {returnData : ByteArray}
+
+/-! ## A run with less gas -/
+
+section Loop
+
+variable {bound : Nat} {runChild : MessageRunner fork Nat bound}
+
+/-- A running frame whose step fails does not run to a frame with no error in the loop. -/
+theorem error_ne_none_of_stepFails {low s : Evm fork Nat} (running : low.running = true)
+    (fails : StepFails (step fork low)) {within : GasMeter.gasHeld low.gas ≤ bound}
+    (hs : runFrame (step fork) (step_decreases fork) bound runChild low within = .ok s) :
+    s.error ≠ none := by
+  rcases fails with ⟨e, he⟩ | ⟨b, hb, hbr, hbe⟩
+  · cases ab : e.aborts
+    · rw [runFrame_of_step_eq_error running he ab] at hs
+      cases hs
+      simp [exceptionalHalt]
+    · rw [runFrame_of_step_eq_abort running he ab] at hs
+      cases hs
+  · rw [runFrame_of_step_eq_next running hb, runFrame_of_running_eq_false hbr] at hs
+    cases hs
+    exact hbe
+
+/-- A chain of steps from frames monotone in gas, from `low` with `k` more gas to `z`.
+
+When the loop runs `low` to a frame `s` with no error, `z` is a frame `m` with `k` more gas.
+
+The loop runs `m` to `s` too. -/
+theorem reaches_low {hi z : Evm fork Nat} (hr : Reaches (StepG fork) hi z) :
+    ∀ (k : Nat) (low : Evm fork Nat), hi = addGas k low →
+      ∀ (within : GasMeter.gasHeld low.gas ≤ bound) {s : Evm fork Nat},
+        runFrame (step fork) (step_decreases fork) bound runChild low within = .ok s →
+        s.error = none → ∃ m within', z = addGas k m ∧
+          runFrame (step fork) (step_decreases fork) bound runChild m within' = .ok s := by
+  induction hr with
+  | refl =>
+    rintro k low rfl within s hs -
+    exact ⟨low, within, rfl, hs⟩
+  | step hstep _ ih =>
+    rintro k low rfl within s hs hok
+    obtain ⟨hstep, mono⟩ := hstep
+    have running : low.running = true := by simpa using hstep.running
+    rcases mono k low rfl with fails | ⟨b, hb, hh⟩
+    · exact absurd hok (error_ne_none_of_stepFails running fails hs)
+    · rw [runFrame_of_step_eq_next running hb] at hs
+      cases hstep with
+      | next _ hn =>
+        rw [hh] at hn
+        cases hn
+        exact ih k b rfl _ hs hok
+      | halt _ hn _ =>
+        rw [hh] at hn
+        cases hn
+
+/-- A chain of steps from frames monotone in gas, from `low` with `k` more gas to a stopped `z`.
+
+When the loop runs `low` to a frame `s` with no error, `z` is `s` with `k` more gas. -/
+theorem low_of_reaches {hi z : Evm fork Nat} (hr : Reaches (StepG fork) hi z)
+    (hz : z.running = false) :
+    ∀ (k : Nat) (low : Evm fork Nat), hi = addGas k low →
+      ∀ (within : GasMeter.gasHeld low.gas ≤ bound) {s : Evm fork Nat},
+        runFrame (step fork) (step_decreases fork) bound runChild low within = .ok s →
+        s.error = none → z = addGas k s := by
+  intro k low e within s hs hok
+  obtain ⟨m, _, rfl, hm⟩ := reaches_low hr k low e within hs hok
+  rw [runFrame_of_running_eq_false (by simpa using hz)] at hm
+  cases hm
+  rfl
+
+/-- A specification over steps from frames monotone in gas, from `l` with `k` more gas.
+
+When the loop runs `l` to a frame `s` with no error, `s` with `k` more gas meets the postcondition.
+-/
+theorem SpecG.low {P Q : Evm fork Nat → Prop} (h : SpecG fork P Q) {k : Nat} {l : Evm fork Nat}
+    (hp : P (addGas k l)) (within : GasMeter.gasHeld l.gas ≤ bound) {s : Evm fork Nat}
+    (hs : Evm.runFrame (step fork) (step_decreases fork) bound runChild l within = .ok s)
+    (hok : s.error = none) : Q (addGas k s) := by
+  obtain ⟨z, hr, hz, hq⟩ := h _ hp
+  rw [← low_of_reaches hr hz k l rfl within hs hok]
+  exact hq
+
+/-- A specification to a normal halt, from a frame with `k` more gas than the frame `l`.
+
+When the loop runs `l` to a frame `s` with no error, `s` is that halt with `k` less gas. -/
+theorem SpecG.halted {out : ByteArray} {gas' : Nat} {state' : State.TransactionState}
+    {substate' : Substate} {k : Nat}
+    (h : SpecG fork (At code message pc stack memory (gas + k) state substate returnData)
+      (Halted false out gas' state' substate'))
+    {l : Evm fork Nat} (hl : At code message pc stack memory gas state substate returnData l)
+    (within : GasMeter.gasHeld l.gas ≤ bound) {s : Evm fork Nat}
+    (hs : Evm.runFrame (step fork) (step_decreases fork) bound runChild l within = .ok s)
+    (hok : s.error = none) :
+    s.running = false ∧ s.output = out ∧ s.gas + k = gas' ∧ s.state = state' ∧
+      s.substate = substate' := by
+  obtain ⟨hr, -, ho, hg, hst, hss⟩ := SpecG.low h (hl.addGas k) within hs hok
+  exact ⟨hr, ho, hg, hst, hss⟩
+
+/-- A specification to frames with an error, from `l` with `k` more gas.
+
+Every frame that the loop runs `l` to then has an error. -/
+theorem SpecG.not_ok {P Q : Evm fork Nat → Prop} (h : SpecG fork P Q)
+    (herr : ∀ evm, Q evm → evm.error ≠ none) {k : Nat} {l : Evm fork Nat} (hp : P (addGas k l))
+    (within : GasMeter.gasHeld l.gas ≤ bound) {s : Evm fork Nat}
+    (hs : Evm.runFrame (step fork) (step_decreases fork) bound runChild l within = .ok s) :
+    s.error ≠ none := by
+  intro hok
+  exact herr _ (SpecG.low h hp within hs hok) (by simpa using hok)
+
+/-- A specification to a normal halt that pays `cost`, from a frame with any gas from `B` on.
+
+The specification needs to hold only with at least `cost` gas.
+
+Say the loop runs that frame with any gas to a frame `s` with no error.
+
+The starting frame then had at least `cost` gas, and `s` is that halt with exactly `cost` less. -/
+theorem halted_of_specG {B cost : Nat} {out : ByteArray} {state' : State.TransactionState}
+    {substate' : Substate}
+    (h : ∀ g, B ≤ g → cost ≤ g →
+      SpecG fork (At code message pc stack memory g state substate returnData)
+        (Halted false out (g - cost) state' substate'))
+    {evm s : Evm fork Nat}
+    (start : At code message pc stack memory gas state substate returnData evm)
+    (within : GasMeter.gasHeld evm.gas ≤ bound)
+    (hs : runFrame (step fork) (step_decreases fork) bound runChild evm within = .ok s)
+    (hok : s.error = none) :
+    cost ≤ gas ∧ s.running = false ∧ s.output = out ∧ s.gas = gas - cost ∧ s.state = state' ∧
+      s.substate = substate' := by
+  have hB : B ≤ gas + max B cost := Nat.le_trans (Nat.le_max_left B cost) (Nat.le_add_left _ _)
+  have hcost : cost ≤ max B cost := Nat.le_max_right B cost
+  obtain ⟨hr, ho, hg, hst, hss⟩ :=
+    SpecG.halted (h _ hB (Nat.le_trans hcost (Nat.le_add_left _ _))) start within hs hok
+  exact ⟨by omega, hr, ho, by omega, hst, hss⟩
+
+/-- A specification to frames with an error, from a frame with any gas from `B` on.
+
+Every frame that the loop runs that frame to, with any gas, has an error. -/
+theorem no_ok_of_specG {B : Nat} {Q : Nat → Evm fork Nat → Prop}
+    (h : ∀ g, B ≤ g →
+      SpecG fork (At code message pc stack memory g state substate returnData) (Q g))
+    (herr : ∀ g evm, Q g evm → evm.error ≠ none) {evm s : Evm fork Nat}
+    (start : At code message pc stack memory gas state substate returnData evm)
+    (within : GasMeter.gasHeld evm.gas ≤ bound)
+    (hs : runFrame (step fork) (step_decreases fork) bound runChild evm within = .ok s) :
+    s.error ≠ none :=
+  SpecG.not_ok (h (gas + B) (Nat.le_add_left B gas)) (herr (gas + B)) (start.addGas B) within hs
+
+/-! ## Stuck frames -/
+
+/-- A running frame from which the step fails, and from it with any less gas. -/
+def Stuck (evm : Evm fork Nat) : Prop :=
+  evm.running = true ∧ ∀ k low, evm = addGas k low → StepFails (step fork low)
+
+/-- A chain of steps from frames monotone in gas, from `low` with `k` more gas to a stuck frame.
+
+Every frame that the loop runs `low` to has an error. -/
+theorem not_ok_of_reaches {hi z : Evm fork Nat} (hr : Reaches (StepG fork) hi z) (hz : Stuck z) :
+    ∀ (k : Nat) (low : Evm fork Nat), hi = addGas k low →
+      ∀ (within : GasMeter.gasHeld low.gas ≤ bound) {s : Evm fork Nat},
+        runFrame (step fork) (step_decreases fork) bound runChild low within = .ok s →
+        s.error ≠ none := by
+  intro k low e within s hs hok
+  obtain ⟨m, _, rfl, hm⟩ := reaches_low hr k low e within hs hok
+  exact error_ne_none_of_stepFails (by simpa using hz.1) (hz.2 k m rfl) hm hok
+
+/-- A frame that, with any gas from `B` on, reaches a stuck frame by steps monotone in gas.
+
+Every frame that the loop runs it to, with any gas, has an error. -/
+theorem no_ok_stuck {B : Nat}
+    (h : ∀ g, B ≤ g →
+      HoareG fork (At code message pc stack memory g state substate returnData) Stuck)
+    {evm s : Evm fork Nat}
+    (start : At code message pc stack memory gas state substate returnData evm)
+    (within : GasMeter.gasHeld evm.gas ≤ bound)
+    (hs : runFrame (step fork) (step_decreases fork) bound runChild evm within = .ok s) :
+    s.error ≠ none := by
+  obtain ⟨z, hr, hz⟩ := h (gas + B) (Nat.le_add_left B gas) _ (start.addGas B)
+  exact not_ok_of_reaches hr hz B evm rfl within hs
+
+/-- A frame that, with any gas from `B` on, halts with `Q` or gets stuck, by steps monotone in gas.
+
+Say the loop runs that frame with any gas to a frame `s` with no error.
+
+Then `s` with `B` more gas meets `Q`. -/
+theorem low_of_halts_or_stuck {B : Nat} {Q : Evm fork Nat → Prop}
+    (h : ∀ g, B ≤ g → HoareG fork (At code message pc stack memory g state substate returnData)
+      fun z => (z.running = false ∧ Q z) ∨ Stuck z)
+    {evm s : Evm fork Nat}
+    (start : At code message pc stack memory gas state substate returnData evm)
+    (within : GasMeter.gasHeld evm.gas ≤ bound)
+    (hs : runFrame (step fork) (step_decreases fork) bound runChild evm within = .ok s)
+    (hok : s.error = none) : Q (addGas B s) := by
+  obtain ⟨z, hr, hz⟩ := h (gas + B) (Nat.le_add_left B gas) _ (start.addGas B)
+  rcases hz with ⟨hzr, hq⟩ | hst
+  · rw [← low_of_reaches hr hzr B evm rfl within hs hok]
+    exact hq
+  · exact absurd hok (not_ok_of_reaches hr hst B evm rfl within hs)
+
+/-- A frame that, with its own gas, reaches a stuck frame by steps monotone in gas.
+
+Every frame that the loop runs it to has an error. -/
+theorem no_ok_stuck_at
+    (h : HoareG fork (At code message pc stack memory gas state substate returnData) Stuck)
+    {evm s : Evm fork Nat}
+    (start : At code message pc stack memory gas state substate returnData evm)
+    (within : GasMeter.gasHeld evm.gas ≤ bound)
+    (hs : runFrame (step fork) (step_decreases fork) bound runChild evm within = .ok s) :
+    s.error ≠ none := by
+  obtain ⟨z, hr, hz⟩ := h evm start
+  exact not_ok_of_reaches hr hz 0 evm (addGas_zero evm).symm within hs
+
+end Loop
+
+/-! ## Stuck frames -/
+
+/-- A frame of a code is stuck at an opcode whose instruction fails on some frames.
+
+These are the frames with the message, the stack and the state of the rule, and at most its gas. -/
+theorem At.stuck {byte : UInt8} {op : Op} {run : Evm fork Nat → Except EvmError (Evm fork Nat)}
+    (hlt : pc < code.size) (hbyte : code[pc] = byte) (decoded : Op.ofByte fork byte = some op)
+    (hrun : instruction fork op = some run)
+    (fails : ∀ low : Evm fork Nat, low.message = message → low.stack.val = stack →
+      low.state = state → low.gas ≤ gas → Fails (run low)) :
+    HoareG fork (At code message pc stack memory gas state substate returnData) Stuck := by
+  refine Triple.of_imp fun evm hat => ⟨hat.2.2.2.2.2.2.2.1, ?_⟩
+  obtain ⟨hcode, -, hm, hpc, hst, -, hg, -, -, -, hs, -⟩ := hat
+  rintro k low rfl
+  have hc : low.code = code := hcode
+  have hp : low.pc = pc := hpc
+  subst hc hp
+  have hdec : Op.ofByte fork low.code[low.pc] = some op := by rw [hbyte]; exact decoded
+  rw [step_of_instruction hlt hdec hrun]
+  rcases fails low hm hst hs (by rw [← hg]; exact Nat.le_add_right _ _) with
+    ⟨e, he⟩ | ⟨b, hb, hbr, hbe⟩
+  · exact .inl ⟨e, by rw [he]; rfl⟩
+  · exact .inr ⟨b, by rw [hb]; rfl, hbr, hbe⟩
+
+/-- SSTORE in a static frame, or when the current address has no account, is stuck.
+
+It fails, or halts with an error, at every fork and with any gas. -/
+theorem sstore_stuck {key new : U256} {rest : List U256}
+    (hlt : pc < code.size) (hbyte : code[pc] = 0x55)
+    (bad : message.isStatic = true ∨ state.getAccountOptional message.currentTarget = none) :
+    -- A frame at SSTORE with at least two words on its stack is stuck.
+    HoareG fork (At code message pc (key :: new :: rest) memory gas state substate returnData)
+      Stuck := by
+  refine At.stuck hlt hbyte (ofByte_of_decode (op := .sstore) rfl (Fork.frontier_le _))
+    instruction_sstore fun low hm _ hs _ => ?_
+  rcases h : sstoreStep low with e | b
+  · exact .inl ⟨e, rfl⟩
+  · obtain ⟨hbr, hbe⟩ := sstoreStep_halts (by rw [hm, hs]; exact bad) h
+    exact .inr ⟨b, rfl, hbr, by simpa [Option.isSome_iff_ne_none] using hbe⟩
+
+/-- NUMBER is stuck when the number of the block does not fit a word.
+
+It fails at every fork and with any gas. -/
+theorem number_stuck (hlt : pc < code.size) (hbyte : code[pc] = 0x43)
+    (hbig : 2 ^ 256 ≤ message.blockEnv.number) :
+    HoareG fork (At code message pc stack memory gas state substate returnData) Stuck := by
+  refine At.stuck hlt hbyte (ofByte_of_decode (op := .number) rfl (Fork.frontier_le _)) rfl
+    fun low hm _ _ _ => .inl ?_
+  have hnot : ¬low.message.blockEnv.number < 2 ^ 256 := by rw [hm]; omega
+  simp only [readNumber, hnot, ↓reduceIte]
+  cases chargeGas low OPCODE_NUMBER with
+  | error e => exact ⟨e, rfl⟩
+  | ok _ => exact ⟨_, rfl⟩
+
+/-- From Istanbul, SSTORE with at most 2300 gas is stuck, by EIP-2200.
+
+This holds of one counter of gas.
+
+From Glamsterdam, that is not the meter of the fork.
+
+It fails with every gas up to 2300. -/
+theorem sstore_low_stuck (hist : Fork.istanbul ≤ fork) {key new : U256} {rest : List U256}
+    (hlt : pc < code.size) (hbyte : code[pc] = 0x55) (hstipend : gas ≤ CALL_STIPEND) :
+    -- A frame at SSTORE with at least two words on its stack is stuck.
+    HoareG fork (At code message pc (key :: new :: rest) memory gas state substate returnData)
+      Stuck := by
+  refine At.stuck hlt hbyte (ofByte_of_decode (op := .sstore) rfl (Fork.frontier_le _))
+    instruction_sstore fun l _ hst _ hg => .inl ?_
+  by_cases first : fork ≥ .glamsterdam ∧ l.message.isStatic = true
+  · exact ⟨_, sstoreStep_of_isStatic first.1 first.2⟩
+  · refine ⟨_, sstoreStep_of_gasLeft_le hist hst (by simp only [GasMeter.gasLeft]; omega) ?_⟩
+    by_cases hg : fork ≥ .glamsterdam
+    · exact .inr (by simpa [hg] using first)
+    · exact .inl (Nat.lt_of_not_le hg)
+
+end EthLib.Execution.Evm.Logic

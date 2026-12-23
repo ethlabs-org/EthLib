@@ -1,0 +1,232 @@
+module
+
+public import EthLib.Consensus.Proofs.Transition.Invariants
+public import EthLib.Consensus.Transition.Genesis
+
+/-!
+# Proofs: the genesis of the beacon chain
+
+A candidate genesis state exists only at Phase 0.
+
+It satisfies the invariant that each valid block keeps:
+
+- Its registry and balances have one entry for each validator.
+- Each of its validators may withdraw no earlier than it exits.
+- Its finalized, previous justified and current justified epochs are in increasing order.
+- Its current justified epoch is at most its previous epoch.
+- Its effective balances are whole increments, when the largest values of the preset are.
+
+The three checkpoints all have the genesis epoch, so the two parts on epochs hold.
+
+A candidate state launches the chain exactly when it is late enough.
+
+It must also have enough active validators.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base Uint64 Serialization.Ssz
+
+variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
+  {state after : BeaconState preset fork}
+
+/-- The empty state before the deposits satisfies the invariant. -/
+theorem emptyGenesisState_invariant (before : fork < .altair) (genesisTime : UInt64)
+    (eth1BlockHash : Hash32) (depositCount : UInt64) (bodyRoot : Root) :
+    Invariant (emptyGenesisState (preset := preset) config before genesisTime eth1BlockHash
+      depositCount bodyRoot) where
+  balancesMatch := rfl
+  exitsOrdered := fun _ member => by simp [emptyGenesisState] at member
+  ordered := ⟨UInt64.le_refl _, UInt64.le_refl _⟩
+  settled := UInt64.zero_le
+  aligned _ _ := by
+    constructor
+    · intro _ member
+      simp [emptyGenesisState] at member
+    · intro _ _ member
+      simp [emptyGenesisState] at member
+  sweepStartInside capella := absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) capella))
+  builderSweepStartInside gloas :=
+    absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) gloas))
+  partialWithdrawalsInside electra :=
+    absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) electra))
+  registryIndexable := by simp [BeaconState.RegistryIndexable, emptyGenesisState]
+
+theorem EpochFrameLaws.genesisDeposit
+    {R : BeaconState preset fork → BeaconState preset fork → Prop} (laws : EpochFrameLaws R)
+    (keep : ∀ {state after : BeaconState preset fork}, BlockFrame state after →
+      after.validators = state.validators → R state after)
+    {before : fork < .hegota} {leaves : Array DepositData} {entry : Deposit × Nat}
+    (computed : Consensus.genesisDeposit config checks before leaves state entry = .ok after) :
+    R state after := by
+  simp only [Consensus.genesisDeposit, bind_ok_iff] at computed
+  obtain ⟨depositRoot, _, deposited⟩ := computed
+  exact laws.trans (keep
+    (after := { state with eth1Data := fun _ => { state.eth1Data before with depositRoot } })
+    (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl) (laws.processDeposit keep deposited)
+
+/-- Setting the effective balance and the activation at genesis keeps the key and the flag.
+
+It changes no exit, and the effective balance is a whole number of increments. -/
+theorem EpochFrameLaws.activateAtGenesis
+    {R : BeaconState preset fork → BeaconState preset fork → Prop} (laws : EpochFrameLaws R)
+    {index : Nat} (computed : Consensus.activateAtGenesis state index = .ok after) :
+    R state after := by
+  simp only [Consensus.activateAtGenesis, bind_ok_iff, liftAccessor_ok] at computed
+  obtain ⟨validator, found, _, _, set⟩ := computed
+  refine laws.setValidatorAt set found (by split <;> rfl) (by split <;> rfl) (fun ordered => ?_)
+    fun maxAligned aligned => ?_
+  · have le := ordered validator (mem_of_getValidatorAt found)
+    split <;> exact le
+  · have cap := fun izar => aligned.2 izar validator (mem_of_getValidatorAt found)
+    split <;> exact ⟨min_sub_mod_mod_self _ maxAligned.1, cap⟩
+
+theorem frame_genesisDeposit {before : fork < .hegota} {leaves : Array DepositData}
+    {entry : Deposit × Nat}
+    (computed : genesisDeposit config checks before leaves state entry = .ok after) :
+    Frame state after :=
+  (blockEpochFrameLaws.genesisDeposit (fun frame _ => frame) computed).toFrame
+
+/-- Setting the effective balance and the activation at genesis changes no exit. -/
+theorem frame_activateAtGenesis {index : Nat}
+    (computed : activateAtGenesis state index = .ok after) : Frame state after :=
+  (mutatorEpochFrameLaws.activateAtGenesis computed).toFrame
+
+/-- A new genesis validators root keeps the invariant.
+
+The invariant reads no such root. -/
+private theorem Invariant.withGenesisValidatorsRoot {root : Root} (holds : Invariant state) :
+    Invariant { state with genesisValidatorsRoot := root } :=
+  ⟨holds.balancesMatch, holds.exitsOrdered, holds.ordered, holds.settled, holds.aligned,
+    holds.sweepStartInside, holds.builderSweepStartInside, holds.partialWithdrawalsInside,
+    holds.registryIndexable⟩
+
+/-- The genesis state built from deposits, one stage at a time.
+
+It starts from an empty genesis state with the block hash and the deposit count.
+
+It adds each deposit, then activates the validators.
+
+The result then takes some genesis validators root. -/
+theorem initializeBeaconStateFromEth1_ok {eth1BlockHash : Hash32} {eth1Timestamp : UInt64}
+    {deposits : Array Deposit} {phase0 : fork = .phase0} {after : BeaconState preset fork}
+    (computed :
+      initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
+        .ok after) :
+    ∃ (genesisTime : UInt64) (bodyRoot : Root)
+      (deposited activated : BeaconState preset fork) (root : Root),
+      -- It adds each deposit, then activates the validators.
+      deposits.toList.zipIdx.foldlM
+          (genesisDeposit config checks (Nat.lt_trans (lt_altair_of_phase0 phase0) (by decide))
+            (deposits.map (·.data)))
+          (emptyGenesisState config (lt_altair_of_phase0 phase0) genesisTime eth1BlockHash
+            deposits.size.toUInt64 bodyRoot) = .ok deposited ∧
+        (List.range deposited.validators.data.size).foldlM activateAtGenesis deposited =
+          .ok activated ∧
+        -- The result then takes some genesis validators root.
+        after = { activated with genesisValidatorsRoot := root } := by
+  unfold initializeBeaconStateFromEth1 at computed
+  simp only [bind_ok_iff, ensure_ok_iff, liftSsz_ok, pure, Except.pure,
+    Except.ok.injEq] at computed
+  obtain ⟨genesisTime, _, _, _, bodyRoot, _, deposited, depositedOk, activated, activatedOk, root,
+    _, rfl⟩ := computed
+  exact ⟨genesisTime, bodyRoot, deposited, activated, root, depositedOk, activatedOk, rfl⟩
+
+/-- The genesis state built from deposits keeps the frame of the empty state that it starts from.
+
+The empty state has the block hash and the deposit count.
+
+The deposits and the activations keep the frame.
+
+The result then takes some genesis validators root. -/
+theorem initializeBeaconStateFromEth1_frame {eth1BlockHash : Hash32} {eth1Timestamp : UInt64}
+    {deposits : Array Deposit} {phase0 : fork = .phase0} {after : BeaconState preset fork}
+    (computed :
+      initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
+        .ok after) :
+    ∃ (genesisTime : UInt64) (bodyRoot : Root)
+      (activated : BeaconState preset fork) (root : Root),
+      -- The deposits and the activations keep the frame.
+      Frame (emptyGenesisState config (lt_altair_of_phase0 phase0) genesisTime eth1BlockHash
+          deposits.size.toUInt64 bodyRoot) activated ∧
+        -- The result then takes some genesis validators root.
+        after = { activated with genesisValidatorsRoot := root } := by
+  obtain ⟨genesisTime, bodyRoot, _, activated, root, depositedOk, activatedOk, rfl⟩ :=
+    initializeBeaconStateFromEth1_ok computed
+  exact ⟨genesisTime, bodyRoot, activated, root,
+    (Frame.foldlM (fun _ _ _ ok => frame_genesisDeposit ok) depositedOk).trans
+      (Frame.foldlM (fun _ _ _ ok => frame_activateAtGenesis ok) activatedOk), rfl⟩
+
+/-- The genesis state built from deposits is at the genesis slot.
+
+Its two justified checkpoints are the genesis epoch with the zero root. -/
+theorem initializeBeaconStateFromEth1_checkpoints {eth1BlockHash : Hash32}
+    {eth1Timestamp : UInt64} {deposits : Array Deposit} {phase0 : fork = .phase0}
+    {after : BeaconState preset fork}
+    (computed :
+      initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
+        .ok after) :
+    after.slot = GENESIS_SLOT ∧
+      after.previousJustifiedCheckpoint = ⟨GENESIS_EPOCH, Vector.replicate 32 0⟩ ∧
+      after.currentJustifiedCheckpoint = ⟨GENESIS_EPOCH, Vector.replicate 32 0⟩ := by
+  obtain ⟨_, _, _, _, frame, rfl⟩ := initializeBeaconStateFromEth1_frame computed
+  exact ⟨frame.slot, frame.previousJustified, frame.currentJustified⟩
+
+/-- The genesis state built from deposits has every bit of justification clear.
+
+Its finalized checkpoint is the genesis epoch with the zero root. -/
+theorem initializeBeaconStateFromEth1_finality {eth1BlockHash : Hash32}
+    {eth1Timestamp : UInt64} {deposits : Array Deposit} {phase0 : fork = .phase0}
+    {after : BeaconState preset fork}
+    (computed :
+      initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
+        .ok after) :
+    after.justificationBits.bits = Vector.replicate _ false ∧
+      after.finalizedCheckpoint = ⟨GENESIS_EPOCH, Vector.replicate 32 0⟩ := by
+  obtain ⟨_, _, _, _, frame, rfl⟩ := initializeBeaconStateFromEth1_frame computed
+  exact ⟨congrArg (·.bits) frame.justificationBits, frame.finalized⟩
+
+/-- A candidate genesis state satisfies the invariant that each valid block keeps.
+
+The theorems on the state transition then apply to its chain, up to the first upgrade. -/
+theorem initializeBeaconStateFromEth1_invariant {eth1BlockHash : Hash32} {eth1Timestamp : UInt64}
+    {deposits : Array Deposit} {phase0 : fork = .phase0}
+    (computed :
+      initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
+        .ok after) :
+    Invariant after := by
+  obtain ⟨_, _, _, _, frame, rfl⟩ := initializeBeaconStateFromEth1_frame computed
+  -- Its registry and balances have one entry for each validator.
+  --
+  -- Each of its validators may withdraw no earlier than it exits.
+  --
+  -- Its checkpoints all have the genesis epoch, so they are in order and settled.
+  exact (frame.invariant (emptyGenesisState_invariant (lt_altair_of_phase0 phase0) _ _ _ _)
+    ).withGenesisValidatorsRoot
+
+/-- A candidate state launches the chain exactly when it is late enough.
+
+It must also have enough validators active at the genesis epoch.
+
+Two conditions let the check read the active validators without an error.
+
+The registry must stay within its limit.
+
+From PQ the attesting set of the genesis epoch must be held. -/
+theorem isValidGenesisState_iff (within : state.RegistryWithinLimit)
+    (held : AttestingSetHeld state GENESIS_EPOCH) :
+    isValidGenesisState config state = .ok true ↔
+      config.MIN_GENESIS_TIME ≤ state.genesisTime ∧
+        config.MIN_GENESIS_ACTIVE_VALIDATOR_COUNT.toNat ≤
+          (getActiveValidatorIndices state GENESIS_EPOCH).length := by
+  unfold isValidGenesisState
+  by_cases early : state.genesisTime < config.MIN_GENESIS_TIME
+  · simp only [early, ↓reduceIte, pure, Except.pure, Except.ok.injEq, Bool.false_eq_true,
+      false_iff, not_and]
+    exact fun late => absurd late (UInt64.not_le.mpr early)
+  · simp [early, getActiveValidatorIndicesChecked_of_within within held, bind, Except.bind,
+      pure, Except.pure, UInt64.not_lt.mp early]
+
+end EthLib.Consensus

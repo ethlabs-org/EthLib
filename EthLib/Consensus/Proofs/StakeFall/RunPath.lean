@@ -1,0 +1,168 @@
+module
+
+public import EthLib.Consensus.Proofs.StakeFall.Opening
+public import EthLib.Consensus.Proofs.StakeFall.Ledger
+import EthLib.Consensus.Proofs.Transition.SlotCap
+import EthLib.Consensus.Proofs.Transition.BlockLedger
+import EthLib.Consensus.Proofs.Transition.StoredBound
+import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
+import EthLib.Base.Proofs.Uint64
+
+/-!
+# Proofs: a balance path for a registry position present at the start of a PQ run
+
+A block moves the balance and keeps the stored maximum.
+
+In a slot the effective balance update reads the final balance.
+
+Between these observations the path needs only the net change, which costs at most the credits.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus.StakeFall
+
+open Base DirectSafety
+
+variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+  {fork : Fork} {s t : BeaconState preset fork} {i a : Nat} {x : BalancePoint}
+
+private theorem block_path (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} (ok : processBlock config checks engine s block = .ok t)
+    (inside : i < s.validators.data.size) (pre : BalancePath preset x (pointAt ⟨fork, s⟩ i) a) :
+    BalancePath preset x (pointAt ⟨fork, t⟩ i)
+      (a + (actualBalanceAt ⟨fork, t⟩ i - actualBalanceAt ⟨fork, s⟩ i)) := by
+  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  have eff := effectiveKept_processBlock ok i inside
+  have found := Array.getElem?_eq_getElem inside
+  obtain ⟨w, read, same⟩ := maxEffectiveBalance_eq_processBlock ok found
+  have cap : capAt ⟨fork, t⟩ i = capAt ⟨fork, s⟩ i := by
+    simp [capAt, read, found, withdrawalMaxEffectiveBalance, izar, same]
+  unfold pointAt at pre ⊢
+  rw [eff, cap]
+  exact pre.move _
+
+private theorem slot_update {z y : ForkedBeaconState preset} (pq : .pq ≤ z.fork)
+    (ok : advanceSlotAcross config checks z = .ok y) (inside : i < z.state.validators.data.size) :
+    effectiveAt y i = effectiveAt z i ∨
+      ∃ b e c r : Gwei, actualBalanceAt y i = b.toNat ∧ effectiveAt z i = e.toNat ∧
+        capAt y i = c.toNat ∧ effectiveAt y i = r.toNat ∧
+        updatedEffectiveBalance preset c b e = .ok r := by
+  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+  rw [processUpgrades_eq_of_pq (forked := ⟨z.fork, advanced⟩) pq upgraded]
+  obtain ⟨next, cached, epoched, -, cache, epoch, rfl⟩ := advanceSlot_ok advancedOk
+  obtain ⟨writes, rfl⟩ := processSlot_ok cache
+  rcases epochIfLast_cases epoch with ⟨-, epochOk⟩ | ⟨-, rfl⟩
+  · obtain ⟨c, before, after, -, kept, grows, raised, update, validators, balances, -, -⟩ :=
+      balanceDrift_epoch_cut epochOk
+    have mid : i < before.validators.data.size := by
+      rw [raised.1]; exact Nat.lt_of_lt_of_le inside grows
+    have found := Array.getElem?_eq_getElem mid
+    obtain ⟨b, _, _, _, owned, -⟩ :=
+      (IzarEffectiveBalance.processEffectiveBalanceUpdates_ok update).2 i _ found
+    obtain ⟨res, atRes, scalar⟩ :=
+      processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap update found owned
+    have eff : effectiveAt ⟨z.fork, before⟩ i = effectiveAt z i :=
+      (raised.2 i).2.trans (kept i inside)
+    refine .inr ⟨_, _, _, _, ?_, ?_, ?_, ?_, scalar⟩
+    · simp [actualBalanceAt, balances, owned]
+    · rw [← eff]; simp [effectiveAt, found]
+    · have izar : .izar ≤ z.fork := Nat.le_trans (by decide) pq
+      simp [capAt, validators, atRes, effectiveBalanceUpdateCap,
+        withdrawalMaxEffectiveBalance, izar]
+    · simp [effectiveAt, validators, atRes]
+  · exact .inl rfl
+
+private theorem slot_path {z y : ForkedBeaconState preset} (pq : .pq ≤ z.fork)
+    (ok : advanceSlotAcross config checks z = .ok y) (inside : i < z.state.validators.data.size)
+    (pre : BalancePath preset x (pointAt z i) a) :
+    BalancePath preset x (pointAt y i) (a + (actualBalanceAt y i - actualBalanceAt z i)) := by
+  have cap : capAt y i = capAt z i := by
+    obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+    rw [processUpgrades_eq_of_pq (forked := ⟨z.fork, advanced⟩) pq upgraded]
+    obtain ⟨_, atEnd, same⟩ := slot_max_eq pq advancedOk i _ (Array.getElem?_eq_getElem inside)
+    simp [capAt, atEnd, Array.getElem?_eq_getElem inside, same]
+  have moved : BalancePath preset x ⟨actualBalanceAt y i, effectiveAt z i, capAt y i⟩
+      (a + (actualBalanceAt y i - actualBalanceAt z i)) := by
+    rw [cap]; exact pre.move _
+  unfold pointAt
+  rcases slot_update pq ok inside with same | ⟨b, e, c, r, bal, old, limit, result, scalar⟩
+  · rw [same]; exact moved
+  · rw [bal, old, limit] at moved
+    rw [bal, result, limit]
+    exact moved.update scalar
+
+/-- Each existing position follows a balance path that spends at most its recorded credits. -/
+theorem run_balancePath {z y : ForkedBeaconState preset} (run : Run config checks z y)
+    (pq : .pq ≤ z.fork) {high : Nat} (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events)
+    (i : Nat) (inside : i < z.state.validators.data.size) :
+    ∃ a ≤ credits i events, BalancePath preset (pointAt z i) (pointAt y i) a := by
+  induction run generalizing events with
+  | nil => exact ⟨0, Nat.zero_le _, .nil⟩
+  | @snoc m u pre step ih =>
+    have forkM := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have insideM := Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
+    have epoch := UInt64.le_iff_toNat_le.mp
+      (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
+    have covered : (getCurrentEpoch m.state).toNat ≤ high + 1 := by omega
+    simp only [Run.balanceEvents, bind_ok_iff, covered, ↓reduceIte, pure, Except.pure,
+      Except.ok.injEq] at replayed
+    obtain ⟨earlier, earlierOk, added, addedOk, rfl⟩ := replayed
+    obtain ⟨a, bound, path⟩ := ih covered earlierOk
+    have level := run_level (Run.nil.snoc step) forkM cover (events := added)
+      (by simp [Run.balanceEvents, covered, addedOk, bind, Except.bind, pure, Except.pure]) i
+    refine ⟨a + (actualBalanceAt u i - actualBalanceAt m i), ?_, ?_⟩
+    · rw [credits_append]; omega
+    cases step with
+    | slot ok => exact slot_path forkM ok insideM path
+    | block engine signed due ok =>
+      obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+      exact block_path forkM run.processedOk insideM path
+
+/-- A later entrant has no opening balance. Its credits before `m` cover its balance there. -/
+theorem run_rise {z m y : ForkedBeaconState preset} (pre : Run config checks z m)
+    (rest : Run config checks m y) (pq : .pq ≤ z.fork) (matched : BalancesMatch z.state)
+    (bands : preset.IncrementWithinUpwardBand) {high : Nat}
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {first last : List (BalanceEvent preset)} (one : pre.balanceEvents high = .ok first)
+    (two : rest.balanceEvents high = .ok last) (insideM : i < m.state.validators.data.size) :
+    effectiveAt y i ≤ effectiveAt m i + credits i (first ++ last) + preset.upwardBand +
+      openingSurplusAt z i := by
+  have late : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  have covered := Nat.le_trans (UInt64.le_iff_toNat_le.mp
+    (currentEpoch_le_of_chainSteps rest.chainSteps)) cover
+  obtain ⟨b, paid, path⟩ := run_balancePath rest late cover two i insideM
+  rw [credits_append]
+  by_cases inside : i < z.state.validators.data.size
+  · obtain ⟨a, funded, prior⟩ := run_balancePath pre pq covered one i inside
+    have rise := rise_from_any_start bands prior path
+    rw [openingSurplusAt, ite_eq_left (show .izar ≤ z.fork from Nat.le_trans (by decide) pq)]
+    simp only [pointAt] at rise ⊢
+    omega
+  · have outside : z.state.balances.data.size ≤ i := by rw [matched]; omega
+    have level := run_level pre pq covered one i
+    have zero : actualBalanceAt z i = 0 := by
+      simp [actualBalanceAt, Array.getElem?_eq_none outside]
+    have rise := path.funded
+    simp only [pointAt] at rise
+    omega
+
+/-- A step keeps the effective balance or sets it at most to both the balance and the cap. -/
+theorem step_effective {m z : ForkedBeaconState preset} (step : Step config checks m z)
+    (pq : .pq ≤ m.fork) (inside : i < m.state.validators.data.size) :
+    effectiveAt z i = effectiveAt m i ∨
+      effectiveAt z i ≤ min (actualBalanceAt z i) (capAt z i) := by
+  cases step with
+  | block engine signed due ok =>
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    exact .inl (effectiveKept_processBlock run.processedOk i inside)
+  | slot ok =>
+    rcases slot_update pq ok inside with same | ⟨b, e, c, r, bal, old, limit, result, scalar⟩
+    · exact .inl same
+    rw [bal, old, limit, result]
+    rcases updatedEffectiveBalance_eq_or_le scalar with rfl | ⟨below, capped⟩
+    · exact .inl rfl
+    exact .inr (Nat.le_min.mpr ⟨UInt64.le_iff_toNat_le.mp below, UInt64.le_iff_toNat_le.mp capped⟩)
+
+end EthLib.Consensus.StakeFall

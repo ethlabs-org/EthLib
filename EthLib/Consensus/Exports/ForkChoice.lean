@@ -1,0 +1,333 @@
+module
+
+public import EthLib.Consensus.Exports.ForkChoiceValues
+public import EthLib.Consensus.Exports.Transition
+public import EthLib.Consensus.ForkChoice.FastConfirmation
+public import EthLib.Consensus.ForkChoice.Handlers
+public import EthLib.Consensus.ForkChoice.Optimistic
+public import EthLib.Consensus.ForkChoice.ProposerHead
+public import EthLib.Cryptography.Exports.Kzg
+
+/-!
+# `Exports.ForkChoice`
+
+A C-ABI export that runs a case of the fork choice vectors on one store.
+
+The store starts from an anchor state and an anchor block, given in SSZ.
+
+The steps and the outcome of each step are typed Python values.
+
+A read of the store or a fast confirmation gives a `dict`, and another step gives `None`.
+
+A step that the store rejects gives its error as its outcome, and the run goes on.
+
+An input that the export reads itself, such as bytes that do not decode, has code 0.
+-/
+
+public section
+
+namespace EthLib.Consensus.Exports
+
+open Base Serialization.Ssz
+open EthLib.Exports (ExportError Result PyValue UnreadArgument pyExport rejectArgument
+  toResult)
+
+/-- An error of the fork choice reaches Python with its code and its printed form. -/
+instance : ExportError ForkChoiceError where
+  code := ForkChoiceError.code
+  message := toString
+
+/-- The little-endian bytes of a number, in a given width. -/
+def littleEndian (width value : Nat) : ByteArray :=
+  Base.packBytes (ByteOrder.toLE width value)
+
+/-- The leaves of the filtered tree, which the vectors check with their weights.
+
+With no viable node, the pending node of the justified block stands alone. -/
+def viableLeaves {preset : Preset} {fork : Fork} (config : Config) (store : Store preset fork) :
+    Except ForkChoiceError (List ForkChoiceNode) := do
+  let nodes ← store.getFilteredNodeTree config
+  if nodes.isEmpty then return [⟨store.justifiedCheckpoint.root, .pending⟩]
+  nodes.filterM fun node => do
+    return (← store.getNodeChildren node).all (· ∉ nodes)
+
+/-- What a read of the store gives, with what it asks. -/
+def storeRead {preset : Preset} {fork : Fork} (config : Config) (store : Store preset fork)
+    (read : ReadRequest) : Except ForkChoiceError StoreRead := do
+  let head ← store.getHead config
+  let headBlock ← store.block head.root
+  let proposerHead ← if read.proposerHead then
+      let slot ← store.getCurrentSlot config
+      pure (some (← store.getProposerHead config head slot).root)
+    else pure none
+  let viable ← if read.viable then
+      let leaves ← viableLeaves config store
+      let tally := store.justifiedTally config
+      some <$> leaves.mapM fun leaf => do
+        return ⟨leaf.root, ← store.getWeight config tally leaf, leaf.payloadStatus.code⟩
+    else pure none
+  let votes ← match read.root with
+    | none => pure (none, none)
+    | some root =>
+      if gloas : .glamsterdam ≤ fork then
+        let timeliness ← Store.ptcVotes (store.payloadTimelinessVote gloas) root
+        let availability ← Store.ptcVotes (store.payloadDataAvailabilityVote gloas) root
+        pure (some timeliness.toList, some availability.toList)
+      else throw (.forkNotYetSpecified fork)
+  return {
+    head := ⟨headBlock.slot, head.root, head.payloadStatus.code⟩
+    timeMs := store.timeMs
+    genesisTimeMs := store.genesisTimeMs
+    justifiedCheckpoint := .of store.justifiedCheckpoint
+    finalizedCheckpoint := .of store.finalizedCheckpoint
+    proposerBoostRoot := store.proposerBoostRoot
+    proposerHead
+    viableForHeadRootsAndWeights := viable
+    payloadTimelinessVote := votes.1
+    payloadDataAvailabilityVote := votes.2 }
+
+/-- What the fast confirmation of a slot gives, from Bellatrix with the safe execution block. -/
+def fastConfirmationRead {preset : Preset} {fork : Fork} (store : Store preset fork)
+    (fcr : FastConfirmationStore) : Except ForkChoiceError FastConfirmationRead := do
+  let safe ← if bellatrix : .bellatrix ≤ fork then
+      some <$> store.getSafeExecutionBlockHash fcr bellatrix
+    else pure none
+  return {
+    previousEpochObservedJustifiedCheckpoint := .of fcr.previousEpochObservedJustifiedCheckpoint
+    currentEpochObservedJustifiedCheckpoint := .of fcr.currentEpochObservedJustifiedCheckpoint
+    previousEpochGreatestUnrealizedCheckpoint := .of fcr.previousEpochGreatestUnrealizedCheckpoint
+    previousSlotHead := fcr.previousSlotHead
+    currentSlotHead := fcr.currentSlotHead
+    confirmedRoot := fcr.confirmedRoot
+    safeExecutionBlockHash := safe }
+
+/-- The outcome of a step: what it reads, or the code and the message of the error that rejects it.
+
+The message carries no prefix, unlike an error of the whole call. -/
+abbrev StepOutcome := Except (UInt32 × String) (Option StepRead)
+
+/-- The store after a step and what the step reads, or the error that rejects it.
+
+Three kinds of step run before this: a PoW block, a payload verdict and the fast confirmation. -/
+def runForkChoiceStep {preset : Preset} {fork : Fork} (config : Config) (checks : SignatureChecks)
+    (sources : BlockSources preset fork) (store : Store preset fork) :
+    ForkChoiceStep → Result (Except ForkChoiceError (Store preset fork × Option StepRead))
+  | .tick seconds => return (·, none) <$> store.onTick config (secondsToMilliseconds seconds) checks
+  | .block input => do
+    let signed ← decodeInput (SignedBeaconBlock preset fork) input.block
+    return (·, none) <$> store.onBlock config checks sources signed
+  | .attestation data => do
+    let attestation ← decodeInput (Attestation preset fork) data
+    return (·, none) <$> store.onAttestation config checks attestation false
+  | .attesterSlashing data => do
+    let slashing ← decodeInput (AttesterSlashing preset fork) data
+    return (·, none) <$> store.onAttesterSlashing config checks slashing
+  | .checks read => return (fun r => (store, some (.store r))) <$> storeRead config store read
+  | .executionPayload data => do
+    let signed ← decodeInput (SignedExecutionPayloadEnvelope preset fork) data
+    if gloas : .glamsterdam ≤ fork then
+      return (·, none) <$> store.onExecutionPayloadEnvelope config checks sources gloas signed
+    else rejectArgument none "an envelope needs Gloas or later"
+  | .payloadAttestationMessage data => do
+    let message ← decodeInput (PayloadAttestationMessage fork) data
+    if gloas : .glamsterdam ≤ fork then
+      return (·, none) <$> store.onPayloadAttestationMessage config checks gloas message false
+    else rejectArgument none "a vote of the payload committee needs Gloas or later"
+  | .powBlock _ | .payload _ | .fastConfirmation _ =>
+    rejectArgument none "this step does not run on the store alone"
+
+/-- The blobs and the proofs that the node holds for a block. -/
+def heldBlobs (blobs proofs : List ByteArray) :
+    Result (Array Cryptography.Kzg.Blob × Array Cryptography.Kzg.KZGProof) := do
+  let blobs ← blobs.toArray.mapM (decodeInput Cryptography.Kzg.Blob)
+  let proofs ← proofs.toArray.mapM (decodeInput Cryptography.Kzg.KZGProof)
+  return (blobs, proofs)
+
+/-- The verdicts of the execution layer that find a payload invalid, by their Engine API names. -/
+def invalidStatuses : List String := ["INVALID", "INVALID_BLOCK_HASH"]
+
+/-- The store after the steps of a fork choice case, and the handler outcomes of each step.
+
+An admitted block gives its admission outcome, then the outcomes of its attestations and slashings.
+
+Each of these handlers commits independently, so a rejected one undoes no earlier one.
+
+A rejected block gives only its error, and its attestations and slashings do not run.
+
+An invalid verdict applies its removal after the step, whether the step is admitted or not.
+
+For an admitted block, that removal follows its attestations and slashings.
+
+If that removal fails, the step gives only the error and leaves the store as it was.
+
+Other steps give one outcome.
+
+It also gives the store at the last run of the fast confirmation rule that passed, if any.
+
+With it comes the fast confirmation store after that run.
+
+The store starts from an anchor state and an anchor block.
+
+The caller may change the sources that each step reads.
+
+The change to the sources does not change which blocks an invalid verdict removes.
+
+A verdict judges the payload of the next block before Gloas.
+
+From Gloas it judges the payload of the next envelope. -/
+def replayForkChoiceConfirming {preset : Preset} {fork : Fork} (config : Config)
+    (checks : SignatureChecks) (anchorState : BeaconState preset fork)
+    (anchorBlock : BeaconBlock preset fork) (steps : List ForkChoiceStep)
+    (adjust : BlockSources preset fork → BlockSources preset fork := id) :
+    Result (Store preset fork × Option (Store preset fork × FastConfirmationStore) ×
+      List (List StepOutcome)) := do
+  let mut store ← toResult "fork choice" (getForkchoiceStore config anchorState anchorBlock)
+  let mut fcr := getFastConfirmationStore store
+  let mut lastRun : Option (Store preset fork × FastConfirmationStore) := none
+  let mut outcomes : Array (List StepOutcome) := #[]
+  let mut powBlocks : List PowBlock := []
+  let mut verdict : Option (Option Hash32) := none
+  let setup ← toResult none ((Cryptography.Kzg.Exports.embeddedSetup ()).mapError fun e =>
+    UnreadArgument.mk e.message)
+  for step in steps do
+    match step with
+    | .powBlock data =>
+      powBlocks := (← decodeInput PowBlock data) :: powBlocks
+      outcomes := outcomes.push [.ok none]
+      continue
+    | .payload ⟨status, latestValidHash⟩ =>
+      verdict := if status ∈ invalidStatuses then some latestValidHash else none
+      outcomes := outcomes.push [.ok none]
+      continue
+    | .fastConfirmation () =>
+      match do
+          -- The fast confirmation vectors give no payload an optimistic status.
+          --
+          -- So no block of the store is optimistic.
+          let optimistic : OptimisticStore preset fork :=
+            { optimisticRoots := [], head := default, blocks := store.blocks }
+          let next ← store.onFastConfirmation config optimistic fcr
+          return (next, ← fastConfirmationRead store next) with
+      | .ok (next, read) =>
+        fcr := next
+        lastRun := some (store, next)
+        outcomes := outcomes.push [.ok (some (.fastConfirmation read))]
+      | .error e => outcomes := outcomes.push [toResult none (.error e)]
+      continue
+    | _ => pure ()
+    -- The blobs, the columns and the verdict of a block serve only that block.
+    let (held, sampled) ← match step with
+      | .block (.withBlobs _ blobs proofs) => do
+        let held ← heldBlobs blobs proofs
+        pure (held, some #[])
+      | .block (.withColumns _ []) => pure ((#[], #[]), none)
+      | .block (.withColumns _ columns) => do
+        let columns ← columns.toArray.mapM (decodeInput (DataColumnSidecar preset fork))
+        pure ((#[], #[]), some columns)
+      | _ => pure ((#[], #[]), some #[])
+    let known := powBlocks
+    -- A verdict judges the next payload: in a block before Gloas, in an envelope from Gloas.
+    let judged : Bool := match step with
+      | .block _ => fork < .glamsterdam
+      | .executionPayload _ => .glamsterdam ≤ fork
+      | _ => false
+    let invalid := if judged then verdict else none
+    if judged then verdict := none
+    let sources : BlockSources preset fork := {
+      engine := .constant invalid.isNone
+      powBlock := fun hash => known.find? (·.blockHash = hash)
+      blobsAndProofs := fun _ => some held
+      columns := fun _ => sampled
+      setup }
+    let mut outcome ← runForkChoiceStep config checks (adjust sources) store step
+    -- The operations of a block run only once the store admits it, before any verdict on it.
+    let mut carried : Array StepOutcome := #[]
+    if let (.block input, .ok (admitted, read)) := (step, outcome) then
+      let signed ← decodeInput (SignedBeaconBlock preset fork) input.block
+      let mut next := admitted
+      for attestation in signed.message.body.attestations.data do
+        match next.onAttestation config checks attestation true with
+        | .ok voted =>
+          next := voted
+          carried := carried.push (.ok none)
+        | .error e => carried := carried.push (toResult none (.error e))
+      for slashing in signed.message.body.attesterSlashings.data do
+        match next.onAttesterSlashing config checks slashing with
+        | .ok slashed =>
+          next := slashed
+          carried := carried.push (.ok none)
+        | .error e => carried := carried.push (toResult none (.error e))
+      outcome := .ok (next, read)
+    -- An invalid verdict removes blocks, whether the step itself fails or not.
+    if let some latestValidHash := invalid then
+      let after := match outcome with
+        | .ok (next, _) => next
+        | .error _ => store
+      -- A verdict on an envelope reaches a known block only if it carries the payload of its bid.
+      let judgedBlock ← match step with
+        | .block input => do
+          pure (some (← decodeInput (SignedBeaconBlock preset fork) input.block).message)
+        | .executionPayload data => do
+          let signed ← decodeInput (SignedExecutionPayloadEnvelope preset fork) data
+          if gloas : .glamsterdam ≤ fork then
+            pure (after.blocks[signed.message.beaconBlockRoot]?.filter fun block =>
+              (block.body.signedExecutionPayloadBid gloas).message.blockHash ==
+                signed.message.payload.blockHash)
+          else pure none
+        | _ => pure none
+      if let some block := judgedBlock then
+        match after.onInvalidPayload block latestValidHash with
+        | .ok removed =>
+          store := removed
+          outcome := outcome.map fun (_, read) => (removed, read)
+        | .error e => outcome := .error e
+    match outcome with
+    | .ok (next, read) =>
+      store := next
+      outcomes := outcomes.push (.ok read :: carried.toList)
+    | .error e => outcomes := outcomes.push [toResult none (.error e)]
+  return (store, lastRun, outcomes.toList)
+
+/-- The store after the steps of a fork choice case, and the handler outcomes of each step. -/
+def replayForkChoice {preset : Preset} {fork : Fork} (config : Config) (checks : SignatureChecks)
+    (anchorState : BeaconState preset fork) (anchorBlock : BeaconBlock preset fork)
+    (steps : List ForkChoiceStep)
+    (adjust : BlockSources preset fork → BlockSources preset fork := id) :
+    Result (Store preset fork × List (List StepOutcome)) := do
+  let (store, _, outcomes) ←
+    replayForkChoiceConfirming config checks anchorState anchorBlock steps adjust
+  return (store, outcomes)
+
+/-- The handler outcomes of each step of a fork choice case, from an anchor state and block.
+
+A step that the store rejects gives the error as its outcome, and the run goes on. -/
+def forkChoice (args : String × String × ByteArray × ByteArray × List ForkChoiceStep × Bool ×
+    Option PyValue) : Result (List (List StepOutcome)) := do
+  let (name, fork, anchorState, anchorBlock, steps, verify, replacements) := args
+  let preset ← presetOf name
+  let fork ← forkOf fork.toUTF8
+  let config ← configWithValue name replacements
+  let checks := if verify then SignatureChecks.bls else SignatureChecks.acceptAll
+  let anchorState ← decodeInput (BeaconState preset fork) anchorState
+  let anchorBlock ← decodeInput (BeaconBlock preset fork) anchorBlock
+  return (← replayForkChoice config checks anchorState anchorBlock steps).2
+
+/-- The handler outcomes of each step of a fork choice case, from an anchor state and block.
+
+Each input gives a nonempty list of outcomes.
+
+An admitted block gives its admission, then its attestations and slashings.
+
+A rejected block gives only its error.
+
+A rejected handler changes nothing itself, and later handlers still run.
+
+An invalid verdict still applies its removal, even when the step is rejected.
+
+The arguments are the preset, the fork, the anchor state and the anchor block in SSZ, and the steps.
+
+Then come whether the signature checks run, and replacements of values of the configuration. -/
+@[export eth_consensus_fork_choice]
+def forkChoiceExport (args : PyValue) : Result PyValue := pyExport forkChoice args
+
+end EthLib.Consensus.Exports

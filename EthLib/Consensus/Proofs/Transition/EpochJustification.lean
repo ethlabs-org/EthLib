@@ -1,0 +1,725 @@
+module
+
+public import EthLib.Consensus.Proofs.Transition.Block
+public import EthLib.Consensus.Transition.EpochJustification
+
+/-!
+# Proofs: justification and finalization
+
+The step finalizes only a checkpoint that was justified before it, or keeps the finalized one.
+
+The old current justified checkpoint becomes the previous one.
+
+The new current justified checkpoint is the old one, or that of the previous or the current epoch.
+
+It is that of an epoch only when the test of that epoch passes.
+
+Its root is then the block root that the state records for the first slot of that epoch.
+
+The checkpoints of a state are in order when their epochs do not decrease.
+
+That order is the finalized, then the previous justified, then the current justified checkpoint.
+
+The step keeps them in order when the current justified epoch is at most the previous epoch.
+
+The finalized epoch then never decreases.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base Uint64 Serialization.Ssz
+
+variable {preset : Preset} {fork : Base.Fork} {state after : BeaconState preset fork}
+
+/-- The finalized, previous justified and current justified epochs are in increasing order. -/
+def CheckpointsOrdered (state : BeaconState preset fork) : Prop :=
+  state.finalizedCheckpoint.epoch ≤ state.previousJustifiedCheckpoint.epoch ∧
+    state.previousJustifiedCheckpoint.epoch ≤ state.currentJustifiedCheckpoint.epoch
+
+/-- The epochs whose pending attestations match a source are the current and the previous one. -/
+theorem getMatchingSourceAttestations_epoch {before : fork < .altair} {epoch : Epoch}
+    {attestations : Array (PendingAttestation preset)}
+    (computed : getMatchingSourceAttestations state before epoch = .ok attestations) :
+    epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state := by
+  simp only [getMatchingSourceAttestations, bind_ok_iff, ensure_ok_iff] at computed
+  obtain ⟨_, recent, _⟩ := computed
+  exact recent
+
+/-- Each attester of a pending attestation is in the registry, before PQ.
+
+It is a member of a committee, so an active validator.
+
+From PQ the committee comes from an attesting set.
+
+A pending attestation exists only before Altair. -/
+theorem getPendingAttestingIndices_lt (early : fork < .pq) {attestation : PendingAttestation preset}
+    {attesters : List ValidatorIndex}
+    (ok : getPendingAttestingIndices state attestation = .ok attesters) :
+    ∀ index ∈ attesters, index.toNat < state.validators.data.size := by
+  intro index member
+  simp only [getPendingAttestingIndices, bind_ok_iff] at ok
+  obtain ⟨committee, committeeOk, attestersOk⟩ := ok
+  -- The attester sits in the committee, whose members are active, so in range.
+  have active := mem_getActiveValidatorIndices_of_getBeaconCommittee committeeOk
+    (mem_of_committeeAttesters attestersOk member)
+  exact lt_size_of_mem_getActiveValidatorIndices (AttestingSetsInRange.of_lt early state) active
+
+/-- A justified checkpoint is that of its epoch.
+
+Its root is the block root that the state records for the first slot of the epoch.
+
+Otherwise the checkpoint stays. -/
+theorem justifyCheckpoint_ok {justified : Bool} {epoch : Epoch} {checkpoint result : Checkpoint}
+    (computed : justifyCheckpoint state justified epoch checkpoint = .ok result) :
+    (justified = true ∧ result.epoch = epoch ∧ getBlockRoot state epoch = .ok result.root) ∨
+      (justified = false ∧ result = checkpoint) := by
+  cases justified
+  · simp only [justifyCheckpoint, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
+      Except.ok.injEq] at computed
+    exact .inr ⟨rfl, computed.symm⟩
+  · simp only [justifyCheckpoint, ↓reduceIte, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+      Except.ok.injEq] at computed
+    obtain ⟨_, rootOk, rfl⟩ := computed
+    exact .inl ⟨rfl, rfl, rootOk⟩
+
+/-- Weighing the votes justifies a new checkpoint only for an epoch whose test passes.
+
+A test passes when twice the total balance is at most three times the target balance. -/
+theorem weighJustificationAndFinalization_currentJustified
+    {total previousBalance currentBalance : Gwei}
+    (computed : weighJustificationAndFinalization state total previousBalance currentBalance =
+      .ok after) :
+    -- When neither test passes, the current justified checkpoint stays.
+    (after.currentJustifiedCheckpoint = state.currentJustifiedCheckpoint ∧
+        ∀ (current : Bool) (threshold weight : Gwei), mulChecked total 2 = .ok threshold →
+          mulChecked (if current then currentBalance else previousBalance) 3 = .ok weight →
+          weight < threshold) ∨
+      -- Otherwise it is that of the previous or the current epoch, whose test passes.
+      ∃ (current : Bool) (threshold weight : Gwei), mulChecked total 2 = .ok threshold ∧
+        mulChecked (if current then currentBalance else previousBalance) 3 = .ok weight ∧
+        threshold ≤ weight ∧
+        after.currentJustifiedCheckpoint.epoch =
+          (if current then getCurrentEpoch state else getPreviousEpoch state) ∧
+        -- Its root is the block root that the state records for the first slot of the epoch.
+        getBlockRoot state after.currentJustifiedCheckpoint.epoch =
+          .ok after.currentJustifiedCheckpoint.root := by
+  simp only [weighJustificationAndFinalization, bind_ok_iff, liftAccessor_ok, liftArith,
+    mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+  obtain ⟨previousWeight, previousOk, threshold, thresholdOk, first, firstOk, currentWeight,
+    currentOk, second, secondOk, _, _, _, _, _, _, _, _, rfl⟩ := computed
+  dsimp only
+  rcases justifyCheckpoint_ok secondOk with ⟨passed, epoch, rootOk⟩ | ⟨failedCurrent, rfl⟩
+  · rw [epoch]
+    exact .inr ⟨true, threshold, currentWeight, thresholdOk, currentOk,
+      of_decide_eq_true passed, rfl, rootOk⟩
+  rcases justifyCheckpoint_ok firstOk with ⟨passed, epoch, rootOk⟩ | ⟨failedPrevious, rfl⟩
+  · rw [epoch]
+    exact .inr ⟨false, threshold, previousWeight, thresholdOk, previousOk,
+      of_decide_eq_true passed, rfl, rootOk⟩
+  refine .inl ⟨rfl, fun current threshold' weight thresholdOk' weightOk => ?_⟩
+  rw [thresholdOk, Except.ok.injEq] at thresholdOk'
+  subst thresholdOk'
+  cases current
+  · simp only [Bool.false_eq_true, ↓reduceIte] at weightOk
+    rw [previousOk, Except.ok.injEq] at weightOk
+    subst weightOk
+    exact UInt64.not_le.mp (of_decide_eq_false failedPrevious)
+  · simp only [↓reduceIte] at weightOk
+    rw [currentOk, Except.ok.injEq] at weightOk
+    subst weightOk
+    exact UInt64.not_le.mp (of_decide_eq_false failedCurrent)
+
+/-- The checkpoints that weighing the votes sets.
+
+- The old current justified checkpoint becomes the previous one.
+- The new current justified checkpoint is the old one, or that of the previous or current epoch.
+- The new finalized checkpoint is the old one, or one of the two old justified checkpoints.
+
+Nothing else changes but the bits of justification. -/
+theorem weighJustificationAndFinalization_checkpoints {total previous current : Gwei}
+    (computed : weighJustificationAndFinalization state total previous current = .ok after) :
+    -- The old current justified checkpoint becomes the previous one.
+    after.previousJustifiedCheckpoint = state.currentJustifiedCheckpoint ∧
+      -- The new current justified one is the old one, or that of the previous or current epoch.
+      (after.currentJustifiedCheckpoint = state.currentJustifiedCheckpoint ∨
+        after.currentJustifiedCheckpoint.epoch = getPreviousEpoch state ∨
+        after.currentJustifiedCheckpoint.epoch = getCurrentEpoch state) ∧
+      -- The new finalized checkpoint is the old one, or one of the two old justified ones.
+      (after.finalizedCheckpoint = state.finalizedCheckpoint ∨
+        after.finalizedCheckpoint = state.previousJustifiedCheckpoint ∨
+        after.finalizedCheckpoint = state.currentJustifiedCheckpoint) ∧
+      -- Nothing else changes but the bits of justification.
+      { after with
+        previousJustifiedCheckpoint := state.previousJustifiedCheckpoint,
+        currentJustifiedCheckpoint := state.currentJustifiedCheckpoint,
+        justificationBits := state.justificationBits,
+        finalizedCheckpoint := state.finalizedCheckpoint } = state := by
+  have justified := weighJustificationAndFinalization_currentJustified computed
+  simp only [weighJustificationAndFinalization, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at computed
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
+  refine ⟨rfl, ?_, ?_, rfl⟩
+  · rcases justified with ⟨same, -⟩ | ⟨current, -, -, -, -, -, epoch, -⟩
+    · exact .inl same
+    · cases current
+      · exact .inr (.inl epoch)
+      · exact .inr (.inr epoch)
+  · dsimp only
+    split
+    · exact .inr (.inr rfl)
+    · split
+      · exact .inr (.inl rfl)
+      · exact .inl rfl
+
+/-- A rule of finalization applies only when its epochs are justified and its gap matches. -/
+theorem finalizes_eq_true {justified : Bool} {source gap currentEpoch : Epoch}
+    (computed : finalizes justified source gap currentEpoch = .ok true) :
+    justified = true ∧ source.toNat + gap.toNat = currentEpoch.toNat := by
+  cases justified
+  · simp [finalizes, pure, Except.pure] at computed
+  · simp only [finalizes, ↓reduceIte, bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff,
+      pure, Except.pure, Except.ok.injEq, beq_iff_eq] at computed
+    obtain ⟨sum, sumOk, rfl⟩ := computed
+    exact ⟨rfl, ((addChecked_ok_iff.mp sumOk).2).symm⟩
+
+/-- The four rules by which one justification step finalizes a checkpoint, read from its bits.
+
+The bits are those of the state after the step.
+
+The epoch and the justified checkpoints are those of the state before the step. -/
+def FinalizationStepRule (state after : BeaconState preset fork) (checkpoint : Checkpoint) :
+    Prop :=
+  let bits := after.justificationBits.bits
+  let e := (getCurrentEpoch state).toNat
+  -- The old previous justified checkpoint needs bits 1 and 2, and bit 3 when three epochs back.
+  (checkpoint = state.previousJustifiedCheckpoint ∧
+    ((bits[1] = true ∧ bits[2] = true ∧ bits[3] = true ∧ checkpoint.epoch.toNat + 3 = e) ∨
+      (bits[1] = true ∧ bits[2] = true ∧ checkpoint.epoch.toNat + 2 = e))) ∨
+  -- The old current justified checkpoint needs bits 0 and 1, and bit 2 when two epochs back.
+  (checkpoint = state.currentJustifiedCheckpoint ∧
+    ((bits[0] = true ∧ bits[1] = true ∧ bits[2] = true ∧ checkpoint.epoch.toNat + 2 = e) ∨
+      (bits[0] = true ∧ bits[1] = true ∧ checkpoint.epoch.toNat + 1 = e)))
+
+/-- Weighing the votes keeps the finalized checkpoint.
+
+Or it finalizes an old justified checkpoint by a rule. -/
+theorem weighJustificationAndFinalization_finalized {total previousBalance currentBalance : Gwei}
+    (computed : weighJustificationAndFinalization state total previousBalance currentBalance =
+      .ok after) :
+    after.finalizedCheckpoint = state.finalizedCheckpoint ∨
+      FinalizationStepRule state after after.finalizedCheckpoint := by
+  unfold FinalizationStepRule
+  simp only [weighJustificationAndFinalization, bind_ok_iff, liftAccessor_ok, pure,
+    Except.pure, Except.ok.injEq] at computed
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, b₃, h₃, b₂, h₂, c₂, hc₂, c₁, hc₁, eq⟩ := computed
+  subst eq
+  dsimp only
+  split
+  · rename_i yes
+    refine .inr (.inr ⟨rfl, ?_⟩)
+    rcases Bool.or_eq_true_iff.mp yes with yes | yes
+    · rw [yes] at hc₂
+      have rule := finalizes_eq_true hc₂
+      simp only [Bool.and_eq_true, UInt64.reduceToNat] at rule
+      exact .inl ⟨rule.1.1.1, rule.1.1.2, rule.1.2, rule.2⟩
+    · rw [yes] at hc₁
+      have rule := finalizes_eq_true hc₁
+      simp only [Bool.and_eq_true, UInt64.reduceToNat] at rule
+      exact .inr ⟨rule.1.1, rule.1.2, rule.2⟩
+  · split
+    · rename_i yes
+      refine .inr (.inl ⟨rfl, ?_⟩)
+      rcases Bool.or_eq_true_iff.mp yes with yes | yes
+      · rw [yes] at h₃
+        have rule := finalizes_eq_true h₃
+        simp only [Bool.and_eq_true, UInt64.reduceToNat] at rule
+        exact .inl ⟨rule.1.1.1, rule.1.1.2, rule.1.2, rule.2⟩
+      · rw [yes] at h₂
+        have rule := finalizes_eq_true h₂
+        simp only [Bool.and_eq_true, UInt64.reduceToNat] at rule
+        exact .inr ⟨rule.1.1, rule.1.2, rule.2⟩
+    · exact .inl rfl
+
+/-- What weighing the votes does to the four bits and to the finalized checkpoint.
+
+- A set bit 0 means that the test of the current epoch passed.
+- A set bit 1 means that the test of the previous epoch passed, or that the old bit 0 was set.
+- Bits 2 and 3 are the old bits 1 and 2.
+
+The new finalized checkpoint is the old one, or an old justified one by one of these rules:
+
+- The old current justified checkpoint needs at least bit 0, and also bit 1 when two back.
+- The old previous justified checkpoint needs at least bit 1, and also bit 2 when three back. -/
+theorem weighJustificationAndFinalization_bits {total previousBalance currentBalance : Gwei}
+    (computed : weighJustificationAndFinalization state total previousBalance currentBalance =
+      .ok after) :
+    ∃ threshold previousWeight currentWeight : Gwei, mulChecked total 2 = .ok threshold ∧
+      mulChecked previousBalance 3 = .ok previousWeight ∧
+      mulChecked currentBalance 3 = .ok currentWeight ∧
+      -- A set bit 0 means that the test of the current epoch passed.
+      --
+      -- Its checkpoint is then the new current justified one, with the root recorded for the epoch.
+      (after.justificationBits.bits[0] = true → threshold ≤ currentWeight ∧
+        ∃ root, getBlockRoot state (getCurrentEpoch state) = .ok root ∧
+          after.currentJustifiedCheckpoint = ⟨getCurrentEpoch state, root⟩) ∧
+      -- A set bit 1 means that the test of the previous epoch passed, or that old bit 0 was set.
+      --
+      -- In the first case the state records a root for the previous epoch.
+      (after.justificationBits.bits[1] = true →
+        (threshold ≤ previousWeight ∧
+            ∃ root, getBlockRoot state (getPreviousEpoch state) = .ok root) ∨
+          state.justificationBits.bits[0] = true) ∧
+      -- Bits 2 and 3 are the old bits 1 and 2.
+      after.justificationBits.bits[2] = state.justificationBits.bits[1] ∧
+      after.justificationBits.bits[3] = state.justificationBits.bits[2] ∧
+      -- The new finalized checkpoint is the old one, or an old justified one by one of four rules.
+      (after.finalizedCheckpoint = state.finalizedCheckpoint ∨
+        -- The old current justified checkpoint needs at least bit 0, and also bit 1 when two back.
+        (after.finalizedCheckpoint = state.currentJustifiedCheckpoint ∧
+          after.justificationBits.bits[0] = true ∧
+          (state.currentJustifiedCheckpoint.epoch.toNat + 1 = (getCurrentEpoch state).toNat ∨
+            (after.justificationBits.bits[1] = true ∧
+              state.currentJustifiedCheckpoint.epoch.toNat + 2 = (getCurrentEpoch state).toNat))) ∨
+        -- The old previous justified checkpoint needs at least bit 1, and bit 2 when three back.
+        (after.finalizedCheckpoint = state.previousJustifiedCheckpoint ∧
+          after.justificationBits.bits[1] = true ∧
+          (state.previousJustifiedCheckpoint.epoch.toNat + 2 = (getCurrentEpoch state).toNat ∨
+            (after.justificationBits.bits[2] = true ∧
+              state.previousJustifiedCheckpoint.epoch.toNat + 3 =
+                (getCurrentEpoch state).toNat)))) := by
+  have finalized := weighJustificationAndFinalization_finalized computed
+  simp only [weighJustificationAndFinalization, bind_ok_iff, liftAccessor_ok, liftArith,
+    mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+  obtain ⟨previousWeight, previousOk, threshold, thresholdOk, first, firstOk, currentWeight,
+    currentOk, second, secondOk, a, aOk, b, bOk, c, cOk, d, dOk, afterEq⟩ := computed
+  obtain ⟨bits, bitsEq⟩ : ∃ bits, bits = ((shiftJustificationBits state.justificationBits).set 1
+      (decide (threshold ≤ previousWeight) || (shiftJustificationBits state.justificationBits)[1])
+      (by decide)).set 0 (decide (threshold ≤ currentWeight)) (by decide) := ⟨_, rfl⟩
+  have bitsAfter : after.justificationBits.bits = bits := by rw [bitsEq, ← afterEq]
+  rw [← bitsEq] at aOk bOk cOk dOk
+  have bit0 : bits[0] = decide (threshold ≤ currentWeight) := by
+    simp [bitsEq]
+  have bit1 : bits[1] = (decide (threshold ≤ previousWeight) ||
+      state.justificationBits.bits[0]) := by
+    simp [bitsEq, shiftJustificationBits]
+  have bit2 : bits[2] = state.justificationBits.bits[1] := by
+    simp [bitsEq, shiftJustificationBits]
+  refine ⟨threshold, previousWeight, currentWeight, thresholdOk, previousOk, currentOk, ?_, ?_,
+    ?_, ?_, ?_⟩
+  · rw [bitsAfter, bit0]
+    intro passed
+    refine ⟨of_decide_eq_true passed, ?_⟩
+    rcases justifyCheckpoint_ok secondOk with ⟨-, epoch, rootOk⟩ | ⟨failed, -⟩
+    · refine ⟨second.root, epoch ▸ rootOk, ?_⟩
+      rw [← afterEq, ← epoch]
+    · rw [passed] at failed
+      cases failed
+  · rw [bitsAfter, bit1]
+    intro set
+    rcases Bool.or_eq_true_iff.mp set with passed | old
+    · refine .inl ⟨of_decide_eq_true passed, ?_⟩
+      rcases justifyCheckpoint_ok firstOk with ⟨-, -, rootOk⟩ | ⟨failed, -⟩
+      · exact ⟨first.root, rootOk⟩
+      · rw [passed] at failed
+        cases failed
+    · exact .inr old
+  · rw [bitsAfter, bit2]
+  · rw [bitsAfter]
+    simp [bitsEq, shiftJustificationBits]
+  rcases finalized with same | ⟨same, rule⟩ | ⟨same, rule⟩
+  · exact .inl same
+  · refine .inr (.inr ⟨same, ?_⟩)
+    rw [same] at rule
+    rcases rule with ⟨one, two, -, sum⟩ | ⟨one, -, sum⟩
+    · exact ⟨one, .inr ⟨two, sum⟩⟩
+    · exact ⟨one, .inl sum⟩
+  · refine .inr (.inl ⟨same, ?_⟩)
+    rw [same] at rule
+    rcases rule with ⟨zero, one, -, sum⟩ | ⟨zero, -, sum⟩
+    · exact ⟨zero, .inr ⟨one, sum⟩⟩
+    · exact ⟨zero, .inl sum⟩
+
+/-- Weighing the votes keeps the checkpoints in order.
+
+The current justified epoch must be at most the previous epoch.
+
+The finalized epoch then does not decrease. -/
+theorem weighJustificationAndFinalization_ordered {total previous current : Gwei}
+    (ordered : CheckpointsOrdered state)
+    (settled : state.currentJustifiedCheckpoint.epoch ≤ getPreviousEpoch state)
+    (computed : weighJustificationAndFinalization state total previous current = .ok after) :
+    CheckpointsOrdered after ∧
+      state.finalizedCheckpoint.epoch ≤ after.finalizedCheckpoint.epoch := by
+  obtain ⟨previousJustified, currentJustified, finalized, _⟩ :=
+    weighJustificationAndFinalization_checkpoints computed
+  obtain ⟨finalizedLe, previousLe⟩ := ordered
+  have epochs := getPreviousEpoch_le state
+  simp only [CheckpointsOrdered, UInt64.le_iff_toNat_le] at *
+  rw [previousJustified]
+  refine ⟨⟨?_, ?_⟩, ?_⟩
+  · rcases finalized with same | same | same <;> rw [same] <;> omega
+  · rcases currentJustified with same | same | same <;> rw [same] <;> omega
+  · rcases finalized with same | same | same <;> rw [same] <;> omega
+
+/-- In the first two epochs, justification and finalization change nothing before Altair. -/
+theorem processJustificationAndFinalization_early (before : fork < .altair)
+    (early : getCurrentEpoch state ≤ GENESIS_EPOCH + 1) :
+    processJustificationAndFinalization state = .ok state := by
+  have notAltair : ¬Fork.altair ≤ fork := fun le => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le before le)
+  simp [processJustificationAndFinalization, notAltair, early, pure, Except.pure]
+
+/-- The indices that the justification test of an epoch counts for its target.
+
+From Altair they are the unslashed validators with the timely target flag.
+
+Before Altair they are the unslashed attesters of the matching target attestations. -/
+def targetIndices (state : BeaconState preset fork) (epoch : Epoch) :
+    Except TransitionError (List ValidatorIndex) := do
+  if altair : .altair ≤ fork then
+    liftAccessor (getUnslashedParticipatingIndices state altair TIMELY_TARGET_FLAG_INDEX epoch)
+  else
+    let pending ← getMatchingTargetAttestations state (Nat.lt_of_not_le altair) epoch
+    liftAccessor (getUnslashedAttestingIndices state pending)
+
+/-- The target indices come from the target flags from Altair.
+
+Before Altair they come from the unslashed attesters of the matching target attestations. -/
+theorem targetIndices_ok {epoch : Epoch} {indices : List ValidatorIndex}
+    (computed : targetIndices state epoch = .ok indices) :
+    (∃ altair : .altair ≤ fork,
+      getUnslashedParticipatingIndices state altair TIMELY_TARGET_FLAG_INDEX epoch = .ok indices) ∨
+      ∃ (before : fork < .altair) (pending : _),
+        getMatchingTargetAttestations state before epoch = .ok pending ∧
+        getUnslashedAttestingIndices state pending = .ok indices := by
+  unfold targetIndices at computed
+  split at computed
+  · exact .inl ⟨‹_›, liftAccessor_ok.mp computed⟩
+  · simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨pending, matching, indicesOk⟩ := computed
+    exact .inr ⟨_, pending, matching, indicesOk⟩
+
+/-- Ring spec `613c2731b`, `process_justification_and_finalization`:
+at PQ only target participants in the core of the requested epoch contribute. -/
+def justificationTargetIndices (state : BeaconState preset fork) (epoch : Epoch) :
+    Except TransitionError (List ValidatorIndex) := do
+  let indices ← targetIndices state epoch
+  if pq : .pq ≤ fork then
+    let attesters ← liftAccessor (getAttestingSet state pq epoch)
+    return indices.filter (attesters.core.data.contains ·)
+  else return indices
+
+/-- Ring spec `613c2731b`, `process_justification_and_finalization`:
+the FFG voter set at PQ is the core of the target epoch. -/
+def justificationVoters (state : BeaconState preset fork) (epoch : Epoch) : List ValidatorIndex :=
+  if pq : .pq ≤ fork then
+    match getAttestingSet state pq epoch with
+    | .ok attesters => attesters.core.data.toList
+    | .error _ => []
+  else getActiveValidatorIndices state epoch
+
+/-- The test of a recent epoch passes, as `processJustificationAndFinalization` weighs it.
+
+The step runs past the first two epochs.
+
+Its total is the current core balance at PQ and the total active balance before PQ.
+
+Its target balance is the balance of the target indices that `justificationTargetIndices` keeps.
+
+`getTotalBalance` reads both, and counts at least one increment.
+
+The test passes when twice the total is at most three times the target balance. -/
+def StepJustifies (state : BeaconState preset fork) (current : Bool) : Prop :=
+  GENESIS_EPOCH + 1 < getCurrentEpoch state ∧
+    ∃ (indices : List ValidatorIndex) (total balance : Gwei),
+      justificationTargetIndices state
+          (if current then getCurrentEpoch state else getPreviousEpoch state) = .ok indices ∧
+        (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) =
+          .ok total ∧
+        getTotalBalance state indices = .ok balance ∧
+        2 * total.toNat ≤ 3 * balance.toNat
+
+/-- Both tests use the balance of the current epoch's voters. -/
+theorem justificationBalance_ok {total : Gwei}
+    (read : (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total) :
+    getTotalBalance state (justificationVoters state (getCurrentEpoch state)) = .ok total := by
+  by_cases pq : .pq ≤ fork
+  · simp only [pq, ↓reduceDIte, getTotalCoreBalance, bind_ok_iff] at read
+    obtain ⟨attesters, held, totalOk⟩ := read
+    simpa [justificationVoters, pq, held] using totalOk
+  · simpa [justificationVoters, pq] using getTotalActiveBalance_ok (by simpa [pq] using read)
+
+/-- A counted target keeps its participation evidence and passes the PQ core filter. -/
+theorem justificationTargetIndices_member {epoch : Epoch} {indices : List ValidatorIndex}
+    (read : justificationTargetIndices state epoch = .ok indices)
+    {index : ValidatorIndex} (member : index ∈ indices) :
+    ∃ raw, targetIndices state epoch = .ok raw ∧ index ∈ raw ∧
+      (index ∈ getActiveValidatorIndices state epoch → index ∈ justificationVoters state epoch) := by
+  obtain ⟨raw, targets, kept⟩ := bind_ok_iff.mp read
+  refine ⟨raw, targets, ?_⟩
+  by_cases pq : .pq ≤ fork
+  · simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+      Except.ok.injEq] at kept
+    obtain ⟨attesters, held, rfl⟩ := kept
+    obtain ⟨listed, core⟩ := List.mem_filter.mp member
+    exact ⟨listed, fun _ => by simpa [justificationVoters, pq, held] using core⟩
+  · simp only [pq, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at kept
+    subst indices
+    exact ⟨member, by simp [justificationVoters, pq]⟩
+
+/-- What a successful justification and finalization read, and what it did.
+
+In the first two epochs it changed nothing.
+
+Later it read the target indices of the previous and the current epoch and their balances.
+
+It weighed those balances against the current core at PQ and the total active balance before PQ. -/
+theorem processJustificationAndFinalization_reads
+    (computed : processJustificationAndFinalization state = .ok after) :
+    (getCurrentEpoch state ≤ GENESIS_EPOCH + 1 ∧ after = state) ∨
+      GENESIS_EPOCH + 1 < getCurrentEpoch state ∧
+      ∃ (previous current : List ValidatorIndex) (total previousBalance currentBalance : Gwei),
+        justificationTargetIndices state (getPreviousEpoch state) = .ok previous ∧
+        justificationTargetIndices state (getCurrentEpoch state) = .ok current ∧
+        (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total ∧
+        getTotalBalance state previous = .ok previousBalance ∧
+        getTotalBalance state current = .ok currentBalance ∧
+        weighJustificationAndFinalization state total previousBalance currentBalance =
+          .ok after := by
+  unfold processJustificationAndFinalization at computed
+  split at computed
+  · rename_i altair
+    unfold processJustificationAndFinalizationAltair at computed
+    split at computed
+    · rename_i early
+      simp only [pure, Except.pure, Except.ok.injEq] at computed
+      exact .inl ⟨early, computed.symm⟩
+    · rename_i late
+      split at computed
+      · rename_i pq
+        -- From PQ each target balance is `getCoreTargetBalance` of its epoch.
+        simp only [bind_ok_iff, liftAccessor_ok, getCoreTargetBalance] at computed
+        obtain ⟨total, totalOk, pb, ⟨previous, previousOk, ps, psOk, pbOk⟩, cb,
+          ⟨current, currentOk, cs, csOk, cbOk⟩, weighed⟩ := computed
+        refine .inr ⟨UInt64.not_le.mp late, _, _, total, pb, cb, ?_, ?_, by simpa [pq] using totalOk,
+          pbOk, cbOk, weighed⟩
+        all_goals simp [justificationTargetIndices, targetIndices, altair, pq, previousOk, currentOk,
+          psOk, csOk, liftAccessor, Except.mapError, bind, Except.bind, pure, Except.pure]
+      · rename_i pq
+        simp only [bind_ok_iff, liftAccessor_ok] at computed
+        obtain ⟨previous, previousOk, current, currentOk, total, totalOk, pb, pbOk, cb, cbOk,
+          weighed⟩ := computed
+        refine .inr ⟨UInt64.not_le.mp late, _, _, total, pb, cb, ?_, ?_, by simpa [pq] using totalOk,
+          pbOk, cbOk, weighed⟩
+        all_goals simp [justificationTargetIndices, targetIndices, altair, pq, previousOk, currentOk,
+          liftAccessor, Except.mapError, bind, Except.bind, pure, Except.pure]
+  · rename_i notAltair
+    split at computed
+    · rename_i early
+      simp only [pure, Except.pure, Except.ok.injEq] at computed
+      exact .inl ⟨early, computed.symm⟩
+    · rename_i late
+      -- Before Altair the attesting balance reads the unslashed attesters, then their balance.
+      simp only [bind_ok_iff, liftAccessor_ok, getAttestingBalance] at computed
+      obtain ⟨previous, previousOk, current, currentOk, total, totalOk, previousBalance,
+        ⟨previousIndices, previousIndicesOk, previousBalanceOk⟩, currentBalance,
+        ⟨currentIndices, currentIndicesOk, currentBalanceOk⟩, weighed⟩ := computed
+      have noPq : ¬ .pq ≤ fork := fun h => notAltair (Nat.le_trans (by decide) h)
+      refine .inr ⟨UInt64.not_le.mp late, previousIndices, currentIndices, total,
+        previousBalance, currentBalance, ?_, ?_, by simpa [noPq] using totalOk, previousBalanceOk, currentBalanceOk,
+        weighed⟩
+      all_goals simp [justificationTargetIndices, targetIndices, notAltair, noPq, previousOk,
+        currentOk, previousIndicesOk, currentIndicesOk, liftAccessor, Except.mapError, bind,
+        Except.bind, pure, Except.pure]
+
+/-- What a successful justification and finalization did.
+
+It changed nothing in the first two epochs, and else weighed some target balances. -/
+theorem processJustificationAndFinalization_ok
+    (computed : processJustificationAndFinalization state = .ok after) :
+    after = state ∨ ∃ total previous current,
+      weighJustificationAndFinalization state total previous current = .ok after := by
+  rcases processJustificationAndFinalization_reads computed with ⟨-, same⟩ |
+    ⟨-, -, -, total, previous, current, -, -, -, -, -, weighed⟩
+  · exact .inl same
+  · exact .inr ⟨total, previous, current, weighed⟩
+
+/-- Justification and finalization change only the checkpoints and their bits. -/
+theorem processJustificationAndFinalization_eq
+    (computed : processJustificationAndFinalization state = .ok after) :
+    after = { state with
+      previousJustifiedCheckpoint := after.previousJustifiedCheckpoint
+      currentJustifiedCheckpoint := after.currentJustifiedCheckpoint
+      justificationBits := after.justificationBits
+      finalizedCheckpoint := after.finalizedCheckpoint } := by
+  obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok computed
+  · rfl
+  · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+    rw [← rest]
+
+/-- Justification and finalization keep the slot. -/
+theorem processJustificationAndFinalization_slot
+    (computed : processJustificationAndFinalization state = .ok after) :
+    after.slot = state.slot := by
+  rcases processJustificationAndFinalization_ok computed with rfl | ⟨_, _, _, weighed⟩
+  · rfl
+  · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+    rw [← rest]
+
+/-- Justification and finalization keep the current justified checkpoint, or justify a recent one.
+
+A recent epoch is the previous or the current epoch of the state before.
+
+The root of the new checkpoint is the block root that this state records for the epoch. -/
+theorem processJustificationAndFinalization_currentJustified
+    (computed : processJustificationAndFinalization state = .ok after) :
+    after.currentJustifiedCheckpoint = state.currentJustifiedCheckpoint ∨
+      (after.currentJustifiedCheckpoint.epoch = getPreviousEpoch state ∨
+          after.currentJustifiedCheckpoint.epoch = getCurrentEpoch state) ∧
+        getBlockRoot state after.currentJustifiedCheckpoint.epoch =
+          .ok after.currentJustifiedCheckpoint.root := by
+  rcases processJustificationAndFinalization_ok computed with rfl | ⟨_, _, _, weighed⟩
+  · exact .inl rfl
+  rcases weighJustificationAndFinalization_currentJustified weighed with ⟨same, -⟩ |
+    ⟨current, -, -, -, -, -, epoch, rootOk⟩
+  · exact .inl same
+  refine .inr ⟨?_, rootOk⟩
+  cases current
+  · exact .inl epoch
+  · exact .inr epoch
+
+/-- From Altair, in the first two epochs, justification and finalization change nothing. -/
+theorem processJustificationAndFinalization_early_altair (altair : .altair ≤ fork)
+    (early : getCurrentEpoch state ≤ GENESIS_EPOCH + 1) :
+    processJustificationAndFinalization state = .ok state := by
+  simp [processJustificationAndFinalization, processJustificationAndFinalizationAltair, altair,
+    early, pure, Except.pure]
+
+/-- In the first two epochs, justification and finalization change nothing, at every fork. -/
+theorem processJustificationAndFinalization_early_eq
+    (early : getCurrentEpoch state ≤ GENESIS_EPOCH + 1)
+    (computed : processJustificationAndFinalization state = .ok after) : after = state := by
+  by_cases altair : Fork.altair ≤ fork
+  · rw [processJustificationAndFinalization_early_altair altair early] at computed
+    exact (Except.ok.inj computed).symm
+  · rw [processJustificationAndFinalization_early (Nat.lt_of_not_le altair) early] at computed
+    exact (Except.ok.inj computed).symm
+
+/-- Justification and finalization keep the checkpoints in order.
+
+The current justified epoch must be at most the previous epoch.
+
+The finalized epoch then does not decrease. -/
+theorem processJustificationAndFinalization_ordered (ordered : CheckpointsOrdered state)
+    (settled : state.currentJustifiedCheckpoint.epoch ≤ getPreviousEpoch state)
+    (computed : processJustificationAndFinalization state = .ok after) :
+    CheckpointsOrdered after ∧
+      state.finalizedCheckpoint.epoch ≤ after.finalizedCheckpoint.epoch := by
+  obtain same | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok computed
+  · subst same
+    exact ⟨ordered, UInt64.le_refl _⟩
+  · exact weighJustificationAndFinalization_ordered ordered settled weighed
+
+theorem sameSizes_processJustificationAndFinalization
+    (computed : processJustificationAndFinalization state = .ok after) :
+    SameSizes state after := by
+  obtain same | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok computed
+  · subst same
+    exact SameSizes.refl _
+  · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+    rw [← rest]
+    exact SameSizes.refl _
+
+/-- A weighing whose test passes for the current or previous epoch justifies at least that epoch. -/
+theorem weighJustificationAndFinalization_justifies {state after : BeaconState preset fork}
+    {total previous current : Gwei}
+    (weighed : weighJustificationAndFinalization state total previous current = .ok after)
+    (recent : Bool)
+    (quorum : 2 * total.toNat ≤ 3 * (if recent then current else previous).toNat) :
+    (if recent then getCurrentEpoch state else getPreviousEpoch state) ≤
+      after.currentJustifiedCheckpoint.epoch := by
+  simp only [weighJustificationAndFinalization, bind_ok_iff, liftAccessor_ok, liftArith,
+    mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at weighed
+  obtain ⟨previousWeight, previousOk, threshold, thresholdOk, first, firstOk, currentWeight,
+    currentOk, second, secondOk, _, _, _, _, _, _, _, _, rfl⟩ := weighed
+  have thresholdEq := (mulChecked_ok_iff.mp thresholdOk).2
+  have previousEq := (mulChecked_ok_iff.mp previousOk).2
+  have currentEq := (mulChecked_ok_iff.mp currentOk).2
+  have epochs := getPreviousEpoch_le state
+  cases recent
+  · have passed : threshold ≤ previousWeight := by
+      simp only [UInt64.le_iff_toNat_le]
+      simp only [Bool.false_eq_true, ↓reduceIte] at quorum
+      simp only [UInt64.toNat_ofNat] at thresholdEq previousEq
+      omega
+    have firstEpoch := (justifyCheckpoint_ok firstOk).resolve_right
+      (by simp [decide_eq_true passed])
+    rcases justifyCheckpoint_ok secondOk with ⟨-, epoch, -⟩ | ⟨-, same⟩
+    · simpa [epoch] using epochs
+    · simp [same, firstEpoch.2.1]
+  · have passed : threshold ≤ currentWeight := by
+      simp only [UInt64.le_iff_toNat_le]
+      simp only [↓reduceIte] at quorum
+      simp only [UInt64.toNat_ofNat] at thresholdEq currentEq
+      omega
+    have secondEpoch := (justifyCheckpoint_ok secondOk).resolve_right
+      (by simp [decide_eq_true passed])
+    simp [secondEpoch.2.1]
+
+/-- A weighing past the first two epochs reads the denominator of its fork. -/
+theorem processJustificationAndFinalization_totalActiveBalance {state after : BeaconState preset
+    fork}
+    (computed : processJustificationAndFinalization state = .ok after)
+    (counted : GENESIS_EPOCH + 1 < getCurrentEpoch state) :
+    ∃ total, (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total := by
+  rcases processJustificationAndFinalization_reads computed with ⟨early, -⟩ |
+    ⟨-, _, _, total, _, _, _, _, totalOk, -⟩
+  · exact absurd early (UInt64.not_le.mpr counted)
+  · exact ⟨total, totalOk⟩
+
+/-- The reads of a state, weighed by the checked products of a passing test, are a passing test.
+
+The products are the checked doubles and triples of `weighJustificationAndFinalization`. -/
+theorem StepJustifies.of_passed {current : Bool} {indices : List ValidatorIndex}
+    {total balance threshold weight : Gwei}
+    (late : GENESIS_EPOCH + 1 < getCurrentEpoch state)
+    (indicesOk : justificationTargetIndices state
+      (if current then getCurrentEpoch state else getPreviousEpoch state) = .ok indices)
+    (totalOk : (if pq : .pq ≤ fork then getTotalCoreBalance state pq
+      else getTotalActiveBalance state) = .ok total)
+    (balanceOk : getTotalBalance state indices = .ok balance)
+    (thresholdOk : mulChecked total 2 = .ok threshold)
+    (weightOk : mulChecked balance 3 = .ok weight)
+    (passed : threshold ≤ weight) : StepJustifies state current := by
+  have thresholdEq := (mulChecked_ok_iff.mp thresholdOk).2
+  have weightEq := (mulChecked_ok_iff.mp weightOk).2
+  simp only [UInt64.toNat_ofNat] at thresholdEq weightEq
+  have le := UInt64.le_iff_toNat_le.mp passed
+  refine ⟨late, indices, total, balance, indicesOk, totalOk, balanceOk, ?_⟩
+  omega
+
+/-- Justification that changes the current justified checkpoint passes the test of its epoch.
+
+The new checkpoint is that of the previous or the current epoch, and the test of that epoch passes.
+
+The first two epochs change nothing, so they change no checkpoint. -/
+theorem processJustificationAndFinalization_stepJustifies
+    (computed : processJustificationAndFinalization state = .ok after)
+    (changed : after.currentJustifiedCheckpoint ≠ state.currentJustifiedCheckpoint) :
+    ∃ current : Bool, after.currentJustifiedCheckpoint.epoch =
+        (if current then getCurrentEpoch state else getPreviousEpoch state) ∧
+      StepJustifies state current := by
+  rcases processJustificationAndFinalization_reads computed with ⟨-, rfl⟩ | ⟨late, previous,
+    current, total, previousBalance, currentBalance, previousOk, currentOk, totalOk,
+    previousBalanceOk, currentBalanceOk, weighed⟩
+  · exact absurd rfl changed
+  rcases weighJustificationAndFinalization_currentJustified weighed with ⟨same, -⟩ |
+    ⟨recent, threshold, weight, thresholdOk, weightOk, passed, epoch, -⟩
+  · exact absurd same changed
+  refine ⟨recent, epoch, ?_⟩
+  cases recent
+  · exact .of_passed late previousOk totalOk previousBalanceOk thresholdOk weightOk passed
+  · exact .of_passed late currentOk totalOk currentBalanceOk thresholdOk weightOk passed
+
+end EthLib.Consensus

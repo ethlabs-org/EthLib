@@ -1,0 +1,1288 @@
+module
+
+public import EthLib.Base.Proofs.List
+public import EthLib.Consensus.Proofs.PayloadTimeliness
+public import EthLib.Consensus.Proofs.Transition.Operations
+public import EthLib.Consensus.Transition.Requests
+
+/-!
+# Proofs: withdrawal and consolidation requests, and the pending consolidations
+
+A withdrawal request and a consolidation request keep one balance for each validator.
+
+The pending consolidations of an epoch keep the registry and the sum of the balances.
+
+From Electra, a request that meets every condition computes as the queueing of its source.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base Uint64
+
+variable {preset : Preset} {fork : Base.Fork} {config : Config}
+  {state after : BeaconState preset fork}
+
+/-- A validator with its effective balance cleared, to compare the other fields. -/
+abbrev withoutEffective (v : Validator) : Validator := { v with effectiveBalance := 0 }
+
+/-- What a pass over pending consolidations keeps of the registry.
+
+Before PQ it keeps the registry.
+
+From PQ it asks that each position that no consolidation targets keeps its validator.
+
+From PQ it also asks that every validator keeps each field other than its effective balance.
+
+The pass changes only balances, so it keeps the whole registry at every fork. -/
+def PassRegistry (consolidations : List PendingConsolidation)
+    (state result : BeaconState preset fork) : Prop :=
+  (fork < .pq → result.validators = state.validators) ∧
+    (∀ i : Nat, (∀ c ∈ consolidations, c.targetIndex.toNat ≠ i) →
+      result.validators.data[i]? = state.validators.data[i]?) ∧
+    ∀ i : Nat, (result.validators.data[i]?).map withoutEffective =
+      (state.validators.data[i]?).map withoutEffective
+
+private theorem PassRegistry.of_validators {consolidations : List PendingConsolidation}
+    {state result : BeaconState preset fork} (same : result.validators = state.validators) :
+    PassRegistry consolidations state result :=
+  ⟨fun _ => same, fun _ _ => by rw [same], fun _ => by rw [same]⟩
+
+private theorem PassRegistry.cons {c : PendingConsolidation} {rest : List PendingConsolidation}
+    {state middle result : BeaconState preset fork}
+    (one : PassRegistry [c] state middle) (two : PassRegistry rest middle result) :
+    PassRegistry (c :: rest) state result :=
+  ⟨fun early => (two.1 early).trans (one.1 early),
+    fun i away => (two.2.1 i fun d member => away d (List.mem_cons_of_mem _ member)).trans
+      (one.2.1 i fun d member => away d (by simp_all)),
+    fun i => (two.2.2 i).trans (one.2.2 i)⟩
+
+private theorem PassRegistry.skip {c : PendingConsolidation} {rest : List PendingConsolidation}
+    {state result : BeaconState preset fork} (two : PassRegistry rest state result) :
+    PassRegistry (c :: rest) state result :=
+  ⟨two.1, fun i away => two.2.1 i fun d member => away d (List.mem_cons_of_mem _ member), two.2.2⟩
+
+/-- A pass keeps the size of the registry. -/
+theorem PassRegistry.size_eq {consolidations : List PendingConsolidation}
+    {state result : BeaconState preset fork} (kept : PassRegistry consolidations state result) :
+    result.validators.data.size = state.validators.data.size := by
+  have atResult := kept.2.2 result.validators.data.size
+  have atState := kept.2.2 state.validators.data.size
+  apply Nat.le_antisymm
+  · apply Nat.le_of_not_lt
+    intro lt
+    rw [Array.getElem?_eq_getElem lt, Array.getElem?_eq_none (Nat.le_refl _)] at atState
+    simp at atState
+  · apply Nat.le_of_not_lt
+    intro lt
+    rw [Array.getElem?_eq_none (Nat.le_refl _), Array.getElem?_eq_getElem lt] at atResult
+    simp at atResult
+
+/-- A pass keeps each validator up to its effective balance. -/
+theorem PassRegistry.lookup {consolidations : List PendingConsolidation}
+    {state result : BeaconState preset fork} (kept : PassRegistry consolidations state result)
+    {i : Nat} {v : Validator} (found : state.validators.data[i]? = some v) :
+    ∃ w, result.validators.data[i]? = some w ∧ withoutEffective w = withoutEffective v := by
+  have erased := kept.2.2 i
+  rw [found] at erased
+  cases read : result.validators.data[i]? with
+  | none => simp [read] at erased
+  | some w =>
+    simp only [read, Option.map_some, Option.some.injEq] at erased
+    exact ⟨w, rfl, erased⟩
+
+/-- A pass keeps the activity of every position at every epoch. -/
+theorem PassRegistry.isActiveAt_eq {consolidations : List PendingConsolidation}
+    {state result : BeaconState preset fork} (kept : PassRegistry consolidations state result)
+    (epoch : Epoch) (position : Nat) :
+    isActiveAt result epoch position = isActiveAt state epoch position := by
+  have erased := congrArg (fun read => (read.map (isActiveValidator · epoch)).getD false)
+    (kept.2.2 position)
+  simpa [isActiveAt, isActiveValidator, Option.map_map, Function.comp_def] using erased
+
+/-- One transfer of a pass, as the pass computes it. -/
+private theorem transfer_kept {c : PendingConsolidation} {state lowered raised :
+    BeaconState preset fork} {source : Validator} {balance : Gwei}
+    (found : getBalance state c.sourceIndex = .ok balance)
+    (loweredOk : decreaseBalance state c.sourceIndex (min balance source.effectiveBalance) =
+      .ok lowered)
+    (raisedOk : increaseBalance lowered c.targetIndex (min balance source.effectiveBalance) =
+      .ok raised) :
+    PassRegistry [c] state raised ∧ balanceSum raised = balanceSum state ∧
+      raised.proposerLookahead = state.proposerLookahead ∧
+      raised.pendingPartialWithdrawals = state.pendingPartialWithdrawals ∧
+      raised.earliestExitEpoch = state.earliestExitEpoch ∧
+      raised.exitBalanceToConsume = state.exitBalanceToConsume := by
+  have same : raised.validators = state.validators :=
+    (increaseBalance_validators raisedOk).trans (decreaseBalance_validators loweredOk)
+  have summed : balanceSum raised = balanceSum state := by
+    have taken := balanceSum_decreaseBalance found Std.min_le_left loweredOk
+    have given := balanceSum_increaseBalance raisedOk
+    omega
+  have fields : raised.proposerLookahead = state.proposerLookahead ∧
+      raised.pendingPartialWithdrawals = state.pendingPartialWithdrawals ∧
+      raised.earliestExitEpoch = state.earliestExitEpoch ∧
+      raised.exitBalanceToConsume = state.exitBalanceToConsume := by
+    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raisedOk
+    obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp loweredOk
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  exact ⟨.of_validators same, summed, fields⟩
+
+/-- A pending-consolidation pass composes its actual balance transfers.
+
+The callback reads the queue entry before its debit and credit. -/
+theorem passPendingConsolidations_of {nextEpoch : Epoch}
+    (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    (refl : ∀ s, R s s)
+    (trans : ∀ {a b c}, R a b → R b c → R a c)
+    (allowed : PendingConsolidation → Prop)
+    (transfer : ∀ {s lowered raised : BeaconState preset fork} {entry : PendingConsolidation}
+      {source : Validator} {balance : Gwei}, allowed entry →
+      getValidator s entry.sourceIndex = .ok source →
+      getBalance s entry.sourceIndex = .ok balance →
+      decreaseBalance s entry.sourceIndex (min balance source.effectiveBalance) = .ok lowered →
+      increaseBalance lowered entry.targetIndex (min balance source.effectiveBalance) = .ok raised →
+      R s raised) :
+    ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork} {result},
+      (∀ entry ∈ consolidations, allowed entry) →
+      passPendingConsolidations nextEpoch state consolidations = .ok result →
+      ((PassRegistry consolidations state result.1 ∧ balanceSum result.1 = balanceSum state) ∧
+        result.1.proposerLookahead = state.proposerLookahead ∧
+        result.1.pendingPartialWithdrawals = state.pendingPartialWithdrawals) ∧ R state result.1
+  | [], _, _, _, computed => by
+    simp only [passPendingConsolidations, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact ⟨⟨⟨.of_validators rfl, rfl⟩, rfl, rfl⟩, refl _⟩
+  | consolidation :: rest, state, result, permitted, computed => by
+    unfold passPendingConsolidations at computed
+    simp only [bind, Except.bind, pure, Except.pure] at computed
+    have later : ∀ entry ∈ rest, allowed entry :=
+      fun entry member => permitted entry (List.mem_cons_of_mem _ member)
+    split at computed
+    · cases computed
+    rename_i source looked
+    split at computed
+    · split at computed
+      · cases computed
+      rename_i recur
+      cases computed
+      obtain ⟨⟨⟨registry, summed⟩, kept⟩, related⟩ :=
+        passPendingConsolidations_of R refl trans allowed transfer later recur
+      exact ⟨⟨⟨registry.skip, summed⟩, kept⟩, related⟩
+    split at computed
+    · cases computed
+      exact ⟨⟨⟨.of_validators rfl, rfl⟩, rfl, rfl⟩, refl _⟩
+    split at computed
+    · cases computed
+    rename_i balance found
+    split at computed
+    · cases computed
+    rename_i lowered loweredOk
+    split at computed
+    · cases computed
+    rename_i raised raisedOk
+    split at computed
+    · cases computed
+    rename_i r recur
+    cases computed
+    have lowered := liftAccessor_ok.mp loweredOk
+    have raised := liftAccessor_ok.mp raisedOk
+    obtain ⟨registry, summed, cache, partials, -, -⟩ :=
+      transfer_kept (liftAccessor_ok.mp found) lowered raised
+    obtain ⟨⟨⟨registry', summed'⟩, cache', partials'⟩, related⟩ :=
+      passPendingConsolidations_of R refl trans allowed transfer later recur
+    have moved := transfer (permitted consolidation (by simp)) (liftAccessor_ok.mp looked)
+      (liftAccessor_ok.mp found) lowered raised
+    exact ⟨⟨⟨registry.cons registry', summed'.trans summed⟩, cache'.trans cache,
+      partials'.trans partials⟩, trans moved related⟩
+
+private theorem passPendingConsolidations_kept_cache {nextEpoch : Epoch}
+    {consolidations : List PendingConsolidation} {state : BeaconState preset fork} {result}
+    (computed : passPendingConsolidations nextEpoch state consolidations = .ok result) :
+    (PassRegistry consolidations state result.1 ∧ balanceSum result.1 = balanceSum state) ∧
+      result.1.proposerLookahead = state.proposerLookahead ∧
+      result.1.pendingPartialWithdrawals = state.pendingPartialWithdrawals :=
+  (passPendingConsolidations_of (fun _ _ => True) (fun _ => trivial)
+    (fun _ _ => trivial) (fun _ => True) (fun _ _ _ _ _ => trivial)
+    (fun _ _ => trivial) computed).1
+
+/-- A pass over the pending consolidations keeps the sum of the balances.
+
+It keeps the registry before PQ.
+
+From PQ it keeps each validator that no consolidation targets.
+
+From PQ it also keeps every field other than the effective balance of each validator. -/
+theorem passPendingConsolidations_kept {nextEpoch : Epoch} :
+    ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork} {result},
+      passPendingConsolidations nextEpoch state consolidations = .ok result →
+      PassRegistry consolidations state result.1 ∧ balanceSum result.1 = balanceSum state := by
+  intro _ _ _ computed
+  exact (passPendingConsolidations_kept_cache computed).1
+
+/-- The pending consolidations of an epoch keep the sum of the balances.
+
+They keep the registry before PQ.
+
+From PQ they keep each validator that no queued consolidation targets.
+
+From PQ they also keep every field other than the effective balance of each validator. -/
+theorem processPendingConsolidations_kept {electra : .pectra ≤ fork}
+    (computed : processPendingConsolidations state electra = .ok after) :
+    PassRegistry (state.pendingConsolidations electra).data.toList state after ∧
+      balanceSum after = balanceSum state := by
+  simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  split at computed
+  · cases computed
+  rename_i passed
+  cases computed
+  -- The pass moves balance from one validator to another, so the sum of the balances stays.
+  exact passPendingConsolidations_kept passed
+
+/-- Processing pending consolidations leaves the cached proposers unchanged. -/
+theorem processPendingConsolidations_proposerLookahead {electra : .pectra ≤ fork}
+    (computed : processPendingConsolidations state electra = .ok after) :
+    after.proposerLookahead = state.proposerLookahead := by
+  simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  split at computed
+  · cases computed
+  rename_i passed
+  cases computed
+  exact (passPendingConsolidations_kept_cache passed).2.1
+
+/-- Processing pending consolidations leaves the pending partial withdrawals unchanged. -/
+theorem processPendingConsolidations_pendingPartialWithdrawals {electra : .pectra ≤ fork}
+    (computed : processPendingConsolidations state electra = .ok after) :
+    after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by
+  simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  split at computed
+  · cases computed
+  rename_i passed
+  cases computed
+  exact (passPendingConsolidations_kept_cache passed).2.2
+
+/-- A pass over the pending consolidations keeps the end of the exit queue and its balance. -/
+theorem passPendingConsolidations_exitQueue {nextEpoch : Epoch} :
+    ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork}
+      {result : BeaconState preset fork × Nat},
+      passPendingConsolidations nextEpoch state consolidations = .ok result →
+      result.1.earliestExitEpoch = state.earliestExitEpoch ∧
+        result.1.exitBalanceToConsume = state.exitBalanceToConsume
+  | [], _, _, computed => by
+    cases computed
+    exact ⟨rfl, rfl⟩
+  | consolidation :: rest, state, result, computed => by
+    simp only [passPendingConsolidations, bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨source, _, computed⟩ := computed
+    split at computed
+    · obtain ⟨⟨passed, read⟩, passedOk, computed⟩ := bind_ok_iff.mp computed
+      cases computed
+      exact passPendingConsolidations_exitQueue (result := (passed, read)) passedOk
+    split at computed
+    · cases computed
+      exact ⟨rfl, rfl⟩
+    simp only [bind_ok_iff, liftAccessor_ok] at computed
+    obtain ⟨balance, found, raised', loweredOk, raised, raisedOk, computed⟩ := computed
+    simp only [pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨r, recur, rfl⟩ := computed
+    obtain ⟨-, -, -, -, earliest, toConsume⟩ :=
+      transfer_kept found loweredOk raisedOk
+    obtain ⟨first, second⟩ := passPendingConsolidations_exitQueue (result := r) recur
+    exact ⟨first.trans earliest, second.trans toConsume⟩
+
+/-- The pending consolidations of an epoch keep the end of the exit queue and its balance. -/
+theorem processPendingConsolidations_exitQueue {electra : .pectra ≤ fork}
+    (computed : processPendingConsolidations state electra = .ok after) :
+    after.earliestExitEpoch = state.earliestExitEpoch ∧
+      after.exitBalanceToConsume = state.exitBalanceToConsume := by
+  simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  split at computed
+  · cases computed
+  rename_i passed
+  cases computed
+  exact passPendingConsolidations_exitQueue passed
+
+/-- A pass leaves its list from the first source that is unslashed and cannot withdraw.
+
+A source can withdraw when its withdrawable epoch is at most the epoch of the pass. -/
+theorem passPendingConsolidations_drop {nextEpoch : Epoch} :
+    ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork} {result},
+      passPendingConsolidations nextEpoch state consolidations = .ok result →
+      consolidations.drop result.2 = consolidations.dropWhile fun consolidation =>
+        state.validators.data[consolidation.sourceIndex.toNat]?.any fun source =>
+          source.slashed || source.withdrawableEpoch ≤ nextEpoch
+  | [], _, _, computed => by
+    simp only [passPendingConsolidations, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    rfl
+  | consolidation :: rest, state, result, computed => by
+    unfold passPendingConsolidations at computed
+    simp only [bind, Except.bind, pure, Except.pure] at computed
+    split at computed
+    · cases computed
+    rename_i source looked
+    have read := getValidator_eq_ok_iff.mp (liftAccessor_ok.mp looked)
+    split at computed
+    · rename_i slashed
+      split at computed
+      · cases computed
+      rename_i recur
+      cases computed
+      rw [List.drop_succ_cons, List.dropWhile_cons_of_pos (by simp [read, slashed])]
+      exact passPendingConsolidations_drop recur
+    rename_i unslashed
+    split at computed
+    · rename_i waiting
+      cases computed
+      have late : ¬source.withdrawableEpoch ≤ nextEpoch := UInt64.not_le.mpr waiting
+      rw [List.drop_zero, List.dropWhile_cons_of_neg (by simp [read, unslashed, late])]
+    rename_i ready
+    split at computed
+    · cases computed
+    rename_i balance found
+    split at computed
+    · cases computed
+    rename_i lowered loweredOk
+    split at computed
+    · cases computed
+    rename_i raised raisedOk
+    split at computed
+    · cases computed
+    rename_i r recur
+    cases computed
+    -- The transfer keeps the slashed flags and withdrawable epochs that the rule reads.
+    obtain ⟨registry, -⟩ := transfer_kept (liftAccessor_ok.mp found)
+      (liftAccessor_ok.mp loweredOk) (liftAccessor_ok.mp raisedOk)
+    have dropped := passPendingConsolidations_drop recur
+    have same : ∀ c : PendingConsolidation,
+        (raised.validators.data[c.sourceIndex.toNat]?.any fun source =>
+          source.slashed || source.withdrawableEpoch ≤ nextEpoch) =
+        (state.validators.data[c.sourceIndex.toNat]?.any fun source =>
+          source.slashed || source.withdrawableEpoch ≤ nextEpoch) := by
+      intro c
+      have erased := registry.2.2 c.sourceIndex.toNat
+      revert erased
+      cases raised.validators.data[c.sourceIndex.toNat]? <;>
+        cases state.validators.data[c.sourceIndex.toNat]? <;> simp_all
+    simp only [same] at dropped
+    have early : source.withdrawableEpoch ≤ nextEpoch := UInt64.not_lt.mp ready
+    rw [List.drop_succ_cons, List.dropWhile_cons_of_pos (by simp [read, unslashed, early])]
+    exact dropped
+
+/-- The waiting rule of a pass reads only the slashed flag and the withdrawable epoch. -/
+private def Waiting (nextEpoch : Epoch) (validator : Validator) : Prop :=
+  validator.slashed = true ∨ nextEpoch < validator.withdrawableEpoch
+
+private theorem balance_pass_aux {nextEpoch : Epoch} {j : Nat} :
+    ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork} {result}
+      {balance : Gwei} {validator : Validator}, Waiting nextEpoch validator →
+      passPendingConsolidations nextEpoch state consolidations = .ok result →
+      state.validators.data[j]? = some validator → state.balances.data[j]? = some balance →
+      ∃ now, result.1.balances.data[j]? = some now ∧ balance.toNat ≤ now.toNat
+  | [], _, _, _, _, _, computed, _, held => by
+    simp only [passPendingConsolidations, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact ⟨_, held, Nat.le_refl _⟩
+  | consolidation :: rest, state, result, balance, validator, waiting, computed, found, held => by
+    unfold passPendingConsolidations at computed
+    simp only [bind, Except.bind, pure, Except.pure] at computed
+    split at computed
+    · cases computed
+    rename_i source looked
+    have read := getValidator_eq_ok_iff.mp (liftAccessor_ok.mp looked)
+    split at computed
+    · split at computed
+      · cases computed
+      rename_i recur
+      cases computed
+      exact (balance_pass_aux waiting recur found held :)
+    rename_i unslashed
+    split at computed
+    · cases computed
+      exact ⟨_, held, Nat.le_refl _⟩
+    rename_i ready
+    split at computed
+    · cases computed
+    rename_i sourceBalance sourceFound
+    split at computed
+    · cases computed
+    rename_i lowered loweredOk
+    split at computed
+    · cases computed
+    rename_i raised raisedOk
+    split at computed
+    · cases computed
+    rename_i r recur
+    cases computed
+    have other : consolidation.sourceIndex.toNat ≠ j := by
+      intro same
+      rw [same, found, Option.some.injEq] at read
+      subst read
+      exact waiting.elim unslashed ready
+    obtain ⟨kept, keptAt, keptEq⟩ := balance_decreaseBalance (liftAccessor_ok.mp loweredOk) held
+    rw [ite_eq_right_of_eq_false _ _ (eq_false other)] at keptEq
+    obtain ⟨grown, grownAt, grownEq⟩ := balance_increaseBalance (liftAccessor_ok.mp raisedOk) keptAt
+    obtain ⟨registry, summed, -⟩ := transfer_kept (liftAccessor_ok.mp sourceFound)
+      (liftAccessor_ok.mp loweredOk) (liftAccessor_ok.mp raisedOk)
+    have erased := registry.2.2 j
+    rw [found] at erased
+    obtain ⟨now', nowAt', waiting'⟩ : ∃ v, raised.validators.data[j]? = some v ∧
+        Waiting nextEpoch v := by
+      cases look : raised.validators.data[j]? with
+      | none => simp [look] at erased
+      | some v =>
+        simp only [look, Option.map_some, Option.some.injEq] at erased
+        have flag : v.slashed = validator.slashed := by
+          simpa using congrArg Validator.slashed erased
+        have epoch : v.withdrawableEpoch = validator.withdrawableEpoch := by
+          simpa using congrArg Validator.withdrawableEpoch erased
+        exact ⟨v, rfl, by unfold Waiting; rw [flag, epoch]; exact waiting⟩
+    obtain ⟨now, nowAt, rose⟩ :=
+      balance_pass_aux waiting' recur nowAt' grownAt
+    have up : kept.toNat ≤ grown.toNat := by
+      rw [grownEq]
+      exact Nat.le_add_right _ _
+    exact ⟨now, nowAt, by omega⟩
+
+/-- A pass lowers no balance of a validator that is slashed or cannot withdraw at its epoch. -/
+theorem balance_passPendingConsolidations {nextEpoch : Epoch} {j : Nat} {validator : Validator}
+    (waiting : validator.slashed = true ∨ nextEpoch < validator.withdrawableEpoch) :
+    ∀ {consolidations : List PendingConsolidation} {state : BeaconState preset fork} {result}
+      {balance : Gwei},
+      passPendingConsolidations nextEpoch state consolidations = .ok result →
+      state.validators.data[j]? = some validator → state.balances.data[j]? = some balance →
+      ∃ now, result.1.balances.data[j]? = some now ∧ balance.toNat ≤ now.toNat :=
+  fun computed found held => balance_pass_aux waiting computed found held
+
+/-- A step of the pending consolidations that succeeds runs one pass at the next epoch.
+
+It keeps the balances of the pass, and the queue loses what the pass read. -/
+theorem processPendingConsolidations_pass {electra : .pectra ≤ fork}
+    (computed : processPendingConsolidations state electra = .ok after) :
+    ∃ result, passPendingConsolidations (getCurrentEpoch state + 1) state
+        (state.pendingConsolidations electra).data.toList = .ok result ∧
+      after.balances = result.1.balances ∧
+      (after.pendingConsolidations electra).data.toList =
+        (state.pendingConsolidations electra).data.toList.drop result.2 := by
+  simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at computed
+  split at computed
+  · cases computed
+  rename_i nextEpoch next
+  split at computed
+  · cases computed
+  rename_i passed
+  cases computed
+  -- The next epoch that the step computes is the wrapping sum, since the step succeeds.
+  have added := liftAccessor_ok.mp next
+  rw [liftArith, mapError_ok_iff, addChecked_ok_iff] at added
+  obtain rfl := UInt64.toNat_inj.mp (added.2.trans (toNat_add_of_lt added.1).symm)
+  refine ⟨_, passed, rfl, ?_⟩
+  simp only [Array.toList_extract, List.extract_eq_take_drop]
+  exact List.take_of_length_le (by simp)
+
+/-- From Electra, take a step of the pending consolidations that succeeds.
+
+The queue loses its longest front where each source is slashed or can withdraw in the next epoch.
+
+So the step drops the front of the queue before the first source that must wait.
+
+A source must wait when it is unslashed and cannot withdraw in the next epoch. -/
+theorem processPendingConsolidations_queue {electra : .pectra ≤ fork}
+    (computed : processPendingConsolidations state electra = .ok after) :
+    (after.pendingConsolidations electra).data.toList =
+      (state.pendingConsolidations electra).data.toList.dropWhile fun consolidation =>
+        state.validators.data[consolidation.sourceIndex.toNat]?.any fun source =>
+          source.slashed || source.withdrawableEpoch ≤ getCurrentEpoch state + 1 := by
+  obtain ⟨_, passed, -, queue⟩ := processPendingConsolidations_pass computed
+  rw [queue]
+  exact passPendingConsolidations_drop passed
+
+/-- From Electra, take a step of the pending consolidations that succeeds.
+
+It lowers no balance of a validator that is slashed or cannot withdraw in the next epoch. -/
+theorem balance_processPendingConsolidations {electra : .pectra ≤ fork}
+    (computed : processPendingConsolidations state electra = .ok after) {j : Nat}
+    {validator : Validator} (found : state.validators.data[j]? = some validator)
+    (waiting : validator.slashed = true ∨ getCurrentEpoch state + 1 < validator.withdrawableEpoch)
+    {balance : Gwei} (held : state.balances.data[j]? = some balance) :
+    ∃ now, after.balances.data[j]? = some now ∧ balance.toNat ≤ now.toNat := by
+  obtain ⟨_, passed, balances, -⟩ := processPendingConsolidations_pass computed
+  rw [balances]
+  exact balance_passPendingConsolidations waiting passed found held
+
+/-- From Electra, take a step of the pending consolidations that succeeds.
+
+A consolidation whose source is slashable in the next epoch is still in the queue.
+
+Its source keeps at least its balance. -/
+theorem processPendingConsolidations_of_slashable {electra : .pectra ≤ fork}
+    (computed : processPendingConsolidations state electra = .ok after)
+    {consolidation : PendingConsolidation}
+    (pending : consolidation ∈ (state.pendingConsolidations electra).data.toList)
+    {source : Validator}
+    (found : state.validators.data[consolidation.sourceIndex.toNat]? = some source)
+    (slashable : isSlashableValidator source (getCurrentEpoch state + 1) = true) {balance : Gwei}
+    (held : state.balances.data[consolidation.sourceIndex.toNat]? = some balance) :
+    consolidation ∈ (after.pendingConsolidations electra).data.toList ∧
+      ∃ now, after.balances.data[consolidation.sourceIndex.toNat]? = some now ∧
+        balance.toNat ≤ now.toNat := by
+  simp only [isSlashableValidator, Bool.and_eq_true, Bool.not_eq_true',
+    decide_eq_true_eq] at slashable
+  obtain ⟨⟨unslashed, -⟩, early⟩ := slashable
+  refine ⟨?_, balance_processPendingConsolidations computed found (.inr early) held⟩
+  rw [processPendingConsolidations_queue computed]
+  have late : ¬source.withdrawableEpoch ≤ getCurrentEpoch state + 1 := UInt64.not_le.mpr early
+  exact mem_dropWhile_of_eq_false (by simp [found, unslashed, late]) pending
+
+/-- A request for a partial withdrawal keeps the sizes of the registry and the balances. -/
+theorem sameSizes_requestPartialWithdrawal {electra : .pectra ≤ fork} {index : ValidatorIndex}
+    {validator : Validator} {amount owed : Gwei}
+    (computed : requestPartialWithdrawal config state electra index validator amount owed =
+      .ok after) :
+    SameSizes state after := by
+  simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at computed
+  obtain ⟨_, _, _, _, computed⟩ := computed
+  split at computed
+  · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at computed
+    obtain ⟨⟨_, _⟩, churned, _, _, _, _, rfl⟩ := computed
+    obtain ⟨_, validators, balances⟩ := computeExitEpochAndUpdateChurn_earliest churned
+    exact ⟨congrArg (·.data.size) validators, congrArg (·.data.size) balances⟩
+  · cases computed
+    exact SameSizes.refl _
+
+/-- A withdrawal request keeps the sizes of the registry and the balances. -/
+theorem sameSizes_processWithdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
+    (computed : processWithdrawalRequest config state electra request = .ok after) :
+    SameSizes state after := by
+  unfold processWithdrawalRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals first
+    | (cases computed; done)
+    | (cases computed; exact SameSizes.refl _)
+    | exact sameSizes_initiateValidatorExit (liftAccessor_ok.mp computed)
+    | exact sameSizes_requestPartialWithdrawal computed
+
+/-- The checked index of a position of the registry names the validator at that position. -/
+theorem getElem?_toNat_of_ofNatChecked {position : Fin state.validators.data.size}
+    {index : ValidatorIndex}
+    (checked : liftAccessor (liftArith (ofNatChecked position.val)) = .ok index) :
+    state.validators.data[index.toNat]? = some state.validators.data[position] := by
+  rw [liftAccessor_ok, liftArith, mapError_ok_iff] at checked
+  rw [getElem?_toNat_eq_of_ofNatChecked checked]
+  simp
+
+/-- From Electra: what queueing a consolidation computes, with the step that gives each value. -/
+structure ConsolidationRun (config : Config) (state : BeaconState preset fork)
+    (electra : .pectra ≤ fork) (sourceIndex : ValidatorIndex) (source : Validator)
+    (targetIndex : ValidatorIndex) where
+  /-- The consolidation churn of the effective balance of the source. -/
+  churn : ConsolidationChurnRun config state electra source.effectiveBalance
+  /-- The withdrawable epoch of the source. -/
+  withdrawal : Epoch
+  /-- The state with the churn updated and the source exiting. -/
+  written : BeaconState preset fork
+  /-- The queue of pending consolidations with the new one appended. -/
+  pending : PendingConsolidations preset fork
+  /-- A checked addition gives the withdrawable epoch.
+
+  It adds the withdrawability delay to the exit epoch. -/
+  withdrawalOk : addChecked churn.epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY = .ok withdrawal
+  /-- Setting the validator of the source in the state after the churn gives the written state.
+
+  The source gets both epochs. -/
+  writtenOk : churn.result.1.setValidator sourceIndex
+    { source with exitEpoch := churn.epoch, withdrawableEpoch := withdrawal } = .ok written
+  /-- The consolidation is appended to the queue. -/
+  pendingOk : appendWithinLimit (written.pendingConsolidations electra) ⟨sourceIndex, targetIndex⟩ =
+    .ok pending
+
+/-- From Electra: the state after queueing a consolidation, with the new queue.
+
+From Heze the source keeps its PQ registrations. -/
+abbrev ConsolidationRun.result {state : BeaconState preset fork} {electra : .pectra ≤ fork}
+    {sourceIndex : ValidatorIndex} {source : Validator} {targetIndex : ValidatorIndex}
+    (run : ConsolidationRun config state electra sourceIndex source targetIndex) :
+    BeaconState preset fork :=
+  { run.written with pendingConsolidations := fun _ => run.pending }
+
+/-- From Electra: the steps of queueing a consolidation.
+
+The consolidation churn writes only the churn left and the earliest consolidation epoch.
+
+The source then gets that epoch as its exit, and the withdrawable epoch a fixed delay later.
+
+The consolidation is appended to the queue. -/
+theorem queueConsolidation_steps {electra : .pectra ≤ fork} {sourceIndex : ValidatorIndex}
+    {source : Validator} {targetIndex : ValidatorIndex}
+    (computed :
+      queueConsolidation config state electra sourceIndex source targetIndex = .ok after) :
+    ∃ run : ConsolidationRun config state electra sourceIndex source targetIndex,
+      after = run.result := by
+  simp only [queueConsolidation, bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff,
+    pure, Except.pure, Except.ok.injEq] at computed
+  obtain ⟨⟨_, epoch⟩, churned, withdrawal, added, written, set, pending, appended, rfl⟩ :=
+    computed
+  -- The result is a pair, so the equation is taken apart by its components.
+  obtain ⟨churnRun, ⟨⟩⟩ := computeConsolidationEpochAndUpdateChurn_steps churned
+  exact ⟨⟨churnRun, withdrawal, written, pending, added, set, appended⟩, rfl⟩
+
+/-- From Electra: the consolidation churn of a queueing returns the result of the churn run. -/
+theorem ConsolidationRun.churned {electra : .pectra ≤ fork} {sourceIndex : ValidatorIndex}
+    {source : Validator} {targetIndex : ValidatorIndex}
+    (run : ConsolidationRun config state electra sourceIndex source targetIndex) :
+    computeConsolidationEpochAndUpdateChurn config state electra source.effectiveBalance =
+      .ok run.churn.result :=
+  computeConsolidationEpochAndUpdateChurn_eq_result run.churn
+
+/-- Queueing a consolidation keeps the size of the registry and every balance. -/
+private theorem queueConsolidation_kept {electra : .pectra ≤ fork} {sourceIndex : ValidatorIndex}
+    {source : Validator} {targetIndex : ValidatorIndex}
+    (computed :
+      queueConsolidation config state electra sourceIndex source targetIndex = .ok after) :
+    after.validators.data.size = state.validators.data.size ∧
+      after.balances = state.balances := by
+  obtain ⟨run, rfl⟩ := queueConsolidation_steps computed
+  have sizes := (sameSizes_setValidator run.writtenOk).1
+  obtain ⟨_, written⟩ := setValidator_ok run.writtenOk
+  have balances : run.written.balances = state.balances := by rw [written]; rfl
+  exact ⟨sizes, balances⟩
+
+/-- Queueing a consolidation keeps the sizes of the registry and the balances. -/
+theorem sameSizes_queueConsolidation {electra : .pectra ≤ fork} {sourceIndex : ValidatorIndex}
+    {source : Validator} {targetIndex : ValidatorIndex}
+    (computed :
+      queueConsolidation config state electra sourceIndex source targetIndex = .ok after) :
+    SameSizes state after :=
+  have kept := queueConsolidation_kept computed
+  ⟨kept.1, congrArg (·.data.size) kept.2⟩
+
+/-- Queueing a consolidation keeps every balance. -/
+theorem queueConsolidation_balances {electra : .pectra ≤ fork} {sourceIndex : ValidatorIndex}
+    {source : Validator} {targetIndex : ValidatorIndex}
+    (computed :
+      queueConsolidation config state electra sourceIndex source targetIndex = .ok after) :
+    after.balances = state.balances :=
+  (queueConsolidation_kept computed).2
+
+/-! ## The consolidation request -/
+
+/-- From Electra: when a request queues its source to consolidate into a target. -/
+structure ConsolidationAccepted (config : Config) (state : BeaconState preset fork)
+    (electra : .pectra ≤ fork) (request : ConsolidationRequest) (sourceIndex : ValidatorIndex)
+    (source : Validator) (targetIndex : ValidatorIndex) (target : Validator) : Prop where
+  -- From Izar neither key is legacy (3d396fa7a beacon-chain.md:2976–2979).
+  current : .izar ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
+    isLegacyPubkey request.targetPubkey.bytes = false
+  -- The two keys differ.
+  different : request.sourcePubkey ≠ request.targetPubkey
+  -- The pending consolidations are not at their limit.
+  room : (state.pendingConsolidations electra).data.size ≠ preset.PENDING_CONSOLIDATIONS_LIMIT.toNat
+  -- The churn of consolidations is more than the activation balance.
+  churn : ∃ churn, getConsolidationChurnLimit config state = .ok churn ∧
+    preset.MIN_ACTIVATION_BALANCE < churn
+  -- The source is the first validator with its key.
+  sourceFirst :
+    (findValidatorByPubkey state request.sourcePubkey).map (·.val) = some sourceIndex.toNat
+  sourceAt : state.validators.data[sourceIndex.toNat]? = some source
+  -- The target is the first validator with its key.
+  targetFirst :
+    (findValidatorByPubkey state request.targetPubkey).map (·.val) = some targetIndex.toNat
+  targetAt : state.validators.data[targetIndex.toNat]? = some target
+  -- The source address may act for the source: from Izar its execution address, before Izar
+  -- the address that its `0x01` or `0x02` credentials name.
+  authorized : isAuthorizedRequestSource fork source request.sourceAddress = true
+  -- From Izar the two balances fit the target's largest effective balance plus one increment,
+  -- with no overflow (izar/beacon-chain.md:4208–4211 at 1880af939).
+  capped : .izar ≤ fork → ∃ sourceBalance targetBalance,
+    getBalance state sourceIndex = .ok sourceBalance ∧
+      getBalance state targetIndex = .ok targetBalance ∧
+      sourceBalance.toNat + targetBalance.toNat ≤
+        target.maxEffectiveBalance.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+      target.maxEffectiveBalance.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64
+  -- Before Izar the target has compounding credentials.
+  compounding : ¬.izar ≤ fork → hasCompoundingWithdrawalCredential target = true
+  -- The source is active in the current epoch, by the test of its fork.
+  sourceActiveAtFork : isActiveValidatorAtFork fork source (getCurrentEpoch state) = true
+  -- The target is active in the current epoch, by the test of its fork.
+  targetActiveAtFork : isActiveValidatorAtFork fork target (getCurrentEpoch state) = true
+  -- The source has no exit epoch set.
+  sourceStays : source.exitEpoch = FAR_FUTURE_EPOCH
+  -- The target has no exit epoch set.
+  targetStays : target.exitEpoch = FAR_FUTURE_EPOCH
+  -- The source has been active for at least the shard committee period.
+  served : source.activationEpoch.toNat + config.SHARD_COMMITTEE_PERIOD.toNat ≤
+    (getCurrentEpoch state).toNat
+  -- The source has no pending balance to withdraw.
+  owed : getPendingBalanceToWithdraw state electra sourceIndex = .ok 0
+
+/-- The source of an accepted consolidation is active in the current epoch. -/
+theorem ConsolidationAccepted.sourceActive {electra : .pectra ≤ fork}
+    {request : ConsolidationRequest} {sourceIndex targetIndex : ValidatorIndex}
+    {source target : Validator}
+    (accepted :
+      ConsolidationAccepted config state electra request sourceIndex source targetIndex target) :
+    isActiveValidator source (getCurrentEpoch state) = true :=
+  by simpa using accepted.sourceActiveAtFork
+
+/-- The target of an accepted consolidation is active in the current epoch. -/
+theorem ConsolidationAccepted.targetActive {electra : .pectra ≤ fork}
+    {request : ConsolidationRequest} {sourceIndex targetIndex : ValidatorIndex}
+    {source target : Validator}
+    (accepted :
+      ConsolidationAccepted config state electra request sourceIndex source targetIndex target) :
+    isActiveValidator target (getCurrentEpoch state) = true :=
+  by simpa using accepted.targetActiveAtFork
+
+/-- Before Izar the source-address test is Electra's.
+
+The validator's `0x01` or `0x02` credentials name the address of the request. -/
+theorem isAuthorizedRequestSource_iff_of_lt_izar (early : fork < .izar) {validator : Validator}
+    {source : ExecutionAddress} :
+    isAuthorizedRequestSource fork validator source = true ↔
+      hasExecutionWithdrawalCredential validator = true ∧
+        credentialAddress validator.withdrawalCredentials = source := by
+  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt early
+  simp [isAuthorizedRequestSource, notPq]
+
+/-- Before Izar the restated fields of `ConsolidationAccepted` say what Electra's fields said.
+
+`authorized`, `capped` and `compounding` hold exactly when the source has execution credentials
+naming the request's address and the target has compounding credentials. -/
+theorem ConsolidationAccepted.fields_iff_of_lt_izar (early : fork < .izar)
+    {request : ConsolidationRequest} {sourceIndex targetIndex : ValidatorIndex}
+    {source target : Validator} :
+    (isAuthorizedRequestSource fork source request.sourceAddress = true ∧
+      (.izar ≤ fork → ∃ sourceBalance targetBalance,
+        getBalance state sourceIndex = .ok sourceBalance ∧
+          getBalance state targetIndex = .ok targetBalance ∧
+          sourceBalance.toNat + targetBalance.toNat ≤
+            target.maxEffectiveBalance.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+          target.maxEffectiveBalance.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64) ∧
+      (¬.izar ≤ fork → hasCompoundingWithdrawalCredential target = true)) ↔
+    (hasExecutionWithdrawalCredential source = true ∧
+      credentialAddress source.withdrawalCredentials = request.sourceAddress ∧
+      hasCompoundingWithdrawalCredential target = true) := by
+  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt early
+  rw [isAuthorizedRequestSource_iff_of_lt_izar early]
+  simp only [notPq, false_implies, not_false_eq_true, forall_const, true_and, and_assoc]
+
+/-- From Electra: when a request switches a validator to compounding credentials.
+
+The source and the target have one key.
+
+The validator is the first with that key, at this index.
+
+It passes the check of a switch request. -/
+structure SwitchAccepted (state : BeaconState preset fork) (request : ConsolidationRequest)
+    (index : ValidatorIndex) (validator : Validator) : Prop where
+  same : request.sourcePubkey = request.targetPubkey
+  first : (findValidatorByPubkey state request.sourcePubkey).map (·.val) = some index.toNat
+  found : state.validators.data[index.toNat]? = some validator
+  valid : isValidSwitchToCompoundingRequest state request validator = true
+
+/-- From Electra, a consolidation request that meets every condition is the queueing of its source.
+
+The queueing step may still fail on its own. -/
+theorem processConsolidationRequest_eq_queueConsolidation {electra : .pectra ≤ fork}
+    {request : ConsolidationRequest} {sourceIndex targetIndex : ValidatorIndex}
+    {source target : Validator}
+    (accepted :
+      ConsolidationAccepted config state electra request sourceIndex source targetIndex target) :
+    processConsolidationRequest config state electra request =
+      queueConsolidation config state electra sourceIndex source targetIndex := by
+  obtain ⟨current, different, room, ⟨churn, churnOk, above⟩, sourceFirst, sourceAt, targetFirst,
+    targetAt, authorized, capped, compounding, sourceActive, targetActive, sourceStays, targetStays,
+    served, owed⟩ := accepted
+  obtain ⟨sourcePosition, sourceFound, sourceValue⟩ := Option.map_eq_some_iff.mp sourceFirst
+  obtain ⟨targetPosition, targetFound, targetValue⟩ := Option.map_eq_some_iff.mp targetFirst
+  have sourceChecked : ofNatChecked sourcePosition.val = .ok sourceIndex :=
+    ofNatChecked_ok_iff.mpr ⟨sourceValue ▸ sourceIndex.toNat_lt, sourceValue.symm⟩
+  have targetChecked : ofNatChecked targetPosition.val = .ok targetIndex :=
+    ofNatChecked_ok_iff.mpr ⟨targetValue ▸ targetIndex.toNat_lt, targetValue.symm⟩
+  have sourceIs : state.validators.data[sourcePosition] = source := by
+    rw [← sourceValue] at sourceAt
+    simpa using sourceAt
+  have targetIs : state.validators.data[targetPosition] = target := by
+    rw [← targetValue] at targetAt
+    simpa using targetAt
+  have fits : source.activationEpoch.toNat + config.SHARD_COMMITTEE_PERIOD.toNat < 2 ^ 64 := by
+    have := (getCurrentEpoch state).toNat_lt
+    omega
+  have eligible := addChecked_of_lt fits
+  have early : ¬getCurrentEpoch state < source.activationEpoch + config.SHARD_COMMITTEE_PERIOD := by
+    rw [UInt64.lt_iff_toNat_lt, toNat_add_of_lt fits]
+    omega
+  simp only [isActiveValidatorAtFork_eq] at sourceActive targetActive
+  by_cases pq : .izar ≤ fork
+  · -- From Izar neither key is legacy, and the two balances fit the target's cap plus one
+    -- increment, with no overflow.
+    obtain ⟨sourceBalance, targetBalance, sourceRead, targetRead, fit, capFits⟩ := capped pq
+    have sumFits : sourceBalance.toNat + targetBalance.toNat < 2 ^ 64 := by omega
+    have under : ¬target.maxEffectiveBalance + preset.EFFECTIVE_BALANCE_INCREMENT <
+        sourceBalance + targetBalance := by
+      rw [UInt64.lt_iff_toNat_lt, toNat_add_of_lt capFits, toNat_add_of_lt sumFits]
+      omega
+    simp [processConsolidationRequest, bind, Except.bind, liftAccessor, liftArith, Except.mapError,
+      (current pq).1, (current pq).2, different, room, churnOk, UInt64.not_le.mpr above,
+      sourceFound, targetFound, sourceChecked, targetChecked, sourceIs, targetIs, authorized, pq,
+      sourceRead, targetRead,
+      addChecked_of_lt sumFits, addChecked_of_lt capFits, under, sourceActive, targetActive,
+      sourceStays, targetStays, eligible, early, owed]
+  · -- Before Izar the target has compounding credentials.
+    simp [processConsolidationRequest, bind, Except.bind, liftAccessor, liftArith, Except.mapError,
+      different, room, churnOk, UInt64.not_le.mpr above, sourceFound, targetFound,
+      sourceChecked, targetChecked, sourceIs, targetIs, authorized, pq, compounding pq,
+      sourceActive, targetActive, sourceStays, targetStays, eligible, early, owed]
+
+/-- From Electra, a request with two different keys that succeeds returns its state, or queues.
+
+It queues only when every condition holds, for the first validators with the two keys. -/
+theorem eq_or_queueConsolidation_of_processConsolidationRequest {electra : .pectra ≤ fork}
+    {request : ConsolidationRequest} (different : request.sourcePubkey ≠ request.targetPubkey)
+    (computed : processConsolidationRequest config state electra request = .ok after) :
+    after = state ∨ ∃ sourceIndex source targetIndex target,
+      ConsolidationAccepted config state electra request sourceIndex source targetIndex target ∧
+        queueConsolidation config state electra sourceIndex source targetIndex = .ok after := by
+  unfold processConsolidationRequest at computed
+  by_cases pq : .izar ≤ fork
+  · simp only [pq, decide_true, Bool.true_and, Bool.true_or, ↓reduceIte] at computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i guarded
+    have current : .izar ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
+        isLegacyPubkey request.targetPubkey.bytes = false := fun pq => by
+      simpa [pq, not_or] using guarded
+    simp only [beq_iff_eq, different, ↓reduceIte] at computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i room
+    obtain ⟨churn, churnOk, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i above
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i sourcePosition sourceFound
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i targetPosition targetFound
+    obtain ⟨sourceIndex, sourceChecked, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨targetIndex, targetChecked, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i authorized
+    have sourceValue := (ofNatChecked_ok_iff.mp
+      (mapError_ok_iff.mp (liftAccessor_ok.mp sourceChecked))).2
+    have targetValue := (ofNatChecked_ok_iff.mp
+      (mapError_ok_iff.mp (liftAccessor_ok.mp targetChecked))).2
+    -- From Izar the two balances must fit the target's cap plus one increment.
+    obtain ⟨sourceBalance, sourceRead, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨targetBalance, targetRead, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨consolidated, summed, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨cap, capped, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i under
+    rw [liftAccessor_ok, liftArith, mapError_ok_iff] at summed capped
+    obtain ⟨sumFits, sumValue⟩ := addChecked_ok_iff.mp summed
+    obtain ⟨capFits, capValue⟩ := addChecked_ok_iff.mp capped
+    rw [UInt64.not_lt, UInt64.le_iff_toNat_le, sumValue, capValue] at under
+    have capped : .izar ≤ fork → ∃ sourceBalance targetBalance,
+        getBalance state sourceIndex = .ok sourceBalance ∧
+          getBalance state targetIndex = .ok targetBalance ∧
+          sourceBalance.toNat + targetBalance.toNat ≤
+            state.validators.data[targetPosition].maxEffectiveBalance.toNat +
+              preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+          state.validators.data[targetPosition].maxEffectiveBalance.toNat +
+              preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 := fun _ =>
+      ⟨sourceBalance, targetBalance, liftAccessor_ok.mp sourceRead, liftAccessor_ok.mp targetRead,
+        under, capFits⟩
+    have compounding : ¬.izar ≤ fork →
+        hasCompoundingWithdrawalCredential state.validators.data[targetPosition] = true :=
+      fun before => absurd pq before
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i active
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i stays
+    obtain ⟨eligible, eligibleOk, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i served
+    obtain ⟨owed, owedOk, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i positive
+    rw [liftAccessor_ok, liftArith, mapError_ok_iff] at eligibleOk
+    have none : owed = 0 := UInt64.toNat_inj.mp (by
+      rw [UInt64.lt_iff_toNat_lt] at positive
+      simp only [UInt64.toNat_zero] at positive ⊢
+      omega)
+    simp only [Bool.and_eq_true, beq_iff_eq] at active stays
+    rw [UInt64.not_lt, UInt64.le_iff_toNat_le, (addChecked_ok_iff.mp eligibleOk).2] at served
+    refine .inr ⟨sourceIndex, state.validators.data[sourcePosition], targetIndex,
+      state.validators.data[targetPosition], ?_, computed⟩
+    exact { current, different, room, authorized, capped, compounding, served
+            churn := ⟨churn, liftAccessor_ok.mp churnOk, UInt64.not_le.mp above⟩
+            sourceFirst := by simp [sourceFound, sourceValue]
+            sourceAt := getElem?_toNat_of_ofNatChecked sourceChecked
+            targetFirst := by simp [targetFound, targetValue]
+            targetAt := getElem?_toNat_of_ofNatChecked targetChecked
+            sourceActiveAtFork := active.1, targetActiveAtFork := active.2
+            sourceStays := stays.1, targetStays := stays.2
+            owed := none ▸ liftAccessor_ok.mp owedOk }
+  · simp only [decide_eq_false pq, Bool.false_and, Bool.false_or, Bool.false_eq_true, ↓reduceIte] at computed
+    have current : .izar ≤ fork → isLegacyPubkey request.sourcePubkey.bytes = false ∧
+        isLegacyPubkey request.targetPubkey.bytes = false := fun after => absurd after pq
+    simp only [beq_iff_eq, different, ↓reduceIte] at computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i room
+    obtain ⟨churn, churnOk, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i above
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i sourcePosition sourceFound
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i targetPosition targetFound
+    obtain ⟨sourceIndex, sourceChecked, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨targetIndex, targetChecked, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i authorized
+    have sourceValue := (ofNatChecked_ok_iff.mp
+      (mapError_ok_iff.mp (liftAccessor_ok.mp sourceChecked))).2
+    have targetValue := (ofNatChecked_ok_iff.mp
+      (mapError_ok_iff.mp (liftAccessor_ok.mp targetChecked))).2
+    -- Before Izar the target must have compounding credentials.
+    have capped : .izar ≤ fork → ∃ sourceBalance targetBalance,
+        getBalance state sourceIndex = .ok sourceBalance ∧
+          getBalance state targetIndex = .ok targetBalance ∧
+          sourceBalance.toNat + targetBalance.toNat ≤
+            state.validators.data[targetPosition].maxEffectiveBalance.toNat +
+              preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+          state.validators.data[targetPosition].maxEffectiveBalance.toNat +
+              preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 := fun after => absurd after pq
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i compounding
+    have compounding : ¬.izar ≤ fork →
+        hasCompoundingWithdrawalCredential state.validators.data[targetPosition] = true :=
+      fun _ => compounding
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i active
+    split at computed
+    rotate_left
+    · cases computed
+      exact .inl rfl
+    rename_i stays
+    obtain ⟨eligible, eligibleOk, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i served
+    obtain ⟨owed, owedOk, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · cases computed
+      exact .inl rfl
+    rename_i positive
+    rw [liftAccessor_ok, liftArith, mapError_ok_iff] at eligibleOk
+    have none : owed = 0 := UInt64.toNat_inj.mp (by
+      rw [UInt64.lt_iff_toNat_lt] at positive
+      simp only [UInt64.toNat_zero] at positive ⊢
+      omega)
+    simp only [Bool.and_eq_true, beq_iff_eq] at active stays
+    rw [UInt64.not_lt, UInt64.le_iff_toNat_le, (addChecked_ok_iff.mp eligibleOk).2] at served
+    refine .inr ⟨sourceIndex, state.validators.data[sourcePosition], targetIndex,
+      state.validators.data[targetPosition], ?_, computed⟩
+    exact { current, different, room, authorized, capped, compounding, served
+            churn := ⟨churn, liftAccessor_ok.mp churnOk, UInt64.not_le.mp above⟩
+            sourceFirst := by simp [sourceFound, sourceValue]
+            sourceAt := getElem?_toNat_of_ofNatChecked sourceChecked
+            targetFirst := by simp [targetFound, targetValue]
+            targetAt := getElem?_toNat_of_ofNatChecked targetChecked
+            sourceActiveAtFork := active.1, targetActiveAtFork := active.2
+            sourceStays := stays.1, targetStays := stays.2
+            owed := none ▸ liftAccessor_ok.mp owedOk }
+
+/-- Consolidation requests either do nothing, switch to compounding, or queue an accepted source. -/
+theorem consolidationRequest_cases {fork : Fork} {s t : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {request : ConsolidationRequest}
+    (ok : processConsolidationRequest config s electra request = .ok t) :
+    t = s ∨ (∃ index validator, SwitchAccepted s request index validator ∧
+        switchToCompoundingValidator s electra index = .ok t) ∨
+      ∃ sourceIndex source targetIndex target,
+        ConsolidationAccepted config s electra request sourceIndex source targetIndex target ∧
+          queueConsolidation config s electra sourceIndex source targetIndex = .ok t := by
+  by_cases same : request.sourcePubkey = request.targetPubkey
+  · unfold processConsolidationRequest at ok
+    simp only [same, beq_self_eq_true, ↓reduceIte, bind, Except.bind, pure, Except.pure] at ok
+    repeat' split at ok
+    all_goals try first
+      | (cases ok; exact .inl rfl)
+      | (cases ok; done)
+    rename_i _ position located _ index checked valid
+    have value := (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp checked))).2
+    exact .inr (.inl ⟨index, _, ⟨same, by simp [same, located, value],
+      getElem?_toNat_of_ofNatChecked checked, valid⟩, liftAccessor_ok.mp ok⟩)
+  · exact (eq_or_queueConsolidation_of_processConsolidationRequest same ok).imp_right .inr
+
+/-- A consolidation request keeps the sizes of the registry and the balances. -/
+theorem sameSizes_processConsolidationRequest {electra : .pectra ≤ fork}
+    {request : ConsolidationRequest}
+    (computed : processConsolidationRequest config state electra request = .ok after) :
+    SameSizes state after := by
+  rcases consolidationRequest_cases computed with rfl | ⟨_, _, _, switched⟩ | ⟨_, _, _, _, _, queued⟩
+  · exact SameSizes.refl _
+  · exact (switchToCompoundingValidator_compounding switched).1
+  · exact sameSizes_queueConsolidation queued
+
+/-- From Electra, a request with two different keys returns its state while the churn is too small.
+
+Too small means at most the activation balance. -/
+theorem processConsolidationRequest_eq_ok_of_churn_le {electra : .pectra ≤ fork}
+    {request : ConsolidationRequest} (different : request.sourcePubkey ≠ request.targetPubkey)
+    {churn : Gwei} (churnOk : getConsolidationChurnLimit config state = .ok churn)
+    (small : churn ≤ preset.MIN_ACTIVATION_BALANCE) :
+    processConsolidationRequest config state electra request = .ok state := by
+  unfold processConsolidationRequest
+  split
+  · rfl
+  split
+  · simp_all
+  simp only [bind, Except.bind, pure, Except.pure, liftAccessor, Except.mapError, churnOk, small]
+  split <;> simp
+
+/-! ## All the operations of a block -/
+
+/-- The requests of the execution layer in a block keep the sizes of the registry and balances. -/
+theorem sameSizes_processExecutionRequests {body : BeaconBlockBody preset fork}
+    {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
+    (computed : processExecutionRequests config state body electra = .ok after) :
+    SameSizes state after := by
+  simp only [processExecutionRequests, bind_ok_iff, ← Array.foldlM_toList] at computed
+  obtain ⟨deposited, depositedOk, withdrawn, withdrawnOk, consolidated⟩ := computed
+  have keep {α : Type} {step : BeaconState preset fork → α → Except TransitionError _}
+      (sizes : ∀ s x s', step s x = .ok s' → SameSizes s s') {items : List α}
+      {start finish : BeaconState preset fork} (folded : items.foldlM step start = .ok finish) :
+      SameSizes start finish :=
+    foldlM_ok_invariant (SameSizes start) (fun _ _ _ same ok => same.trans (sizes _ _ _ ok))
+      (SameSizes.refl _) folded
+  have requested := keep (fun _ _ _ ok =>
+    ⟨congrArg (·.data.size) (processDepositRequest_registry_balances ok).1,
+      congrArg (·.data.size) (processDepositRequest_registry_balances ok).2⟩) depositedOk
+  exact requested.trans <|
+    (keep (fun _ _ _ ok => sameSizes_processWithdrawalRequest ok) withdrawnOk).trans
+      (keep (fun _ _ _ ok => sameSizes_processConsolidationRequest ok) consolidated)
+
+/-- From Gloas, the operations of a block keep the sizes of the registry and the balances.
+
+No deposit runs there, and a payload attestation changes nothing. -/
+theorem sameSizes_processOperationsGloas {body : BeaconBlockBody preset fork}
+    {gloas : .glamsterdam ≤ fork} {parentSlot : Slot}
+    (computed : processOperationsGloas config checks state body gloas parentSlot = .ok after) :
+    SameSizes state after := by
+  obtain ⟨run, rfl⟩ := processOperationsGloas_steps computed
+  rw [run.result_eq_changed]
+  have keep {α : Type} {step : BeaconState preset fork → α → Except TransitionError _}
+      (sizes : ∀ s x s', step s x = .ok s' → SameSizes s s') {items : List α}
+      {start finish : BeaconState preset fork} (folded : items.foldlM step start = .ok finish) :
+      SameSizes start finish :=
+    foldlM_ok_invariant (SameSizes start) (fun _ _ _ same ok => same.trans (sizes _ _ _ ok))
+      (SameSizes.refl _) folded
+  exact (keep (fun _ _ _ ok => sameSizes_processProposerSlashing ok) run.proposerSlashedOk).trans <|
+    (keep (fun _ _ _ ok => sameSizes_processAttesterSlashing ok) run.attesterSlashedOk).trans <|
+    (keep (fun _ _ _ ok => sameSizes_processAttestation ok) run.attestedOk).trans <|
+    (keep (fun _ _ _ ok => sameSizes_processVoluntaryExit ok) run.exitedOk).trans <|
+    keep (fun _ _ _ ok => sameSizes_processBlsToExecutionChange ok) run.changedOk
+
+/-- The operations of a block keep one balance for each validator.
+
+From Electra, those operations include the requests. -/
+theorem balancesMatch_processOperations {checks : SignatureChecks}
+    {body : BeaconBlockBody preset fork}
+    {parentSlot : Slot}
+    (computed : processOperations config checks state body parentSlot = .ok after)
+    (holds : BalancesMatch state) : BalancesMatch after := by
+  unfold processOperations at computed
+  split at computed
+  · exact balancesMatch_of_sameSizes (sameSizes_processOperationsGloas computed) holds
+  simp only [bind_ok_iff, ensure_ok_iff, ← Array.foldlM_toList] at computed
+  obtain ⟨_, _, _, _, proposers, proposersOk, attesters, attestersOk, attested, attestedOk,
+    deposited, depositedOk, exited, exitsOk, changed, changesOk, requestsOk⟩ := computed
+  have keep {α : Type} (step : BeaconState preset fork → α → Except TransitionError _)
+      (sizes : ∀ s x s', step s x = .ok s' → SameSizes s s') :=
+    fun s x s' (h : BalancesMatch s) ok => balancesMatch_of_sameSizes (sizes s x s' ok) h
+  have one := foldlM_ok_invariant BalancesMatch
+    (keep _ fun _ _ _ ok => sameSizes_processProposerSlashing ok) holds proposersOk
+  have two := foldlM_ok_invariant BalancesMatch
+    (keep _ fun _ _ _ ok => sameSizes_processAttesterSlashing ok) one attestersOk
+  have three := foldlM_ok_invariant BalancesMatch
+    (keep _ fun _ _ _ ok => sameSizes_processAttestation ok) two attestedOk
+  have four := foldlM_ok_invariant BalancesMatch
+    (fun _ _ _ h ok => balancesMatch_processDeposit ok h) three depositedOk
+  have five := foldlM_ok_invariant BalancesMatch
+    (keep _ fun _ _ _ ok => sameSizes_processVoluntaryExit ok) four exitsOk
+  have six : BalancesMatch changed := by
+    unfold processBlsToExecutionChanges at changesOk
+    split at changesOk
+    · rw [← Array.foldlM_toList] at changesOk
+      exact foldlM_ok_invariant BalancesMatch
+        (keep _ fun _ _ _ ok => sameSizes_processBlsToExecutionChange ok) five changesOk
+    · cases changesOk
+      exact five
+  split at requestsOk
+  · exact balancesMatch_of_sameSizes (sameSizes_processExecutionRequests requestsOk) six
+  · cases requestsOk
+    exact six
+
+/-- A partial withdrawal writes the exit churn and the queue of partial withdrawals only. -/
+theorem requestPartialWithdrawal_kept {fork : Fork} {s t : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {index : ValidatorIndex} {v : Validator} {amount owed : Gwei}
+    (ok : requestPartialWithdrawal config s electra index v amount owed = .ok t) :
+    t.validators = s.validators ∧ t.balances = s.balances ∧
+      t.pendingConsolidations = s.pendingConsolidations ∧
+      t.depositBalanceToConsume = s.depositBalanceToConsume := by
+  simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at ok
+  obtain ⟨_, _, _, _, ok⟩ := ok
+  split at ok
+  · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at ok
+    obtain ⟨⟨_, _⟩, churned, _, _, _, _, rfl⟩ := ok
+    obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  · cases ok
+    exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- From Electra: when a withdrawal request is accepted for a validator.
+
+The validator is the first with the key of the request, at this index.
+
+The address of the request may act for it, as `isAuthorizedRequestSource` says.
+
+It may make a request: it is active, does not exit, and has been active for long enough. -/
+structure WithdrawalAccepted (config : Config) (state : BeaconState preset fork)
+    (request : WithdrawalRequest) (index : ValidatorIndex) (validator : Validator) : Prop where
+  first : (findValidatorByPubkey state request.validatorPubkey).map (·.val) = some index.toNat
+  found : state.validators.data[index.toNat]? = some validator
+  authorized : isAuthorizedRequestSource fork validator request.sourceAddress = true
+  allowed : canRequest config state validator = .ok true
+
+/-- Before Izar a withdrawal request is accepted exactly under Electra's conditions.
+
+The validator's `0x01` or `0x02` credentials name the request's address. -/
+theorem WithdrawalAccepted.iff_of_lt_izar (early : fork < .izar) {request : WithdrawalRequest}
+    {index : ValidatorIndex} {validator : Validator} :
+    WithdrawalAccepted config state request index validator ↔
+      (findValidatorByPubkey state request.validatorPubkey).map (·.val) = some index.toNat ∧
+        state.validators.data[index.toNat]? = some validator ∧
+        hasExecutionWithdrawalCredential validator = true ∧
+        credentialAddress validator.withdrawalCredentials = request.sourceAddress ∧
+        canRequest config state validator = .ok true := by
+  have key := isAuthorizedRequestSource_iff_of_lt_izar early (validator := validator)
+    (source := request.sourceAddress)
+  constructor
+  · rintro ⟨first, found, authorized, allowed⟩
+    exact ⟨first, found, (key.mp authorized).1, (key.mp authorized).2, allowed⟩
+  · rintro ⟨first, found, execution, address, allowed⟩
+    exact ⟨first, found, key.mpr ⟨execution, address⟩, allowed⟩
+
+/-- An accepted request names a validator of the registry. -/
+theorem WithdrawalAccepted.lt_size {request : WithdrawalRequest} {index : ValidatorIndex}
+    {validator : Validator} (accepted : WithdrawalAccepted config state request index validator) :
+    index.toNat < state.validators.data.size :=
+  (Array.getElem?_eq_some_iff.mp accepted.found).1
+
+/-- A validator that may make a request is active, unless its epoch is the last one at PQ.
+
+At PQ a replaced validator may request, and it is active only when the epoch is not the last. -/
+theorem isActiveValidator_of_canRequest {validator : Validator}
+    (live : fork < .pq ∨ getCurrentEpoch state < FAR_FUTURE_EPOCH)
+    (allowed : canRequest config state validator = .ok true) :
+    isActiveValidator validator (getCurrentEpoch state) = true := by
+  -- `canRequest` reads plain activity at every fork, so `live` is not needed.
+  have _ := live
+  unfold canRequest at allowed
+  dsimp only at allowed
+  split at allowed
+  · cases allowed
+  rename_i active
+  simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at active
+  simpa using active.1
+
+/-- Withdrawal requests do nothing, exit an accepted validator, or run its partial withdrawal. -/
+theorem withdrawalRequest_cases {fork : Fork} {s t : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {request : WithdrawalRequest}
+    (ok : processWithdrawalRequest config s electra request = .ok t) :
+    t = s ∨
+      (∃ index validator, WithdrawalAccepted config s request index validator ∧
+        initiateValidatorExit config s index = .ok t) ∨
+      ∃ index validator owed, WithdrawalAccepted config s request index validator ∧
+        requestPartialWithdrawal config s electra index validator request.amount owed = .ok t := by
+  have accepted {position : Fin s.validators.data.size} {index : ValidatorIndex}
+      (located : findValidatorByPubkey s request.validatorPubkey = some position)
+      (checked : liftAccessor (liftArith (ofNatChecked position.val)) = .ok index)
+      (authorized : isAuthorizedRequestSource fork s.validators.data[position]
+        request.sourceAddress = true)
+      (allowed : canRequest config s s.validators.data[position] = .ok true) :
+      WithdrawalAccepted config s request index s.validators.data[position] := by
+    have value := (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (liftAccessor_ok.mp checked))).2
+    exact ⟨by simp [located, value], getElem?_toNat_of_ofNatChecked checked, authorized, allowed⟩
+  unfold processWithdrawalRequest at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
+  repeat' split at ok
+  all_goals try first
+    | (cases ok; exact .inl rfl)
+    | (cases ok; done)
+  all_goals subst_vars
+  -- The checks before the exit are found by their exact form, since several conjunctions remain.
+  all_goals
+    have found := accepted (by with_reducible assumption) (by with_reducible assumption)
+      (by with_reducible assumption) (by with_reducible assumption)
+    first
+      | exact .inr (.inl ⟨_, _, found, liftAccessor_ok.mp ok⟩)
+      | exact .inr (.inr ⟨_, _, _, found, ok⟩)
+
+end EthLib.Consensus

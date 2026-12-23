@@ -1,0 +1,602 @@
+module
+
+public import EthLib.Consensus.Proofs.Transition.Operations
+public import EthLib.Consensus.Proofs.Transition.SyncAggregate
+import EthLib.Consensus.Proofs.Participation
+
+/-!
+# Proofs: the rewards paid inside a block
+
+From Altair, a block pays its proposer for slashings, attestations and the sync aggregate.
+
+This module covers the attestations and the sync aggregate.
+
+The rules are these:
+
+- An attestation pays the proposer of the slot one reward.
+- That reward sums the weighted base reward of each flag newly set, over the attesters.
+- The sum is divided by `(64 - 8) * 64 / 8 = 448`, rounding down.
+- Each sync committee member that signed earns the participant reward, and the proposer a share.
+- Each member that did not sign pays the participant reward, stopping at zero.
+- The participant reward is the total base reward of a slot, weighted and split among the members.
+- The proposer share is the participant reward times 8, over 64 - 8 = 56, rounding down.
+
+These rules hold at every fork from Altair.
+
+From Electra the attesters may come from several committees, as [EIP-7549] specifies.
+
+From Gloas an attestation also weighs a builder payment, as [EIP-7732] specifies.
+
+Neither changes how the rewards are computed.
+
+No EIP specifies the Altair rewards themselves, so this comment states them.
+
+[EIP-7549]: https://eips.ethereum.org/EIPS/eip-7549#consensus-layer
+[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base Uint64 Serialization.Ssz
+
+variable {preset : Preset} {fork : Base.Fork} {state after : BeaconState preset fork}
+
+/-! ## The sync aggregate -/
+
+/-- The steps of the sync rewards, in committee order, read at one balance.
+
+No addition overflows.
+
+The proposer is read only when a member signed. -/
+theorem foldlM_applySyncReward_balance {reward proposerReward : Gwei}
+    {proposer : Except AccessorError ValidatorIndex} {chosen : ValidatorIndex}
+    (read : ∀ index, proposer = .ok index → index = chosen) :
+    ∀ {members : List (ValidatorIndex × Bool)} {state after : BeaconState preset fork},
+      members.foldlM (applySyncReward reward proposerReward proposer) state = .ok after →
+      ((∃ member ∈ members, member.2 = true) → proposer = .ok chosen) ∧
+      -- A member that signed adds the reward to its balance.
+      --
+      -- The proposer then adds its share to its own balance.
+      --
+      -- A member that did not sign subtracts the reward from its balance, stopping at zero.
+      ∀ j balance, state.balances.data[j]? = some balance → ∃ final,
+        after.balances.data[j]? = some final ∧ final.toNat = members.foldl (fun balance member =>
+          if member.2 then balance + (if member.1.toNat = j then reward.toNat else 0) +
+            (if chosen.toNat = j then proposerReward.toNat else 0)
+          else if member.1.toNat = j then balance - reward.toNat else balance) balance.toNat
+  | [], state, after, computed => by
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact ⟨fun ⟨_, absent, _⟩ => absurd absent List.not_mem_nil,
+      fun _ balance found => ⟨balance, found, rfl⟩⟩
+  | member :: members, state, after, computed => by
+    rw [List.foldlM_cons, bind_ok_iff] at computed
+    obtain ⟨middle, stepped, folded⟩ := computed
+    obtain ⟨later, balances⟩ := foldlM_applySyncReward_balance read folded
+    obtain ⟨index, signed⟩ := member
+    cases signed with
+    | true =>
+      obtain ⟨run, rfl⟩ := applySyncReward_ok_of_signed rfl stepped
+      obtain rfl := read run.proposerIndex run.proposerIndexOk
+      refine ⟨fun _ => run.proposerIndexOk, fun j balance found => ?_⟩
+      obtain ⟨first, firstFound, firstValue⟩ := balance_increaseBalance run.raisedOk found
+      obtain ⟨second, secondFound, secondValue⟩ := balance_increaseBalance run.paidOk firstFound
+      obtain ⟨final, finalFound, finalValue⟩ := balances j second secondFound
+      refine ⟨final, finalFound, ?_⟩
+      rw [finalValue, secondValue, firstValue]
+      rfl
+    | false =>
+      have lowered := (applySyncReward_ok_iff_of_unsigned rfl).mp stepped
+      refine ⟨fun ⟨other, member, signer⟩ => ?_, fun j balance found => ?_⟩
+      · rcases List.mem_cons.mp member with rfl | member
+        · cases signer
+        · exact later ⟨other, member, signer⟩
+      · obtain ⟨first, firstFound, firstValue⟩ := balance_decreaseBalance lowered found
+        obtain ⟨final, finalFound, finalValue⟩ := balances j first firstFound
+        refine ⟨final, finalFound, ?_⟩
+        rw [finalValue, firstValue]
+        rfl
+
+/-- The reward of a sync committee member that signs, for one slot.
+
+It is the base reward per increment times the active increments, weighted by the sync weight.
+
+That product is divided by the weight denominator, the slots of an epoch and the committee size.
+
+Each division rounds down, and the base reward per increment rounds down too. -/
+theorem syncParticipantReward_ok {reward : Gwei} (before : fork < .pq)
+    (computed : syncParticipantReward state = .ok reward) :
+    ∃ total perIncrement, getTotalActiveBalance state = .ok total ∧
+      getBaseRewardPerIncrement preset total = .ok perIncrement ∧
+      perIncrement.toNat = preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+        preset.BASE_REWARD_FACTOR.toNat / total.toNat.sqrt ∧
+      reward.toNat = perIncrement.toNat *
+        (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) * SYNC_REWARD_WEIGHT.toNat /
+          WEIGHT_DENOMINATOR.toNat / preset.SLOTS_PER_EPOCH.toNat /
+            preset.SYNC_COMMITTEE_SIZE.toNat := by
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [syncParticipantReward, ite_eq_right notPq, bind_ok_iff, liftAccessor_ok,
+    liftArith, mapError_ok_iff] at computed
+  obtain ⟨total, totalOk, perIncrement, perIncrementOk, computed⟩ := computed
+  obtain ⟨increments, incrementsOk, base, baseOk, weighted, weightedOk, perEpoch, perEpochOk,
+    perSlot, perSlotOk, rewardOk⟩ := computed
+  have perIncrementValue := perIncrementOk
+  simp only [getBaseRewardPerIncrement, liftArith, mapError_ok_iff,
+    bind_ok_iff] at perIncrementValue
+  obtain ⟨scaled, scaledOk, rootOk⟩ := perIncrementValue
+  rw [mulChecked_ok_iff] at scaledOk baseOk weightedOk
+  rw [divChecked_ok_iff] at incrementsOk perEpochOk perSlotOk rewardOk rootOk
+  refine ⟨total, perIncrement, totalOk, perIncrementOk, ?_, ?_⟩
+  · rw [rootOk.2, scaledOk.2, toNat_integerSquareroot]
+  · rw [rewardOk.2, perSlotOk.2, perEpochOk.2, weightedOk.2, baseOk.2, incrementsOk.2]
+
+/-- The reward of a sync committee member that signs, times the committee size, is below `2^58`. -/
+theorem syncParticipantReward_mul_lt {reward : Gwei}
+    (computed : syncParticipantReward state = .ok reward) :
+    preset.SYNC_COMMITTEE_SIZE.toNat * reward.toNat < 2 ^ 58 := by
+  by_cases pq : Fork.pq ≤ fork
+  · have zero : reward = 0 := by
+      simpa [syncParticipantReward, pq] using computed.symm
+    simp [zero]
+  simp only [syncParticipantReward, ite_eq_right pq, bind_ok_iff, liftAccessor_ok,
+    liftArith, mapError_ok_iff] at computed
+  obtain ⟨total, -, perIncrement, -, computed⟩ := computed
+  obtain ⟨increments, -, base, -, weighted, -, perEpoch, perEpochOk, perSlot, perSlotOk,
+    rewardOk⟩ := computed
+  rw [divChecked_ok_iff] at perEpochOk perSlotOk rewardOk
+  -- The reward of each seat splits the reward of a slot, which is at most that of an epoch.
+  have share : preset.SYNC_COMMITTEE_SIZE.toNat * reward.toNat ≤ perSlot.toNat := by
+    rw [rewardOk.2, Nat.mul_comm]
+    exact Nat.div_mul_le_self _ _
+  have slot : perSlot.toNat ≤ perEpoch.toNat := by
+    rw [perSlotOk.2]
+    exact Nat.div_le_self _ _
+  -- The reward of an epoch is a 64-bit product divided by the weight denominator, 64.
+  have epoch : perEpoch.toNat = weighted.toNat / 64 := perEpochOk.2
+  have wide := weighted.toNat_lt_size
+  simp only [UInt64.size] at wide
+  omega
+
+/-- The sync aggregate step, from Altair and before Izar, at each balance.
+
+No addition overflows. -/
+theorem processSyncAggregate_balance {config : Config} {checks : SignatureChecks}
+    {altair : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
+    (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
+    ∃ (reward proposerReward : Gwei) (members : Array ValidatorIndex) (chosen : ValidatorIndex),
+      -- The participant reward is the total base reward of a slot, weighted.
+      --
+      -- It is split among the members.
+      syncParticipantReward state = .ok reward ∧
+      -- The proposer share is the reward times its weight, over the denominator less that weight.
+      --
+      -- It rounds down.
+      --
+      -- That is the reward times 8, over 64 - 8 = 56.
+      proposerReward.toNat =
+        reward.toNat * PROPOSER_WEIGHT.toNat / (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) ∧
+      -- The members are the first validators that hold the keys of the committee, in its order.
+      (state.currentSyncCommittee altair).value.pubkeys.toArray.mapM
+        (validatorIndexOfPubkey state) = .ok members ∧
+      -- The proposer is the one of the state before the step, read only when a member signed.
+      ((∃ member ∈ (members.zip aggregate.syncCommitteeBits.bits.toArray).toList,
+        member.2 = true) → getBeaconProposerIndex state = .ok chosen) ∧
+      -- Each member that signed earns the participant reward, and the proposer earns its share.
+      --
+      -- Each member that did not sign pays the participant reward, stopping at zero.
+      --
+      -- The steps run in committee order, so a member listed twice is paid twice.
+      ∀ j balance, state.balances.data[j]? = some balance → ∃ final,
+        after.balances.data[j]? = some final ∧
+        final.toNat = (members.zip aggregate.syncCommitteeBits.bits.toArray).toList.foldl
+          (fun balance member =>
+            if member.2 then balance + (if member.1.toNat = j then reward.toNat else 0) +
+              (if chosen.toNat = j then proposerReward.toNat else 0)
+            else if member.1.toNat = j then balance - reward.toNat else balance) balance.toNat := by
+  obtain ⟨run, rfl⟩ := processSyncAggregate_ok computed
+  have shareOk := run.proposerRewardOk
+  simp only [syncProposerReward, bind_ok_iff, liftAccessor_ok, liftArith,
+    mapError_ok_iff] at shareOk
+  obtain ⟨scaled, scaledOk, proposerRewardOk⟩ := shareOk
+  rw [mulChecked_ok_iff] at scaledOk
+  rw [divChecked_ok_iff] at proposerRewardOk
+  -- The proposer is fixed when the state has one, and otherwise no member signed.
+  let chosen : ValidatorIndex := match getBeaconProposerIndex state with
+    | .ok index => index
+    | .error _ => 0
+  have read : ∀ index, getBeaconProposerIndex state = .ok index → index = chosen := by
+    intro index found
+    simp [chosen, found]
+  have folded := run.nextOk
+  rw [← Array.foldlM_toList] at folded
+  obtain ⟨signed, balances⟩ := foldlM_applySyncReward_balance read folded
+  refine ⟨run.reward, run.proposerReward, run.members, chosen, run.rewardOk, ?_, run.membersOk,
+    signed, balances⟩
+  rw [proposerRewardOk.2, scaledOk.2]
+  rfl
+
+/-! ## The proposer reward of an attestation -/
+
+/-- Adding one participation flag keeps whether another flag is set. -/
+theorem hasFlag_addFlag_of_ne (flags : ParticipationFlags)
+    {added other : Fin PARTICIPATION_FLAG_WEIGHTS.length} (different : other ≠ added) :
+    hasFlag (addFlag flags added.val.toUInt64) other.val.toUInt64 =
+      hasFlag flags other.val.toUInt64 := by
+  -- The bits of two different flags do not overlap.
+  have apart : ∀ added other : Fin PARTICIPATION_FLAG_WEIGHTS.length, other ≠ added →
+      flagBit added.val.toUInt64 &&& flagBit other.val.toUInt64 = 0 := by decide
+  have disjoint := congrArg UInt8.toBitVec (apart added other different)
+  simp only [hasFlag, addFlag]
+  congr 1
+  apply UInt8.toBitVec_inj.mp
+  simp only [UInt8.toBitVec_and, UInt8.toBitVec_or]
+  ext k
+  have bit := congrArg (·[k]) disjoint
+  simp only [UInt8.toBitVec_and, BitVec.getElem_and, UInt8.toBitVec_zero,
+    BitVec.getElem_zero] at bit
+  simp only [BitVec.getElem_and, BitVec.getElem_or]
+  cases h₁ : (flags.toBitVec)[k] <;> cases h₂ : (flagBit added.val.toUInt64).toBitVec[k] <;>
+    cases h₃ : (flagBit other.val.toUInt64).toBitVec[k] <;> simp_all
+
+/-- The proposer numerator of one attester: its weighted base reward for each flag newly set.
+
+A flag is newly set when the attestation earns it and the attester's flags did not have it. -/
+def newFlagsNumerator (fork : Fork) (earned : List UInt64)
+    (flags : ParticipationFlags) (base : Gwei) : Nat :=
+  ((List.finRange PARTICIPATION_FLAG_WEIGHTS.length).map fun flag =>
+    if flag.val.toUInt64 ∈ earned ∧ hasFlag flags flag.val.toUInt64 = false then
+      base.toNat * (participationFlagWeight fork flag).toNat else 0).sum
+
+/-- The base reward that a newly set flag of an attester reads.
+
+From Izar it is `get_attester_base_reward` at the target epoch (spec 1dd41bfa6).
+
+That scales an orbit attester's base reward by `C / K`.
+
+Before PQ it is the base reward. -/
+def attesterRewardAt (state : BeaconState preset fork) (total : Gwei) (index : ValidatorIndex)
+    (target : Epoch) : Except AccessorError Gwei :=
+  if pq : .pq ≤ fork then getAttesterBaseReward state pq total index target
+  else getBaseReward state total index
+
+/-- Before PQ the attester reward is the base reward. -/
+theorem attesterRewardAt_of_lt_pq {state : BeaconState preset fork} (early : fork < .pq)
+    (total : Gwei) (index : ValidatorIndex) (target : Epoch) :
+    attesterRewardAt state total index target = getBaseReward state total index := by
+  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
+  simp only [attesterRewardAt, notPq, ↓reduceDIte]
+
+/-- Setting the flags of one attester in turn, with no flag twice in the list.
+
+A flag is set after the steps when it was set before, or when it is in the list and earned.
+
+The numerator gains the weighted base reward of each flag newly set, without overflow.
+
+Whether a flag is newly set is read from the flags before the first step. -/
+private theorem foldlM_addFlagReward {total : Gwei} {earned : List UInt64} {target : Epoch}
+    {index : ValidatorIndex} :
+    ∀ {flagList : List (Fin PARTICIPATION_FLAG_WEIGHTS.length)} {flags flags' : ParticipationFlags}
+      {numerator numerator' : Gwei}, flagList.Nodup →
+      flagList.foldlM (addFlagReward state total earned target index) (flags, numerator) =
+        .ok (flags', numerator') →
+      (∀ flag, hasFlag flags' flag.val.toUInt64 = (hasFlag flags flag.val.toUInt64 ||
+        decide (flag ∈ flagList ∧ flag.val.toUInt64 ∈ earned))) ∧
+      ∃ base, (∀ flag ∈ flagList, flag.val.toUInt64 ∈ earned →
+          hasFlag flags flag.val.toUInt64 = false →
+            attesterRewardAt state total index target = .ok base) ∧
+        numerator'.toNat = numerator.toNat + (flagList.map fun flag =>
+          if flag.val.toUInt64 ∈ earned ∧ hasFlag flags flag.val.toUInt64 = false then
+            base.toNat * (participationFlagWeight fork flag).toNat else 0).sum
+  | [], flags, flags', numerator, numerator', _, computed => by
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl⟩ := computed
+    exact ⟨fun _ => by simp, 0, fun _ absent => absurd absent List.not_mem_nil, by simp⟩
+  | flag :: flagList, flags, flags', numerator, numerator', distinct, computed => by
+    rw [List.nodup_cons] at distinct
+    rw [List.foldlM_cons, bind_ok_iff] at computed
+    obtain ⟨⟨middleFlags, middle⟩, stepped, folded⟩ := computed
+    obtain ⟨kept, base, based, sum⟩ := foldlM_addFlagReward distinct.2 folded
+    -- The step sets at most its own flag, and only when the attestation earns it.
+    have step : ∀ other, hasFlag middleFlags other.val.toUInt64 =
+        (hasFlag flags other.val.toUInt64 ||
+          decide (other = flag ∧ flag.val.toUInt64 ∈ earned)) := by
+      intro other
+      simp only [addFlagReward] at stepped
+      split at stepped
+      · rename_i newly
+        simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq,
+          Prod.mk.injEq] at stepped
+        obtain ⟨_, _, _, _, _, _, rfl, _⟩ := stepped
+        by_cases equal : other = flag
+        · subst equal
+          simp [hasFlag_addFlag, newly.1]
+        · rw [hasFlag_addFlag_of_ne flags equal]
+          simp [equal]
+      · rename_i old
+        simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at stepped
+        obtain ⟨rfl, _⟩ := stepped
+        by_cases equal : other = flag
+        · subst equal
+          by_cases earnedFlag : other.val.toUInt64 ∈ earned
+          · -- An earned flag that the step did not set was set already.
+            cases set : hasFlag flags other.val.toUInt64
+            · exact absurd ⟨earnedFlag, set⟩ old
+            · simp
+          · simp [earnedFlag]
+        · simp [equal]
+    -- So the later flags read as before it.
+    have same : ∀ other ∈ flagList,
+        hasFlag middleFlags other.val.toUInt64 = hasFlag flags other.val.toUInt64 := by
+      intro other member
+      have different : other ≠ flag := fun equal => distinct.1 (equal ▸ member)
+      rw [step other]
+      simp [different]
+    have rest : (flagList.map fun other =>
+        if other.val.toUInt64 ∈ earned ∧ hasFlag middleFlags other.val.toUInt64 = false then
+          base.toNat * (participationFlagWeight fork other).toNat else 0) =
+        flagList.map fun other =>
+          if other.val.toUInt64 ∈ earned ∧ hasFlag flags other.val.toUInt64 = false then
+            base.toNat * (participationFlagWeight fork other).toNat else 0 :=
+      List.map_congr_left fun other member => by rw [same other member]
+    have full : ∀ other, hasFlag flags' other.val.toUInt64 =
+        (hasFlag flags other.val.toUInt64 ||
+          decide (other ∈ flag :: flagList ∧ other.val.toUInt64 ∈ earned)) := by
+      intro other
+      rw [kept other, step other]
+      by_cases equal : other = flag
+      · subst equal
+        cases hasFlag flags other.val.toUInt64 <;> simp
+      · simp [equal]
+    simp only [addFlagReward] at stepped
+    split at stepped
+    · rename_i newly
+      simp only [bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff, pure, Except.pure,
+        Except.ok.injEq, Prod.mk.injEq] at stepped
+      obtain ⟨reward, rewardOk, weighted, weightedOk, added, addedOk, _, rfl⟩ := stepped
+      rw [mulChecked_ok_iff] at weightedOk
+      rw [addChecked_ok_iff] at addedOk
+      -- The base reward is read once, so every newly set flag reads the same one.
+      have agree : ∀ other ∈ flagList, other.val.toUInt64 ∈ earned →
+          hasFlag flags other.val.toUInt64 = false → base = reward := by
+        intro other member earnedOther unset
+        have := based other member earnedOther (by rw [same other member]; exact unset)
+        rw [show attesterRewardAt state total index target = .ok reward from rewardOk] at this
+        exact (Except.ok.inj this).symm
+      refine ⟨full, reward, fun other member earnedOther unset => ?_, ?_⟩
+      · rcases List.mem_cons.mp member with rfl | member
+        · exact rewardOk
+        · rw [← agree other member earnedOther unset]
+          exact based other member earnedOther (by rw [same other member]; exact unset)
+      · rw [sum, rest, addedOk.2, weightedOk.2, List.map_cons, List.sum_cons]
+        simp only [newly, and_self, ↓reduceIte]
+        have congr : (flagList.map fun other =>
+            if other.val.toUInt64 ∈ earned ∧ hasFlag flags other.val.toUInt64 = false then
+              base.toNat * (participationFlagWeight fork other).toNat else 0) =
+            flagList.map fun other =>
+              if other.val.toUInt64 ∈ earned ∧ hasFlag flags other.val.toUInt64 = false then
+                reward.toNat * (participationFlagWeight fork other).toNat else 0 :=
+          List.map_congr_left fun other member => by
+            split
+            · rename_i both
+              rw [agree other member both.1 both.2]
+            · rfl
+        rw [congr]
+        omega
+    · rename_i old
+      simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at stepped
+      obtain ⟨rfl, rfl⟩ := stepped
+      refine ⟨full, base, fun other member earnedOther unset => ?_, ?_⟩
+      · rcases List.mem_cons.mp member with rfl | member
+        · exact absurd ⟨earnedOther, unset⟩ old
+        · exact based other member earnedOther (by rw [same other member]; exact unset)
+      · rw [sum, rest, List.map_cons, List.sum_cons]
+        simp only [old, ↓reduceIte]
+        omega
+
+/-- The flags of some attesters, each named once, set in turn.
+
+The flags of the other validators stay.
+
+Each attester holds its flags before the attestation, and every earned flag. -/
+private theorem foldlM_addAttesterFlags_full {total : Gwei} {earned : List UInt64}
+    {target : Epoch} :
+    ∀ {attesters : List ValidatorIndex} {participation : EpochParticipation preset fork}
+      {numerator : Gwei} {result : EpochParticipation preset fork × Gwei},
+      (attesters.map UInt64.toNat).Nodup →
+      attesters.foldlM (addAttesterFlags state total earned target) (participation, numerator) =
+        .ok result →
+      (∀ i, (∀ attester ∈ attesters, attester.toNat ≠ i) →
+        result.1.data[i]? = participation.data[i]?) ∧
+      -- The numerator gains, for each attester, the weighted base reward of each flag newly set.
+      --
+      -- Whether a flag is newly set is read from the attester's flags before the attestation.
+      ∃ shares : List (ValidatorIndex × ParticipationFlags × Gwei),
+        shares.map (·.1) = attesters ∧
+        (∀ share ∈ shares, participation.data[share.1.toNat]? = some share.2.1 ∧
+          ∀ flag : Fin PARTICIPATION_FLAG_WEIGHTS.length, flag.val.toUInt64 ∈ earned →
+            hasFlag share.2.1 flag.val.toUInt64 = false →
+              attesterRewardAt state total share.1 target = .ok share.2.2) ∧
+        (∀ share ∈ shares, ∃ flags', result.1.data[share.1.toNat]? = some flags' ∧
+          ∀ flag : Fin PARTICIPATION_FLAG_WEIGHTS.length, hasFlag flags' flag.val.toUInt64 =
+            (hasFlag share.2.1 flag.val.toUInt64 || decide (flag.val.toUInt64 ∈ earned))) ∧
+        result.2.toNat = numerator.toNat +
+          (shares.map fun share => newFlagsNumerator fork earned share.2.1 share.2.2).sum
+  | [], participation, numerator, result, _, computed => by
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact ⟨fun _ _ => rfl, [], rfl, fun _ absent => absurd absent List.not_mem_nil,
+      fun _ absent => absurd absent List.not_mem_nil, by simp⟩
+  | attester :: attesters, participation, numerator, result, distinct, computed => by
+    rw [List.map_cons, List.nodup_cons] at distinct
+    rw [List.foldlM_cons, bind_ok_iff] at computed
+    obtain ⟨⟨middle, middleNumerator⟩, stepped, folded⟩ := computed
+    obtain ⟨kept, shares, named, facts, written', sum⟩ :=
+      foldlM_addAttesterFlags_full distinct.2 folded
+    unfold addAttesterFlags at stepped
+    dsimp only at stepped
+    split at stepped
+    · rename_i inside
+      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at stepped
+      obtain ⟨⟨flags, raised⟩, loop, written, rfl⟩ := stepped
+      obtain ⟨set, base, based, raisedValue⟩ := foldlM_addFlagReward (List.nodup_finRange _) loop
+      -- The step writes only the attester's own flags.
+      have other : ∀ i, attester.toNat ≠ i → middle.data[i]? = participation.data[i]? := by
+        intro i different
+        rw [← written]
+        simp [different]
+      refine ⟨fun i absent => ?_, (attester, participation.data[attester.toNat], base) :: shares,
+        by simp [named], fun share member => ?_, fun share member => ?_, ?_⟩
+      · rw [kept i fun later member => absent later (List.mem_cons_of_mem _ member)]
+        exact other i (absent attester List.mem_cons_self)
+      · rcases List.mem_cons.mp member with rfl | member
+        · exact ⟨Array.getElem?_eq_getElem inside, fun flag earnedFlag unset =>
+            based flag (List.mem_finRange _) earnedFlag unset⟩
+        · obtain ⟨found, reads⟩ := facts share member
+          refine ⟨?_, reads⟩
+          rw [← other share.1.toNat fun same => distinct.1 ?_]
+          · exact found
+          · rw [same, ← named]
+            exact List.mem_map_of_mem (List.mem_map_of_mem member)
+      · rcases List.mem_cons.mp member with rfl | member
+        · -- The later steps keep the attester's flags, which this step wrote.
+          refine ⟨flags, ?_, fun flag => by simp [set flag, List.mem_finRange]⟩
+          rw [kept _ fun later member same => distinct.1 (by
+              rw [← same]
+              exact List.mem_map_of_mem member), ← written]
+          simp
+        · exact written' share member
+      · rw [sum, raisedValue, List.map_cons, List.sum_cons]
+        simp only [newFlagsNumerator]
+        omega
+    · cases stepped
+
+/-- The flags of some attesters, each named once, set in turn.
+
+The flags of the other validators stay.
+
+The numerator gains, for each attester, the weighted base reward of each flag newly set.
+
+Whether a flag is newly set is read from the attester's flags before the attestation. -/
+theorem foldlM_addAttesterFlags {total : Gwei} {earned : List UInt64} {target : Epoch} :
+    ∀ {attesters : List ValidatorIndex} {participation : EpochParticipation preset fork}
+      {numerator : Gwei} {result : EpochParticipation preset fork × Gwei},
+      (attesters.map UInt64.toNat).Nodup →
+      attesters.foldlM (addAttesterFlags state total earned target) (participation, numerator) =
+        .ok result →
+      (∀ i, (∀ attester ∈ attesters, attester.toNat ≠ i) →
+        result.1.data[i]? = participation.data[i]?) ∧
+      ∃ shares : List (ValidatorIndex × ParticipationFlags × Gwei),
+        shares.map (·.1) = attesters ∧
+        (∀ share ∈ shares, participation.data[share.1.toNat]? = some share.2.1 ∧
+          ∀ flag : Fin PARTICIPATION_FLAG_WEIGHTS.length, flag.val.toUInt64 ∈ earned →
+            hasFlag share.2.1 flag.val.toUInt64 = false →
+              attesterRewardAt state total share.1 target = .ok share.2.2) ∧
+        result.2.toNat = numerator.toNat +
+          (shares.map fun share => newFlagsNumerator fork earned share.2.1 share.2.2).sum := by
+  intro attesters participation numerator result distinct computed
+  obtain ⟨kept, shares, named, facts, -, sum⟩ := foldlM_addAttesterFlags_full distinct computed
+  exact ⟨kept, shares, named, facts, sum⟩
+
+/-- After the flags of some attesters are set in turn, each attester holds its old flags.
+
+It also holds every flag that the attestation earns.
+
+Each attester must be named once. -/
+theorem foldlM_addAttesterFlags_hasFlag {total : Gwei} {earned : List UInt64} {target : Epoch}
+    {attesters : List ValidatorIndex} {participation : EpochParticipation preset fork}
+    {numerator : Gwei} {result : EpochParticipation preset fork × Gwei}
+    (distinct : (attesters.map UInt64.toNat).Nodup)
+    (computed : attesters.foldlM (addAttesterFlags state total earned target)
+      (participation, numerator) =
+      .ok result) :
+    ∀ attester ∈ attesters, ∃ old new, participation.data[attester.toNat]? = some old ∧
+      result.1.data[attester.toNat]? = some new ∧
+      ∀ flag : Fin PARTICIPATION_FLAG_WEIGHTS.length, hasFlag new flag.val.toUInt64 =
+        (hasFlag old flag.val.toUInt64 || decide (flag.val.toUInt64 ∈ earned)) := by
+  intro attester member
+  obtain ⟨-, shares, named, facts, written, -⟩ := foldlM_addAttesterFlags_full distinct computed
+  rw [← named] at member
+  obtain ⟨share, chosen, rfl⟩ := List.mem_map.mp member
+  obtain ⟨new, found, set⟩ := written share chosen
+  exact ⟨share.2.1, new, (facts share chosen).1, found, set⟩
+
+/-- The attesters of an attestation name each validator once. -/
+theorem getAttestingIndices_nodup {attestation : Attestation preset fork}
+    {attesters : List ValidatorIndex}
+    (computed : getAttestingIndices state attestation = .ok attesters) :
+    (attesters.map UInt64.toNat).Nodup :=
+  List.pairwise_map.mpr ((getAttestingIndices_sorted computed).imp fun less same =>
+    UInt64.ne_of_lt less (UInt64.toNat_inj.mp same))
+
+/-- The balances after an attestation, from Altair, at every fork.
+
+The proposer of the slot earns one reward, and every other balance stays.
+
+No addition overflows. -/
+theorem processAttestationAltair_balance {config : Config} {checks : SignatureChecks}
+    {attestation : Attestation preset fork} {altair : .altair ≤ fork} {parentSlot : Slot}
+    (computed : processAttestationAltair config checks state attestation altair parentSlot =
+      .ok after) :
+    ∃ earned total attesters proposer, getAttestationParticipationFlagIndices state
+        attestation.data (state.slot - attestation.data.slot) parentSlot = .ok earned ∧
+      -- From PQ the total that the base reward reads holds the reserve as well.
+      getBaseRewardTotal config state = .ok total ∧
+      -- From Electra the attesters may come from several committees, as [EIP-7549] specifies.
+      --
+      -- [EIP-7549]: https://eips.ethereum.org/EIPS/eip-7549#consensus-layer
+      getAttestingIndices state attestation = .ok attesters ∧
+      getBeaconProposerIndex state = .ok proposer ∧
+      -- A flag is newly set when the attestation earns it and the attester's flags did not have it.
+      --
+      -- Those flags are the attester's flags in the epoch of the target, before the attestation.
+      ∃ shares : List (ValidatorIndex × ParticipationFlags × Gwei),
+        shares.map (·.1) = attesters ∧
+        (∀ share ∈ shares, (if attestation.data.target.epoch == getCurrentEpoch state then
+            state.currentEpochParticipation altair
+          else state.previousEpochParticipation altair).data[share.1.toNat]? = some share.2.1 ∧
+          ∀ flag : Fin PARTICIPATION_FLAG_WEIGHTS.length, flag.val.toUInt64 ∈ earned →
+            hasFlag share.2.1 flag.val.toUInt64 = false →
+              attesterRewardAt state total share.1 attestation.data.target.epoch = .ok share.2.2) ∧
+        -- The reward sums, over the attesters, the weighted base reward of each flag newly set.
+        --
+        -- The sum is divided by `(64 - 8) * 64 / 8 = 448`, rounding down.
+        ∀ j balance, state.balances.data[j]? = some balance → ∃ final,
+          after.balances.data[j]? = some final ∧
+          final.toNat = balance.toNat + if proposer.toNat = j then
+            (shares.map fun share => newFlagsNumerator fork earned share.2.1 share.2.2).sum /
+              ((WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) * WEIGHT_DENOMINATOR.toNat /
+                PROPOSER_WEIGHT.toNat)
+          else 0 := by
+  obtain ⟨-, earned, _, total, attesters, updated, numerator, proposer, raised, earnedOk, -, -,
+    totalOk, attestersOk, folded, proposerOk, raisedOk, written⟩ :=
+    processAttestationAltair_reads computed
+  obtain ⟨-, shares, named, facts, sum⟩ :=
+    foldlM_addAttesterFlags (getAttestingIndices_nodup attestersOk) folded
+  refine ⟨earned, total, attesters, proposer, earnedOk, totalOk, attestersOk, proposerOk, shares,
+    named, facts, fun j balance found => ?_⟩
+  -- Writing the flags keeps the balances, and from Gloas so does weighing the payment.
+  --
+  -- From Gloas an attestation weighs a builder payment, as [EIP-7732] specifies.
+  --
+  -- Neither that nor the committees of Electra change how the rewards are computed.
+  --
+  -- [EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
+  have balances : after.balances = raised.balances := by
+    rw [written]
+  have written : (setEpochParticipation state
+      (attestation.data.target.epoch == getCurrentEpoch state) updated).balances.data[j]? =
+      some balance := by
+    unfold setEpochParticipation
+    split <;> exact found
+  obtain ⟨final, finalFound, finalValue⟩ := balance_increaseBalance raisedOk written
+  refine ⟨final, balances ▸ finalFound, ?_⟩
+  rw [finalValue, UInt64.toNat_div, sum]
+  have denominator : ((WEIGHT_DENOMINATOR - PROPOSER_WEIGHT) * WEIGHT_DENOMINATOR /
+      PROPOSER_WEIGHT).toNat = (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) *
+        WEIGHT_DENOMINATOR.toNat / PROPOSER_WEIGHT.toNat := by decide
+  rw [denominator]
+  simp
+
+end EthLib.Consensus

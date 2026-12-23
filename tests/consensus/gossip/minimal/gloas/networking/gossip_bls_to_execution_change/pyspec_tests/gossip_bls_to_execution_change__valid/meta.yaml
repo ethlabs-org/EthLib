@@ -1,0 +1,8 @@
+topic: bls_to_execution_change
+blocks:
+- {block: 
+    block_0x918b7ca270ce21670d51e686aeee56e658e58f920b5fdaa4ba38a892059d173b}
+messages:
+- {current_time_ms: 0, message: 
+    bls_to_execution_change_0x40a9df9312e02c1da95a7ddc2c0b83fe804c0074fb6112e98663ad2d847a4938,
+  expected: valid}

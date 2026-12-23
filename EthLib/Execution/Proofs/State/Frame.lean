@@ -1,0 +1,516 @@
+module
+
+public import EthLib.Execution.Proofs.State.Tracker
+
+/-!
+# Proofs: the addresses that a write of the transaction state touches
+
+Each write of a transaction's state names the addresses it changes.
+
+It leaves the account, the storage and the transient storage of every other address as they were.
+
+The end of a transaction clears the transient storage of every address, so it is left out.
+
+Code is kept under its hash and not under an address, so the statements leave it out.
+-/
+
+@[expose] public section
+
+namespace EthLib.Execution.State.TransactionState
+
+open EthLib.Base
+
+/-- The state `tx'` reads as `tx` at every address outside `touched`.
+
+That holds for the account, every word of storage and every word of transient storage.
+
+It says nothing of the original words of storage, the created accounts or the records of reads. -/
+def SameOutside (touched : List Address) (tx tx' : TransactionState) : Prop :=
+  ∀ address, address ∉ touched →
+    tx'.getAccountOptional address = tx.getAccountOptional address ∧
+    (∀ key, tx'.getStorage address key = tx.getStorage address key) ∧
+    ∀ key, tx'.getTransientStorage address key = tx.getTransientStorage address key
+
+/-! ## The relation -/
+
+/-- A state reads as itself outside every list of addresses. -/
+theorem SameOutside.refl (touched : List Address) (tx : TransactionState) :
+    SameOutside touched tx tx :=
+  fun _ _ => ⟨rfl, fun _ => rfl, fun _ => rfl⟩
+
+/-- The relation composes, over the union of the two lists. -/
+theorem SameOutside.trans {first second : List Address} {tx tx' tx'' : TransactionState}
+    (h : SameOutside first tx tx') (h' : SameOutside second tx' tx'') :
+    SameOutside (first ++ second) tx tx'' := by
+  intro address hmem
+  rw [List.mem_append, not_or] at hmem
+  obtain ⟨a, s, t⟩ := h address hmem.1
+  obtain ⟨a', s', t'⟩ := h' address hmem.2
+  exact ⟨a'.trans a, fun key => (s' key).trans (s key), fun key => (t' key).trans (t key)⟩
+
+/-- The relation still holds for a list that contains the first one. -/
+theorem SameOutside.mono {first second : List Address} {tx tx' : TransactionState}
+    (h : SameOutside first tx tx') (sub : first ⊆ second) : SameOutside second tx tx' :=
+  fun address hmem => h address fun hfirst => hmem (sub hfirst)
+
+/-- Outside the list, the second state reads the same account as the first. -/
+theorem SameOutside.getAccount_eq {touched : List Address} {tx tx' : TransactionState}
+    {address : Address} (h : SameOutside touched tx tx') (hout : address ∉ touched) :
+    tx'.getAccount address = tx.getAccount address := by
+  unfold getAccount
+  rw [(h address hout).1]
+
+/-! ## Each write -/
+
+/-- Setting an account touches that address only. -/
+theorem sameOutside_setAccount (tx : TransactionState) (address : Address)
+    (account : Option Account) : SameOutside [address] tx (tx.setAccount address account) :=
+  fun other hmem =>
+    ⟨getAccountOptional_setAccount_of_ne tx account (by simpa using hmem), fun _ => rfl,
+      fun _ => rfl⟩
+
+/-- A record of an account read touches no address. -/
+theorem sameOutside_recordAccountRead (tx : TransactionState) (address : Address) :
+    SameOutside [] tx (tx.recordAccountRead address) :=
+  fun _ _ => ⟨rfl, fun _ => rfl, fun _ => rfl⟩
+
+/-- A record of a storage read touches no address. -/
+theorem sameOutside_recordStorageRead (tx : TransactionState) (address : Address)
+    (key : Bytes32) : SameOutside [] tx (tx.recordStorageRead address key) :=
+  fun _ _ => ⟨rfl, fun _ => rfl, fun _ => rfl⟩
+
+/-- Taking the records of reads of another state touches no address. -/
+theorem sameOutside_withReadsOf (tx other : TransactionState) :
+    SameOutside [] tx (tx.withReadsOf other) :=
+  fun _ _ => ⟨rfl, fun _ => rfl, fun _ => rfl⟩
+
+/-- Wiping the storage of an address touches that address only. -/
+theorem sameOutside_destroyStorage (tx : TransactionState) (address : Address) :
+    SameOutside [address] tx (tx.destroyStorage address) :=
+  fun other hmem =>
+    ⟨rfl, fun key => getStorage_destroyStorage_of_ne tx (by simpa using hmem) key, fun _ => rfl⟩
+
+/-- Deleting an account touches that address only. -/
+theorem sameOutside_destroyAccount (tx : TransactionState) (address : Address) :
+    SameOutside [address] tx (tx.destroyAccount address) :=
+  ((sameOutside_destroyStorage tx address).trans
+    (sameOutside_setAccount _ address none)).mono (by simp)
+
+/-- A record of the creation of an account touches no address.
+
+It changes the original words of storage at that address, which the relation leaves out. -/
+theorem sameOutside_markAccountCreated (tx : TransactionState) (address : Address) :
+    SameOutside [] tx (tx.markAccountCreated address) :=
+  fun _ _ => ⟨rfl, fun _ => rfl, fun _ => rfl⟩
+
+/-- Giving an address the empty account touches that address only. -/
+theorem sameOutside_touchAccount (tx : TransactionState) (address : Address) :
+    SameOutside [address] tx (tx.touchAccount address) := by
+  unfold touchAccount
+  split
+  · exact SameOutside.refl _ tx
+  · exact sameOutside_setAccount tx address _
+
+/-- A touch of an account keeps the code of every code hash. -/
+theorem getCode_touchAccount (tx : TransactionState) (address : Address) (hash : Hash32) :
+    (tx.touchAccount address).getCode hash = tx.getCode hash := by
+  unfold touchAccount
+  split <;> rfl
+
+/-- A touch of an account keeps the block of the state. -/
+theorem parent_touchAccount (tx : TransactionState) (address : Address) :
+    (tx.touchAccount address).parent = tx.parent := by
+  unfold touchAccount
+  split <;> rfl
+
+/-- After a touch, the address has an account. -/
+theorem isSome_getAccountOptional_touchAccount (tx : TransactionState) (address : Address) :
+    ((tx.touchAccount address).getAccountOptional address).isSome := by
+  unfold touchAccount
+  split
+  · assumption
+  · simp [setAccount, getAccountOptional]
+
+/-- A touch of an account keeps the account at every other address. -/
+theorem getAccount_touchAccount {tx : TransactionState} {address other : Address}
+    (hne : other ≠ address) : (tx.touchAccount address).getAccount other = tx.getAccount other := by
+  unfold getAccount
+  rw [(sameOutside_touchAccount tx address other (by simpa using hne)).1]
+
+/-- A touch of an account keeps the account it reads at that address.
+
+An address with no account reads as the empty account before and after. -/
+theorem getAccount_touchAccount_self (tx : TransactionState) (address : Address) :
+    (tx.touchAccount address).getAccount address = tx.getAccount address := by
+  unfold touchAccount
+  split
+  · rfl
+  · rename_i hnot
+    have hnone : tx.getAccountOptional address = none := by
+      simpa [accountExists, Option.isSome_iff_ne_none] using hnot
+    simp [getAccount, getAccountOptional_setAccount_self, hnone]
+
+/-- A write of transient storage touches the address it names only. -/
+theorem sameOutside_setTransientStorage (tx : TransactionState) (address : Address)
+    (key : Bytes32) (value : U256) :
+    SameOutside [address] tx (tx.setTransientStorage address key value) :=
+  fun other hmem =>
+    ⟨rfl, fun _ => rfl, fun otherKey =>
+      getTransientStorage_setTransientStorage_of_ne tx value (Or.inl (by simpa using hmem))⟩
+
+/-- A successful write of storage touches the address it names only. -/
+theorem sameOutside_setStorage {tx tx' : TransactionState} {address : Address} {key : Bytes32}
+    {value : U256} (h : tx.setStorage address key value = .ok tx') :
+    SameOutside [address] tx tx' :=
+  fun other hmem =>
+    ⟨getAccountOptional_setStorage h,
+      fun _ => getStorage_setStorage_of_ne h (Or.inl (by simpa using hmem)),
+      getTransientStorage_setStorage h other⟩
+
+/-- A successful change of an account touches that address only. -/
+theorem sameOutside_modifyState {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    {f : Account → Except StateError Account} (h : tx.modifyState fork address f = .ok tx') :
+    SameOutside [address] tx tx' := by
+  obtain ⟨account, -, rfl⟩ := modifyState_eq_ok_iff.mp h
+  have base : SameOutside [address] tx
+      ((tx.recordAccountRead address).setAccount address (some account)) :=
+    ((sameOutside_recordAccountRead tx address).trans
+      (sameOutside_setAccount _ address (some account))).mono (by simp)
+  split
+  · exact (base.trans (sameOutside_destroyAccount _ address)).mono (by simp)
+  · exact base
+
+/-- A successful increment of a nonce touches that address only. -/
+theorem sameOutside_incrementNonce {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    (h : tx.incrementNonce fork address = .ok tx') : SameOutside [address] tx tx' :=
+  sameOutside_modifyState h
+
+/-- A successful write of a balance touches that address only. -/
+theorem sameOutside_setAccountBalance {fork : Fork} {tx tx' : TransactionState}
+    {address : Address} {amount : U256} (h : tx.setAccountBalance fork address amount = .ok tx') :
+    SameOutside [address] tx tx' :=
+  sameOutside_modifyState h
+
+/-- A successful creation of ether at an address touches that address only. -/
+theorem sameOutside_createEther {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    {amount : U256} (h : tx.createEther fork address amount = .ok tx') :
+    SameOutside [address] tx tx' :=
+  sameOutside_modifyState h
+
+/-- A successful write of the code of an address touches that address only.
+
+The code itself is kept under its hash, so the statement leaves it out. -/
+theorem sameOutside_setCode {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    {code : ByteArray} (h : tx.setCode fork address code = .ok tx') :
+    SameOutside [address] tx tx' := by
+  dsimp only [setCode] at h
+  split at h
+  · exact sameOutside_modifyState h
+  · -- Storing the code changes no account, storage or transient storage.
+    have base : ∀ codeWrites, SameOutside [] tx { tx with codeWrites } :=
+      fun _ _ _ => ⟨rfl, fun _ => rfl, fun _ => rfl⟩
+    exact (base _ |>.trans (sameOutside_modifyState h)).mono (by simp)
+
+/-- A successful clear of an account touches that address only. -/
+theorem sameOutside_clearAccountPreservingBalance {fork : Fork} {tx tx' : TransactionState}
+    {address : Address} (h : tx.clearAccountPreservingBalance fork address = .ok tx') :
+    SameOutside [address] tx tx' :=
+  ((sameOutside_destroyStorage tx address).trans (sameOutside_modifyState h)).mono (by simp)
+
+/-- Clearing an account leaves every other account unchanged. -/
+theorem getAccount_clearAccountPreservingBalance_of_ne {fork : Fork} {tx tx' : TransactionState}
+    {address other : Address} (h : tx.clearAccountPreservingBalance fork address = .ok tx')
+    (hne : other ≠ address) : tx'.getAccount other = tx.getAccount other := by
+  unfold getAccount
+  rw [(sameOutside_clearAccountPreservingBalance h other (by simpa using hne)).1]
+
+/-- A successful move of ether touches the sender and the recipient only. -/
+theorem sameOutside_moveEther {fork : Fork} {tx tx' : TransactionState}
+    {sender recipient : Address} {amount : U256}
+    (h : tx.moveEther fork sender recipient amount = .ok tx') :
+    SameOutside [sender, recipient] tx tx' := by
+  unfold moveEther at h
+  cases h1 : tx.modifyState fork sender (Account.debit sender amount) with
+  | error e => simp [h1, bind, Except.bind] at h
+  | ok mid =>
+    rw [h1] at h
+    exact ((sameOutside_modifyState h1).trans (sameOutside_modifyState h)).mono (by simp)
+
+/-- Moving ether keeps the storage of every address other than the two parties. -/
+theorem getStorage_moveEther_of_ne {fork : Fork} {tx tx' : TransactionState}
+    {sender recipient other : Address} {amount : U256}
+    (h : tx.moveEther fork sender recipient amount = .ok tx') (hs : other ≠ sender)
+    (hr : other ≠ recipient) (key : Bytes32) :
+    tx'.getStorage other key = tx.getStorage other key :=
+  (sameOutside_moveEther h other (by simp [hs, hr])).2.1 key
+
+/-- The account at an address that holds code is not empty, so no change of it deletes it. -/
+theorem accountExistsAndIsEmpty_setAccount_of_code {tx : TransactionState} {address : Address}
+    {account : Account} (hcode : account.codeHash ≠ EMPTY_CODE_HASH) :
+    (tx.setAccount address (some account)).accountExistsAndIsEmpty address = false := by
+  simp [accountExistsAndIsEmpty, getAccountOptional_setAccount_self, hcode]
+
+/-- A change whose result holds code records a read of the account, then sets it. -/
+theorem modifyState_eq_of_code {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    {f : Account → Except StateError Account} (h : tx.modifyState fork address f = .ok tx')
+    (keeps : ∀ account, f (tx.getAccount address) = .ok account →
+      account.codeHash ≠ EMPTY_CODE_HASH) :
+    ∃ account, f (tx.getAccount address) = .ok account ∧
+      tx' = (tx.recordAccountRead address).setAccount address (some account) := by
+  obtain ⟨account, hf, rfl⟩ := modifyState_eq_ok_iff.mp h
+  refine ⟨account, hf, ?_⟩
+  split
+  · rename_i hc
+    simp [accountExistsAndIsEmpty_setAccount_of_code (keeps account hf)] at hc
+  · rfl
+
+/-- A move of ether from an account that holds code to itself touches no address. -/
+theorem sameOutside_moveEther_self {fork : Fork}
+    {tx tx' : TransactionState} {address : Address} {amount : U256}
+    (hcode : (tx.getAccount address).codeHash ≠ EMPTY_CODE_HASH)
+    (h : tx.moveEther fork address address amount = .ok tx') : SameOutside [] tx tx' := by
+  unfold moveEther at h
+  cases h1 : tx.modifyState fork address (Account.debit address amount) with
+  | error e => simp [h1, bind, Except.bind] at h
+  | ok mid =>
+    rw [h1] at h
+    have debit : ∀ account, Account.debit address amount (tx.getAccount address) = .ok account →
+        account.codeHash ≠ EMPTY_CODE_HASH := by
+      intro account hf
+      rw [Account.debit_frame hf]
+      exact hcode
+    obtain ⟨acc1, hf1, rfl⟩ := modifyState_eq_of_code h1 debit
+    simp only [Account.debit] at hf1
+    split at hf1
+    · cases hf1
+    · cases hf1
+      have hget : ((tx.recordAccountRead address).setAccount address
+          (some { tx.getAccount address with balance := (tx.getAccount address).balance - amount
+            })).getAccount address =
+          { tx.getAccount address with balance := (tx.getAccount address).balance - amount } := by
+        simp [getAccount, getAccountOptional_setAccount_self]
+      change modifyState fork _ address (Account.credit address amount) = .ok tx' at h
+      have credit : ∀ account, Account.credit address amount
+          (((tx.recordAccountRead address).setAccount address (some { tx.getAccount address with
+            balance := (tx.getAccount address).balance - amount })).getAccount address) =
+            .ok account → account.codeHash ≠ EMPTY_CODE_HASH := by
+        intro account hf
+        rw [hget] at hf
+        rw [Account.credit_frame hf]
+        exact hcode
+      obtain ⟨acc2, hf2, rfl⟩ := modifyState_eq_of_code h credit
+      rw [hget] at hf2
+      simp only [Account.credit] at hf2
+      split at hf2
+      · cases hf2
+        intro b _
+        refine ⟨?_, fun _ => rfl, fun _ => rfl⟩
+        by_cases hb : b = address
+        · subst hb
+          have hsome : tx.getAccountOptional b = some (tx.getAccount b) := by
+            cases hx : tx.getAccountOptional b with
+            | some account => simp [getAccount, hx]
+            | none => exact absurd (by simp [getAccount, hx, EMPTY_ACCOUNT]) hcode
+          rw [hsome, getAccountOptional_setAccount_self]
+          congr 1
+          cases hacc : tx.getAccount b
+          simp [BitVec.sub_add_cancel]
+        · simp [getAccountOptional_setAccount_of_ne _ _ hb]
+      · cases hf2
+
+/-- The deletion of the touched empty accounts touches those accounts only. -/
+theorem sameOutside_destroyTouchedEmptyAccounts (fork : Fork) (tx : TransactionState)
+    (touched : List Address) :
+    SameOutside touched tx (tx.destroyTouchedEmptyAccounts fork touched) := by
+  unfold destroyTouchedEmptyAccounts
+  split
+  · exact SameOutside.refl _ tx
+  · -- Each step deletes at most the account it visits, which `touched` lists.
+    suffices ∀ (rest : List Address) (acc : TransactionState), (∀ a ∈ rest, a ∈ touched) →
+        SameOutside touched acc (rest.foldl (fun tx address =>
+          if tx.accountExistsAndIsEmpty address then tx.destroyAccount address else tx) acc) from
+      this touched tx fun _ h => h
+    intro rest
+    induction rest with
+    | nil => exact fun acc _ => SameOutside.refl _ acc
+    | cons head rest ih =>
+      intro acc hsub
+      simp only [List.foldl_cons]
+      have step : SameOutside touched acc
+          (if acc.accountExistsAndIsEmpty head then acc.destroyAccount head else acc) := by
+        split
+        · exact (sameOutside_destroyAccount acc head).mono
+            (by simpa using hsub head (by simp))
+        · exact SameOutside.refl _ acc
+      exact (step.trans (ih _ fun a ha => hsub a (by simp [ha]))).mono (by simp)
+
+/-! ## The block of the state
+
+Every write within a transaction keeps the block that it starts from.
+
+So a rollback after a run of writes meets the hypothesis of the rollback lemma.
+
+The storage write and the touch of an account have theirs next to their other lemmas.
+-/
+
+/-- A record of an account read keeps the block of the state. -/
+theorem parent_recordAccountRead (tx : TransactionState) (address : Address) :
+    (tx.recordAccountRead address).parent = tx.parent := rfl
+
+/-- A record of a storage read keeps the block of the state. -/
+theorem parent_recordStorageRead (tx : TransactionState) (address : Address) (key : Bytes32) :
+    (tx.recordStorageRead address key).parent = tx.parent := rfl
+
+/-- Taking the records of reads of another state keeps the block of the state. -/
+theorem parent_withReadsOf (tx other : TransactionState) :
+    (tx.withReadsOf other).parent = tx.parent := rfl
+
+/-- Setting an account keeps the block of the state. -/
+theorem parent_setAccount (tx : TransactionState) (address : Address) (account : Option Account) :
+    (tx.setAccount address account).parent = tx.parent := rfl
+
+/-- Wiping the storage of an address keeps the block of the state. -/
+theorem parent_destroyStorage (tx : TransactionState) (address : Address) :
+    (tx.destroyStorage address).parent = tx.parent := rfl
+
+/-- Deleting an account keeps the block of the state. -/
+theorem parent_destroyAccount (tx : TransactionState) (address : Address) :
+    (tx.destroyAccount address).parent = tx.parent := rfl
+
+/-- A record of the creation of an account keeps the block of the state. -/
+theorem parent_markAccountCreated (tx : TransactionState) (address : Address) :
+    (tx.markAccountCreated address).parent = tx.parent := rfl
+
+/-- A write of transient storage keeps the block of the state. -/
+theorem parent_setTransientStorage (tx : TransactionState) (address : Address) (key : Bytes32)
+    (value : U256) : (tx.setTransientStorage address key value).parent = tx.parent := rfl
+
+/-- A successful change of an account keeps the block of the state. -/
+theorem parent_modifyState {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    {f : Account → Except StateError Account} (h : tx.modifyState fork address f = .ok tx') :
+    tx'.parent = tx.parent := by
+  obtain ⟨account, -, rfl⟩ := modifyState_eq_ok_iff.mp h
+  split <;> rfl
+
+/-- A successful move of ether keeps the block of the state. -/
+theorem parent_moveEther {fork : Fork} {tx tx' : TransactionState}
+    {sender recipient : Address} {amount : U256}
+    (h : tx.moveEther fork sender recipient amount = .ok tx') : tx'.parent = tx.parent := by
+  unfold moveEther at h
+  cases h1 : tx.modifyState fork sender (Account.debit sender amount) with
+  | error e => simp [h1, bind, Except.bind] at h
+  | ok mid =>
+    rw [h1] at h
+    exact (parent_modifyState h).trans (parent_modifyState h1)
+
+/-- A successful creation of ether keeps the block of the state. -/
+theorem parent_createEther {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    {amount : U256} (h : tx.createEther fork address amount = .ok tx') :
+    tx'.parent = tx.parent :=
+  parent_modifyState h
+
+/-- A successful write of a balance keeps the block of the state. -/
+theorem parent_setAccountBalance {fork : Fork} {tx tx' : TransactionState}
+    {address : Address} {amount : U256} (h : tx.setAccountBalance fork address amount = .ok tx') :
+    tx'.parent = tx.parent :=
+  parent_modifyState h
+
+/-- A successful increment of a nonce keeps the block of the state. -/
+theorem parent_incrementNonce {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    (h : tx.incrementNonce fork address = .ok tx') : tx'.parent = tx.parent :=
+  parent_modifyState h
+
+/-- A successful write of the code of an address keeps the block of the state. -/
+theorem parent_setCode {fork : Fork} {tx tx' : TransactionState} {address : Address}
+    {code : ByteArray} (h : tx.setCode fork address code = .ok tx') :
+    tx'.parent = tx.parent := by
+  dsimp only [setCode] at h
+  split at h
+  · exact parent_modifyState h
+  · exact (parent_modifyState h).trans rfl
+
+/-- A successful clear of an account keeps the block of the state. -/
+theorem parent_clearAccountPreservingBalance {fork : Fork} {tx tx' : TransactionState}
+    {address : Address} (h : tx.clearAccountPreservingBalance fork address = .ok tx') :
+    tx'.parent = tx.parent :=
+  parent_modifyState (tx := tx.destroyStorage address) h
+
+/-- The deletion of the touched empty accounts keeps the block of the state. -/
+theorem parent_destroyTouchedEmptyAccounts (fork : Fork) (tx : TransactionState)
+    (touched : List Address) :
+    (tx.destroyTouchedEmptyAccounts fork touched).parent = tx.parent := by
+  unfold destroyTouchedEmptyAccounts
+  split
+  · rfl
+  · induction touched generalizing tx with
+    | nil => rfl
+    | cons head rest ih =>
+      simp only [List.foldl_cons]
+      rw [ih]
+      split <;> rfl
+
+/-- A rollback keeps the block of the state it rolls back. -/
+theorem parent_restoreTxState (tx snapshot : TransactionState) :
+    (tx.restoreTxState snapshot).parent = tx.parent := rfl
+
+/-! ## A rollback -/
+
+/-- A rollback to a snapshot of the same block gives back the snapshot's accounts and storage.
+
+That holds for the account, the storage and the transient storage at every address. -/
+theorem sameOutside_restoreTxState {tx snapshot : TransactionState}
+    -- A snapshot taken before a run of writes has the block of the state after them.
+    (hparent : tx.parent = snapshot.parent) :
+    SameOutside [] snapshot (tx.restoreTxState snapshot) :=
+  fun address _ =>
+    ⟨getAccountOptional_restoreTxState hparent address,
+      getStorage_restoreTxState hparent address,
+      getTransientStorage_restoreTxState tx snapshot address⟩
+
+/-! ## A state that reads as another -/
+
+/-- The state `tx` reads as the state `S`.
+
+It has the account, the current storage and the transient storage of `S` at every address.
+
+It has the code of `S` at every code hash. -/
+def ReadsAs (tx S : TransactionState) : Prop :=
+  -- The two may differ in the reads that they record.
+  --
+  -- They may also differ in the block before the transaction.
+  --
+  -- They may differ in the accounts that the transaction created and the storage that it wiped.
+  --
+  -- So the original storage and the account before the transaction may differ.
+  SameOutside [] S tx ∧ ∀ codeHash, tx.getCode codeHash = S.getCode codeHash
+
+/-- A state reads as itself. -/
+theorem ReadsAs.refl (S : TransactionState) : ReadsAs S S :=
+  ⟨SameOutside.refl [] S, fun _ => rfl⟩
+
+/-- A state that reads as one that reads as `S` reads as `S`. -/
+theorem ReadsAs.trans {tx tx' S : TransactionState} (h : ReadsAs tx tx') (h' : ReadsAs tx' S) :
+    ReadsAs tx S :=
+  ⟨h'.1.trans h.1, fun codeHash => (h.2 codeHash).trans (h'.2 codeHash)⟩
+
+/-- A record of an account read keeps a state that reads as `S`. -/
+theorem ReadsAs.recordAccountRead {tx S : TransactionState} (h : ReadsAs tx S)
+    (address : Address) : ReadsAs (tx.recordAccountRead address) S :=
+  (show ReadsAs (tx.recordAccountRead address) tx from
+    ⟨sameOutside_recordAccountRead tx address, fun _ => rfl⟩).trans h
+
+/-- A record of a storage read keeps a state that reads as `S`. -/
+theorem ReadsAs.recordStorageRead {tx S : TransactionState} (h : ReadsAs tx S)
+    (address : Address) (key : Bytes32) :
+    ReadsAs (tx.recordStorageRead address key) S :=
+  (show ReadsAs (tx.recordStorageRead address key) tx from
+    ⟨sameOutside_recordStorageRead tx address key, fun _ => rfl⟩).trans h
+
+/-- A rollback to a snapshot of the same block reads as the snapshot. -/
+theorem readsAs_restoreTxState {tx snapshot : TransactionState}
+    -- A snapshot taken before a run of writes has the block of the state after them.
+    (hparent : tx.parent = snapshot.parent) :
+    ReadsAs (tx.restoreTxState snapshot) snapshot :=
+  ⟨sameOutside_restoreTxState hparent, getCode_restoreTxState hparent⟩
+
+end EthLib.Execution.State.TransactionState

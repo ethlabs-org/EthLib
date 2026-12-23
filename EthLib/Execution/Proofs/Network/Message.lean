@@ -1,0 +1,690 @@
+module
+
+public import EthLib.Execution.Network.Message
+public import EthLib.Execution.Proofs.Network.Blocks
+public import EthLib.Execution.Proofs.Network.Cells
+public import EthLib.Execution.Proofs.Network.Receipts
+public import EthLib.Execution.Proofs.Network.Snap
+public import EthLib.Execution.Proofs.Network.Status
+public import EthLib.Execution.Proofs.Network.Transactions
+import EthLib.Base.Proofs.CodeInjective
+
+/-!
+# Proofs: the messages of the eth capability
+
+Each message reads back from its ID and its RLP item, on every version that uses its form.
+
+The decoder reads no other ID or item, so it takes no field more or less than the writer writes.
+
+A response answers a request only when it repeats the request ID.
+-/
+
+@[expose] public section
+
+namespace EthLib.Execution.Network
+
+open EthLib.Base
+open EthLib.Serialization.Rlp
+
+namespace Message
+
+-- The message IDs are numbers, so each case of the decoder is decided by their values.
+attribute [local simp] STATUS_ID NEW_BLOCK_HASHES_ID TRANSACTIONS_ID GET_BLOCK_HEADERS_ID
+  BLOCK_HEADERS_ID GET_BLOCK_BODIES_ID BLOCK_BODIES_ID NEW_BLOCK_ID
+  NEW_POOLED_TRANSACTION_HASHES_ID GET_POOLED_TRANSACTIONS_ID POOLED_TRANSACTIONS_ID
+  GET_RECEIPTS_ID RECEIPTS_ID BLOCK_RANGE_UPDATE_ID GET_BLOCK_ACCESS_LISTS_ID BLOCK_ACCESS_LISTS_ID
+  GET_CELLS_ID CELLS_ID
+
+/-- The envelope `[request-id, payload]` reads back as its request ID and its payload. -/
+theorem readEnvelope_envelope {α : Type} [Codec α] [LawfulCodec α] (i : UInt64) (x : α) :
+    readEnvelope (envelope i (Codec.toItem x)) = .ok (i, x) := by
+  simp [readEnvelope, envelope, Item.fields, Item.toItems, Item.field_toItem, bind, Except.bind,
+    pure, Except.pure]
+
+/-- An item reads as a request ID and a payload exactly when it is their envelope. -/
+theorem readEnvelope_eq_ok_iff {α : Type} [Codec α] [LawfulCodec α] {item : Item} {i : UInt64}
+    {x : α} : readEnvelope item = .ok (i, x) ↔ item = envelope i (Codec.toItem x) := by
+  constructor
+  · intro h
+    obtain ⟨items, rfl, hlen, hrest⟩ := Item.fields_bind_eq_ok.mp h
+    rcases items with _ | ⟨a, _ | ⟨b, _ | ⟨_, _⟩⟩⟩ <;> simp at hlen
+    obtain ⟨y, rfl, h₁⟩ := Item.field_bind_eq_ok.mp hrest
+    obtain ⟨z, rfl, h₂⟩ := Item.field_bind_eq_ok.mp h₁
+    cases h₂
+    rfl
+  · rintro rfl
+    exact readEnvelope_envelope i x
+
+/-- A list of items is the item of itself as a list. -/
+theorem list_eq_toItem (items : List Item) : Item.list items = Codec.toItem items := by
+  show Item.list items = .list (items.map Codec.toItem)
+  congr 1
+  exact (List.map_id' items).symm
+
+/-- Lists of lists of items are the item of themselves as nested lists. -/
+theorem lists_eq_toItem (lists : List (List Item)) :
+    Item.list (lists.map .list) = Codec.toItem lists := by
+  show Item.list (lists.map .list) = .list (lists.map Codec.toItem)
+  congr 1
+  apply List.map_congr_left
+  intro l _
+  exact list_eq_toItem l
+
+/-- The envelope of a version reads back as its request ID, its part and its payload.
+
+This needs the part to be present exactly from eth/70 on. -/
+theorem readWithPart_withPart {α β : Type} [Codec α] [LawfulCodec α] [Codec β] [LawfulCodec β]
+    {version : EthVersion} (i : UInt64) (part : Option α) (x : β)
+    (h : part.isSome ↔ EthVersion.eth70 ≤ version) :
+    readWithPart version (withPart i part (Codec.toItem x)) = .ok (i, part, x) := by
+  cases part with
+  | none =>
+    have hv : version < .eth70 := by
+      simp at h
+      exact Nat.lt_of_not_le h
+    simp [readWithPart, withPart, hv, readEnvelope_envelope, bind, Except.bind, pure, Except.pure]
+  | some p =>
+    have hv : ¬ version < .eth70 := by
+      simp at h
+      exact Nat.not_lt_of_le h
+    simp [readWithPart, withPart, hv, Item.fields, Item.toItems, Item.field_toItem, bind,
+      Except.bind, pure, Except.pure]
+
+/-- An item reads as a request ID, a part and a payload exactly when it is their envelope.
+
+The part is present exactly from eth/70 on. -/
+theorem readWithPart_eq_ok_iff {α β : Type} [Codec α] [LawfulCodec α] [Codec β] [LawfulCodec β]
+    {version : EthVersion} {item : Item} {i : UInt64} {part : Option α} {x : β} :
+    readWithPart version item = .ok (i, part, x) ↔
+      (part.isSome ↔ EthVersion.eth70 ≤ version) ∧ item = withPart i part (Codec.toItem x) := by
+  constructor
+  · intro h
+    unfold readWithPart at h
+    split at h
+    · rename_i hv
+      obtain ⟨⟨j, y⟩, hy, h⟩ := bind_ok_iff.mp h
+      cases h
+      refine ⟨?_, readEnvelope_eq_ok_iff.mp hy⟩
+      simp only [Option.isSome_none, Bool.false_eq_true, false_iff]
+      exact Nat.not_le_of_lt hv
+    · rename_i hv
+      obtain ⟨items, rfl, hlen, hrest⟩ := Item.fields_bind_eq_ok.mp h
+      rcases items with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨_, _⟩⟩⟩⟩ <;> simp at hlen
+      obtain ⟨y, rfl, h₁⟩ := Item.field_bind_eq_ok.mp hrest
+      obtain ⟨z, rfl, h₂⟩ := Item.field_bind_eq_ok.mp h₁
+      obtain ⟨w, rfl, h₃⟩ := Item.field_bind_eq_ok.mp h₂
+      cases h₃
+      exact ⟨iff_of_true rfl (Nat.le_of_not_lt hv), rfl⟩
+  · rintro ⟨hv, rfl⟩
+    exact readWithPart_withPart i part x hv
+
+/-- A message has the form of a version. -/
+def FitsVersion (version : EthVersion) : Message → Prop
+  -- Status has the form of its version.
+  | .status (.eth68 ..) => version = .eth68
+  | .status (.eth69 ..) => version ≠ .eth68
+  -- BlockRangeUpdate exists from eth/69 on.
+  | .blockRangeUpdate _ => EthVersion.eth69 ≤ version
+  -- An announcement has the form of its version.
+  --
+  -- It has as many types and sizes as hashes.
+  | .newPooledTransactionHashes a@(.eth68 ..) => version < .eth72 ∧ a.lengthsAgree
+  | .newPooledTransactionHashes a@(.eth72 ..) => version = .eth72 ∧ a.lengthsAgree
+  -- The receipt messages carry their part from eth/70 on.
+  | .getReceipts _ k _ => (k.isSome ↔ EthVersion.eth70 ≤ version)
+  | .receipts _ b _ => (b.isSome ↔ EthVersion.eth70 ≤ version)
+  -- The access list messages exist from eth/71 on.
+  | .getBlockAccessLists .. | .blockAccessLists .. => EthVersion.eth71 ≤ version
+  -- The cell messages exist from eth/72 on.
+  | .getCells .. | .cells .. => EthVersion.eth72 ≤ version
+  -- The other messages have one form at every version.
+  | _ => True
+
+/-- Each transaction, header or access list of a message keeps the bytes of its own encoding. -/
+def Kept (m : Message) : Prop :=
+  ∀ e ∈ m.kept, Serialization.Rlp.encode e.item = .ok e.bytes
+
+/-- A message without transactions, headers or access lists keeps every encoding it holds. -/
+private theorem kept_nil {m : Message} (h : m.kept = [] := by rfl) : m.Kept := by
+  simp [Kept, h]
+
+/-- The payload of an envelope that encodes as `data` is cut from `data` with its own encoding. -/
+private theorem payloadEncodings_envelope {i : UInt64} {items : List Item} {data : ByteArray}
+    (h : Serialization.Rlp.encode (envelope i (.list items)) = .ok data) :
+    ∃ payload, Serialization.Rlp.encode (.list items) = .ok payload ∧
+      payloadEncodings data = listEncodings payload :=
+  payloadEncodings_of_encode h
+
+/-- A message of the form of a version reads back from its ID and its item on that version.
+
+Its transactions, headers and access lists must keep their own encodings.
+
+And `data` must encode its item. -/
+theorem ofItem_toItem {version : EthVersion} {m : Message} {data : ByteArray}
+    (hm : m.FitsVersion version) (hk : m.Kept)
+    (hd : Serialization.Rlp.encode m.toItem = .ok data) :
+    ofItem version m.id m.toItem data = .ok m := by
+  cases m with
+  | status s =>
+    cases s with
+    | eth68 v n td h g id =>
+      subst hm
+      simp [ofItem, Message.id, toItem, Status.ofItem_eth68, Functor.map, Except.map,
+        Except.mapError]
+    | eth69 v n g id r =>
+      simp [ofItem, Message.id, toItem, Status.ofItem_eth69 hm, Functor.map, Except.map,
+        Except.mapError]
+  | blockRangeUpdate r =>
+    have hm : EthVersion.eth69 ≤ version := hm
+    simp [ofItem, Message.id, toItem, hm, LawfulCodec.ofItem_toItem, Functor.map, Except.map,
+      Except.mapError]
+  | newBlockHashes bs =>
+    simp [ofItem, Message.id, toItem, LawfulCodec.ofItem_toItem, Functor.map, Except.map,
+      Except.mapError]
+  | transactions txs =>
+    -- The encodings cut from `data` are those that the transactions keep.
+    have hd : Serialization.Rlp.encode (.list (txs.map (·.item))) = .ok data := hd
+    obtain ⟨encodings, hl, hz⟩ :=
+      bind_ok_iff.mp ((zip_listEncodings_eq_ok_iff hd).mpr ⟨rfl, hk⟩)
+    simp [ofItem, Message.id, toItem, list_eq_toItem (txs.map (·.item)),
+      LawfulCodec.ofItem_toItem, hl, hz, bind, Except.bind, pure, Except.pure, Except.mapError]
+  | getBlockHeaders i r =>
+    simp [ofItem, Message.id, toItem, readEnvelope_envelope, Functor.map, Except.map,
+      Except.mapError]
+  | blockHeaders i hs =>
+    -- The encodings cut from the payload are those that the headers keep.
+    have hd : Serialization.Rlp.encode (envelope i (.list (hs.map (·.item)))) = .ok data := hd
+    obtain ⟨payload, hp, hpe⟩ := payloadEncodings_envelope hd
+    obtain ⟨encodings, hl, hz⟩ :=
+      bind_ok_iff.mp ((zip_listEncodings_eq_ok_iff hp).mpr ⟨rfl, hk⟩)
+    simp [ofItem, Message.id, toItem, list_eq_toItem (hs.map (·.item)), readEnvelope_envelope,
+      hpe, hl, hz, bind, Except.bind, pure, Except.pure, Except.mapError]
+  | getBlockBodies i hs =>
+    simp [ofItem, Message.id, toItem, readEnvelope_envelope, Functor.map, Except.map,
+      Except.mapError]
+  | blockBodies i bs =>
+    simp [ofItem, Message.id, toItem, list_eq_toItem bs, readEnvelope_envelope, Functor.map,
+      Except.map, Except.mapError]
+  | newBlock b td =>
+    simp [ofItem, Message.id, toItem, Item.fields, Item.toItems, Item.field_toItem, bind,
+      Except.bind, pure, Except.pure, Except.mapError]
+  | newPooledTransactionHashes a =>
+    cases a with
+    | eth68 t sz h =>
+      obtain ⟨hv, hl⟩ := hm
+      simp [ofItem, Message.id, toItem, Announcement.ofItem_eth68 hv, hl, Except.mapError, bind,
+        Except.bind, pure, Except.pure]
+    | eth72 t sz h c =>
+      obtain ⟨rfl, hl⟩ := hm
+      simp [ofItem, Message.id, toItem, Announcement.ofItem_eth72, hl, Except.mapError, bind,
+        Except.bind, pure, Except.pure]
+  | getPooledTransactions i hs =>
+    simp [ofItem, Message.id, toItem, readEnvelope_envelope, Functor.map, Except.map,
+      Except.mapError]
+  | pooledTransactions i txs =>
+    -- The encodings cut from the payload are those that the transactions keep.
+    have hd : Serialization.Rlp.encode (envelope i (.list (txs.map (·.item)))) = .ok data := hd
+    obtain ⟨payload, hp, hpe⟩ := payloadEncodings_envelope hd
+    obtain ⟨encodings, hl, hz⟩ :=
+      bind_ok_iff.mp ((zip_listEncodings_eq_ok_iff hp).mpr ⟨rfl, hk⟩)
+    simp [ofItem, Message.id, toItem, list_eq_toItem (txs.map (·.item)), readEnvelope_envelope,
+      hpe, hl, hz, bind, Except.bind, pure, Except.pure, Except.mapError]
+  | getReceipts i k hs =>
+    simp [ofItem, Message.id, toItem, readWithPart_withPart i k hs hm, Functor.map, Except.map,
+      Except.mapError]
+  | receipts i b ls =>
+    simp [ofItem, Message.id, toItem, lists_eq_toItem ls, readWithPart_withPart i b ls hm,
+      Functor.map, Except.map, Except.mapError]
+  | getBlockAccessLists i hs =>
+    have hm : EthVersion.eth71 ≤ version := hm
+    simp [ofItem, Message.id, toItem, hm, readEnvelope_envelope, Functor.map, Except.map,
+      Except.mapError]
+  | blockAccessLists i ls =>
+    have hm : EthVersion.eth71 ≤ version := hm
+    -- The encodings cut from the payload are those that the access lists keep.
+    have hd : Serialization.Rlp.encode (envelope i (.list (ls.map (·.item)))) = .ok data := hd
+    obtain ⟨payload, hp, hpe⟩ := payloadEncodings_envelope hd
+    obtain ⟨encodings, hl, hz⟩ :=
+      bind_ok_iff.mp ((zip_listEncodings_eq_ok_iff hp).mpr ⟨rfl, hk⟩)
+    simp [ofItem, Message.id, toItem, hm, list_eq_toItem (ls.map (·.item)),
+      readEnvelope_envelope, hpe, hl, hz, bind, Except.bind, pure, Except.pure, Except.mapError]
+  | getCells i hs m =>
+    have hm : EthVersion.eth72 ≤ version := hm
+    have h71 : EthVersion.eth71 ≤ version := Nat.le_trans (by decide) hm
+    simp [ofItem, Message.id, toItem, hm, h71, Item.fields, Item.toItems, Item.field_toItem,
+      bind, Except.bind, pure, Except.pure, Except.mapError]
+  | cells i hs gs m =>
+    have hm : EthVersion.eth72 ≤ version := hm
+    have h71 : EthVersion.eth71 ≤ version := Nat.le_trans (by decide) hm
+    simp [ofItem, Message.id, toItem, hm, h71, Item.fields, Item.toItems, Item.field_toItem,
+      bind, Except.bind, pure, Except.pure, Except.mapError]
+
+/-- A message reads exactly from its own ID and its item, on a version that uses its form.
+
+So the decoder takes no item with fields missing or added, and no message of another version.
+
+It takes no announcement whose lists differ in length.
+
+When `data` encodes the item, each transaction, header and access list keeps its own encoding.
+-/
+theorem ofItem_eq_ok_iff {version : EthVersion} {id : Nat} {item : Item} {data : ByteArray}
+    {m : Message} (hd : Serialization.Rlp.encode item = .ok data) :
+    ofItem version id item data = .ok m ↔
+      id = m.id ∧ m.FitsVersion version ∧ item = m.toItem ∧ m.Kept := by
+  constructor
+  · intro h
+    unfold ofItem at h
+    by_cases hc : id = STATUS_ID
+    · rw [ite_eq_left hc] at h
+      obtain ⟨s, hs, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
+      obtain ⟨rfl, hv⟩ := Status.ofItem_eq_ok_iff.mp hs
+      refine ⟨hc, ?_, rfl, kept_nil⟩
+      cases s <;> exact hv
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = NEW_BLOCK_HASHES_ID
+    · rw [ite_eq_left hc] at h
+      obtain ⟨bs, hb, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
+      exact ⟨hc, trivial, (Codec.ofItem_eq_ok_iff.mp hb).symm, kept_nil⟩
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = TRANSACTIONS_ID
+    · rw [ite_eq_left hc] at h
+      obtain ⟨txs, hb, h⟩ := bind_ok_iff.mp (mapError_ok_iff.mp h)
+      obtain ⟨encodings, hl, h⟩ := bind_ok_iff.mp h
+      obtain ⟨kept, hz, h⟩ := bind_ok_iff.mp h
+      cases h
+      obtain rfl := ((list_eq_toItem txs).trans (Codec.ofItem_eq_ok_iff.mp hb)).symm
+      -- Each transaction is paired with its own encoding, cut from `data`.
+      obtain ⟨rfl, hk⟩ :=
+        (zip_listEncodings_eq_ok_iff (kept := kept) hd).mp (by simp [hl, bind, Except.bind, hz])
+      exact ⟨hc, trivial, rfl, hk⟩
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = GET_BLOCK_HEADERS_ID
+    · rw [ite_eq_left hc] at h
+      obtain ⟨⟨i, r⟩, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
+      exact ⟨hc, trivial, readEnvelope_eq_ok_iff.mp hr, kept_nil⟩
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = BLOCK_HEADERS_ID
+    · rw [ite_eq_left hc] at h
+      obtain ⟨⟨i, hs⟩, hr, h⟩ := bind_ok_iff.mp (mapError_ok_iff.mp h)
+      obtain ⟨encodings, hl, h⟩ := bind_ok_iff.mp h
+      obtain ⟨kept, hz, h⟩ := bind_ok_iff.mp h
+      cases h
+      obtain rfl : item = envelope i (.list hs) := by
+        rw [list_eq_toItem hs]
+        exact readEnvelope_eq_ok_iff.mp hr
+      -- Each one is paired with its own encoding, cut from the payload.
+      obtain ⟨payload, hp, hpe⟩ := payloadEncodings_envelope hd
+      obtain ⟨rfl, hk⟩ :=
+        (zip_listEncodings_eq_ok_iff (kept := kept) hp).mp
+          (by simp [← hpe, hl, bind, Except.bind, hz])
+      exact ⟨hc, trivial, rfl, hk⟩
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = GET_BLOCK_BODIES_ID
+    · rw [ite_eq_left hc] at h
+      obtain ⟨⟨i, hs⟩, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
+      exact ⟨hc, trivial, readEnvelope_eq_ok_iff.mp hr, kept_nil⟩
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = BLOCK_BODIES_ID
+    · rw [ite_eq_left hc] at h
+      obtain ⟨⟨i, bs⟩, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
+      refine ⟨hc, trivial, ?_, kept_nil⟩
+      show item = envelope i (.list bs)
+      rw [list_eq_toItem bs]
+      exact readEnvelope_eq_ok_iff.mp hr
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = NEW_BLOCK_ID
+    · rw [ite_eq_left hc] at h
+      obtain ⟨items, rfl, hlen, hrest⟩ := Item.fields_bind_eq_ok.mp (mapError_ok_iff.mp h)
+      rcases items with _ | ⟨b, _ | ⟨td, _ | ⟨_, _⟩⟩⟩ <;> simp at hlen
+      obtain ⟨n, rfl, h₁⟩ := Item.field_bind_eq_ok.mp hrest
+      cases h₁
+      exact ⟨hc, trivial, rfl, kept_nil⟩
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = NEW_POOLED_TRANSACTION_HASHES_ID
+    · rw [ite_eq_left hc] at h
+      obtain ⟨a, ha, h₁⟩ := bind_ok_iff.mp h
+      obtain ⟨rfl, hv⟩ := Announcement.ofItem_eq_ok_iff.mp (mapError_ok_iff.mp ha)
+      cases hl : a.lengthsAgree
+      · cases a <;> simp [Announcement.lists, hl, throw, throwThe, MonadExceptOf.throw] at h₁
+      · cases a <;> simp [hl, pure, Except.pure] at h₁ <;> subst h₁ <;>
+          exact ⟨hc, ⟨hv, hl⟩, rfl, kept_nil⟩
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = GET_POOLED_TRANSACTIONS_ID
+    · rw [ite_eq_left hc] at h
+      obtain ⟨⟨i, hs⟩, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
+      exact ⟨hc, trivial, readEnvelope_eq_ok_iff.mp hr, kept_nil⟩
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = POOLED_TRANSACTIONS_ID
+    · rw [ite_eq_left hc] at h
+      obtain ⟨⟨i, txs⟩, hr, h⟩ := bind_ok_iff.mp (mapError_ok_iff.mp h)
+      obtain ⟨encodings, hl, h⟩ := bind_ok_iff.mp h
+      obtain ⟨kept, hz, h⟩ := bind_ok_iff.mp h
+      cases h
+      obtain rfl : item = envelope i (.list txs) := by
+        rw [list_eq_toItem txs]
+        exact readEnvelope_eq_ok_iff.mp hr
+      -- Each one is paired with its own encoding, cut from the payload.
+      obtain ⟨payload, hp, hpe⟩ := payloadEncodings_envelope hd
+      obtain ⟨rfl, hk⟩ :=
+        (zip_listEncodings_eq_ok_iff (kept := kept) hp).mp
+          (by simp [← hpe, hl, bind, Except.bind, hz])
+      exact ⟨hc, trivial, rfl, hk⟩
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = GET_RECEIPTS_ID
+    · rw [ite_eq_left hc] at h
+      obtain ⟨⟨i, k, hs⟩, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
+      obtain ⟨hk, rfl⟩ := readWithPart_eq_ok_iff.mp hr
+      exact ⟨hc, hk, rfl, kept_nil⟩
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = RECEIPTS_ID
+    · rw [ite_eq_left hc] at h
+      obtain ⟨⟨i, b, ls⟩, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
+      obtain ⟨hb, hi⟩ := readWithPart_eq_ok_iff.mp hr
+      refine ⟨hc, hb, ?_, kept_nil⟩
+      show item = withPart i b (.list (ls.map .list))
+      rw [lists_eq_toItem ls]
+      exact hi
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = GET_BLOCK_ACCESS_LISTS_ID ∧ EthVersion.eth71 ≤ version
+    · rw [ite_eq_left hc] at h
+      obtain ⟨⟨i, hs⟩, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
+      exact ⟨hc.1, hc.2, readEnvelope_eq_ok_iff.mp hr, kept_nil⟩
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = BLOCK_ACCESS_LISTS_ID ∧ EthVersion.eth71 ≤ version
+    · rw [ite_eq_left hc] at h
+      obtain ⟨⟨i, ls⟩, hr, h⟩ := bind_ok_iff.mp (mapError_ok_iff.mp h)
+      obtain ⟨encodings, hl, h⟩ := bind_ok_iff.mp h
+      obtain ⟨kept, hz, h⟩ := bind_ok_iff.mp h
+      cases h
+      obtain rfl : item = envelope i (.list ls) := by
+        rw [list_eq_toItem ls]
+        exact readEnvelope_eq_ok_iff.mp hr
+      -- Each one is paired with its own encoding, cut from the payload.
+      obtain ⟨payload, hp, hpe⟩ := payloadEncodings_envelope hd
+      obtain ⟨rfl, hk⟩ :=
+        (zip_listEncodings_eq_ok_iff (kept := kept) hp).mp
+          (by simp [← hpe, hl, bind, Except.bind, hz])
+      exact ⟨hc.1, hc.2, rfl, hk⟩
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = GET_CELLS_ID ∧ EthVersion.eth72 ≤ version
+    · rw [ite_eq_left hc] at h
+      obtain ⟨items, rfl, hlen, hrest⟩ := Item.fields_bind_eq_ok.mp (mapError_ok_iff.mp h)
+      rcases items with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨_, _⟩⟩⟩⟩ <;> simp at hlen
+      obtain ⟨i, rfl, h₁⟩ := Item.field_bind_eq_ok.mp hrest
+      obtain ⟨hs, rfl, h₂⟩ := Item.field_bind_eq_ok.mp h₁
+      obtain ⟨mask, rfl, h₃⟩ := Item.field_bind_eq_ok.mp h₂
+      cases h₃
+      exact ⟨hc.1, hc.2, rfl, kept_nil⟩
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = CELLS_ID ∧ EthVersion.eth72 ≤ version
+    · rw [ite_eq_left hc] at h
+      obtain ⟨items, rfl, hlen, hrest⟩ := Item.fields_bind_eq_ok.mp (mapError_ok_iff.mp h)
+      rcases items with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | ⟨_, _⟩⟩⟩⟩⟩ <;> simp at hlen
+      obtain ⟨i, rfl, h₁⟩ := Item.field_bind_eq_ok.mp hrest
+      obtain ⟨hs, rfl, h₂⟩ := Item.field_bind_eq_ok.mp h₁
+      obtain ⟨gs, rfl, h₃⟩ := Item.field_bind_eq_ok.mp h₂
+      obtain ⟨mask, rfl, h₄⟩ := Item.field_bind_eq_ok.mp h₃
+      cases h₄
+      exact ⟨hc.1, hc.2, rfl, kept_nil⟩
+    rw [ite_eq_right hc] at h
+    by_cases hc : id = BLOCK_RANGE_UPDATE_ID ∧ EthVersion.eth69 ≤ version
+    · rw [ite_eq_left hc] at h
+      obtain ⟨r, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
+      exact ⟨hc.1, hc.2, (Codec.ofItem_eq_ok_iff.mp hr).symm, kept_nil⟩
+    rw [ite_eq_right hc] at h
+    cases h
+  · rintro ⟨rfl, hm, rfl, hk⟩
+    exact ofItem_toItem hm hk hd
+
+/-- A message that the decoder reads from `data` encodes back to exactly `data`.
+
+The RLP decoder takes only canonical input, and the message keeps its whole item. -/
+theorem encode_of_decode {version : EthVersion} {id : Nat} {data : ByteArray} {m : Message}
+    (h : decode version id data = .ok m) : m.encode = .ok data := by
+  unfold decode at h
+  cases hd : Serialization.Rlp.decode data with
+  | error e => simp [hd, Except.mapError, bind, Except.bind] at h
+  | ok item =>
+    simp only [hd, Except.mapError, bind, Except.bind] at h
+    obtain ⟨-, -, rfl, -⟩ := (ofItem_eq_ok_iff (encode_decode data _ hd)).mp h
+    simp [encode, encode_decode data _ hd, Except.mapError]
+
+/-- Each transaction, header or access list that the decoder reads keeps the bytes of its encoding.
+
+So its hash reads those bytes, and no caller has to encode it again. -/
+theorem kept_of_decode {version : EthVersion} {id : Nat} {data : ByteArray} {m : Message}
+    (h : decode version id data = .ok m) : m.Kept := by
+  unfold decode at h
+  cases hd : Serialization.Rlp.decode data with
+  | error e => simp [hd, Except.mapError, bind, Except.bind] at h
+  | ok item =>
+    simp only [hd, Except.mapError, bind, Except.bind] at h
+    -- The data is the encoding of the item, so the reader pairs each one with its encoding.
+    exact ((ofItem_eq_ok_iff (encode_decode data _ hd)).mp h).2.2.2
+
+/-- A message of the form of a version reads back from its ID and the bytes of its encoding.
+
+Its transactions, headers and access lists must keep the bytes of their own encodings. -/
+theorem decode_encode {version : EthVersion} {m : Message} {data : ByteArray}
+    (hm : m.FitsVersion version) (hk : m.Kept) (h : m.encode = .ok data) :
+    decode version m.id data = .ok m := by
+  -- The encoder writes the RLP item of the message, so the RLP decoder reads that item back.
+  have hd : Serialization.Rlp.encode m.toItem = .ok data := by
+    unfold encode at h
+    cases he : Serialization.Rlp.encode m.toItem <;> simp_all [Except.mapError]
+  simp [decode, Serialization.Rlp.decode_encode _ _ hd, ofItem_toItem hm hk hd, Except.mapError,
+    bind, Except.bind]
+
+/-- Two messages of the form of a version, with one ID and one encoding, are the same message.
+
+The transactions, headers and access lists of each must keep the bytes of their own encodings. -/
+theorem eq_of_encode_eq {version : EthVersion} {m₁ m₂ : Message} {data : ByteArray}
+    (hm₁ : m₁.FitsVersion version) (hk₁ : m₁.Kept) (h₁ : m₁.encode = .ok data)
+    (hm₂ : m₂.FitsVersion version) (hk₂ : m₂.Kept) (h₂ : m₂.encode = .ok data)
+    (hid : m₁.id = m₂.id) : m₁ = m₂ := by
+  -- Both decode from the same ID and the same bytes, and decoding is a function.
+  have e₂ := decode_encode hm₂ hk₂ h₂
+  rw [← hid, decode_encode hm₁ hk₁ h₁] at e₂
+  exact Except.ok.inj e₂
+
+/-- eth/68 rejects BlockRangeUpdate, which eth/69 adds. -/
+theorem ofItem_blockRangeUpdate_eth68 (item : Item) (data : ByteArray) :
+    ofItem .eth68 BLOCK_RANGE_UPDATE_ID item data = .error (.unknownId BLOCK_RANGE_UPDATE_ID) := by
+  have : ¬ EthVersion.eth69 ≤ .eth68 := by decide
+  simp [ofItem, this]
+
+/-- A reader refuses an announcement whose types and sizes are not as many as its hashes. -/
+theorem ofItem_unequalLengths {version : EthVersion} {a : Announcement} (data : ByteArray)
+    (hv : Announcement.ofItem version a.toItem = .ok a) (hl : a.lengthsAgree = false) :
+    ofItem version NEW_POOLED_TRANSACTION_HASHES_ID a.toItem data
+      = .error (.unequalLengths a.lists.1.size a.lists.2.1.length a.lists.2.2.length) := by
+  simp [ofItem, hv, hl, Except.mapError, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+
+/-- A version rejects every ID from `n` on as unknown exactly when its count of IDs is at most `n`.
+
+So the count of IDs of a version is the first ID from which every ID is unknown to it. -/
+theorem messageCount_le_iff_unknownId {version : EthVersion} {n : Nat} :
+    version.messageCount ≤ n ↔
+      ∀ id, n ≤ id → ∀ item data, ofItem version id item data = .error (.unknownId id) := by
+  constructor
+  · intro h id hid item data
+    obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le (Nat.le_trans h hid)
+    cases version <;> simp +arith +decide [ofItem, EthVersion.messageCount]
+  · intro h
+    refine Nat.not_lt.mp fun hlt => ?_
+    -- A message of the last ID, with an encoding, reads back, so its ID is known.
+    have last (m : Message) (hm : m.FitsVersion version) (hid : m.id = version.messageCount - 1)
+        (hk : m.Kept) (hd : ∃ data, Serialization.Rlp.encode m.toItem = .ok data) : False := by
+      obtain ⟨data, hd⟩ := hd
+      have := h m.id (by omega) m.toItem data
+      rw [ofItem_toItem hm hk hd] at this
+      cases this
+    cases version
+    · exact last (.receipts 0 none []) (by simp +decide [FitsVersion]) rfl
+        kept_nil ⟨_, rfl⟩
+    · exact last (.blockRangeUpdate ⟨0, 0, default⟩) (by simp +decide [FitsVersion]) rfl
+        kept_nil ⟨_, rfl⟩
+    · exact last (.blockRangeUpdate ⟨0, 0, default⟩) (by simp +decide [FitsVersion]) rfl
+        kept_nil ⟨_, rfl⟩
+    · exact last (.blockAccessLists 0 []) (by simp +decide [FitsVersion]) rfl
+        kept_nil ⟨_, rfl⟩
+    · exact last (.cells 0 [] [] default) (by simp +decide [FitsVersion]) rfl
+        kept_nil ⟨_, rfl⟩
+
+/-- A response that answers a request is a response with the request ID of the request. -/
+theorem requestId_of_answers {request response : Message} (h : answers request response) :
+    ∃ i, request.requestId? = some i ∧ response.requestId? = some i := by
+  cases request <;> cases response <;> simp_all [answers, requestId?]
+
+/-- Every response type answers its request type when it repeats the request ID. -/
+theorem answers_of_requestId (i : UInt64) (r : HeaderRequest) (hs : List Encoded)
+    (hashes : List Hash32) (bs : List Item) (txs : List Encoded) (k : Option Nat) (b : Option Bool)
+    (ls : List (List Item)) :
+    answers (getBlockHeaders i r) (blockHeaders i hs) ∧
+      answers (getBlockBodies i hashes) (blockBodies i bs) ∧
+      answers (getPooledTransactions i hashes) (pooledTransactions i txs) ∧
+      answers (getReceipts i k hashes) (receipts i b ls) := by
+  simp [answers]
+
+/-- A response of headers that passes the check answers the request, with its request ID. -/
+theorem answers_of_checkHeaderResponse {request response : Message}
+    (h : checkHeaderResponse request response = .ok ()) : answers request response := by
+  unfold checkHeaderResponse at h
+  split at h
+  · rename_i i r j hs
+    by_cases hij : i = j
+    · simp [answers, hij]
+    · simp [hij, throw, throwThe, MonadExceptOf.throw] at h
+  · simp [throw, throwThe, MonadExceptOf.throw] at h
+
+/-- A response of transactions that passes the check answers the request, with its request ID. -/
+theorem answers_of_checkPooledResponse {request response : Message}
+    (h : checkPooledResponse request response = .ok ()) : answers request response := by
+  unfold checkPooledResponse at h
+  split at h
+  · rename_i i hs j txs
+    by_cases hij : i = j
+    · simp [answers, hij]
+    · simp [hij, throw, throwThe, MonadExceptOf.throw] at h
+  · simp [throw, throwThe, MonadExceptOf.throw] at h
+
+/-- A response passes the check of cells exactly when two conditions hold.
+
+The request is GetCells, and the response is Cells with its request ID.
+
+The cells of the response pass the check against the hashes and the bitmap of the request.
+
+That check also reads the number of blobs of each transaction, which the caller gives. -/
+theorem checkCellsResponse_eq_ok_iff {blobs : List Nat} {request response : Message} :
+    checkCellsResponse blobs request response = .ok () ↔
+      ∃ i requested requestMask hashes groups mask,
+        request = getCells i requested requestMask ∧ response = cells i hashes groups mask ∧
+          checkCells requested requestMask blobs hashes groups mask = .ok () := by
+  unfold checkCellsResponse
+  split
+  · rename_i i requested requestMask j hashes groups mask
+    by_cases hij : i = j
+    · subst hij
+      simp only [↓reduceIte, getCells.injEq, cells.injEq]
+      constructor
+      · intro h
+        exact ⟨i, requested, requestMask, hashes, groups, mask, ⟨rfl, rfl, rfl⟩,
+          ⟨rfl, rfl, rfl, rfl⟩, h⟩
+      · rintro ⟨_, _, _, _, _, _, ⟨rfl, rfl, rfl⟩, ⟨-, rfl, rfl, rfl⟩, h⟩
+        exact h
+    · simp only [hij, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, getCells.injEq,
+        cells.injEq]
+      constructor
+      · intro h
+        nomatch h
+      · rintro ⟨_, _, _, _, _, _, ⟨rfl, -, -⟩, ⟨h, -⟩, -⟩
+        exact absurd h.symm hij
+  · rename_i hne
+    simp only [throw, throwThe, MonadExceptOf.throw]
+    constructor
+    · intro h
+      nomatch h
+    · rintro ⟨i, requested, requestMask, hashes, groups, mask, rfl, rfl, -⟩
+      exact absurd rfl (hne i requested requestMask i hashes groups mask rfl)
+
+/-- A response passes the check of access lists exactly when three conditions hold.
+
+A decoded response keeps the encoding of each entry as the bytes it was read from. -/
+theorem accessListsResponse_eq_true_iff {expected : List Hash32} {request response : Message} :
+    accessListsResponse expected request response = true ↔
+      -- The request is GetBlockAccessLists.
+      ∃ i hashes lists, request = getBlockAccessLists i hashes ∧
+        -- The response is BlockAccessLists with its request ID.
+        --
+        -- It has no more entries than expected hashes.
+        response = blockAccessLists i lists ∧ lists.length ≤ expected.length ∧
+          -- Each entry is the empty string, or its bytes hash to the expected hash there.
+          ∀ (k : Nat) (hk : k < lists.length) (he : k < expected.length),
+            lists[k].item = .bytes .empty ∨
+              Cryptography.Hash.Keccak.keccak256 lists[k].bytes = expected[k] := by
+  unfold accessListsResponse
+  split
+  · rename_i i hashes j lists
+    simp only [Bool.and_eq_true, beq_iff_eq, accessListsAnswer_eq_true_iff,
+      getBlockAccessLists.injEq, blockAccessLists.injEq]
+    constructor
+    · rintro ⟨rfl, hlen, H⟩
+      exact ⟨i, hashes, lists, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, hlen, H⟩
+    · rintro ⟨_, _, _, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, hlen, H⟩
+      exact ⟨rfl, hlen, H⟩
+  · rename_i hne
+    simp only [Bool.false_eq_true, false_iff, not_exists, not_and]
+    rintro i hashes lists rfl rfl
+    exact absurd rfl (hne i hashes i lists rfl)
+
+/-- A Receipts answer passes exactly when it repeats the request ID and its lists follow the rule.
+
+A set flag also needs the message with its last list complete to overflow 10 MiB. -/
+theorem receiptsResponse_eq_true_iff {version : EthVersion}
+    {stored : Hash32 → Option (List Item)} {i j : UInt64} {firstIndex : Option Nat}
+    {hashes : List Hash32} {lastIncomplete : Option Bool} {lists : List (List Item)} :
+    receiptsResponse version stored (getReceipts i firstIndex hashes)
+        (receipts j lastIncomplete lists) = true ↔
+      i = j ∧
+        servesReceipts version stored (firstIndex.getD 0) hashes (lastIncomplete.getD false)
+          lists = true ∧
+        (lastIncomplete.getD false = true →
+          overflows (receipts j (some false)
+            (serveReceipts stored (firstIndex.getD 0) (hashes.take lists.length))) = true) := by
+  simp only [receiptsResponse, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.not_eq_true',
+    and_assoc]
+  cases lastIncomplete.getD false <;> simp
+
+/-- A set flag fails when the message with the last list complete fits in 10 MiB. -/
+theorem receiptsResponse_of_fits {version : EthVersion} {stored : Hash32 → Option (List Item)}
+    {i j : UInt64} {firstIndex : Option Nat} {hashes : List Hash32} {lists : List (List Item)}
+    {data : ByteArray}
+    (encoded : (receipts j (some false)
+      (serveReceipts stored (firstIndex.getD 0) (hashes.take lists.length))).encode = .ok data)
+    (fits : data.size ≤ RECEIPTS_SIZE_LIMIT) :
+    receiptsResponse version stored (getReceipts i firstIndex hashes)
+      (receipts j (some true) lists) = false := by
+  rw [Bool.eq_false_iff]
+  intro h
+  have hover := (receiptsResponse_eq_true_iff.mp h).2.2 rfl
+  simp only [overflows, encoded, decide_eq_true_eq] at hover
+  omega
+
+/-- From eth/70, the complete answer with the flag clear passes, and so does each of its prefixes.
+-/
+theorem receiptsResponse_serveReceipts {version : EthVersion} (hv : .eth70 ≤ version)
+    {stored : Hash32 → Option (List Item)} {i : UInt64} {firstIndex : Nat}
+    {hashes : List Hash32} {lists : List (List Item)}
+    (prefix_ : lists <+: serveReceipts stored firstIndex hashes) :
+    receiptsResponse version stored (getReceipts i (some firstIndex) hashes)
+      (receipts i (some false) lists) = true :=
+  receiptsResponse_eq_true_iff.mpr ⟨rfl, (servesReceipts_false_iff hv).mpr prefix_, nofun⟩
+
+end Message
+
+/-- Two errors with one code come from one constructor. -/
+theorem EthError.code_injective (e₁ e₂ : EthError) (h : e₁.code = e₂.code) :
+    e₁.ctorIdx = e₂.ctorIdx := by
+  code_injective EthError.code
+
+end EthLib.Execution.Network

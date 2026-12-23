@@ -1,0 +1,83 @@
+# Lean comments that keep code syntax because their source writes it so, each for a reason.
+#
+# One finding per line: its file, its rule, the reason, then the span or comment line.
+# The fields are separated by ` | `, and the text is the one that the check prints.
+# An entry fits only notation that the cited source itself writes, never Python of a spec.
+# A line that no longer matches a finding fails the check.
+
+EthLib/Execution/Transactions/Authorization.lean | C15 | EIP-7702 writes the signed message in this notation | msg = keccak(MAGIC || rlp([chain_id, address, nonce]))
+EthLib/Execution/Transactions/Authorization.lean | C15 | EIP-7702 writes the authorization tuple in this notation | [chain_id, address, nonce, y_parity, r, s]
+EthLib/Cryptography/Aes/Gcm.lean | C7 | NIST SP 800-38D §7.1 writes the lengths as `[len(A)]_64` | Any other IV is hashed with its length in bits: `GHASH_H(IV || 0^(s+64) || [len(IV)]_64)`.
+EthLib/Cryptography/Aes/Gcm.lean | C7 | NIST SP 800-38D §7.1 writes the lengths as `[len(A)]_64` | The padding `0^s` completes the last block, and `0^64 || [len(IV)]_64` is one more block.
+EthLib/Cryptography/Aes/Gcm.lean | C7 | NIST SP 800-38D §7.1 writes the lengths as `[len(A)]_64` | The block holds `[len(A)]_64 || [len(C)]_64` when both bit lengths are below `2^64`.
+EthLib/Cryptography/Bls/HashToCurve.lean | C15 | RFC 9380 §5.2 and §5.3.1 write these steps in this notation | ell = ceil(len_in_bytes / b_in_bytes)
+EthLib/Cryptography/Bls/HashToCurve.lean | C7 | RFC 9380 §5.2 and §5.3.1 write these steps in this notation | Step 3: `DST_prime = DST || I2OSP(len(DST), 1)`.
+EthLib/Cryptography/Bls/HashToCurve.lean | C15 | RFC 9380 §5.2 and §5.3.1 write these steps in this notation | l_i_b_str = I2OSP(len_in_bytes, 2)
+EthLib/Cryptography/Bls/HashToCurve.lean | C15 | RFC 9380 §5.2 and §5.3.1 write these steps in this notation | msg_prime = Z_pad || msg || l_i_b_str || I2OSP(0, 1) || DST_prime
+EthLib/Cryptography/Bls/HashToCurve.lean | C15 | RFC 9380 §5.2 and §5.3.1 write these steps in this notation | b_0 = H(msg_prime)
+EthLib/Cryptography/Bls/HashToCurve.lean | C15 | RFC 9380 §5.2 and §5.3.1 write these steps in this notation | uniform_bytes = b_1 || ... || b_ell
+EthLib/Cryptography/Bls/HashToCurve.lean | C13 | RFC 9380 §5.2 and §5.3.1 write these steps in this notation | len_in_bytes
+EthLib/Cryptography/Bls/HashToCurve.lean | C13 | RFC 9380 §5.2 and §5.3.1 write these steps in this notation | uniform_bytes
+EthLib/Cryptography/Bls/HashToCurve.lean | C15 | RFC 9380 §5.2 and §5.3.1 write these steps in this notation | len_in_bytes = count * m * L
+EthLib/Cryptography/Bls/HashToCurve.lean | C15 | RFC 9380 §5.2 and §5.3.1 write these steps in this notation | elm_offset = L * (j + i * m)
+EthLib/Cryptography/Bls/HashToCurve.lean | C15 | RFC 9380 §5.2 and §5.3.1 write these steps in this notation | e_j = OS2IP(substr(uniform_bytes, elm_offset, L)) mod p
+EthLib/Cryptography/Bls/KeyGen.lean | C15 | EIP-2333 writes the key derivation in this notation | OKM = HKDF-Expand(PRK, key_info || I2OSP(L, 2), L)
+EthLib/Cryptography/Hash/Blake2b.lean | C8 | RFC 7693 §3.1 and §3.2 write the mixing in this notation | `v[a] := (v[a] + v[b] + x) mod 2**w`.
+EthLib/Cryptography/Hash/Blake2b.lean | C8 | RFC 7693 §3.1 and §3.2 write the mixing in this notation | `v[c] := (v[c] + v[d]) mod 2**w`.
+EthLib/Cryptography/Hash/Blake2b.lean | C8 | RFC 7693 §3.1 and §3.2 write the mixing in this notation | `v[a] := (v[a] + v[b] + y) mod 2**w`.
+EthLib/Cryptography/Hash/Blake2b.lean | C8 | RFC 7693 §3.1 and §3.2 write the mixing in this notation | `v[12] := v[12] ^ (t mod 2**w)`, the low word of the offset, given as `t0`.
+EthLib/Cryptography/Hash/Keccak.lean | C7 | FIPS 202 §4 and §5.1 write the length of a string as `len(N)` | The number of rate-sized blocks the padded message splits into: `n = len(P) / r`.
+EthLib/Cryptography/Hash/Keccak.lean | C7 | FIPS 202 §4 and §5.1 write the length of a string as `len(N)` | There are n - 1 = len(N) / r blocks before the last one, since n = len(N) / r + 1.
+EthLib/Cryptography/Hash/Keccak.lean | C7 | FIPS 202 §4 and §5.1 write the length of a string as `len(N)` | Steps 1 and 2: the k = n - 1 blocks of P = N || pad(r, len(N)) before the last are in N.
+EthLib/Cryptography/Hash/Keccak.lean | C7 | FIPS 202 §4 and §5.1 write the length of a string as `len(N)` | The first 1 bit of the padding is bit 0 of byte len(N) mod r of the last block.
+EthLib/Cryptography/Hash/Keccak.lean | C7 | FIPS 202 §4 and §5.1 write the length of a string as `len(N)` | 1. Let `P = N || pad(r, len(N))`.
+EthLib/Cryptography/Hash/Keccak.lean | C7 | FIPS 202 §4 and §5.1 write the length of a string as `len(N)` | 2. Let `n = len(P) / r`.
+EthLib/Cryptography/Hash/Keccak.lean | C7 | FIPS 202 §4 and §5.1 write the length of a string as `len(N)` | pad(r, len(N)) reads len(N) only mod r, which is the pending length.
+EthLib/Cryptography/Proofs/Hash/Keccak/Basic.lean | C7 | FIPS 202 §4 writes the length of a string as `len(N)` | FIPS 202 §4 cuts the padded message `P` into `n = len(P) / r` blocks of `r` bits.
+EthLib/Cryptography/Proofs/Hash/Keccak/Basic.lean | C7 | FIPS 202 §4 writes the length of a string as `len(N)` | The byte at index `len(b)` exists in both padded strings, which have one length.
+EthLib/Cryptography/Proofs/Hash/Keccak/Basic.lean | C7 | FIPS 202 §4 writes the length of a string as `len(N)` | For `a` it is padding byte `len(b) - len(a) >= 1`, for `b` padding byte 0.
+EthLib/Cryptography/Proofs/Hash/Keccak/Basic.lean | C7 | FIPS 202 §4 writes the length of a string as `len(N)` | The last of the n = len(N) / r + 1 blocks is the one the last permutation follows.
+EthLib/Networking/Quic/Frame.lean | C15 | RFC 9000 §19.3.1 writes the ACK range formulas in this notation | largest = previous_smallest - gap - 2
+EthLib/Networking/Quic/Frame.lean | C15 | RFC 9000 §19.3.1 writes the ACK range formulas in this notation | smallest = largest - ack_range
+EthLib/Networking/Quic/Tls/Transcript.lean | C15 | RFC 9846 §4.1 writes the synthetic message in this notation | message_hash || 00 00 Hash.length || Hash(ClientHello1)
+EthLib/Networking/Quic/Keys.lean | C15 | RFC 9001 §5.2 writes the initial secrets in this pseudocode | initial_salt = 0x38762cf7f55934b34d179ae6a4c80cadccbb7f0a
+EthLib/Networking/Quic/Keys.lean | C15 | RFC 9001 §5.2 writes the initial secrets in this pseudocode | initial_secret = HKDF-Extract(initial_salt, client_dst_connection_id)
+EthLib/Networking/Quic/Keys.lean | C15 | RFC 9001 §5.2 writes the initial secrets in this pseudocode | client_initial_secret = HKDF-Expand-Label(initial_secret, "client in", "", Hash.length)
+EthLib/Networking/Quic/Keys.lean | C15 | RFC 9001 §5.2 writes the initial secrets in this pseudocode | server_initial_secret = HKDF-Expand-Label(initial_secret, "server in", "", Hash.length)
+EthLib/Networking/Quic/Packet.lean | C15 | RFC 9000 Appendix A.2 writes the encoding in this pseudocode | num_unacked = full_pn + 1
+EthLib/Networking/Quic/Packet.lean | C15 | RFC 9000 Appendix A.2 writes the encoding in this pseudocode | num_unacked = full_pn - largest_acked
+EthLib/Networking/Quic/Packet.lean | C15 | RFC 9000 erratum 9281 writes the corrected Appendix A.2 in this pseudocode | num_bytes = floor(min_bits / 8) + 1
+EthLib/Networking/Quic/Packet.lean | C15 | RFC 9000 Appendix A.2 writes the encoding in this pseudocode | encode(full_pn, num_bytes)
+EthLib/Networking/Quic/Packet.lean | C15 | RFC 9000 Appendix A.3 writes the decoding in this pseudocode | pn_win = 1 << pn_nbits
+EthLib/Networking/Quic/Packet.lean | C15 | RFC 9000 Appendix A.3 writes the decoding in this pseudocode | candidate_pn = (expected_pn & ~pn_mask) | truncated_pn
+EthLib/Networking/Quic/Packet.lean | C15 | RFC 9000 Appendix A.3 writes the decoding in this pseudocode | pn_mask = pn_win - 1
+EthLib/Networking/Quic/Packet.lean | C10 | RFC 9000 Appendix A.3 writes the decoding in this pseudocode | candidate_pn <= expected_pn - pn_hwin and candidate_pn < (1 << 62) - pn_win
+EthLib/Networking/Quic/Packet.lean | C15 | RFC 9000 Appendix A.3 writes the decoding in this pseudocode | pn_hwin = pn_win / 2
+EthLib/Networking/Quic/Packet.lean | C5 | RFC 9000 Appendix A.3 writes the decoding in this pseudocode | return candidate_pn + pn_win
+EthLib/Networking/Quic/Packet.lean | C10 | RFC 9000 Appendix A.3 writes the decoding in this pseudocode | candidate_pn > expected_pn + pn_hwin and candidate_pn >= pn_win
+EthLib/Networking/Quic/Packet.lean | C5 | RFC 9000 Appendix A.3 writes the decoding in this pseudocode | return candidate_pn - pn_win
+EthLib/Networking/Quic/Packet.lean | C5 | RFC 9000 Appendix A.3 writes the decoding in this pseudocode | return candidate_pn
+EthLib/Networking/Quic/Protection.lean | C15 | RFC 9001 §5.4.3 writes header protection in this pseudocode | mask = AES-ECB(hp_key, sample)
+EthLib/Networking/Quic/Protection.lean | C15 | RFC 9001 §5.4.4 writes header protection in this pseudocode | mask = ChaCha20(hp_key, counter, nonce, {0,0,0,0,0})
+EthLib/Networking/Quic/Protection.lean | C15 | RFC 9001 §5.4.1 writes header protection in this pseudocode | packet[pn_offset:pn_offset+pn_length] ^= mask[1:1+pn_length]
+EthLib/Networking/Quic/Protection.lean | C15 | RFC 9001 §5.4.2 writes header protection in this pseudocode | sample_offset = pn_offset + 4
+EthLib/Networking/Quic/Protection.lean | C15 | RFC 9001 §5.4.2 writes header protection in this pseudocode | sample = packet[sample_offset..sample_offset+sample_length]
+EthLib/Networking/Quic/Protection.lean | C15 | RFC 9001 §5.4.1 writes header protection in this pseudocode | mask = header_protection(hp_key, sample)
+EthLib/Networking/Quic/Protection.lean | C1 | RFC 9001 §5.4.1 writes header protection in this pseudocode | (packet[0] & 0x80) == 0x80
+EthLib/Networking/Quic/Protection.lean | C15 | RFC 9001 §5.4.1 writes header protection in this pseudocode | pn_length = (packet[0] & 0x03) + 1
+EthLib/Networking/Quic/Protection.lean | C7 | RFC 9001 §5.4.2 writes header protection in this pseudocode | §5.4.2: `pn_offset = 1 + len(connection_id)` in a short header.
+EthLib/Networking/Quic/Protection.lean | C15 | RFC 9001 §5.4.2 writes header protection in this pseudocode | pn_offset = 1 + len(connection_id)
+EthLib/Networking/Quic/Protection.lean | C15 | RFC 9000 Appendix A.3 writes the decoding in this pseudocode | expected_pn = largest_pn + 1
+EthLib/Networking/Quic/Varint.lean | C15 | RFC 9000 Appendix A.1 writes the decoding in this pseudocode | v = (v << 8) + data.next_byte()
+EthLib/Networking/Quic/Varint.lean | C15 | RFC 9000 Appendix A.1 writes the decoding in this pseudocode | v = data.next_byte()
+EthLib/Networking/Quic/Packet.lean | C15 | RFC 9000 Appendix A.3 writes the decoding in this pseudocode | candidate_pn <= expected_pn - pn_hwin and candidate_pn < (1 << 62) - pn_win
+EthLib/Networking/Quic/Packet.lean | C15 | RFC 9000 Appendix A.3 writes the decoding in this pseudocode | candidate_pn > expected_pn + pn_hwin and candidate_pn >= pn_win
+EthLib/Networking/Quic/Tls.lean | C15 | RFC 9846 §4.5.3 writes the Finished computation in this notation | finished_key = HKDF-Expand-Label(BaseKey, "finished", "", Hash.length)
+EthLib/Networking/Quic/Tls.lean | C15 | RFC 9846 §4.5.3 writes the Finished computation in this notation | verify_data = HMAC(finished_key, Transcript-Hash(...))
+EthLib/Networking/Quic/Tls/Crypto.lean | C15 | RFC 9846 §4.3.8.2 writes the point form in this presentation language | legacy_form = 4
+EthLib/Networking/Quic/Tls/Messages.lean | C15 | RFC 9846 §§4.2.2 and 4.2.3 write the hello fields in this presentation language | ProtocolVersion legacy_version = 0x0303;
+EthLib/Networking/Quic/Tls/Messages.lean | C15 | RFC 9846 §4.2.3 writes the ServerHello fields in this presentation language | uint8 legacy_compression_method = 0;
+EthLib/Networking/Quic/Tls/Messages.lean | C15 | RFC 9846 §4.5.3 writes the Finished field in this presentation language | opaque verify_data[Hash.length];
+
+# Findings deferred while an open task edits their file; the task that lands removes its entries.
+EthLib/Consensus/Proofs/DirectSafety/Apriori/Issuance.lean | C7 | deferred until pq-orbit-swarm#151 lands, whose open work edits this file | Each orbit validator's entry becomes `d * C / K`, for `C = orbitCandidateCount` and `K = len(orbit)`.

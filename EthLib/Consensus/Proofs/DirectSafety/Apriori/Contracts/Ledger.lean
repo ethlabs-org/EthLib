@@ -1,0 +1,1068 @@
+module
+
+public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Contracts.FirstDrop
+import EthLib.Consensus.Proofs.Transition.ActiveKept
+public import EthLib.Consensus.Proofs.Transition.UpgradeActiveExit
+import Batteries.Data.UInt
+
+/-!
+# The round ledger of a branch
+
+The first update of each key, and the cuts that charge its departure to the window.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus.DirectSafety.Apriori.Internal
+
+open Base Classical Cryptography.Bls Uint64
+
+variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+noncomputable section
+
+section RunContracts
+variable {g x y : ForkedBeaconState preset}
+
+structure FirstUpdate {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (high i : Nat) where
+  outer : ForkedBeaconState preset
+  after : ForkedBeaconState preset
+  pre : Run config checks x outer
+  post : Run config checks after y
+  advanced : BeaconState preset outer.fork
+  cached : BeaconState preset outer.fork
+  middle : BeaconState preset outer.fork
+  updated : BeaconState preset outer.fork
+  next : Slot
+  stepOk : advanceSlotAcross config checks outer = .ok after
+  split : (pre.snoc (.slot stepOk)).append post = tail
+  nextOk : addChecked outer.state.slot 1 = .ok next
+  last : next % preset.SLOTS_PER_EPOCH = 0
+  advancedOk : advanceSlot config checks outer.state = .ok advanced
+  cachedOk : processSlot outer.state = .ok cached
+  events : List (BalanceEvent preset)
+  replay : epochBalanceReplay (config := config) (checks := checks) cached = .ok (middle, events)
+  updateOk : processEffectiveBalanceUpdates middle = .ok updated
+  finalValidators : advanced.validators = updated.validators
+  beforeValidator : Validator
+  afterValidator : Validator
+  foundBefore : middle.validators.data[i]? = some beforeValidator
+  foundAfter : updated.validators.data[i]? = some afterValidator
+  actualUpdate : updatedEffectiveBalance preset
+    (withdrawalMaxEffectiveBalance preset outer.fork beforeValidator)
+    ((middle.balances.data[i]?).getD 0) beforeValidator.effectiveBalance =
+      .ok afterValidator.effectiveBalance
+  decreases : afterValidator.effectiveBalance < beforeValidator.effectiveBalance
+  noEarlier : ∀ j a b, pre.balancePath[j]? = some a →
+    pre.balancePath[j + 1]? = some b → effectiveAt a i ≤ effectiveAt b i
+  beforeFrame : beforeValidator.effectiveBalance.toNat = effectiveAt outer i
+  prefixEvents : List (BalanceEvent preset)
+  prefixReplay : pre.balanceEvents high = .ok prefixEvents
+  gap : preset.downwardBand < beforeValidator.effectiveBalance.toNat -
+    ((middle.balances.data[i]?.map UInt64.toNat).getD 0)
+  resources : beforeValidator.effectiveBalance.toNat -
+      ((middle.balances.data[i]?.map UInt64.toNat).getD 0) ≤
+    (effectiveAt x i - actualBalanceAt x i) +
+      ((prefixEvents ++ events).map (floorPenaltyDebit i)).sum +
+      ((prefixEvents ++ events).map (floorPartialDebit (UInt64.ofNat i))).sum
+theorem firstUpdate_of_slot_replay
+    {g x outer after y : ForkedBeaconState preset} {tail : Run config checks x y}
+    (shared : Run config checks g x) (pre : Run config checks x outer)
+    (post : Run config checks after y)
+    (ok : advanceSlotAcross config checks outer = .ok after)
+    (split : (pre.snoc (.slot ok)).append post = tail)
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) (aligned : MaxEffectiveBalancesAligned preset)
+    (early : after.fork < .glamsterdam)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (i : ValidatorIndex) (v u w : Validator)
+    (initial : x.state.validators.data[i.toNat]? = some v)
+    (located : outer.state.validators.data[i.toNat]? = some u)
+    (final : after.state.validators.data[i.toNat]? = some w)
+    (unslashed : v.slashed = false) (clean : w.slashed = false)
+    {advanced : BeaconState preset outer.fork}
+    (advanceOk : advanceSlot config checks outer.state = .ok advanced)
+    (decreases : effectiveAt ⟨outer.fork, advanced⟩ i.toNat < effectiveAt outer i.toNat)
+    (ordered : ∀ j a b, pre.balancePath[j]? = some a →
+      pre.balancePath[j + 1]? = some b → effectiveAt a i.toNat ≤ effectiveAt b i.toNat)
+    {prefixEvents : List (BalanceEvent preset)}
+    (prefixReplay : pre.balanceEvents replayHigh = .ok prefixEvents)
+    (short : (getCurrentEpoch outer.state).toNat < (getCurrentEpoch x.state).toNat +
+      preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat -
+        (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat)
+    (endEpoch : (getCurrentEpoch after.state).toNat ≤ high + 1)
+    (retained : high + 1 < w.exitEpoch.toNat)
+    (noCrossing : ∀ found, (Step.slot ok).balanceEvents = .ok found →
+      ∀ e ∈ found, e.source ≠ .crossing)
+    {low base quotient : Nat} {account : FloorAccount}
+    (trace : FloorTrace low base quotient
+      ⟨actualBalanceAt x i.toNat, 0, effectiveAt x i.toNat, none⟩ account)
+    (balance : account.balance = actualBalanceAt outer i.toNat)
+    (unmarked : account.slashedHigh = none)
+    (debt : account.debt = (prefixEvents.map (floorPenaltyDebit i.toNat)).sum +
+      (prefixEvents.map (floorPartialDebit i)).sum)
+    (capped : max low account.high ≤ (withdrawalMaxEffectiveBalance preset outer.fork u).toNat)
+    (covered : effectiveAt outer i.toNat ≤ account.high) :
+    Nonempty (FirstUpdate tail replayHigh i.toNat) := by
+  obtain ⟨next, cached, epoched, checked, last, cachedOk, epochOk, _finalSlot⟩ :=
+    advanceSlot_decrease_last advanceOk decreases
+  obtain ⟨middle, updated, events, replay, update, validators, balances⟩ :=
+    epochBalanceReplay_result cached epoched epochOk
+  have finalValidators : advanced.validators = updated.validators := by
+    rw [_finalSlot]
+    exact validators.symm
+  have finalBalances : advanced.balances = middle.balances := by
+    rw [_finalSlot]
+    exact balances.symm
+  have lower : effectiveAt ⟨outer.fork, updated⟩ i.toNat < effectiveAt outer i.toNat := by
+    simpa only [effectiveAt, finalValidators] using decreases
+  obtain ⟨before, amount, effective, found, owned, afterRead, scalar, smaller, frame, gap⟩ :=
+    reachable_update_decrease_gap (shared.append pre) genesis caps aligned cachedOk
+      epochOk replay update
+      (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le (Nat.lt_trans early (by decide)))
+      (Array.getElem?_eq_some_iff.mp located).1 lower
+  have stepReplay := slot_epoch_events_eq ok cachedOk checked last replay advanceOk noCrossing
+  have resource := slot_update_deficit_resources shared pre genesis caps ok early delay
+    stepReplay i v u w initial located final unslashed clean short high endEpoch retained
+    (noCrossing _ stepReplay) trace balance unmarked debt capped covered advanceOk finalBalances
+  refine ⟨{
+    outer := outer, after := after, pre := pre, post := post,
+    advanced := advanced, cached := cached, middle := middle, updated := updated,
+    next := next, stepOk := ok, split := split, nextOk := checked, last := last,
+    advancedOk := advanceOk, cachedOk := cachedOk, events := events, replay := replay,
+    updateOk := update, finalValidators := finalValidators, beforeValidator := before,
+    afterValidator := { before with effectiveBalance := effective }, foundBefore := found,
+    foundAfter := afterRead, actualUpdate := ?_, decreases := smaller, noEarlier := ordered,
+    beforeFrame := frame, prefixEvents := prefixEvents, prefixReplay := prefixReplay,
+    gap := ?_, resources := ?_ }⟩
+  · simpa only [owned, Option.getD_some] using scalar
+  · simpa only [owned, Option.map_some, Option.getD_some] using gap
+  · simpa only [actualBalanceAt, owned, Option.map_some, Option.getD_some, ← frame,
+      UInt64.ofNat_toNat] using resource
+theorem FirstUpdate.events_prefix
+    {x y : ForkedBeaconState preset} {tail : Run config checks x y}
+    {events : List (BalanceEvent preset)}
+    (first : FirstUpdate tail high i)
+    (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (replayed : tail.balanceEvents high = .ok events) :
+    (first.prefixEvents ++ first.events) <+: events := by
+  obtain ⟨advanced, advanceOk, upgrades⟩ := bind_ok_iff.mp first.stepOk
+  have same : advanced = first.advanced := Except.ok.inj (advanceOk.symm.trans first.advancedOk)
+  subst advanced
+  obtain ⟨crossings, crossingOk, _⟩ := upgradeBalanceReplay_bounded upgrades
+  have checked : liftAccessor (liftArith (Uint64.addChecked first.outer.state.slot 1)) =
+      (Except.ok first.next : Except TransitionError Slot) := by
+    simp [first.nextOk, liftArith, liftAccessor, Except.mapError]
+  have stepEvents := Step.balanceEvents_epoch_slot first.stepOk first.cachedOk checked
+    first.last first.replay first.advancedOk crossingOk
+  have outerEpoch : (getCurrentEpoch first.outer.state).toNat ≤ high + 1 :=
+    (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps
+      ((Run.nil.snoc (.slot first.stepOk)).append first.post).chainSteps)).trans endEpoch
+  have prefixOk : (first.pre.snoc (.slot first.stepOk)).balanceEvents high =
+      .ok (first.prefixEvents ++ (first.events ++ crossings)) := by
+    simp only [Run.balanceEvents, first.prefixReplay, outerEpoch, ↓reduceIte,
+      stepEvents, bind, Except.bind, pure, Except.pure]
+  rw [← first.split] at replayed
+  obtain ⟨before, beforeOk, initial⟩ :=
+    (first.pre.snoc (.slot first.stepOk)).balanceEvents_prefix first.post high events replayed
+  have equal := Except.ok.inj (beforeOk.symm.trans prefixOk)
+  rw [equal, ← List.append_assoc] at initial
+  exact (List.prefix_append _ _).trans initial
+theorem prefix_resource_sum_le {α : Type} (carrier : Finset Nat)
+    (parts : Nat → List α) (events : List α) (debit : Nat → α → Nat)
+    (included : ∀ i ∈ carrier, parts i <+: events) :
+    (∑ i ∈ carrier, ((parts i).map (debit i)).sum) ≤
+      (events.map fun event => ∑ i ∈ carrier, debit i event).sum := by
+  have point : (∑ i ∈ carrier, ((parts i).map (debit i)).sum) ≤
+      ∑ i ∈ carrier, (events.map (debit i)).sum := by
+    apply Finset.sum_le_sum
+    intro i member
+    exact ((included i member).sublist.map _).sum_le_sum (fun _ _ => Nat.zero_le _)
+  have swap : (∑ i ∈ carrier, (events.map (debit i)).sum) =
+      (events.map fun event => ∑ i ∈ carrier, debit i event).sum := by
+    clear included point
+    induction events with
+    | nil => simp
+    | cons event events ih => simp [Finset.sum_add_distrib, ih]
+  exact point.trans_eq swap
+structure LedgerCuts {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) where
+  stops : (i : Nat) → Stop tail i
+  cut : Nat → ForkedBeaconState preset
+  headRun : (i : Nat) → Run config checks x (cut i)
+  suffix : (i : Nat) → Run config checks (cut i) y
+  split : ∀ i, (headRun i).append (suffix i) = tail
+  retainedCut : ∀ i, (y.state.validators.data[i]?).any (fun v =>
+    isActiveValidator v (getCurrentEpoch y.state)) → cut i = y ∧ HEq (headRun i) tail
+  stoppedCut : ∀ i, ¬ (y.state.validators.data[i]?).any (fun v =>
+    isActiveValidator v (getCurrentEpoch y.state)) →
+    cut i = (stops i).state ∧ HEq (headRun i) (stops i).pre
+def LedgerCuts.ofStops {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (stops : (i : Nat) → Stop tail i) : LedgerCuts tail := by
+  let cuts (i : Nat) : (s : ForkedBeaconState preset) ×
+      (pre : Run config checks x s) × {post : Run config checks s y // pre.append post = tail} :=
+    if (y.state.validators.data[i]?).any (fun v =>
+        isActiveValidator v (getCurrentEpoch y.state)) then
+      ⟨y, tail, .nil, rfl⟩
+    else ⟨(stops i).state, (stops i).pre, (stops i).post, (stops i).split⟩
+  exact {
+    stops := stops
+    cut := fun i => (cuts i).1
+    headRun := fun i => (cuts i).2.1
+    suffix := fun i => (cuts i).2.2.val
+    split := fun i => (cuts i).2.2.property
+    retainedCut := fun i active => by
+      dsimp only [cuts]
+      rw [ite_eq_left active]
+      exact ⟨rfl, HEq.rfl⟩
+    stoppedCut := fun i inactive => by
+      dsimp only [cuts]
+      rw [ite_eq_right inactive]
+      exact ⟨rfl, HEq.rfl⟩ }
+structure RoundLedger {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (high : Nat) extends LedgerCuts tail where
+  falling : Finset Nat
+  exactCarrier : ∀ i, i ∈ falling ↔ i < x.state.validators.data.size ∧
+    (x.state.validators.data[i]?).any (fun v => isActiveValidator v (getCurrentEpoch x.state) &&
+      !v.slashed && decide (v.exitEpoch = FAR_FUTURE_EPOCH ∨ horizonEnd x high < v.exitEpoch.toNat))
+        ∧
+    ((cut i).state.validators.data[i]?.map (·.slashed)).getD true = false ∧
+    FirstDown (headRun i) i
+  first : ∀ i, i ∈ falling → FirstUpdate (headRun i) high i
+  a : Nat → Nat
+  p : Nat → Nat
+  exactA : ∀ i (member : i ∈ falling), a i = (effectiveAt x i - actualBalanceAt x i) +
+    (((first i member).prefixEvents ++ (first i member).events).map (floorPenaltyDebit i)).sum
+  exactP : ∀ i (member : i ∈ falling), p i =
+    (((first i member).prefixEvents ++ (first i member).events).map
+      (floorPartialDebit (UInt64.ofNat i))).sum
+  aBound : (∑ i ∈ falling, a i) ≤
+    startSlack x + windowPenalties (config := config) x high (driftHorizon x high + 1)
+  pBound : (∑ i ∈ falling, p i) ≤ withdrawalBudget (config := config) x high
+  countBound : falling.card ≤
+    finalKeyCount preset (referenceStake x) (referenceCount x)
+        (stakeCeilingAt config x high (driftHorizon x high + 1))
+  roundBound : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * falling.card ≤
+    roundingBudget (config := config) x high
+  sourceFalling : Finset Nat
+  exactSourceCarrier : ∀ i, i ∈ sourceFalling ↔ i < x.state.validators.data.size ∧
+    NewReference x i ∧
+    ((stops i).state.state.validators.data[i]?.map (·.slashed)).getD true = false ∧
+    FirstDown (stops i).pre i
+  sourceFirst : ∀ i, i ∈ sourceFalling → FirstUpdate (stops i).pre high i
+  sourceA : Nat → Nat
+  sourceP : Nat → Nat
+  exactSourceA : ∀ i (member : i ∈ sourceFalling), sourceA i =
+    (effectiveAt x i - actualBalanceAt x i) +
+      (((sourceFirst i member).prefixEvents ++ (sourceFirst i member).events).map
+        (floorPenaltyDebit i)).sum
+  exactSourceP : ∀ i (member : i ∈ sourceFalling), sourceP i =
+    (((sourceFirst i member).prefixEvents ++ (sourceFirst i member).events).map
+      (floorPartialDebit (UInt64.ofNat i))).sum
+  sourceABound : (∑ i ∈ sourceFalling, sourceA i) ≤
+    startSlack x + windowPenalties (config := config) x high (driftHorizon x high + 1)
+  sourcePBound : (∑ i ∈ sourceFalling, sourceP i) ≤ withdrawalBudget (config := config) x high
+  sourceCountBound : sourceFalling.card ≤
+    finalKeyCount preset (referenceStake x) (referenceCount x)
+        (stakeCeilingAt config x high (driftHorizon x high + 1))
+  sourceRoundBound : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * sourceFalling.card ≤
+    roundingBudget (config := config) x high
+/-- Before PQ the active indices hold every active key; from PQ, the keys that attest. -/
+private theorem mem_active_of_carrier {x : ForkedBeaconState preset} {carrier : Finset Nat}
+    (atPq : .pq ≤ x.fork → ∀ i ∈ carrier, ∀ v, x.state.validators.data[i]? = some v →
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true)
+    {i : Nat} (member : i ∈ carrier) {v : Validator} (found : x.state.validators.data[i]? = some v)
+    (active : isActiveValidator v (getCurrentEpoch x.state) = true) :
+    isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true := by
+  by_cases pq : .pq ≤ x.fork
+  · exact atPq pq i member v found
+  · rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
+    exact active
+
+/-- A sum over the distinct entries of a list is at most the sum over the list. -/
+private theorem sum_toFinset_le_map_sum {α : Type} [DecidableEq α] (xs : List α) (g : α → Nat) :
+    (∑ a ∈ xs.toFinset, g a) ≤ (xs.map g).sum := by
+  induction xs with
+  | nil => simp
+  | cons a rest ih =>
+    rw [List.toFinset_cons, List.map_cons, List.sum_cons]
+    by_cases member : a ∈ rest.toFinset
+    · rw [Finset.insert_eq_of_mem member]
+      omega
+    · rw [Finset.sum_insert member]
+      omega
+
+/-- A sum over keys active at `x` is at most the sum over the active indices. -/
+theorem initial_active_sum_le
+    {x : ForkedBeaconState preset} (carrier : Finset Nat)
+    (indexable : x.state.RegistryIndexable)
+    (inRange : AttestingSetsInRange x.state)
+    (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
+      isActiveValidator v (getCurrentEpoch x.state) = true)
+    -- From PQ the active indices are the attesters, so each member of the carrier attests.
+    (atPq : .pq ≤ x.fork → ∀ i ∈ carrier, ∀ v, x.state.validators.data[i]? = some v →
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true)
+    (f : Nat → Nat) :
+    (∑ i ∈ carrier, f i) ≤
+      ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
+        f i.toNat).sum := by
+  have numeric : ∀ i ∈ carrier, (UInt64.ofNat i).toNat = i := by
+    intro i member
+    obtain ⟨v, found, _⟩ := active i member
+    exact toNat_toUInt64_of_indexable indexable (Array.getElem?_eq_some_iff.mp found).1
+  have subset : carrier.image UInt64.ofNat ⊆
+      (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset := by
+    intro index member
+    obtain ⟨i, inside, rfl⟩ := Finset.mem_image.mp member
+    obtain ⟨v, found, enabled⟩ := active i inside
+    apply List.mem_toFinset.mpr
+    exact (mem_getActiveValidatorIndices_of_indexable indexable inRange).mpr
+      ⟨v, by simpa only [numeric i inside] using found,
+        mem_active_of_carrier atPq inside found enabled⟩
+  refine le_trans ?_ (sum_toFinset_le_map_sum _ _)
+  have sumImage : (carrier.image UInt64.ofNat).sum (fun idx => f idx.toNat) =
+      ∑ i ∈ carrier, f i := by
+    rw [Finset.sum_image]
+    · apply Finset.sum_congr rfl
+      intro i member
+      rw [numeric i member]
+    · intro i hi j hj same
+      have equal := congrArg UInt64.toNat same
+      simpa only [numeric i hi, numeric j hj] using equal
+  rw [← sumImage]
+  exact Finset.sum_le_sum_of_subset subset
+theorem initial_active_slack_le
+    {x : ForkedBeaconState preset} (carrier : Finset Nat)
+    (indexable : x.state.RegistryIndexable)
+    (inRange : AttestingSetsInRange x.state)
+    (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
+      isActiveValidator v (getCurrentEpoch x.state) = true)
+    -- From PQ the active indices are the attesters, so each member of the carrier attests.
+    (atPq : .pq ≤ x.fork → ∀ i ∈ carrier, ∀ v, x.state.validators.data[i]? = some v →
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true) :
+    (∑ i ∈ carrier, (effectiveAt x i - actualBalanceAt x i)) ≤ startSlack x :=
+  initial_active_sum_le carrier indexable inRange active atPq
+    fun i => effectiveAt x i - actualBalanceAt x i
+theorem initial_unslashed_debit_le
+    {x : ForkedBeaconState preset} (carrier : Finset Nat)
+    (indexable : x.state.RegistryIndexable)
+    (inRange : AttestingSetsInRange x.state)
+    (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
+      isActiveValidator v (getCurrentEpoch x.state) = true ∧ v.slashed = false)
+    -- From PQ the active indices are the attesters, so each member of the carrier attests.
+    (atPq : .pq ≤ x.fork → ∀ i ∈ carrier, ∀ v, x.state.validators.data[i]? = some v →
+      isAttestingAtFork x.state (UInt64.ofNat i) v (getCurrentEpoch x.state) = true)
+    (debit : Nat → Nat) :
+    (∑ i ∈ carrier, debit i) ≤
+      ((getActiveValidatorIndices x.state (getCurrentEpoch x.state)).map fun i =>
+        if (x.state.validators.data[i.toNat]?.map (·.slashed)).getD true then 0
+          else debit i.toNat).sum := by
+  have numeric : ∀ i ∈ carrier, (UInt64.ofNat i).toNat = i := by
+    intro i member
+    obtain ⟨v, found, _⟩ := active i member
+    exact toNat_toUInt64_of_indexable indexable (Array.getElem?_eq_some_iff.mp found).1
+  have subset : carrier.image UInt64.ofNat ⊆
+      (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset := by
+    intro index member
+    obtain ⟨i, inside, rfl⟩ := Finset.mem_image.mp member
+    obtain ⟨v, found, enabled, _⟩ := active i inside
+    apply List.mem_toFinset.mpr
+    exact (mem_getActiveValidatorIndices_of_indexable indexable inRange).mpr
+      ⟨v, by simpa only [numeric i inside] using found,
+        mem_active_of_carrier atPq inside found enabled⟩
+  refine le_trans ?_ (sum_toFinset_le_map_sum _ _)
+  have sumImage : (carrier.image UInt64.ofNat).sum (fun idx =>
+      if (x.state.validators.data[idx.toNat]?.map (·.slashed)).getD true then 0
+        else debit idx.toNat) = ∑ i ∈ carrier, debit i := by
+    rw [Finset.sum_image]
+    · apply Finset.sum_congr rfl
+      intro i member
+      obtain ⟨v, found, _, unslashed⟩ := active i member
+      simp [numeric i member, found, unslashed]
+    · intro i hi j hj same
+      have equal := congrArg UInt64.toNat same
+      simpa only [numeric i hi, numeric j hj] using equal
+  rw [← sumImage]
+  exact Finset.sum_le_sum_of_subset subset
+/-- A slot records no withdrawal event: its epoch passes and fork crossings pay no withdrawal. -/
+theorem slot_events_no_withdrawals {x y : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks x = .ok y) (early : y.fork < .glamsterdam)
+    {events : List (BalanceEvent preset)}
+    (replayed : (Step.slot ok).balanceEvents = .ok events) :
+    ∀ e ∈ events, e.source ≠ .withdrawals := by
+  obtain ⟨advanced, cached, crossings, _, _, _, crossingOk, split⟩ :=
+    Step.balanceEvents_slot ok early replayed
+  rcases split with ⟨_, rfl⟩ |
+    ⟨middle, _, recorded, recordedOk, _, _, _, shape, _, _, _, _, _⟩
+  · intro e member source
+    have crossed := upgradeBalanceReplay_crossing crossingOk e member
+    rw [crossed] at source
+    cases source
+  · intro e member source
+    rw [shape] at member
+    rcases List.mem_append.mp member with recordedMember | crossingMember
+    · exact epochBalanceReplay_no_withdrawals recordedOk e recordedMember source
+    · have crossed := upgradeBalanceReplay_crossing crossingOk e crossingMember
+      rw [crossed] at source
+      cases source
+private theorem slot_partial_sum {x y : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks x = .ok y) (early : y.fork < .glamsterdam)
+    {events : List (BalanceEvent preset)}
+    (replayed : (Step.slot ok).balanceEvents = .ok events) :
+    (events.map fun e => ∑ i ∈ Finset.range e.before.state.validators.data.size,
+      floorPartialDebit (UInt64.ofNat i) e).sum = 0 := by
+  have absent := slot_events_no_withdrawals ok early replayed
+  have each : ∀ e ∈ events,
+      (∑ i ∈ Finset.range e.before.state.validators.data.size,
+        floorPartialDebit (UInt64.ofNat i) e) = 0 := by
+    intro e member
+    simp [floorPartialDebit, absent e member]
+  exact List.sum_eq_zero (by
+    intro n member
+    obtain ⟨e, present, rfl⟩ := List.mem_map.mp member
+    exact each e present)
+private theorem partial_calls_le_window (calls : List (IndexedDepartureCall preset config))
+    (cutoff : Nat) :
+    ((calls.filter fun called => called.index.isNone &&
+      decide (called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+        cutoff)).map (·.call.amount.toNat)).sum ≤
+    ((calls.filter fun called =>
+        called.call.epoch.toNat ≤ cutoff - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat).map
+      (·.call.amount.toNat)).sum := by
+  induction calls with
+  | nil => exact Nat.le_refl _
+  | cons called rest ih =>
+    by_cases due : called.call.epoch.toNat +
+        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤ cutoff
+    · have before : called.call.epoch.toNat ≤
+          cutoff - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
+      cases indexed : called.index.isNone <;> simp [due, before, indexed] <;> omega
+    · by_cases before : called.call.epoch.toNat ≤
+          cutoff - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <;>
+        simp [due, before] <;> omega
+private theorem initial_partials_at_L (x : ForkedBeaconState preset) (high : Nat)
+    (electra : .pectra ≤ x.fork) :
+    (((x.state.pendingPartialWithdrawals electra).data.toList.filter
+      (fun entry => entry.withdrawableEpoch.toNat ≤ horizonEnd x high)).map (·.amount.toNat)).sum =
+      duePartialWithdrawals x (driftHorizon x high) := by
+  unfold duePartialWithdrawals
+  simp only [electra, ↓reduceDIte]
+  generalize (x.state.pendingPartialWithdrawals electra).data.toList = entries
+  induction entries with
+  | nil => rfl
+  | cons entry rest ih =>
+    by_cases due : entry.withdrawableEpoch.toNat ≤ horizonEnd x high
+    · simpa [due, horizonEnd] using congrArg (entry.amount.toNat + ·) ih
+    · simpa [due, horizonEnd] using ih
+private theorem initial_partials_le_Pp (x : ForkedBeaconState preset) (high : Nat)
+    (electra : .pectra ≤ x.fork) :
+    (((x.state.pendingPartialWithdrawals electra).data.toList.filter
+      (fun entry => entry.withdrawableEpoch.toNat ≤ high + 1)).map (·.amount.toNat)).sum ≤
+      duePartialWithdrawals x (driftHorizon x high) := by
+  rw [← initial_partials_at_L x high electra]
+  have horizon : high + 1 ≤ horizonEnd x high := by unfold horizonEnd driftHorizon; omega
+  generalize (x.state.pendingPartialWithdrawals electra).data.toList = entries
+  induction entries with
+  | nil => exact Nat.le_refl _
+  | cons entry rest ih =>
+    by_cases due : entry.withdrawableEpoch.toNat ≤ high + 1
+    · have later := due.trans horizon
+      simp [due, later]; omega
+    · by_cases later : entry.withdrawableEpoch.toNat ≤
+        horizonEnd x high <;> simp [due, later] <;> omega
+private theorem exit_site_opened_rate (x : ForkedBeaconState preset) (high : Nat)
+    (electra : .pectra ≤ x.fork) {fork : Fork} {s : BeaconState preset fork}
+    (early : fork < .glamsterdam) {total rate : Gwei}
+    (read : getTotalActiveBalance s = .ok total)
+    (computed : exitChurnLimit config s = .ok rate) (atEpoch : Nat)
+    (ceiling : total.toNat ≤ stakeCeilingAt config x high atEpoch) :
+    ∀ n, atEpoch ≤ n - (getCurrentEpoch x.state).toNat →
+      rate.toNat ≤ exitFlowAt (config := config) x high (n - (getCurrentEpoch x.state).toNat) := by
+  intro n later
+  have rateBound := exit_rate_le_churn early read computed
+  have stake := ceiling.trans (ceilingAt_mono (config := config) electra high later)
+  have bound := rateBound.trans (exit_churn_mono (config := config) stake)
+  have notBefore : ¬ x.fork < .pectra := Nat.not_lt_of_ge electra
+  have zero : preElectraEpochs config x high = 0 := by simp [preElectraEpochs, notBefore]
+  simpa only [exitFlowAt, exitFlowAtWith, exitFlowWith, exitChurnFor_false, stakeCeilingAt, zero,
+    Nat.not_lt_zero, ↓reduceIte] using bound
+private theorem exit_call_opened_rate (x : ForkedBeaconState preset) (high : Nat)
+    (electra : .pectra ≤ x.fork) {fork : Fork} {s : BeaconState preset fork}
+    (early : fork < .glamsterdam) (call : DepartureQueueCall)
+    (first : computeActivationExitEpoch preset (getCurrentEpoch s) = .ok call.first)
+    (computed : exitChurnLimit config s = .ok call.rate) {total : Gwei}
+    (read : getTotalActiveBalance s = .ok total)
+    (ceiling : total.toNat ≤ stakeCeilingAt config x high
+      ((getCurrentEpoch s).toNat - (getCurrentEpoch x.state).toNat)) :
+    ∀ n, call.first.toNat ≤ n → call.earliest.toNat < n → n ≤ call.epoch.toNat →
+      call.rate.toNat ≤ exitFlowAt (config := config) x high
+        (n - (getCurrentEpoch x.state).toNat) := by
+  intro n opened _ _
+  have firstEpoch := (computeActivationExitEpoch_ok_iff.mp first).2
+  apply exit_site_opened_rate x high electra early read computed _ ceiling n
+  omega
+private theorem run_partials_le_paid (x : ForkedBeaconState preset) (high : Nat)
+    (electra : .pectra ≤ x.fork) {y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (early : y.fork < .glamsterdam)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ horizonEnd x high)
+    (ceilings : ∀ {u v} (step : Step config checks u v), tail.Contains step →
+      ∀ total, getTotalActiveBalance u.state = .ok total → total.toNat ≤
+        stakeCeilingAt config x high
+          ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat)) :
+    (events.map fun e => ∑ i ∈ Finset.range e.before.state.validators.data.size,
+      floorPartialDebit (UInt64.ofNat i) e).sum ≤ withdrawalBudget (config := config) x high := by
+  obtain ⟨calls, trace, firsts, rates, partials⟩ := run_partial_queue_trace
+    (partialDebit := floorPartialDebit)
+    (ceilingValue := stakeCeilingAt config x high)
+    (exitEnvelope := exitFlowAt (config := config) x high)
+    (callRate := exit_call_opened_rate x high electra)
+    (partialDebit_eq := rfl) (slot_zero := slot_partial_sum)
+    high (horizonEnd x high) electra tail early replayed endpoint ceilings
+  rw [initial_partials_at_L x high electra] at partials
+  have selected := partial_calls_le_window calls (horizonEnd x high)
+  -- The calls withdrawable by the window's end are at most a delay before it.
+  have bound := trace_window_envelope_from trace
+    (fun n => exitFlowAt (config := config) x high (n - (getCurrentEpoch x.state).toNat))
+    (getCurrentEpoch x.state).toNat
+    (horizonEnd x high - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (by
+      intro call member
+      obtain ⟨called, present, rfl⟩ := List.mem_map.mp member
+      exact firsts called present)
+    (by
+      intro call member
+      obtain ⟨called, present, rfl⟩ := List.mem_map.mp member
+      exact rates called present)
+  have start : (x.state.earliestExitEpoch electra).toNat = exitQueueStart x := by
+    simp [exitQueueStart, electra]
+  have carry : (x.state.exitBalanceToConsume electra).toNat = exitBalanceCarry x := by
+    simp [exitBalanceCarry, electra]
+  rw [start, carry, List.filter_map, List.map_map] at bound
+  have notBefore : ¬ x.fork < .pectra := Nat.not_lt_of_ge electra
+  have zero : preElectraEpochs config x high = 0 := by simp [preElectraEpochs, notBefore]
+  unfold withdrawalBudget withdrawalBudgetWith
+  rw [zero, Nat.add_zero]
+  by_cases due : exitQueueStart x + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+      horizonEnd x high
+  · rw [ite_eq_left (by omega)] at bound
+    rw [ite_eq_left due]
+    exact partials.trans (Nat.add_le_add_left (selected.trans bound) _)
+  · rw [ite_eq_right due]
+    by_cases short : config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤ horizonEnd x high
+    · -- The queue starts after the last epoch that the delay leaves, so no call is withdrawable.
+      rw [ite_eq_right (by omega)] at bound
+      exact partials.trans (Nat.add_le_add_left (selected.trans bound) _)
+    · -- The delay is longer than the window, so no call is withdrawable within it.
+      have none : (calls.filter fun called => called.index.isNone &&
+          decide (called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+            horizonEnd x high)) = [] :=
+        List.filter_eq_nil_iff.mpr fun called _ => by simp; omega
+      rw [none] at partials
+      simpa using partials
+private theorem run_partials_le_paid_of_stake (x : ForkedBeaconState preset) (high : Nat)
+    (electra : .pectra ≤ x.fork) {y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (early : y.fork < .glamsterdam)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ horizonEnd x high)
+    (stake : ∀ {u v} (step : Step config checks u v), tail.Contains step →
+      ∑ i ∈ (getActiveValidatorIndices u.state (getCurrentEpoch u.state)).toFinset,
+        effectiveAt u i.toNat ≤ stakeCeilingAt config x high
+          ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat))
+    (unit : ∀ {u v} (step : Step config checks u v), tail.Contains step →
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high
+        ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat)) :
+    (events.map fun e => ∑ i ∈ Finset.range e.before.state.validators.data.size,
+      floorPartialDebit (UInt64.ofNat i) e).sum ≤ withdrawalBudget (config := config) x high := by
+  apply run_partials_le_paid x high electra tail early replayed endpoint
+  intro u v step member total read
+  have value := (getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok read)).2.2
+  rw [value]
+  exact max_le (unit step member) (stake step member)
+theorem run_partials_le_paid_of_endpoint_floor
+    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
+    (early : y.fork < .glamsterdam) (high : Nat)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (guard : aprioriGuardAt config x high) (maxAligned : MaxEffectiveBalancesAligned preset)
+    (unit : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0)
+    (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
+      u.fork < .glamsterdam → (getCurrentEpoch u.state).toNat ≤ high + 1 → ∀ found,
+        head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
+          whistleblowerAllowance preset config (referenceCount x) (scheduledActivationCount x)
+            (unassignedPreStake x) (fundingCarry x) (exitedSlashableCount x)
+            (driftHorizon x high) (preElectraEpochs config x high))
+    (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u → u.fork < .glamsterdam →
+      (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
+        getTotalActiveBalance u.state = .ok total →
+        stakeFloorAt config x high
+          ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat) ≤ total.toNat)
+    (replayed : tail.balanceEvents high = .ok events) :
+    (events.map fun e => ∑ i ∈ Finset.range e.before.state.validators.data.size,
+      floorPartialDebit (UInt64.ofNat i) e).sum ≤ withdrawalBudget (config := config) x high := by
+  have contained {u v} (step : Step config checks u v) (member : tail.Contains step) :
+      u.fork < .glamsterdam ∧
+      (getCurrentEpoch u.state).toNat ≤ (getCurrentEpoch y.state).toNat ∧
+      (getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat ≤
+        driftHorizon x high + 1 := by
+    obtain ⟨_, _, _, uEarly, order⟩ := Run.contains_step_facts member early
+    refine ⟨uEarly, order, ?_⟩
+    unfold driftHorizon
+    omega
+  apply run_partials_le_paid_of_stake x high electra tail early replayed
+    (endpoint.trans (by unfold horizonEnd driftHorizon; omega))
+  · intro u v step member
+    obtain ⟨pre, _, _⟩ := tail.contains_split step member
+    have bounds := contained step member
+    exact (activeStake_le_ceiling shared genesis pre electra bounds.1 high
+      (bounds.2.1.trans endpoint) guard maxAligned unit others
+      (fun path pathEarly earlier total read => floor path pathEarly
+        (earlier.trans_le bounds.2.1) total read)).1
+  · intro u v step member
+    exact unit.trans (ceilingAt_mono electra high (Nat.zero_le _))
+private theorem run_joint_departures_high_scalar (x : ForkedBeaconState preset) (high : Nat)
+    (electra : .pectra ≤ x.fork) {y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (early : y.fork < .glamsterdam)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (ceilings : ∀ {u v} (step : Step config checks u v), tail.Contains step →
+      ∀ total, getTotalActiveBalance u.state = .ok total → total.toNat ≤
+        stakeCeilingAt config x high
+          ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat)) :
+    ((tail.departureCharges.filter fun charge => charge.epoch ≤ high + 1).map (·.amount)).sum +
+      (events.map fun e => ∑ i ∈ Finset.range e.before.state.validators.data.size,
+        floorPartialDebit (UInt64.ofNat i) e).sum ≤ duePartialWithdrawals x (driftHorizon x high) +
+          queueCarry x high +
+      (high + 2 - max (getCurrentEpoch x.state).toNat (exitQueueStart x)) *
+        config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat +
+      (high + 2 - max (getCurrentEpoch x.state).toNat (consolidationQueueStart x)) *
+        consolidationFlowAt (config := config) x high 0 := by
+  have initial := initial_partials_le_Pp x high electra
+  have notBefore : ¬ x.fork < .pectra := Nat.not_lt_of_ge electra
+  have zero : preElectraEpochs config x high = 0 := by simp [preElectraEpochs, notBefore]
+  have bound :=
+      run_joint_partial_window (partialDebit := floorPartialDebit) (partialDebit_eq := rfl)
+    (slot_zero := slot_partial_sum) tail electra early replayed endpoint
+    (consolidationFlowAt (config := config) x high 0) (by
+      intro u v step member _ total read rate computed
+      obtain ⟨_, _, _, sourceEarly, epochOrder⟩ := Run.contains_step_facts member early
+      have index : (getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat ≤
+          driftHorizon x high + 1 := by
+        unfold driftHorizon
+        omega
+      have bound := (consolidationChurnLimit_le sourceEarly read computed).trans
+        (consolidationChurn_mono ((ceilings step member total read).trans
+          (ceilingAt_mono electra high index)))
+      simpa only [consolidationFlowAt, consolidationFlowAtWith, consolidationFlowWith,
+          consolidationChurnFor_false, stakeCeilingAt, zero, Nat.lt_irrefl, ↓reduceIte]
+          using bound)
+  simp only [queueCarry, exitQueueStart, consolidationQueueStart, electra, ↓reduceDIte]
+  omega
+private theorem run_joint_departures_high_budget (x : ForkedBeaconState preset) (high : Nat)
+    (electra : .pectra ≤ x.fork) {y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (early : y.fork < .glamsterdam)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (ceilings : ∀ {u v} (step : Step config checks u v), tail.Contains step →
+      ∀ total, getTotalActiveBalance u.state = .ok total → total.toNat ≤
+        stakeCeilingAt config x high
+          ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat)) :
+    ((tail.departureCharges.filter fun charge => charge.epoch ≤ high + 1).map (·.amount)).sum +
+      (events.map fun e => ∑ i ∈ Finset.range e.before.state.validators.data.size,
+        floorPartialDebit (UInt64.ofNat i) e).sum ≤ departureBudgetAt (config := config) x high +
+          duePartialWithdrawals x (driftHorizon x high) := by
+  have bound :=
+      run_joint_departures_high_scalar x high electra tail early replayed endpoint ceilings
+  have notBefore : ¬ x.fork < .pectra := Nat.not_lt_of_ge electra
+  have zero : preElectraEpochs config x high = 0 := by simp [preElectraEpochs, notBefore]
+  have from_ (start : Nat) : high + 2 - max (getCurrentEpoch x.state).toNat start ≤
+      driftHorizon x high + 2 - (start - (getCurrentEpoch x.state).toNat) := by
+    unfold driftHorizon
+    omega
+  have exitTerm := Nat.mul_le_mul_right
+    config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat (from_ (exitQueueStart x))
+  have consolidationTerm := Nat.mul_le_mul_right
+    (consolidationFlowAt (config := config) x high 0) (from_ (consolidationQueueStart x))
+  simp only [departureBudgetAt, departureBudgetAtWith, departureBudgetWith, exitCapFor_false,
+    consolidationChurnFor_false, zero, lt_self_iff_false, ↓reduceIte]
+  simp only [consolidationFlowAt, consolidationFlowAtWith, consolidationFlowWith,
+    consolidationChurnFor_false, zero, Nat.lt_irrefl, ↓reduceIte] at bound consolidationTerm
+  simp only [stakeCeilingAtWith] at bound exitTerm consolidationTerm ⊢
+  simp only [zero] at bound consolidationTerm
+  omega
+/-- Each step of a branch starts where the total active balance fits the ceiling of its epoch. -/
+theorem stepTotal_le_ceiling {g x y : ForkedBeaconState preset}
+    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
+    (early : y.fork < .glamsterdam) (high : Nat)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (guard : aprioriGuardAt config x high) (maxAligned : MaxEffectiveBalancesAligned preset)
+    (unit : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0)
+    (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
+      u.fork < .glamsterdam → (getCurrentEpoch u.state).toNat ≤ high + 1 → ∀ found,
+        head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
+          whistleblowerAllowance preset config (referenceCount x) (scheduledActivationCount x)
+            (unassignedPreStake x) (fundingCarry x) (exitedSlashableCount x)
+            (driftHorizon x high) (preElectraEpochs config x high))
+    (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u → u.fork < .glamsterdam →
+      (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
+        getTotalActiveBalance u.state = .ok total →
+        stakeFloorAt config x high
+          ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat) ≤ total.toNat)
+    {u v : ForkedBeaconState preset} (step : Step config checks u v) (member : tail.Contains step)
+    {total : Gwei} (read : getTotalActiveBalance u.state = .ok total) :
+    total.toNat ≤ stakeCeilingAt config x high
+      ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat) := by
+  obtain ⟨pre, _, _, uEarly, epochOrder⟩ := Run.contains_step_facts member early
+  have stake := (activeStake_le_ceiling shared genesis pre electra uEarly high
+    (epochOrder.trans endpoint) guard maxAligned unit others
+    (fun path pathEarly earlier total read =>
+      floor path pathEarly (earlier.trans_le epochOrder) total read)).1
+  have value := (getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok read)).2.2
+  rw [value]
+  exact max_le (unit.trans (ceilingAt_mono electra high (Nat.zero_le _))) stake
+
+private theorem run_joint_departures_budget_of_ceiling {g x y : ForkedBeaconState preset}
+    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
+    (early : y.fork < .glamsterdam) (high : Nat)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (guard : aprioriGuardAt config x high) (maxAligned : MaxEffectiveBalancesAligned preset)
+    (unit : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0)
+    (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
+      u.fork < .glamsterdam → (getCurrentEpoch u.state).toNat ≤ high + 1 → ∀ found,
+        head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
+          whistleblowerAllowance preset config (referenceCount x) (scheduledActivationCount x)
+            (unassignedPreStake x) (fundingCarry x) (exitedSlashableCount x)
+            (driftHorizon x high) (preElectraEpochs config x high))
+    (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u → u.fork < .glamsterdam →
+      (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
+        getTotalActiveBalance u.state = .ok total →
+        stakeFloorAt config x high
+          ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat) ≤ total.toNat)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    ((tail.departureCharges.filter fun charge => charge.epoch ≤ high + 1).map (·.amount)).sum +
+      (events.map fun e => ∑ i ∈ Finset.range e.before.state.validators.data.size,
+        floorPartialDebit (UInt64.ofNat i) e).sum ≤ departureBudgetAt (config := config) x high +
+          duePartialWithdrawals x (driftHorizon x high) := by
+  exact run_joint_departures_high_budget x high electra tail early replayed endpoint
+    (fun step member _ read => stepTotal_le_ceiling shared genesis tail electra early high endpoint
+      guard maxAligned unit others floor step member read)
+theorem stopped_charges_le_run {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (stops : (i : Nat) → Stop tail i)
+    (carrier : Finset Nat) (charge : Nat → Nat) (cutoff : Nat)
+    (selected : ∀ i ∈ carrier, ∃ c, (stops i).charge = some c ∧
+      charge i = c.amount ∧ c.epoch ≤ cutoff) :
+    (∑ i ∈ carrier, charge i) ≤
+      ((tail.departureCharges.filter fun c => c.epoch ≤ cutoff).map (·.amount)).sum := by
+  by_cases empty : carrier = ∅
+  · simp [empty]
+  obtain ⟨seed, seedMember⟩ := Finset.nonempty_iff_ne_empty.mpr empty
+  have position (i : Nat) (member : i ∈ carrier) :
+      ∃ j : Fin tail.departureCharges.length,
+        tail.departureCharges[j].index = i ∧
+        tail.departureCharges[j].amount = charge i ∧
+        tail.departureCharges[j].epoch ≤ cutoff := by
+    obtain ⟨c, chosen, amount, before⟩ := selected i member
+    have actual := (stops i).selected
+    rw [chosen] at actual
+    obtain ⟨j, inside, atIndex⟩ := List.getElem_of_mem actual.1
+    refine ⟨⟨j, inside⟩, ?_⟩
+    change tail.departureCharges[j].index = i ∧
+      tail.departureCharges[j].amount = charge i ∧ tail.departureCharges[j].epoch ≤ cutoff
+    rw [atIndex]
+    exact ⟨actual.2.1, amount.symm, before⟩
+  choose pick paired using position
+  let injection (i : Nat) : Fin tail.departureCharges.length :=
+    if member : i ∈ carrier then pick i member else pick seed seedMember
+  have bound := Finset.sum_le_sum_of_injOn
+    (s := carrier) (t := Finset.univ) injection
+    (f := charge)
+    (g := fun j : Fin tail.departureCharges.length =>
+      if tail.departureCharges[j].epoch ≤ cutoff then tail.departureCharges[j].amount else 0)
+    (by
+      intro i hi j hj same
+      have left := (paired i hi).1
+      have right := (paired j hj).1
+      have hi' : i ∈ carrier := hi
+      have hj' : j ∈ carrier := hj
+      simp only [injection, dite_eq_left hi', dite_eq_left hj'] at same
+      rw [same] at left
+      exact left.symm.trans right)
+    (by simp)
+    (by
+      intro i member
+      simp only [injection, dite_eq_left member, (paired i member).2.2, ↓reduceIte,
+        (paired i member).2.1]
+      exact Nat.le_refl _)
+    (fun _ _ _ => Nat.zero_le _)
+  have sums : (∑ j : Fin tail.departureCharges.length,
+      if tail.departureCharges[j].epoch ≤ cutoff then tail.departureCharges[j].amount else 0) =
+      ((tail.departureCharges.filter fun c => c.epoch ≤ cutoff).map (·.amount)).sum := by
+    rw [← List.sum_ofFn]
+    change (List.ofFn (fun j : Fin tail.departureCharges.length =>
+      if tail.departureCharges[j.val].epoch ≤ cutoff then
+        tail.departureCharges[j.val].amount else 0)).sum = _
+    rw [List.ofFn_getElem_eq_map tail.departureCharges
+      (fun c => if c.epoch ≤ cutoff then c.amount else 0)]
+    exact Base.sum_map_ite_eq_sum_filter _ _ tail.departureCharges
+  exact bound.trans_eq sums
+/-- The charged exit is the endpoint's, when each charge of `i` on the run ends at its epoch.
+
+`Run.chargesExact_of_noCrossing` gives `exact` for a run that does not cross into PQ.
+
+`Run.chargesExact_of_active` gives it for a validator active at a PQ state of the run. -/
+theorem Stop.charge_endpoint {x y : ForkedBeaconState preset}
+    {tail : Run config checks x y} {i : Nat} (stop : Stop tail i)
+    {c : DepartureCharge} (selected : stop.charge = some c) (exact : tail.ChargesExact i) :
+    ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch.toNat = c.epoch := by
+  have actual := stop.selected
+  rw [selected] at actual
+  exact exact c actual.1 actual.2.1
+theorem Stop.charge_cutoff {x y : ForkedBeaconState preset}
+    {tail : Run config checks x y} {i : Nat} (stop : Stop tail i)
+    {c : DepartureCharge} (selected : stop.charge = some c) (cutoff : Nat)
+    (endpoint : ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch.toNat ≤ cutoff)
+    -- The upgrade to PQ lowers no exit of `i` that the run charged.
+    (exact : tail.ChargesExact i) :
+    c.epoch ≤ cutoff := by
+  obtain ⟨w, found, epoch⟩ := stop.charge_endpoint selected exact
+  obtain ⟨v, read, before⟩ := endpoint
+  have same := Option.some.inj (found.symm.trans read)
+  subst v
+  omega
+theorem initial_active_exit_cutoff {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y)
+    {i : Nat} {v w : Validator}
+    (initial : x.state.validators.data[i]? = some v)
+    (active : isActiveValidator v (getCurrentEpoch x.state) = true)
+    (final : y.state.validators.data[i]? = some w)
+    (inactive : isActiveValidator w (getCurrentEpoch y.state) = false) :
+    w.exitEpoch.toNat ≤ (getCurrentEpoch y.state).toNat := by
+  obtain ⟨later, found, kept⟩ := tail.registryLifecycleTo.validators i v initial
+  have same := Option.some.inj (found.symm.trans final)
+  subst later
+  have chronological := currentEpoch_le_of_chainSteps tail.chainSteps
+  -- An assigned activation never rises along the run, at every fork.
+  have activation : w.activationEpoch ≤ getCurrentEpoch y.state :=
+    UInt64.le_trans (kept.activation_le (Consensus.Internal.assigned_of_active active))
+      (UInt64.le_trans (activationLe_of_active active) chronological)
+  simp only [isActiveValidator, Bool.and_eq_false_iff, decide_eq_false_iff_not] at inactive
+  rcases inactive with before | after
+  · exact False.elim (before activation)
+  · exact UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp after)
+theorem Stop.inactive_charge_cutoff {x y : ForkedBeaconState preset}
+    {tail : Run config checks x y} {i : Nat} (stop : Stop tail i)
+    {c : DepartureCharge} (selected : stop.charge = some c)
+    (initial : ∃ v, x.state.validators.data[i]? = some v ∧
+      isActiveValidator v (getCurrentEpoch x.state) = true)
+    (inactive : (y.state.validators.data[i]?).any
+      (fun w => isActiveValidator w (getCurrentEpoch y.state)) = false)
+    -- The upgrade to PQ lowers no exit of `i` that the run charged.
+    (exact : tail.ChargesExact i) :
+    c.epoch ≤ (getCurrentEpoch y.state).toNat := by
+  obtain ⟨v, before, active⟩ := initial
+  obtain ⟨w, found, _⟩ := stop.charge_endpoint selected exact
+  have noActive : isActiveValidator w (getCurrentEpoch y.state) = false := by
+    simpa only [found, Option.any_some] using inactive
+  exact stop.charge_cutoff selected _ ⟨w, found,
+    initial_active_exit_cutoff tail before active found noActive⟩ exact
+theorem stopped_partial_occurrences {g x y : ForkedBeaconState preset}
+    (shared : Run config checks g x) (genesis : Genesis config checks g)
+    (tail : Run config checks x y) (early : y.fork < .glamsterdam)
+    (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (replayed : tail.balanceEvents high = .ok events)
+    (carrier : Finset Nat) (parts : Nat → List (BalanceEvent preset))
+    (indices : ∀ i ∈ carrier, i < x.state.validators.data.size)
+    (prefixes : ∀ i ∈ carrier, parts i <+: events) :
+    (∑ i ∈ carrier, ((parts i).map (floorPartialDebit (UInt64.ofNat i))).sum) ≤
+      (events.map fun e => ∑ i ∈ Finset.range e.before.state.validators.data.size,
+        floorPartialDebit (UInt64.ofNat i) e).sum := by
+  have prefixBound := prefix_resource_sum_le carrier parts events
+    (fun i => floorPartialDebit (UInt64.ofNat i)) prefixes
+  have subset (e : BalanceEvent preset) (member : e ∈ events) :
+      carrier ⊆ Finset.range e.before.state.validators.data.size := by
+    have life := (replay_event_provenance shared tail genesis early high endEpoch
+      events replayed e member).1
+    intro i inside
+    exact Finset.mem_range.mpr ((indices i inside).trans_le life.size_le)
+  have bound : (events.map fun e => ∑ i ∈ carrier,
+      floorPartialDebit (UInt64.ofNat i) e).sum ≤
+      (events.map fun e => ∑ i ∈ Finset.range e.before.state.validators.data.size,
+        floorPartialDebit (UInt64.ofNat i) e).sum := by
+    clear prefixes prefixBound replayed
+    induction events with
+    | nil => simp
+    | cons e events ih =>
+      simp only [List.map_cons, List.sum_cons]
+      exact Nat.add_le_add (Finset.sum_le_sum_of_subset (subset e (by simp)))
+        (ih (fun e member => subset e (by simp [member])))
+  exact prefixBound.trans bound
+theorem stopped_joint_budget_of_ceiling {g x y : ForkedBeaconState preset}
+    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
+    (early : y.fork < .glamsterdam) (high : Nat)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (guard : aprioriGuardAt config x high) (maxAligned : MaxEffectiveBalancesAligned preset)
+    (unit : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0)
+    (others : ∀ {u : ForkedBeaconState preset} (head : Run config checks x u),
+      u.fork < .glamsterdam → (getCurrentEpoch u.state).toNat ≤ high + 1 → ∀ found,
+        head.balanceEvents high = .ok found → (found.map otherCredit).sum ≤
+          whistleblowerAllowance preset config (referenceCount x) (scheduledActivationCount x)
+            (unassignedPreStake x) (fundingCarry x) (exitedSlashableCount x)
+            (driftHorizon x high) (preElectraEpochs config x high))
+    (floor : ∀ {u : ForkedBeaconState preset}, Run config checks x u → u.fork < .glamsterdam →
+      (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
+        getTotalActiveBalance u.state = .ok total →
+        stakeFloorAt config x high
+          ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat) ≤ total.toNat)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    (stops : (i : Nat) → Stop tail i) (carrier : Finset Nat) (charge : Nat → Nat)
+    (selected : ∀ i ∈ carrier, ∃ c, (stops i).charge = some c ∧
+      charge i = c.amount ∧ c.epoch ≤ high + 1)
+    (partialTotal : Nat)
+    (partialBudget : partialTotal ≤ (events.map fun e =>
+      ∑ i ∈ Finset.range e.before.state.validators.data.size,
+        floorPartialDebit (UInt64.ofNat i) e).sum) :
+    (∑ i ∈ carrier, charge i) + partialTotal ≤ departureBudgetAt (config := config) x high +
+        duePartialWithdrawals x (driftHorizon x high) := by
+  have selectedBound := stopped_charges_le_run tail stops carrier charge (high + 1) selected
+  have joint := run_joint_departures_budget_of_ceiling shared genesis tail electra early high
+    endpoint guard maxAligned unit others floor replayed
+  omega
+theorem Stop.charge_of_new_exit {x y : ForkedBeaconState preset}
+    {tail : Run config checks x y} {i : Nat} (stop : Stop tail i)
+    {v w : Validator} (initial : x.state.validators.data[i]? = some v)
+    (final : y.state.validators.data[i]? = some w)
+    (unset : v.exitEpoch = FAR_FUTURE_EPOCH) (assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    ∃ c, stop.charge = some c ∧ c.amount = effectiveAt stop.state i := by
+  obtain ⟨actual, member, index, _⟩ :=
+    tail.departure_charge_of_assigned i v w initial final unset assigned
+  cases chosen : stop.charge with
+  | none =>
+    have absent := stop.selected
+    rw [chosen] at absent
+    exact False.elim (absent.2 actual member index)
+  | some c =>
+    have selected := stop.selected
+    rw [chosen] at selected
+    exact ⟨c, rfl, selected.2.2.1⟩
+theorem initial_active_carrier_card_le
+    {x : ForkedBeaconState preset} (carrier : Finset Nat)
+    (unique : PubkeysDistinct x.state) (early : x.fork < .glamsterdam)
+    (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
+      isActiveValidator v (getCurrentEpoch x.state) = true) :
+    carrier.card ≤ referenceCount x := by
+  let key : Nat → BLSPubkey := keyAt x.state
+  apply Finset.card_le_card_of_injOn key
+  · intro i member
+    obtain ⟨v, found, enabled⟩ := active i member
+    apply (mem_keysAt_epoch early _ _).mpr
+    exact ⟨i, v, found, by simp [key, keyAt, found], enabled⟩
+  · intro i hi j hj same
+    obtain ⟨v, found, _⟩ := active i hi
+    obtain ⟨w, read, _⟩ := active j hj
+    exact unique.index_eq found read (by simpa [key, keyAt, found, read] using same)
+theorem carrier_resource_count_le (carrier : Finset Nat) (a p : Nat → Nat)
+    (band budgetA budgetP : Nat) (positive : 0 < band)
+    (gap : ∀ i ∈ carrier, band < a i + p i)
+    (aBound : (∑ i ∈ carrier, a i) ≤ budgetA)
+    (pBound : (∑ i ∈ carrier, p i) ≤ budgetP) :
+    carrier.card ≤ (budgetA + budgetP) / band := by
+  apply (Nat.le_div_iff_mul_le positive).mpr
+  calc
+    carrier.card * band = ∑ _i ∈ carrier, band := by simp
+    _ ≤ ∑ i ∈ carrier, (a i + p i) :=
+      Finset.sum_le_sum fun i member => Nat.le_of_lt (gap i member)
+    _ = (∑ i ∈ carrier, a i) + ∑ i ∈ carrier, p i := Finset.sum_add_distrib
+    _ ≤ budgetA + budgetP := Nat.add_le_add aBound pBound
+/-- Carrier keys number at most the losses over the band plus the validators paid. -/
+theorem carrier_sweep_count_le (carrier : Finset Nat) (a p : Nat → Nat)
+    (band budgetA : Nat) (paid : Finset ValidatorIndex) (positive : 0 < band)
+    (numeric : ∀ i ∈ carrier, (UInt64.ofNat i).toNat = i)
+    (gap : ∀ i ∈ carrier, band < a i + p i)
+    (aBound : (∑ i ∈ carrier, a i) ≤ budgetA)
+    (covered : ∀ i ∈ carrier, 0 < p i → UInt64.ofNat i ∈ paid) :
+    carrier.card ≤ budgetA / band + paid.card := by
+  let quiet := carrier.filter (fun i => p i = 0)
+  let hit := carrier.filter (fun i => p i ≠ 0)
+  have split : carrier.card ≤ quiet.card + hit.card :=
+    (Finset.card_le_card fun i member => by
+      by_cases zero : p i = 0
+      · exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨member, zero⟩)
+      · exact Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨member, zero⟩)).trans
+      (Finset.card_union_le _ _)
+  have quietCard : quiet.card ≤ budgetA / band := by
+    apply (Nat.le_div_iff_mul_le positive).mpr
+    calc
+      quiet.card * band = ∑ _i ∈ quiet, band := by simp
+      _ ≤ ∑ i ∈ quiet, a i := Finset.sum_le_sum fun i member => by
+        obtain ⟨inCarrier, zero⟩ := Finset.mem_filter.mp member
+        have := gap i inCarrier
+        omega
+      _ ≤ ∑ i ∈ carrier, a i := Finset.sum_le_sum_of_subset (Finset.filter_subset _ _)
+      _ ≤ budgetA := aBound
+  have hitCard : hit.card ≤ paid.card := by
+    apply Finset.card_le_card_of_injOn UInt64.ofNat
+    · intro i member
+      obtain ⟨inCarrier, nonzero⟩ := Finset.mem_filter.mp member
+      exact covered i inCarrier (Nat.pos_of_ne_zero nonzero)
+    · intro i hi j hj same
+      have eqNat := congrArg UInt64.toNat same
+      simpa only [numeric i (Finset.mem_filter.mp hi).1,
+        numeric j (Finset.mem_filter.mp hj).1] using eqNat
+  omega
+private theorem ReservedReplay.selected_source_round_bound
+    {tagged : List (TaggedEntry × Payment preset)}
+    {tail : Run config checks x y}
+    (ledger : RoundLedger (config := config) (checks := checks) tail high)
+    (history : ReservedReplay (config := config) (checks := checks) x high
+      (fun i => if i ∈ ledger.sourceFalling then preset.EFFECTIVE_BALANCE_INCREMENT.toNat else 0)
+      start startEpoch finish finishEpoch eventPosition paymentPosition callPosition
+      events queue final tagged allocations calls before after)
+    (select : (TaggedEntry × Payment preset) × OwnedRelease → Bool) :
+    tagged.length = allocations.length ∧
+      (((tagged.zip allocations).filter select).map fun pair => pair.2.sourceRound).sum ≤
+        roundingBudget (config := config) x high := by
+  have bound := history.selected_round_sum_le ledger.sourceFalling
+    preset.EFFECTIVE_BALANCE_INCREMENT.toNat select
+  exact ⟨bound.1, bound.2.trans ledger.sourceRoundBound⟩
+theorem ReservedReplay.fresh_source_round_bound
+    {tagged : List (TaggedEntry × Payment preset)}
+    {tail : Run config checks x y}
+    (ledger : RoundLedger (config := config) (checks := checks) tail high)
+    (history : ReservedReplay (config := config) (checks := checks) x high
+      (fun i => if i ∈ ledger.sourceFalling then preset.EFFECTIVE_BALANCE_INCREMENT.toNat else 0)
+      x (getCurrentEpoch x.state) y (getCurrentEpoch y.state) 0 0 0
+      events queue final tagged allocations calls before after)
+    (freshAllocations : List OwnedRelease)
+    (projection : freshAllocations = ((tagged.zip allocations).filter fun pair =>
+      pair.1.1.tag.isFresh).map Prod.snd) :
+    (freshAllocations.map (·.sourceRound)).sum ≤ roundingBudget (config := config) x high := by
+  rw [projection, List.map_map]
+  exact (history.selected_source_round_bound ledger
+    (fun pair => pair.1.1.tag.isFresh)).2
+theorem ReservedReplay.fresh_baseline_sum_le
+    {tagged : List (TaggedEntry × Payment preset)}
+    (history : ReservedReplay (config := config) (checks := checks) x high rounding
+      start startEpoch finish finishEpoch eventPosition paymentPosition callPosition
+      events queue final tagged allocations calls before after) :
+    let fresh := (tagged.zip allocations).filter fun pair =>
+      pair.1.1.tag.isFresh
+    (fresh.map fun pair => pair.2.baseline).sum ≤
+      (fresh.map fun pair => pair.1.1.amount).sum +
+        (fresh.map fun pair => pair.2.sourceRound).sum := by
+  dsimp only
+  rw [← List.sum_map_add]
+  apply List.sum_le_sum
+  intro pair member
+  have paired := List.forall₂_zip history.paired_baselines (List.mem_filter.mp member).1
+  have selected := (List.mem_filter.mp member).2
+  cases tagEq : pair.1.1.tag <;> simp_all
+
+end RunContracts
+
+end
+
+end EthLib.Consensus.DirectSafety.Apriori.Internal

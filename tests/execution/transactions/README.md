@@ -1,0 +1,14 @@
+# Transaction test vectors
+
+The files here are the transaction tests of `ethereum/execution-specs`, from the release `tests@v21.0.3`.
+The release targets commit `391d8a05d5cb182542ac7e7330c858b6ee03f990`, and its fixtures are under CC0-1.0.
+Its archive `fixtures.tar.gz` has sha256 `46bd48fb71a23da084218fe856fe442ab0c8d00c85c1c1aead0d2a965804fd24`.
+
+Each file is a copy, without change, of a file under `fixtures/transaction_tests/` in that archive, at the same path.
+A test holds the bytes of one transaction and, for each fork, the outcome that a client must reach.
+The outcome is the hash, the sender and the intrinsic gas of the transaction, or the exception that rejects it.
+
+The copy covers every fork that the release fills, from Frontier to Amsterdam: 750 vectors in 201 files.
+
+The Python test `bindings/python/tests/transactions/test_transactions.py` reads these files and never rewrites them.
+`SHA256SUMS` pins each file.

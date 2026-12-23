@@ -1,0 +1,322 @@
+import Lake
+open Lake DSL System
+
+/-!
+Lake build for `EthLib`.
+
+The package is pure Lean, with no external C dependencies.
+
+Lake produces:
+
+* per-Lean-module `.c.o.export` object files in `.lake/build/ir/`,
+* per-module `.olean` files in `.lake/build/lib/lean/`.
+
+`setup.py` builds the Python C extension under `bindings/python/`, not Lake.
+
+It selects `.c.o.export` files through the ordinary imports of `EthLib.Exports`.
+
+It links these objects into one Python extension beside the shared Lean runtime.
+-/
+
+package «EthLib» where
+  -- The release version, the same as in `pyproject.toml` (`scripts/release_manifest.py`).
+  version := v!"0.3.0"
+  moreLeancArgs := #["-fPIC", "-ffunction-sections", "-fdata-sections"]
+
+require "leanprover-community" / "mathlib" @ git "v4.36.0"
+
+-- Probability and oracle computations, for the security proofs.
+--
+-- `SOUNDNESS.md` (D2) lists the proofs that import it, directly or through another file.
+--
+-- `scripts/soundness_facts.py` generates that list.
+--
+-- The library code never imports it.
+--
+-- A commit of VCVio's main branch, built against the same Mathlib.
+require VCVio from git "https://github.com/Verified-zkEVM/VCVio.git" @
+  "de1c84d6a948a3f7f6b379d94dd4358904188b34"
+
+@[default_target]
+lean_lib «EthLib» where
+  -- Lean v4.36.0, Source Files and Modules, section 5.4.
+  --
+  -- Ordinary importers load public definitions without private proof bodies.
+  requiresModuleSystem := true
+  -- Off, so that a proof waits only for the `.olean` files of its imports.
+  --
+  -- The exports precompile their imports, which builds the objects that `setup.py` links.
+  precompileModules := false
+
+/-- Proofs about the specification.
+
+The executable specification never depends on this library. -/
+@[default_target]
+lean_lib «Proofs» where
+  requiresModuleSystem := true
+  -- Each domain's proof tree is a root, so its modules belong here and not to `EthLib`.
+  roots := #[`EthLib.Proofs, `EthLib.Serialization.Proofs, `EthLib.Cryptography.Proofs, `EthLib.Networking.Proofs,
+    `EthLib.Execution.Proofs, `EthLib.Consensus.Proofs, `EthLib.Base.Proofs, `EthLib.Engine.Proofs]
+  -- This library builds no native objects, since default targets need no native proof objects.
+  --
+  -- The Python extension links only the runtime imports of `EthLib.Exports`.
+  precompileModules := false
+  -- This keeps the specification's shared library out of each proof's trace.
+  --
+  -- A proof then rebuilds only when a module it imports changes.
+  platformIndependent := true
+  -- Mathlib's concrete-instances linter flags an instance assumption without variables.
+  --
+  -- It asks for a global instance in its place, or for its removal when one exists.
+  --
+  -- The random-oracle bounds hold for every sampler of digests, and a removal keeps one.
+  --
+  -- So either fix narrows a statement.
+  leanOptions := #[⟨`weak.linter.concreteInstances, false⟩]
+
+/-- The C exports the Python extension calls, and nothing else.
+
+It is a separate library, so that the specification never imports an `@[export]` symbol.
+
+The extension initializes only runtime imports.
+
+The linker discards EthLib's unused compile-time and legacy initializers. -/
+@[default_target]
+lean_lib «Exports» where
+  requiresModuleSystem := true
+  -- One root and its initializer name make this library a plugin.
+  --
+  -- The specification's plugin then loads first.
+  roots := #[`EthLib.Exports]
+  libName := "EthLib_EthLib_Exports"
+  -- The globs assign each domain's export tree to this library.
+  --
+  -- The conversion core and its laws belong to `PythonConversions` below.
+  globs := #[.one `EthLib.Exports, .one `EthLib.Base.Exports,
+    .one `EthLib.Base.Exports.Bindings, .one `EthLib.Base.Exports.ChainConfig,
+    .one `EthLib.Base.Exports.Echo, .one `EthLib.Base.Exports.Fin,
+    .one `EthLib.Base.Exports.PyDerive, .one `EthLib.Base.Exports.PyValue,
+    .one `EthLib.Base.Exports.PyValueJson,
+    .andSubmodules `EthLib.Cryptography.Exports, .andSubmodules `EthLib.Networking.Exports,
+    .andSubmodules `EthLib.Execution.Exports, .andSubmodules `EthLib.Consensus.Exports,
+    .andSubmodules `EthLib.Serialization.Exports, .andSubmodules `EthLib.Engine.Exports]
+  -- This builds the objects that `setup.py` links.
+  precompileModules := true
+  -- This keeps the specification's shared library out of each export's trace.
+  --
+  -- An export then re-elaborates only when a module that it imports changes.
+  --
+  -- No export runs compiled code of the specification while it is elaborated.
+  --
+  -- So that library cannot change what an export elaborates to.
+  platformIndependent := true
+  defaultFacets := #[LeanLib.leanArtsFacet, LeanLib.staticExportFacet]
+
+/-- Python conversion types and the proofs of their laws.
+
+These modules belong to neither `Exports` nor `Proofs`.
+
+Lake assigns a module to the last library whose globs match it, so this block stays after `Proofs`.
+
+A downstream project can then precompile the exports without a native library cycle. -/
+lean_lib «PythonConversions» where
+  requiresModuleSystem := true
+  -- The core and the hex reader import only the Lean toolchain.
+  --
+  -- The proofs of the hex reader import only the reader, and the law module only the core.
+  roots := #[`EthLib.Base.HexDigits, `EthLib.Base.Proofs.HexDigits, `EthLib.Base.Exports.Result,
+    `EthLib.Base.Exports.PyValueCore, `EthLib.Base.Proofs.Exports.PyValue]
+  libName := "EthLib_PythonConversions"
+  -- The bindings link the core's runtime objects, but not the meta-imported law module.
+  precompileModules := true
+
+/-- Checks the compiled declarations of every library.
+
+It checks their axioms, and any construct the kernel cannot unfold or the compiler runs differently.
+
+Run it after `lake build` with `lake exe check-decls`. -/
+lean_exe «check-decls» where
+  srcDir := "scripts"
+  root := `CheckDecls
+  supportInterpreter := true
+  -- The checker loads private proof bodies to inspect their dependencies.
+  allowNonModules := true
+
+/-- Runs pinned test vectors and checks the embedded setup, through the compiled specification.
+
+No default target builds it.
+
+`lake exe known-answers` builds and runs it. -/
+lean_exe «known-answers» where
+  srcDir := "scripts"
+  root := `KnownAnswers
+
+/-- The reader of the private Izar fork fixtures of consensus-specs 1880af939. -/
+lean_lib «IzarForkFixtures» where
+  srcDir := "scripts"
+  roots := #[`IzarForkFixtures]
+
+/-- Reads Izar fork fixture cases and fails unless each decodes and both round trips hold.
+
+`lake exe izar-fork-fixtures CASE...` builds and runs it. -/
+lean_exe «izar-fork-fixtures» where
+  srcDir := "scripts"
+  root := `IzarForkFixturesMain
+
+/-- The gas rules that the fixture observer can distinguish. -/
+lean_lib «EvmGasCoverage» where
+  srcDir := "scripts"
+
+/-- Answers requests from the Python gas coverage report.
+
+No default target builds it. -/
+lean_exe «gas-coverage» where
+  srcDir := "scripts"
+  root := `GasCoverage
+
+/-- A library of known answers that the kernel checks.
+
+Each file stays within the budget that `CONTRIBUTING.md` sets.
+
+No default target imports it.
+
+`lake build KernelVectors` builds it, and `scripts/check_memory.py` measures each of its files. -/
+lean_lib «KernelVectors» where
+  requiresModuleSystem := true
+  srcDir := "tests/kernel"
+  globs := #[.submodules `KernelVectors]
+
+/-- SKETCH: the PQ attesting-set ring and the properties stated against it.
+
+It stays a sketch until the consensus-specs ring branch lands.
+
+No default target imports it. `lake build PqRing` builds every file under `review/pq-ring/PqRing`.
+
+The files have no `module` header, so a control can evaluate the bodies of the definitions. -/
+lean_lib «PqRing» where
+  srcDir := "review/pq-ring"
+  globs := #[.submodules `PqRing]
+  allowNonModules := true
+
+/-- Controls that run a whole PQ transition step in the kernel, too heavy for the `PqRing` glob.
+
+No default target imports it, and CI does not build it.
+
+`lake build KernelControls` builds every file under `review/kernel-controls/KernelControls`.
+
+`EpochCrossingControl` alone takes about 2.5 minutes and 23 GiB in one process.
+
+So run it alone with 30 GiB of memory, as [BUILDING.md](BUILDING.md#kernel-controls) says. -/
+lean_lib «KernelControls» where
+  srcDir := "review/kernel-controls"
+  globs := #[.submodules `KernelControls]
+  allowNonModules := true
+
+/-- Writes the binding contract from the Lean docstrings and error codes.
+
+Run it after `lake build Exports` with `lake exe gen-bindings`.
+
+With `--check`, it fails when a generated file is stale. -/
+lean_exe «gen-bindings» where
+  srcDir := "scripts"
+  root := `GenBindings
+  supportInterpreter := true
+
+/-- Declarations the check must catch, and one module it must pass.
+
+Not a default target: `scripts/test_check_decls.sh` builds and checks it. -/
+lean_lib «CheckDeclsTest» where
+  srcDir := "scripts"
+  roots := #[`CheckDeclsTest, `CheckDeclsForeign]
+  -- The classic root checks findings behind ordinary module boundaries.
+  allowNonModules := true
+
+/-- Lists the defaulting accessors of the specification, such as `xs[i]!`, `set!` and `xs.getD i d`.
+
+It compares them with an exact list that may only shrink, and with the list of the sources.
+
+Run it after `lake build` with `lake exe check-accessors`. -/
+lean_exe «check-accessors» where
+  srcDir := "scripts"
+  root := `CheckAccessors
+  supportInterpreter := true
+  -- The checker loads private definition bodies to find the accessors they call.
+  allowNonModules := true
+
+/-- Sites the accessor check must count, and sites it must skip.
+
+Not a default target: `scripts/test_check_accessors.sh` builds and checks it. -/
+lean_lib «CheckAccessorsTest» where
+  srcDir := "scripts"
+  roots := #[`CheckAccessorsTest]
+
+/-- Writes the value of each fork-indexed rule at each fork, from the compiled code.
+
+Run it after `lake build EthLib` with `lake exe rule-history`.
+
+With `--check`, it fails when `tests/execution/history/rules.tsv` differs from the code. -/
+lean_exe «rule-history» where
+  srcDir := "scripts"
+  root := `RuleHistory
+  supportInterpreter := true
+
+/-- Rules that the rule history must list, and declarations that it must skip.
+
+Not a default target: `scripts/test_rule_history.sh` builds and checks it. -/
+lean_lib «RuleHistoryTest» where
+  srcDir := "scripts"
+  roots := #[`RuleHistoryTest]
+
+/-- Source attribute inspection used by the theorem placement check.
+
+It also defines a specification module, for that check and for the coverage report. -/
+lean_lib «CheckTheoremSupport» where
+  srcDir := "scripts"
+  roots := #[`CheckTheoremAttributes]
+  allowNonModules := true
+
+/-- Checks that specification theorems support definitions, instances or simplification.
+
+It compares the remaining theorems with an exact baseline that may only shrink.
+
+Run it after `lake build` with `lake exe check-theorems`. -/
+lean_exe «check-theorems» where
+  srcDir := "scripts"
+  root := `CheckTheorems
+  supportInterpreter := true
+  -- The dependency search loads private definition and proof bodies.
+  allowNonModules := true
+
+/-- Theorems the placement check must keep, report or skip.
+
+Not a default target: `scripts/test_check_theorems.sh` builds and checks it. -/
+lean_lib «CheckTheoremsTest» where
+  srcDir := "scripts"
+  roots := #[`CheckTheoremsTest]
+
+/-- Persistent theorem attributes on which the placement check must stop.
+
+Not a default target: `scripts/test_check_theorems.sh` builds and checks it. -/
+lean_lib «CheckTheoremsAttributesTest» where
+  srcDir := "scripts"
+  roots := #[`CheckTheoremsAttributesTest]
+  allowNonModules := true
+
+/-- Grades each consensus rule at each beacon fork: executable, touched or characterized.
+
+Run it after `lake build` with `lake exe proof-coverage`.
+
+With `--check`, it fails when the grades differ from `scripts/proof_coverage_baseline.txt`. -/
+lean_exe «proof-coverage» where
+  srcDir := "scripts"
+  root := `ProofCoverage
+  supportInterpreter := true
+  -- The report shares the definition of a specification module with the theorem check.
+  allowNonModules := true
+
+/-- Rules and theorems whose grades the coverage report must compute.
+
+Not a default target: `scripts/test_proof_coverage.sh` builds and checks it. -/
+lean_lib «ProofCoverageTest» where
+  srcDir := "scripts"
+  roots := #[`ProofCoverageTest]

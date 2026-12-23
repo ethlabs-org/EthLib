@@ -1,0 +1,2649 @@
+module
+
+public import EthLib.Base.Proofs.List
+public import EthLib.Networking.Gossip.Router
+public import EthLib.Networking.Proofs.Gossip.Cache
+
+/-!
+# Proofs: the gossipsub router on a received RPC
+
+What one received RPC forwards, delivers and answers, and how it changes the router state.
+
+Each result holds for every standing, message ID and validation that a client passes.
+-/
+
+@[expose] public section
+
+namespace EthLib.Networking.Proofs.Gossip.Router
+
+open EthLib.Networking.Gossip
+
+/-- A property of a left fold holds at the end when each step preserves it. -/
+theorem foldl_inv {α β : Type} (l : List α) (P : β → Prop) (f : β → α → β)
+    (h : ∀ b a, a ∈ l → P b → P (f b a)) {b : β} (hb : P b) : P (l.foldl f b) := by
+  induction l generalizing b with
+  | nil => exact hb
+  | cons x l ih =>
+    exact ih (fun b a ha => h b a (List.mem_cons_of_mem _ ha)) (h b x List.mem_cons_self hb)
+
+/-- Looking a topic up after another topic is filtered out of a map. -/
+theorem peersOf_filter_ne (m : List (String × List PeerId)) {t t' : String} (hne : t' ≠ t) :
+    peersOf (m.filter (·.1 != t)) t' = peersOf m t' := by
+  unfold peersOf
+  congr 1
+  induction m with
+  | nil => rfl
+  | cons x m ih =>
+    obtain ⟨a, b⟩ := x
+    by_cases ha : a = t
+    · subst ha
+      have : (t' == a) = false := by simpa using hne
+      simp [List.lookup, List.filter, ih, this]
+    · have : (a != t) = true := by simpa using ha
+      by_cases hta : t' = a
+      · subst hta; simp [List.lookup, List.filter, this]
+      · have : (t' == a) = false := by simpa using hta
+        simp [List.lookup, List.filter, *]
+
+/-- Looking a topic up after its peers are replaced. -/
+theorem peersOf_setPeers (m : List (String × List PeerId)) (t t' : String)
+    (ps : List PeerId) :
+    peersOf (setPeers m t ps) t' = if t' = t then ps else peersOf m t' := by
+  by_cases h : t' = t
+  · subst h; simp [peersOf, setPeers]
+  · simp only [h, ↓reduceIte]
+    rw [← peersOf_filter_ne m h]
+    have : (t' == t) = false := by simpa using h
+    simp [peersOf, setPeers, List.lookup, this]
+
+/-- Looking a backoff up after one end is replaced. -/
+theorem backoffEnd_setBackoff (b : List ((String × PeerId) × Nat)) (t t' : String)
+    (p p' : PeerId) (e : Nat) :
+    backoffEnd (setBackoff b t p e) t' p' = if t' = t ∧ p' = p then e else backoffEnd b t' p' := by
+  have key : ∀ b : List ((String × PeerId) × Nat), ¬ (t' = t ∧ p' = p) →
+      (b.filter (·.1 != (t, p))).lookup (t', p') = b.lookup (t', p') := by
+    intro b hne
+    have hne' : ((t', p') == (t, p)) = false := by simpa [Prod.ext_iff] using hne
+    induction b with
+    | nil => rfl
+    | cons x b ih =>
+      obtain ⟨k, n⟩ := x
+      by_cases hk : k = (t, p)
+      · subst hk
+        simp [List.lookup, List.filter, ih, hne']
+      · have h1 : (k != (t, p)) = true := by simpa using hk
+        simp [List.lookup, List.filter, h1, ih]
+  unfold backoffEnd setBackoff
+  by_cases h : t' = t ∧ p' = p
+  · obtain ⟨rfl, rfl⟩ := h; simp [List.lookup]
+  · have : ((t', p') == (t, p)) = false := by simpa [Prod.ext_iff] using h
+    simp [List.lookup, h, key b h, this]
+
+/-- Looking a count up after it is replaced. -/
+theorem countOf_setCount_self {α : Type} [BEq α] [LawfulBEq α] (l : List (α × Nat)) (k : α)
+    (n : Nat) : countOf (setCount l k n) k = n := by
+  simp [countOf, setCount]
+
+/-- Looking a count up after another count is replaced. -/
+theorem countOf_setCount_ne {α : Type} [BEq α] [LawfulBEq α] (l : List (α × Nat)) {k k' : α}
+    (n : Nat) (h : k' ≠ k) : countOf (setCount l k n) k' = countOf l k' := by
+  have hne : (k' == k) = false := by simpa using h
+  unfold countOf setCount
+  simp only [List.lookup, hne]
+  congr 1
+  induction l with
+  | nil => rfl
+  | cons x l ih =>
+    obtain ⟨a, b⟩ := x
+    by_cases ha : a = k
+    · subst ha
+      simp [List.filter, List.lookup, ih, hne]
+    · have h1 : (a != k) = true := by simpa using ha
+      simp [List.filter, List.lookup, h1, ih]
+
+/-- Looking a count up after the keys outside a set are dropped. -/
+theorem countOf_filter {α : Type} [BEq α] [LawfulBEq α] (l : List (α × Nat)) (keep : α → Bool)
+    (k : α) : countOf (l.filter fun e => keep e.1) k = if keep k then countOf l k else 0 := by
+  unfold countOf
+  induction l with
+  | nil => split <;> rfl
+  | cons x l ih =>
+    obtain ⟨a, b⟩ := x
+    by_cases ha : k = a
+    · subst ha
+      by_cases hk : keep k <;> simp [List.filter, List.lookup, hk, ih]
+    · have hne : (k == a) = false := by simpa using ha
+      by_cases hk : keep a <;> simp [List.filter, List.lookup, hk, hne, ih]
+
+/-- Extending the backoffs of a list of peers on one topic never lowers any end. -/
+theorem backoffEnd_fold_mono (t' : String) (ends : Nat) (l : List PeerId) (t : String)
+    (q : PeerId) (b : List ((String × PeerId) × Nat)) :
+    backoffEnd b t q ≤ backoffEnd (l.foldl (fun b q => extendBackoff b t' q ends) b) t q := by
+  induction l generalizing b with
+  | nil => exact Nat.le_refl _
+  | cons x l ih =>
+    refine Nat.le_trans ?_ (ih _)
+    simp only [extendBackoff, backoffEnd_setBackoff]
+    split
+    · rename_i h
+      obtain ⟨rfl, rfl⟩ := h
+      exact Nat.le_max_left _ _
+    · exact Nat.le_refl _
+
+/-- Extending the backoffs of a list of peers on a topic makes each end at least the given end. -/
+theorem backoffEnd_fold_mem (t : String) (ends : Nat) (l : List PeerId) (q : PeerId)
+    (hq : q ∈ l) (b : List ((String × PeerId) × Nat)) :
+    ends ≤ backoffEnd (l.foldl (fun b q => extendBackoff b t q ends) b) t q := by
+  induction l generalizing b with
+  | nil => simp at hq
+  | cons x l ih =>
+    rcases List.mem_cons.mp hq with rfl | hq'
+    · refine Nat.le_trans ?_ (backoffEnd_fold_mono t ends l t q _)
+      simp only [extendBackoff, backoffEnd_setBackoff, true_and, ↓reduceIte]
+      exact Nat.le_max_right _ _
+    · exact ih hq' _
+
+/-- A subscription change keeps each peer listed at most once among the topics of the peers.
+
+It needs each peer to be listed at most once before. -/
+theorem applySubscription_nodup (src : PeerId) (pt : List (PeerId × List String)) (sub : SubOpts)
+    (h : (pt.map (·.1)).Nodup) : ((applySubscription src pt sub).map (·.1)).Nodup := by
+  simp only [applySubscription, List.map_cons, List.nodup_cons]
+  refine ⟨fun hm => ?_, (List.filter_sublist.map _).nodup h⟩
+  obtain ⟨e, he, hes⟩ := List.mem_map.1 hm
+  have := (List.mem_filter.1 he).2
+  simp [hes] at this
+
+/-- The peers that announced a topic appear once each.
+
+It needs each peer to be listed at most once among the topics of the peers. -/
+theorem topicPeers_nodup {s : RouterState} (h : (s.peerTopics.map (·.1)).Nodup) (t : String) :
+    (topicPeers s t).Nodup := by
+  unfold topicPeers
+  exact (List.filter_sublist.map _).nodup h
+
+section Graft
+
+variable (p : GossipsubParameters) (backoffMs now : Nat) (src : PeerId) (s : RouterState)
+  (out : Out) (g : Graft)
+
+/-- The four things that a GRAFT does: answer a PRUNE, extend a backoff, nothing, or join. -/
+private theorem graft_cases :
+    (src ∈ s.explicit ∧ receiveGraft p backoffMs now src (s, out) g =
+      (s, { out with control := out.control ++ [(src, pruneOf g.topicId 0)] })) ∨
+    (src ∉ s.explicit ∧ g.topicId ∈ s.topics ∧ now < backoffEnd s.backoff g.topicId src ∧
+      receiveGraft p backoffMs now src (s, out) g =
+      ({ s with
+          mesh := setPeers s.mesh g.topicId ((peersOf s.mesh g.topicId).filter (· != src))
+          backoff := setBackoff s.backoff g.topicId src
+            (backoffEnd s.backoff g.topicId src + backoffMs) },
+        { out with
+          control := out.control ++ [(src, pruneOf g.topicId
+            (remainingSeconds now (backoffEnd s.backoff g.topicId src + backoffMs)))]
+          events := out.events ++ (src, .graftInBackoff g.topicId) ::
+            if src ∈ peersOf s.mesh g.topicId then [(src, .prune g.topicId)] else [] })) ∨
+    (src ∉ s.explicit ∧ (g.topicId ∉ s.topics ∨ ¬ now < backoffEnd s.backoff g.topicId src) ∧
+      receiveGraft p backoffMs now src (s, out) g = (s, out)) ∨
+    (src ∉ s.explicit ∧ g.topicId ∈ s.topics ∧ ¬ now < backoffEnd s.backoff g.topicId src ∧
+      src ∉ peersOf s.mesh g.topicId ∧
+      ((peersOf s.mesh g.topicId).length < p.D_high ∨ src ∈ s.outbound) ∧
+      receiveGraft p backoffMs now src (s, out) g =
+      ({ s with mesh := setPeers s.mesh g.topicId (peersOf s.mesh g.topicId ++ [src]) },
+        { out with events := out.events ++ [(src, .graft g.topicId)] })) := by
+  by_cases h1 : src ∈ s.explicit
+  · exact Or.inl ⟨h1, by simp [receiveGraft, h1]⟩
+  by_cases h2' : g.topicId ∉ s.topics
+  · exact Or.inr (Or.inr (Or.inl ⟨h1, Or.inl h2', by simp [receiveGraft, h1, h2']⟩))
+  have h2 : g.topicId ∈ s.topics := by simpa using h2'
+  by_cases h3 : now < backoffEnd s.backoff g.topicId src
+  · exact Or.inr (Or.inl ⟨h1, h2, h3, by simp [receiveGraft, h1, h2, h3]⟩)
+  by_cases h4 : src ∈ peersOf s.mesh g.topicId
+  · exact Or.inr (Or.inr (Or.inl ⟨h1, Or.inr h3, by simp [receiveGraft, h1, h2, h3, h4]⟩))
+  by_cases h5 : p.D_high ≤ (peersOf s.mesh g.topicId).length ∧ src ∉ s.outbound
+  · exact Or.inr (Or.inr (Or.inl ⟨h1, Or.inr h3, by simp [receiveGraft, h1, h2, h3, h4, h5]⟩))
+  · refine Or.inr (Or.inr (Or.inr ⟨h1, h2, h3, h4, ?_, ?_⟩))
+    · rcases Nat.lt_or_ge (peersOf s.mesh g.topicId).length p.D_high with h | h
+      · exact Or.inl h
+      · exact Or.inr (Classical.byContradiction fun h' => h5 ⟨h, h'⟩)
+    · simp [receiveGraft, h1, h2, h3, h4, h5]
+
+/-- A GRAFT keeps the topics, the explicit and outbound peers, the cache and the other outputs.
+
+It also keeps the fanout and the topics of the peers. -/
+private theorem graft_fields :
+    (receiveGraft p backoffMs now src (s, out) g).1.topics = s.topics ∧
+    (receiveGraft p backoffMs now src (s, out) g).1.explicit = s.explicit ∧
+    (receiveGraft p backoffMs now src (s, out) g).1.outbound = s.outbound ∧
+    (receiveGraft p backoffMs now src (s, out) g).1.mcache = s.mcache ∧
+    (receiveGraft p backoffMs now src (s, out) g).2.forward = out.forward ∧
+    (receiveGraft p backoffMs now src (s, out) g).2.delivered = out.delivered ∧
+    (receiveGraft p backoffMs now src (s, out) g).2.answers = out.answers ∧
+    (receiveGraft p backoffMs now src (s, out) g).1.seen = s.seen ∧
+    (receiveGraft p backoffMs now src (s, out) g).1.fanout = s.fanout ∧
+    (receiveGraft p backoffMs now src (s, out) g).1.peerTopics = s.peerTopics := by
+  rcases graft_cases p backoffMs now src s out g with
+    ⟨_, h⟩ | ⟨_, _, _, h⟩ | ⟨_, _, h⟩ | ⟨_, _, _, _, _, h⟩ <;> simp [h]
+
+/-- A GRAFT keeps the control messages already sent. -/
+private theorem graft_control_mono {x : PeerId × Control} (hx : x ∈ out.control) :
+    x ∈ (receiveGraft p backoffMs now src (s, out) g).2.control := by
+  rcases graft_cases p backoffMs now src s out g with
+    ⟨_, h⟩ | ⟨_, _, _, h⟩ | ⟨_, _, h⟩ | ⟨_, _, _, _, _, h⟩ <;> simp [h, hx]
+
+/-- A GRAFT never shortens the backoff of its sender. -/
+private theorem graft_backoff_mono (t : String) :
+    backoffEnd s.backoff t src ≤
+      backoffEnd (receiveGraft p backoffMs now src (s, out) g).1.backoff t src := by
+  rcases graft_cases p backoffMs now src s out g with
+    ⟨_, e⟩ | ⟨_, _, _, e⟩ | ⟨_, _, e⟩ | ⟨_, _, _, _, _, e⟩
+  · simp [e]
+  · rw [e]
+    simp only [backoffEnd_setBackoff]
+    by_cases h : t = g.topicId
+    · subst h; simp
+    · simp [h]
+  · simp [e]
+  · simp [e]
+
+/-- A GRAFT adds new control messages that carry no IWANT. -/
+private theorem graft_control_iwant {x : PeerId × Control}
+    (hx : x ∈ (receiveGraft p backoffMs now src (s, out) g).2.control) :
+    x ∈ out.control ∨ x.2.iwant = [] := by
+  rcases graft_cases p backoffMs now src s out g with
+    ⟨_, h⟩ | ⟨_, _, _, h⟩ | ⟨_, _, h⟩ | ⟨_, _, _, _, _, h⟩
+  · rw [h] at hx
+    simp only [List.mem_append, List.mem_singleton] at hx
+    rcases hx with hx | rfl
+    · exact Or.inl hx
+    · exact Or.inr rfl
+  · rw [h] at hx
+    simp only [List.mem_append, List.mem_singleton] at hx
+    rcases hx with hx | rfl
+    · exact Or.inl hx
+    · exact Or.inr rfl
+  · rw [h] at hx
+    exact Or.inl hx
+  · rw [h] at hx
+    exact Or.inl hx
+
+/-- A GRAFT moves an end of the backoff of its sender only above now. -/
+private theorem graft_step_backoff (t : String)
+    (h : backoffEnd (receiveGraft p backoffMs now src (s, out) g).1.backoff t src ≤ now) :
+    backoffEnd (receiveGraft p backoffMs now src (s, out) g).1.backoff t src =
+      backoffEnd s.backoff t src := by
+  rcases graft_cases p backoffMs now src s out g with
+    ⟨_, e⟩ | ⟨_, _, h3, e⟩ | ⟨_, _, e⟩ | ⟨_, _, _, _, _, e⟩
+  · simp [e]
+  · rw [e] at h ⊢
+    simp only [backoffEnd_setBackoff] at h ⊢
+    by_cases ht : t = g.topicId
+    · subst ht; simp at h; omega
+    · simp [ht]
+  · simp [e]
+  · simp [e]
+
+/-- A GRAFT whose sender is out of its backoff for a topic keeps its mesh or extends it. -/
+private theorem graft_step_sublist (t : String)
+    (h : backoffEnd (receiveGraft p backoffMs now src (s, out) g).1.backoff t src ≤ now) :
+    (peersOf s.mesh t).Sublist
+      (peersOf (receiveGraft p backoffMs now src (s, out) g).1.mesh t) := by
+  rcases graft_cases p backoffMs now src s out g with
+    ⟨_, e⟩ | ⟨_, _, h3, e⟩ | ⟨_, _, e⟩ | ⟨_, _, _, _, _, e⟩
+  · simp [e]
+  · rw [e] at h ⊢
+    simp only [backoffEnd_setBackoff] at h
+    by_cases ht : t = g.topicId
+    · subst ht; simp at h; omega
+    · simp [peersOf_setPeers, ht]
+  · simp [e]
+  · rw [e]
+    simp only [peersOf_setPeers]
+    by_cases ht : t = g.topicId
+    · subst ht; simp
+    · simp [ht]
+
+/-- A GRAFT adds only its sender to a mesh, and only by the rules. -/
+private theorem graft_step_mesh (t : String) :
+    ∀ x ∈ peersOf (receiveGraft p backoffMs now src (s, out) g).1.mesh t,
+      x ∈ peersOf s.mesh t ∨ (x = src ∧ t = g.topicId ∧ g.topicId ∈ s.topics ∧ src ∉ s.explicit ∧
+        backoffEnd s.backoff t src ≤ now ∧
+        ((peersOf s.mesh t).length < p.D_high ∨ src ∈ s.outbound)) := by
+  intro x hx
+  rcases graft_cases p backoffMs now src s out g with
+    ⟨_, e⟩ | ⟨_, _, _, e⟩ | ⟨_, _, e⟩ | ⟨h1, h2, h3, h4, h5, e⟩
+  · left; simpa [e] using hx
+  · left
+    rw [e] at hx
+    simp only [peersOf_setPeers] at hx
+    by_cases ht : t = g.topicId
+    · simp only [ht, ↓reduceIte, List.mem_filter] at hx
+      rw [ht]; exact hx.1
+    · simpa [ht] using hx
+  · left; simpa [e] using hx
+  · rw [e] at hx
+    simp only [peersOf_setPeers] at hx
+    by_cases ht : t = g.topicId
+    · subst ht
+      simp only [↓reduceIte, List.mem_append, List.mem_singleton] at hx
+      rcases hx with hx | rfl
+      · exact Or.inl hx
+      · exact Or.inr ⟨rfl, rfl, h2, h1, by omega, h5⟩
+    · left; simpa [ht] using hx
+
+/-- A GRAFT keeps each mesh free of a repeated peer.
+
+It needs no mesh to hold a peer twice before the GRAFT. -/
+private theorem graft_step_nodup (h : ∀ t, (peersOf s.mesh t).Nodup) (t : String) :
+    (peersOf (receiveGraft p backoffMs now src (s, out) g).1.mesh t).Nodup := by
+  rcases graft_cases p backoffMs now src s out g with
+    ⟨_, e⟩ | ⟨_, _, _, e⟩ | ⟨_, _, e⟩ | ⟨_, _, _, h4, _, e⟩
+  · simpa [e] using h t
+  · simp only [e, peersOf_setPeers]
+    split
+    · exact (h _).filter _
+    · exact h t
+  · simpa [e] using h t
+  · simp only [e, peersOf_setPeers]
+    split
+    · rw [List.nodup_append]
+      refine ⟨h _, by simp, fun a ha b hb hab => ?_⟩
+      rw [List.mem_singleton] at hb
+      subst hab hb
+      exact h4 ha
+    · exact h t
+
+/-- A GRAFT from an explicit peer, or in a backoff for a joined topic, is answered with a PRUNE. -/
+private theorem graft_prune
+    (h : src ∈ s.explicit ∨ (g.topicId ∈ s.topics ∧ now < backoffEnd s.backoff g.topicId src)) :
+    ∃ b, (src, pruneOf g.topicId b) ∈ (receiveGraft p backoffMs now src (s, out) g).2.control := by
+  rcases graft_cases p backoffMs now src s out g with
+    ⟨_, e⟩ | ⟨_, _, _, e⟩ | ⟨h1, h2, _⟩ | ⟨h1, h2, h3, _, _, e⟩
+  · exact ⟨0, by simp [e]⟩
+  · exact ⟨remainingSeconds now (backoffEnd s.backoff g.topicId src + backoffMs), by simp [e]⟩
+  · rcases h with h | ⟨h3, h4⟩
+    · exact absurd h h1
+    · rcases h2 with h2 | h2
+      · exact absurd h3 h2
+      · exact absurd h4 h2
+  · rcases h with h | ⟨_, h⟩
+    · exact absurd h h1
+    · exact absurd h h3
+
+end Graft
+
+section Message
+
+variable (p : GossipsubParameters) (msgId : Message → MessageId)
+  (validate : Message → ValidationResult) (now : Nat) (src : PeerId) (s : RouterState) (out : Out)
+  (m : Message)
+
+/-- A message changes only the caches, and adds only an accepted, new message to the outputs. -/
+private theorem message_step :
+    (∃ se mc, (receiveMessage p msgId validate now src (s, out) m).1 =
+      { s with seen := se, mcache := mc } ∧
+      ∀ id, s.seen.contains now (p.seen_ttl * 1000) id = true →
+        se.contains now (p.seen_ttl * 1000) id = true) ∧
+    (∀ x ∈ (receiveMessage p msgId validate now src (s, out) m).2.forward,
+      x ∈ out.forward ∨ (x.2 = m ∧ m.topic ∈ s.topics ∧
+        s.seen.contains now (p.seen_ttl * 1000) (msgId m) = false ∧ validate m = .accept)) ∧
+    (∀ y ∈ (receiveMessage p msgId validate now src (s, out) m).2.delivered,
+      y ∈ out.delivered ∨ (y = m ∧ m.topic ∈ s.topics ∧
+        s.seen.contains now (p.seen_ttl * 1000) (msgId m) = false ∧ validate m = .accept)) ∧
+    (receiveMessage p msgId validate now src (s, out) m).2.control = out.control ∧
+    (receiveMessage p msgId validate now src (s, out) m).2.answers = out.answers := by
+  unfold receiveMessage
+  by_cases hs : m.topic ∉ s.topics ∨ s.seen.contains now (p.seen_ttl * 1000) (msgId m) = true
+  · simp only [hs, ↓reduceIte]
+    exact ⟨⟨s.seen, s.mcache, rfl, fun _ h => h⟩, fun x hx => Or.inl hx, fun x hx => Or.inl hx,
+      trivial, trivial⟩
+  · have ht : m.topic ∈ s.topics := Classical.byContradiction fun h => hs (Or.inl h)
+    have hc : s.seen.contains now (p.seen_ttl * 1000) (msgId m) = false := by
+      cases hh : s.seen.contains now (p.seen_ttl * 1000) (msgId m)
+      · rfl
+      · exact absurd (Or.inr hh) hs
+    simp only [hs, ↓reduceIte]
+    have mono : ∀ id, s.seen.contains now (p.seen_ttl * 1000) id = true →
+        (s.seen.insert now (msgId m)).contains now (p.seen_ttl * 1000) id = true :=
+      fun id h => Cache.contains_insert_mono _ _ _ _ _ _ h
+    cases hv : validate m with
+    | accept =>
+      refine ⟨⟨_, _, rfl, mono⟩, ?_, ?_, rfl, rfl⟩
+      · intro x hx
+        simp only [List.mem_append, List.mem_map] at hx
+        rcases hx with hx | ⟨a, _, rfl⟩
+        · exact Or.inl hx
+        · exact Or.inr ⟨rfl, ht, hc, rfl⟩
+      · intro y hy
+        simp only [List.mem_append, List.mem_singleton] at hy
+        rcases hy with hy | hy
+        · exact Or.inl hy
+        · exact Or.inr ⟨hy, ht, hc, rfl⟩
+    | ignore r =>
+      exact ⟨⟨_, s.mcache, rfl, mono⟩, fun x hx => Or.inl hx, fun x hx => Or.inl hx, rfl, rfl⟩
+    | reject r =>
+      exact ⟨⟨_, s.mcache, rfl, mono⟩, fun x hx => Or.inl hx, fun x hx => Or.inl hx, rfl, rfl⟩
+
+/-- Receiving a message keeps every ID that the seen cache holds, at its time or later.
+
+A message that it forwards or delivers has its ID there, with the current time. -/
+private theorem message_step_seen :
+    (∀ id t, s.seen.Holds id t →
+      (receiveMessage p msgId validate now src (s, out) m).1.seen.Holds id t) ∧
+    (∀ x ∈ (receiveMessage p msgId validate now src (s, out) m).2.forward, x ∈ out.forward ∨
+      (x.2 = m ∧ (receiveMessage p msgId validate now src (s, out) m).1.seen.Holds (msgId m) now)) ∧
+    (∀ y ∈ (receiveMessage p msgId validate now src (s, out) m).2.delivered, y ∈ out.delivered ∨
+      (y = m ∧ (receiveMessage p msgId validate now src (s, out) m).1.seen.Holds (msgId m) now))
+    := by
+  unfold receiveMessage
+  by_cases hs : m.topic ∉ s.topics ∨ s.seen.contains now (p.seen_ttl * 1000) (msgId m) = true
+  · simp only [hs, ↓reduceIte]
+    exact ⟨fun _ _ h => h, fun x hx => Or.inl hx, fun y hy => Or.inl hy⟩
+  · simp only [hs, ↓reduceIte]
+    have mono := fun id t (h : s.seen.Holds id t) =>
+      Cache.holds_insert_mono s.seen now (msgId m) id h
+    cases hv : validate m with
+    | accept =>
+      refine ⟨mono, fun x hx => ?_, fun y hy => ?_⟩
+      · simp only [List.mem_append, List.mem_map] at hx
+        rcases hx with hx | ⟨a, _, rfl⟩
+        · exact Or.inl hx
+        · exact Or.inr ⟨rfl, Cache.holds_insert _ _ _⟩
+      · simp only [List.mem_append, List.mem_singleton] at hy
+        rcases hy with hy | rfl
+        · exact Or.inl hy
+        · exact Or.inr ⟨rfl, Cache.holds_insert _ _ _⟩
+    | ignore r => exact ⟨mono, fun x hx => Or.inl hx, fun y hy => Or.inl hy⟩
+    | reject r => exact ⟨mono, fun x hx => Or.inl hx, fun y hy => Or.inl hy⟩
+
+/-- A message adds nothing to the forwards and deliveries, or it was not seen and adds itself.
+
+It is then delivered once, and forwarded to the mesh of its topic and to the explicit peers.
+
+The peer that sent it is skipped. -/
+private theorem message_step_out :
+    ((receiveMessage p msgId validate now src (s, out) m).2.forward = out.forward ∧
+      (receiveMessage p msgId validate now src (s, out) m).2.delivered = out.delivered) ∨
+    (s.seen.contains now (p.seen_ttl * 1000) (msgId m) = false ∧
+      (receiveMessage p msgId validate now src (s, out) m).2.forward =
+        out.forward ++
+          ((peersOf s.mesh m.topic ++ s.explicit).filter
+            fun q => q != src && relaysTo p now s (msgId m) q).map (·, m) ∧
+      (receiveMessage p msgId validate now src (s, out) m).2.delivered = out.delivered ++ [m]) := by
+  unfold receiveMessage
+  by_cases hs : m.topic ∉ s.topics ∨ s.seen.contains now (p.seen_ttl * 1000) (msgId m) = true
+  · exact Or.inl ⟨by simp only [hs, ↓reduceIte], by simp only [hs, ↓reduceIte]⟩
+  · have hc : s.seen.contains now (p.seen_ttl * 1000) (msgId m) = false := by
+      cases hh : s.seen.contains now (p.seen_ttl * 1000) (msgId m)
+      · rfl
+      · exact absurd (Or.inr hh) hs
+    simp only [hs, ↓reduceIte]
+    cases validate m with
+    | accept => exact Or.inr ⟨hc, rfl, rfl⟩
+    | ignore r => exact Or.inl ⟨rfl, rfl⟩
+    | reject r => exact Or.inl ⟨rfl, rfl⟩
+
+end Message
+
+section Prune
+
+/-- A PRUNE only removes a peer from a mesh, and leaves the topics, peers and caches.
+
+It also keeps the fanout and the topics of the peers. -/
+private theorem prune_step (pruneBackoffMs now : Nat) (src : PeerId) (s : RouterState)
+    (e : List (PeerId × ScoreEvent)) (q : Prune) :
+    (receivePrune pruneBackoffMs now src (s, e) q).1.topics = s.topics ∧
+    (receivePrune pruneBackoffMs now src (s, e) q).1.explicit = s.explicit ∧
+    (receivePrune pruneBackoffMs now src (s, e) q).1.mcache = s.mcache ∧
+    (receivePrune pruneBackoffMs now src (s, e) q).1.seen = s.seen ∧
+    (receivePrune pruneBackoffMs now src (s, e) q).1.fanout = s.fanout ∧
+    (receivePrune pruneBackoffMs now src (s, e) q).1.peerTopics = s.peerTopics ∧
+    ∀ t x, x ∈ peersOf (receivePrune pruneBackoffMs now src (s, e) q).1.mesh t →
+      x ∈ peersOf s.mesh t := by
+  by_cases ht : q.topicId ∈ s.topics
+  · refine ⟨by simp [receivePrune, ht], by simp [receivePrune, ht], by simp [receivePrune, ht],
+      by simp [receivePrune, ht], by simp [receivePrune, ht], by simp [receivePrune, ht],
+      fun t x hx => ?_⟩
+    simp only [receivePrune, ht, not_true_eq_false, ↓reduceIte, peersOf_setPeers] at hx
+    by_cases h : t = q.topicId
+    · simp only [h, ↓reduceIte, List.mem_filter] at hx
+      rw [h]; exact hx.1
+    · simpa [h] using hx
+  · have e' : (receivePrune pruneBackoffMs now src (s, e) q).1 = s := by
+      simp [receivePrune, ht]
+    rw [e']
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun t x hx => hx⟩
+
+/-- A PRUNE keeps each mesh free of a repeated peer.
+
+It needs no mesh to hold a peer twice before the PRUNE. -/
+private theorem prune_step_nodup (pruneBackoffMs now : Nat) (src : PeerId) (s : RouterState)
+    (e : List (PeerId × ScoreEvent)) (q : Prune) (h : ∀ t, (peersOf s.mesh t).Nodup) (t : String) :
+    (peersOf (receivePrune pruneBackoffMs now src (s, e) q).1.mesh t).Nodup := by
+  by_cases ht : q.topicId ∈ s.topics
+  · simp only [receivePrune, ht, not_true_eq_false, ↓reduceIte, peersOf_setPeers]
+    split
+    · exact (h _).filter _
+    · exact h t
+  · simpa [receivePrune, ht] using h t
+
+end Prune
+
+section Folds
+
+variable (p : GossipsubParameters) (backoffMs pruneBackoffMs now : Nat) (src : PeerId)
+
+/-- The fold of the messages starts from any state, and sends no control message. -/
+private theorem message_fold (msgId : Message → MessageId)
+    (validate : Message → ValidationResult) (s0 : RouterState) (l : List Message) :
+    (∃ se mc, (l.foldl (receiveMessage p msgId validate now src) (s0, {})).1 =
+      { s0 with seen := se, mcache := mc } ∧
+      ∀ id, s0.seen.contains now (p.seen_ttl * 1000) id = true →
+        se.contains now (p.seen_ttl * 1000) id = true) ∧
+    (∀ x ∈ (l.foldl (receiveMessage p msgId validate now src) (s0, {})).2.forward,
+      x.2 ∈ l ∧ x.2.topic ∈ s0.topics ∧
+        s0.seen.contains now (p.seen_ttl * 1000) (msgId x.2) = false ∧ validate x.2 = .accept) ∧
+    (∀ y ∈ (l.foldl (receiveMessage p msgId validate now src) (s0, {})).2.delivered,
+      y ∈ l ∧ y.topic ∈ s0.topics ∧
+        s0.seen.contains now (p.seen_ttl * 1000) (msgId y) = false ∧ validate y = .accept) ∧
+    (l.foldl (receiveMessage p msgId validate now src) (s0, {})).2.control = [] ∧
+    (l.foldl (receiveMessage p msgId validate now src) (s0, {})).2.answers = [] := by
+  have H := foldl_inv l (fun a : RouterState × Out =>
+    (∃ se mc, a.1 = { s0 with seen := se, mcache := mc } ∧
+      ∀ id, s0.seen.contains now (p.seen_ttl * 1000) id = true →
+        se.contains now (p.seen_ttl * 1000) id = true) ∧
+    (∀ x ∈ a.2.forward, x.2 ∈ l ∧ x.2.topic ∈ s0.topics ∧
+      s0.seen.contains now (p.seen_ttl * 1000) (msgId x.2) = false ∧ validate x.2 = .accept) ∧
+    (∀ y ∈ a.2.delivered, y ∈ l ∧ y.topic ∈ s0.topics ∧
+      s0.seen.contains now (p.seen_ttl * 1000) (msgId y) = false ∧ validate y = .accept) ∧
+    a.2.control = [] ∧ a.2.answers = []) (receiveMessage p msgId validate now src) ?_
+    (b := (s0, {})) ⟨⟨s0.seen, s0.mcache, rfl, fun _ h => h⟩, by simp, by simp, rfl, rfl⟩
+  · exact H
+  rintro ⟨s, o⟩ m hm ⟨⟨se, mc, hs, hmono⟩, hf, hd, hc, ha⟩
+  simp only at hs hf hd hc ha
+  subst hs
+  obtain ⟨⟨se', mc', hs', hmono'⟩, hf', hd', hc', ha'⟩ :=
+    message_step p msgId validate now src { s0 with seen := se, mcache := mc } o m
+  refine ⟨⟨se', mc', ?_, fun id h => hmono' id (hmono id h)⟩, ?_, ?_, ?_, ?_⟩
+  · rw [hs']
+  · intro x hx
+    rcases hf' x hx with h | ⟨h1, h2, h3, h4⟩
+    · exact hf x h
+    · rw [h1]
+      refine ⟨hm, h2, ?_, h4⟩
+      cases hh : s0.seen.contains now (p.seen_ttl * 1000) (msgId m)
+      · rfl
+      · have := hmono' _ (hmono _ hh)
+        simp_all
+  · intro y hy
+    rcases hd' y hy with h | ⟨h1, h2, h3, h4⟩
+    · exact hd y h
+    · rw [h1]
+      refine ⟨hm, h2, ?_, h4⟩
+      cases hh : s0.seen.contains now (p.seen_ttl * 1000) (msgId m)
+      · rfl
+      · have := hmono' _ (hmono _ hh)
+        simp_all
+  · rw [hc', hc]
+  · rw [ha', ha]
+
+/-- The fold of the GRAFTs: what it keeps, what it adds to the mesh, and how a backoff grows. -/
+private theorem graft_fold (a1 : RouterState × Out) (l : List Graft) :
+    let a2 := l.foldl (receiveGraft p backoffMs now src) a1
+    a2.1.topics = a1.1.topics ∧ a2.1.explicit = a1.1.explicit ∧ a2.1.outbound = a1.1.outbound ∧
+    a2.1.mcache = a1.1.mcache ∧ a2.2.forward = a1.2.forward ∧ a2.2.delivered = a1.2.delivered ∧
+    a2.2.answers = a1.2.answers ∧ (∀ x ∈ a1.2.control, x ∈ a2.2.control) ∧
+    a2.1.seen = a1.1.seen ∧
+    (∀ x ∈ a2.2.control, x ∈ a1.2.control ∨ x.2.iwant = []) ∧
+    (∀ t, ∀ x ∈ peersOf a2.1.mesh t, x ∈ peersOf a1.1.mesh t ∨
+      (x = src ∧ t ∈ a1.1.topics ∧ src ∉ a1.1.explicit ∧ backoffEnd a1.1.backoff t src ≤ now ∧
+        ((peersOf a1.1.mesh t).length < p.D_high ∨ src ∈ a1.1.outbound) ∧
+        ∃ g ∈ l, g.topicId = t)) := by
+  intro a2
+  have H := foldl_inv l (fun a : RouterState × Out =>
+    a.1.topics = a1.1.topics ∧ a.1.explicit = a1.1.explicit ∧ a.1.outbound = a1.1.outbound ∧
+    a.1.mcache = a1.1.mcache ∧ a.2.forward = a1.2.forward ∧ a.2.delivered = a1.2.delivered ∧
+    a.2.answers = a1.2.answers ∧ (∀ x ∈ a1.2.control, x ∈ a.2.control) ∧
+    a.1.seen = a1.1.seen ∧
+    (∀ x ∈ a.2.control, x ∈ a1.2.control ∨ x.2.iwant = []) ∧
+    (∀ t, ∀ x ∈ peersOf a.1.mesh t, x ∈ peersOf a1.1.mesh t ∨
+      (x = src ∧ t ∈ a1.1.topics ∧ src ∉ a1.1.explicit ∧ backoffEnd a1.1.backoff t src ≤ now ∧
+        ((peersOf a1.1.mesh t).length < p.D_high ∨ src ∈ a1.1.outbound) ∧
+        ∃ g ∈ l, g.topicId = t)) ∧
+    (∀ t, backoffEnd a.1.backoff t src ≤ now →
+      backoffEnd a.1.backoff t src = backoffEnd a1.1.backoff t src) ∧
+    (∀ t, backoffEnd a.1.backoff t src ≤ now →
+      (peersOf a1.1.mesh t).Sublist (peersOf a.1.mesh t)))
+    (receiveGraft p backoffMs now src) ?_
+    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun x hx => hx, rfl, fun x hx => Or.inl hx,
+      fun t x hx => Or.inl hx, fun t _ => rfl, fun t _ => List.Sublist.refl _⟩
+  · obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, -, -⟩ := H
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
+  rintro ⟨s, o⟩ g hg ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
+  simp only at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13
+  obtain ⟨f1, f2, f3, f4, f5, f6, f7, f8, -⟩ := graft_fields p backoffMs now src s o g
+  have S1 := graft_step_backoff p backoffMs now src s o g
+  have S2 := graft_step_sublist p backoffMs now src s o g
+  have S3 := graft_step_mesh p backoffMs now src s o g
+  have bm := graft_backoff_mono p backoffMs now src s o g
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [f1, h1]
+  · rw [f2, h2]
+  · rw [f3, h3]
+  · rw [f4, h4]
+  · rw [f5, h5]
+  · rw [f6, h6]
+  · rw [f7, h7]
+  · exact fun x hx => graft_control_mono p backoffMs now src s o g (h8 x hx)
+  · rw [f8, h9]
+  · intro x hx
+    rcases graft_control_iwant p backoffMs now src s o g hx with h | h
+    · exact h10 x h
+    · exact Or.inr h
+  · intro t x hx
+    rcases S3 t x hx with h | ⟨k1, k2, k3, k4, k5, k6⟩
+    · exact h11 t x h
+    · subst k2
+      have hc := h12 g.topicId k5
+      have hl := (h13 g.topicId k5).length_le
+      refine Or.inr ⟨k1, ?_, ?_, ?_, ?_, g, hg, rfl⟩
+      · rw [← h1]; exact k3
+      · rw [← h2]; exact k4
+      · rw [← hc]; exact k5
+      · rcases k6 with k6 | k6
+        · exact Or.inl (by omega)
+        · exact Or.inr (by rw [← h3]; exact k6)
+  · intro t ht
+    have e := S1 t ht
+    exact e.trans (h12 t (by omega))
+  · intro t ht
+    have e := S1 t ht
+    exact (h13 t (by omega)).trans (S2 t ht)
+
+/-- A GRAFT of the list that is owed a PRUNE gets one, whatever the other GRAFTs do. -/
+private theorem graft_fold_prune {g : Graft} (l : List Graft) (hg : g ∈ l)
+    (acc : RouterState × Out)
+    (h : src ∈ acc.1.explicit ∨
+      (g.topicId ∈ acc.1.topics ∧ now < backoffEnd acc.1.backoff g.topicId src)) :
+    ∃ b, (src, pruneOf g.topicId b) ∈
+      (l.foldl (receiveGraft p backoffMs now src) acc).2.control := by
+  induction l generalizing acc with
+  | nil => simp at hg
+  | cons x l ih =>
+    obtain ⟨s, o⟩ := acc
+    simp only [List.foldl]
+    rcases List.mem_cons.mp hg with rfl | hg
+    · obtain ⟨b, hb⟩ := graft_prune p backoffMs now src s o g h
+      have G := graft_fold p backoffMs now src (receiveGraft p backoffMs now src (s, o) g) l
+      exact ⟨b, G.2.2.2.2.2.2.2.1 _ hb⟩
+    · apply ih hg
+      obtain ⟨f1, f2, -⟩ := graft_fields p backoffMs now src s o x
+      rw [f1, f2]
+      rcases h with h | ⟨h1, h2⟩
+      · exact Or.inl h
+      · exact Or.inr ⟨h1, Nat.lt_of_lt_of_le h2 (graft_backoff_mono p backoffMs now src s o x _)⟩
+
+/-- The fold of the messages keeps the seen IDs, and records the ID of each message it sends.
+
+The ID is recorded with the time of the RPC.
+
+It forwards each message it delivers to the mesh of its topic and to the explicit peers.
+
+The peer that sent the RPC is skipped.
+
+With a positive lifetime of the seen cache, it delivers at most one message of each ID. -/
+private theorem message_fold_seen (msgId : Message → MessageId)
+    (validate : Message → ValidationResult) (s0 : RouterState) (l : List Message) :
+    (∀ id t, s0.seen.Holds id t →
+      (l.foldl (receiveMessage p msgId validate now src) (s0, {})).1.seen.Holds id t) ∧
+    (∀ x ∈ (l.foldl (receiveMessage p msgId validate now src) (s0, {})).2.forward,
+      (l.foldl (receiveMessage p msgId validate now src) (s0, {})).1.seen.Holds (msgId x.2) now) ∧
+    (∀ y ∈ (l.foldl (receiveMessage p msgId validate now src) (s0, {})).2.delivered,
+      (l.foldl (receiveMessage p msgId validate now src) (s0, {})).1.seen.Holds (msgId y) now) ∧
+    (l.foldl (receiveMessage p msgId validate now src) (s0, {})).2.forward =
+      List.flatMap (fun m => ((peersOf s0.mesh m.topic ++ s0.explicit).filter
+        fun q => q != src && relaysTo p now s0 (msgId m) q).map (·, m))
+        (l.foldl (receiveMessage p msgId validate now src) (s0, {})).2.delivered ∧
+    (0 < p.seen_ttl →
+      ((l.foldl (receiveMessage p msgId validate now src) (s0, {})).2.delivered.map msgId).Nodup)
+    := by
+  have H := foldl_inv l (fun a : RouterState × Out =>
+    (∀ id t, s0.seen.Holds id t → a.1.seen.Holds id t) ∧
+    (∀ x ∈ a.2.forward, a.1.seen.Holds (msgId x.2) now) ∧
+    (∀ y ∈ a.2.delivered, a.1.seen.Holds (msgId y) now) ∧
+    a.1.mesh = s0.mesh ∧ a.1.explicit = s0.explicit ∧ a.1.dontSend = s0.dontSend ∧
+    a.2.forward =
+      List.flatMap (fun m => ((peersOf s0.mesh m.topic ++ s0.explicit).filter
+        fun q => q != src && relaysTo p now s0 (msgId m) q).map (·, m)) a.2.delivered ∧
+    (0 < p.seen_ttl → (a.2.delivered.map msgId).Nodup))
+    (receiveMessage p msgId validate now src) ?_ (b := (s0, {}))
+    ⟨fun _ _ h => h, by simp, by simp, rfl, rfl, rfl, rfl, by simp⟩
+  · exact ⟨H.1, H.2.1, H.2.2.1, H.2.2.2.2.2.2.1, H.2.2.2.2.2.2.2⟩
+  rintro ⟨s, o⟩ m _ ⟨h1, h2, h3, hm, hx, hd, hf, hn⟩
+  simp only at h3 hm hx hd hf hn
+  obtain ⟨⟨se, mc, es, -⟩, -⟩ := message_step p msgId validate now src s o m
+  obtain ⟨k1, k2, k3⟩ := message_step_seen p msgId validate now src s o m
+  refine ⟨fun id t h => k1 id t (h1 id t h), fun x hx => ?_, fun y hy => ?_, by rw [es]; exact hm,
+    by rw [es]; exact hx, by rw [es]; exact hd, ?_, fun hp => ?_⟩
+  · rcases k2 x hx with h | ⟨rfl, h⟩
+    · exact k1 _ _ (h2 x h)
+    · exact h
+  · rcases k3 y hy with h | ⟨rfl, h⟩
+    · exact k1 _ _ (h3 y h)
+    · exact h
+  · rcases message_step_out p msgId validate now src s o m with ⟨f, d⟩ | ⟨-, f, d⟩
+    · rw [f, d]
+      exact hf
+    · have hr : relaysTo p now s = relaysTo p now s0 := by
+        funext id q
+        simp only [relaysTo, hd]
+      rw [f, d, List.flatMap_append, ← hf, hm, hx, hr]
+      simp
+  · rcases message_step_out p msgId validate now src s o m with ⟨-, d⟩ | ⟨c, -, d⟩
+    · rw [d]
+      exact hn hp
+    · rw [d, List.map_append, List.nodup_append]
+      refine ⟨hn hp, by simp, ?_⟩
+      intro a ha b hb hab
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.1 ha
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.1 hb
+      rw [List.mem_singleton] at hz
+      rw [hz] at hab
+      have hc : s.seen.contains now (p.seen_ttl * 1000) (msgId m) = true := by
+        rw [← hab]
+        exact Cache.contains_of_holds _ (h3 y hy) (by omega)
+      exact Bool.noConfusion (hc.symm.trans c)
+
+/-- A GRAFT for a joined topic within the backoff of its sender puts the sender out of the mesh.
+
+The later GRAFTs of the fold keep it out, since none of them ends the backoff. -/
+private theorem graft_fold_leave (t : String) (l : List Graft) (acc : RouterState × Out)
+    (hb : now < backoffEnd acc.1.backoff t src) (hx : src ∉ acc.1.explicit)
+    (ht : t ∈ acc.1.topics) (h : src ∉ peersOf acc.1.mesh t ∨ ∃ g ∈ l, g.topicId = t) :
+    src ∉ peersOf (l.foldl (receiveGraft p backoffMs now src) acc).1.mesh t := by
+  induction l generalizing acc with
+  | nil =>
+    rcases h with h | ⟨g, hg, -⟩
+    · exact h
+    · simp at hg
+  | cons g l ih =>
+    obtain ⟨s, o⟩ := acc
+    simp only [List.foldl]
+    obtain ⟨f1, f2, -⟩ := graft_fields p backoffMs now src s o g
+    have bm := graft_backoff_mono p backoffMs now src s o g t
+    apply ih _ (Nat.lt_of_lt_of_le hb bm) (by rw [f2]; exact hx) (by rw [f1]; exact ht)
+    by_cases hg : g.topicId = t
+    · left
+      subst hg
+      rcases graft_cases p backoffMs now src s o g with
+        ⟨h1, -⟩ | ⟨-, -, -, e⟩ | ⟨-, h2, -⟩ | ⟨-, -, h3, -⟩
+      · exact absurd h1 hx
+      · rw [e]
+        simp [peersOf_setPeers]
+      · rcases h2 with h2 | h2
+        · exact absurd ht h2
+        · exact absurd hb h2
+      · exact absurd hb h3
+    · rcases h with h | ⟨g', hg', ht'⟩
+      · left
+        intro hm
+        rcases graft_step_mesh p backoffMs now src s o g t src hm with h' | ⟨-, -, -, -, h', -⟩
+        · exact h h'
+        · simp only at hb
+          omega
+      · rcases List.mem_cons.mp hg' with rfl | hg'
+        · exact absurd ht' hg
+        · exact Or.inr ⟨g', hg', ht'⟩
+
+/-- The fold of the PRUNEs only removes mesh peers, and keeps the rest that matters. -/
+private theorem prune_fold (s : RouterState) (e : List (PeerId × ScoreEvent)) (l : List Prune) :
+    let r := (l.foldl (receivePrune pruneBackoffMs now src) (s, e)).1
+    r.topics = s.topics ∧ r.explicit = s.explicit ∧ r.mcache = s.mcache ∧ r.seen = s.seen ∧
+    ∀ t x, x ∈ peersOf r.mesh t → x ∈ peersOf s.mesh t := by
+  intro r
+  refine foldl_inv l (fun a : RouterState × List (PeerId × ScoreEvent) =>
+    a.1.topics = s.topics ∧ a.1.explicit = s.explicit ∧ a.1.mcache = s.mcache ∧
+      a.1.seen = s.seen ∧ ∀ t x, x ∈ peersOf a.1.mesh t → x ∈ peersOf s.mesh t)
+    (receivePrune pruneBackoffMs now src) ?_ ⟨rfl, rfl, rfl, rfl, fun t x hx => hx⟩
+  rintro ⟨r, e'⟩ q _ ⟨h1, h2, h3, h4, h5⟩
+  obtain ⟨p1, p2, p3, p4, -, -, p5⟩ := prune_step pruneBackoffMs now src r e' q
+  exact ⟨p1.trans h1, p2.trans h2, p3.trans h3, p4.trans h4, fun t x hx => h5 t x (p5 t x hx)⟩
+
+/-- One IHAVE changes only the control messages and the counts of IHAVEs and asked IDs.
+
+It counts itself for its sender, under the cap, and sends at most one IWANT, which it counts. -/
+private theorem ihave_step (c : ClientChoices) (s : RouterState) (k : GossipCounts) (o : Out)
+    (h : IHave) :
+    let r := receiveIHave p c now src s (k, o) h
+    r.2.forward = o.forward ∧ r.2.delivered = o.delivered ∧ r.2.answers = o.answers ∧
+    r.1.answered = k.answered ∧
+    (∀ q, q ≠ src → countOf r.1.ihaves q = countOf k.ihaves q ∧
+      countOf r.1.requested q = countOf k.requested q) ∧
+    countOf r.1.ihaves src ≤ max (countOf k.ihaves src) c.maxIHaveMessages ∧
+    countOf r.1.requested src ≤ max (countOf k.requested src) c.maxIHaveLength ∧
+    ∃ new, r.2.control = o.control ++ new ∧
+      (new.flatMap (·.2.iwant)).length + countOf k.ihaves src ≤ countOf r.1.ihaves src ∧
+      countOf r.1.requested src =
+        countOf k.requested src + ((new.flatMap (·.2.iwant)).flatMap (·.messageIds)).length ∧
+      ∀ x ∈ new, x.1 = src ∧ h.topicId ∈ s.topics ∧
+        ∃ ids, x.2 = { iwant := [{ messageIds := ids }] } ∧ ∀ b ∈ ids, b ∈ h.messageIds ∧
+          ∃ id, MessageId.ofBytes? b = some id ∧
+            s.seen.contains now (p.seen_ttl * 1000) id = false := by
+  intro r
+  by_cases hc : c.maxIHaveMessages ≤ countOf k.ihaves src
+  · have hr : r = (k, o) := by simp only [r, receiveIHave, hc, ↓reduceIte]
+    rw [hr]
+    exact ⟨rfl, rfl, rfl, rfl, fun _ _ => ⟨rfl, rfl⟩, Nat.le_max_left _ _, Nat.le_max_left _ _,
+      [], by simp, by simp, by simp, by simp⟩
+  · -- The IHAVE counts for its sender, one more than before and still within the cap.
+    have hi : countOf (setCount k.ihaves src (countOf k.ihaves src + 1)) src =
+        countOf k.ihaves src + 1 := countOf_setCount_self _ _ _
+    have hle : countOf k.ihaves src + 1 ≤ max (countOf k.ihaves src) c.maxIHaveMessages := by
+      omega
+    by_cases ht : h.topicId ∈ s.topics
+    · generalize hw : (wantedIds s.seen now (p.seen_ttl * 1000) h.messageIds).take
+        (c.maxIHaveLength - countOf k.requested src) = ids at *
+      cases ids with
+      | nil =>
+        have hr : r =
+            ({ k with ihaves := setCount k.ihaves src (countOf k.ihaves src + 1) }, o) := by
+          simp only [r, receiveIHave, hc, ht, not_true_eq_false, ↓reduceIte, hw]
+        rw [hr]
+        refine ⟨rfl, rfl, rfl, rfl, fun q hq => ⟨countOf_setCount_ne _ _ hq, rfl⟩,
+          by simpa [hi] using hle, Nat.le_max_left _ _, [], by simp, by simp [hi], by simp,
+          by simp⟩
+      | cons b bs =>
+        have hr : r = ({ k with
+            ihaves := setCount k.ihaves src (countOf k.ihaves src + 1)
+            requested := setCount k.requested src (countOf k.requested src + (b :: bs).length) },
+            { o with
+              control := o.control ++ [(src, { iwant := [{ messageIds := b :: bs }] })] }) := by
+          simp only [r, receiveIHave, hc, ht, not_true_eq_false, ↓reduceIte, hw]
+        have hq : countOf (setCount k.requested src
+            (countOf k.requested src + (b :: bs).length)) src =
+            countOf k.requested src + (b :: bs).length := countOf_setCount_self _ _ _
+        have hlen : (b :: bs).length ≤ c.maxIHaveLength - countOf k.requested src := by
+          rw [← hw]; exact List.length_take_le _ _
+        rw [hr]
+        refine ⟨rfl, rfl, rfl, rfl, fun q hq' => ⟨countOf_setCount_ne _ _ hq',
+          countOf_setCount_ne _ _ hq'⟩, by simpa [hi] using hle, by simp only [hq]; omega,
+          [(src, { iwant := [{ messageIds := b :: bs }] })], rfl,
+          by dsimp only; rw [hi]; simp; omega,
+          by dsimp only; rw [hq]; simp, ?_⟩
+        intro x hx
+        simp only [List.mem_singleton] at hx
+        subst hx
+        refine ⟨rfl, ht, _, rfl, fun b' hb' => ?_⟩
+        have hb'' : b' ∈ wantedIds s.seen now (p.seen_ttl * 1000) h.messageIds :=
+          List.mem_of_mem_take (hw ▸ hb')
+        simp only [wantedIds, List.mem_eraseDups, List.mem_filter] at hb''
+        obtain ⟨hb1, hb2⟩ := hb''
+        refine ⟨hb1, ?_⟩
+        cases ho : MessageId.ofBytes? b' with
+        | none => simp [ho] at hb2
+        | some id =>
+          refine ⟨id, rfl, ?_⟩
+          simpa [ho] using hb2
+    · have hr : r = ({ k with ihaves := setCount k.ihaves src (countOf k.ihaves src + 1) }, o) := by
+        simp only [r, receiveIHave, hc, ht, not_false_eq_true, ↓reduceIte]
+      rw [hr]
+      refine ⟨rfl, rfl, rfl, rfl, fun q hq => ⟨countOf_setCount_ne _ _ hq, rfl⟩,
+        by simpa [hi] using hle, Nat.le_max_left _ _, [], by simp, by simp [hi], by simp, by simp⟩
+
+/-- The IHAVEs change no output but the control messages, drop none, and add only IWANTs.
+
+They count, for their sender, the IHAVEs under the cap and the IDs asked for under the cap. -/
+private theorem ihave_fold (c : ClientChoices) (s : RouterState) (k0 : GossipCounts) (o0 : Out)
+    (l : List IHave) :
+    let r := l.foldl (receiveIHave p c now src s) (k0, o0)
+    r.2.forward = o0.forward ∧ r.2.delivered = o0.delivered ∧ r.2.answers = o0.answers ∧
+    r.1.answered = k0.answered ∧
+    (∀ q, q ≠ src → countOf r.1.ihaves q = countOf k0.ihaves q ∧
+      countOf r.1.requested q = countOf k0.requested q) ∧
+    countOf r.1.ihaves src ≤ max (countOf k0.ihaves src) c.maxIHaveMessages ∧
+    countOf r.1.requested src ≤ max (countOf k0.requested src) c.maxIHaveLength ∧
+    ∃ new, r.2.control = o0.control ++ new ∧
+      (new.flatMap (·.2.iwant)).length + countOf k0.ihaves src ≤ countOf r.1.ihaves src ∧
+      countOf r.1.requested src =
+        countOf k0.requested src + ((new.flatMap (·.2.iwant)).flatMap (·.messageIds)).length ∧
+      ∀ x ∈ new, x.1 = src ∧ ∃ i ∈ l, i.topicId ∈ s.topics ∧
+        ∃ ids, x.2 = { iwant := [{ messageIds := ids }] } ∧ ∀ b ∈ ids, b ∈ i.messageIds ∧
+          ∃ id, MessageId.ofBytes? b = some id ∧
+            s.seen.contains now (p.seen_ttl * 1000) id = false := by
+  intro r
+  refine foldl_inv l (fun r : GossipCounts × Out =>
+    r.2.forward = o0.forward ∧ r.2.delivered = o0.delivered ∧ r.2.answers = o0.answers ∧
+    r.1.answered = k0.answered ∧
+    (∀ q, q ≠ src → countOf r.1.ihaves q = countOf k0.ihaves q ∧
+      countOf r.1.requested q = countOf k0.requested q) ∧
+    countOf r.1.ihaves src ≤ max (countOf k0.ihaves src) c.maxIHaveMessages ∧
+    countOf r.1.requested src ≤ max (countOf k0.requested src) c.maxIHaveLength ∧
+    ∃ new, r.2.control = o0.control ++ new ∧
+      (new.flatMap (·.2.iwant)).length + countOf k0.ihaves src ≤ countOf r.1.ihaves src ∧
+      countOf r.1.requested src =
+        countOf k0.requested src + ((new.flatMap (·.2.iwant)).flatMap (·.messageIds)).length ∧
+      ∀ x ∈ new, x.1 = src ∧ ∃ i ∈ l, i.topicId ∈ s.topics ∧
+        ∃ ids, x.2 = { iwant := [{ messageIds := ids }] } ∧ ∀ b ∈ ids, b ∈ i.messageIds ∧
+          ∃ id, MessageId.ofBytes? b = some id ∧
+            s.seen.contains now (p.seen_ttl * 1000) id = false)
+    (receiveIHave p c now src s) ?_ ⟨rfl, rfl, rfl, rfl, fun _ _ => ⟨rfl, rfl⟩,
+      Nat.le_max_left _ _, Nat.le_max_left _ _, [], by simp, by simp, by simp, by simp⟩
+  rintro ⟨k, o⟩ h hh ⟨h1, h2, h3, h4, h5, h6, h7, new, h8, h9, h10, h11⟩
+  dsimp only at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11
+  obtain ⟨e1, e2, e3, e4, e5, e6, e7, new', f1, f2, f3, f4⟩ := ihave_step p now src c s k o h
+  refine ⟨e1.trans h1, e2.trans h2, e3.trans h3, e4.trans h4, fun q hq => ⟨(e5 q hq).1.trans
+    (h5 q hq).1, (e5 q hq).2.trans (h5 q hq).2⟩, by omega, by omega, new ++ new', by
+    rw [f1, h8, List.append_assoc], by simp only [List.flatMap_append, List.length_append]; omega,
+    by simp only [List.flatMap_append, List.length_append]; omega, fun x hx => ?_⟩
+  rcases List.mem_append.1 hx with hx | hx
+  · exact h11 x hx
+  · obtain ⟨x1, x2, x3⟩ := f4 x hx
+    exact ⟨x1, h, hh, x2, x3⟩
+
+/-- One ID of an IWANT changes only the answers and the count of that ID for the sender.
+
+It answers at most once, with the message that the cache holds, under the limit. -/
+private theorem answer_step (c : ClientChoices) (s : RouterState) (k : GossipCounts) (o : Out)
+    (id : MessageId) :
+    let r := answerId c src s (k, o) id
+    r.2.forward = o.forward ∧ r.2.delivered = o.delivered ∧ r.2.control = o.control ∧
+    r.1.ihaves = k.ihaves ∧ r.1.requested = k.requested ∧
+    (∀ e, e ≠ (src, id) → countOf r.1.answered e = countOf k.answered e) ∧
+    countOf r.1.answered (src, id) ≤ max (countOf k.answered (src, id)) c.gossipRetransmission ∧
+    ∃ l : List Message, r.2.answers = o.answers ++ l.map (src, ·) ∧
+      (∀ m ∈ l, s.mcache.get id = some m) ∧
+      countOf r.1.answered (src, id) = countOf k.answered (src, id) + l.length := by
+  intro r
+  cases hg : s.mcache.get id with
+  | none =>
+    have hr : r = (k, o) := by simp only [r, answerId, hg]
+    rw [hr]
+    exact ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, Nat.le_max_left _ _, [], by simp, by simp,
+      by simp⟩
+  | some m =>
+    by_cases hc : c.gossipRetransmission ≤ countOf k.answered (src, id)
+    · have hr : r = (k, o) := by simp only [r, answerId, hg, hc, ↓reduceIte]
+      rw [hr]
+      exact ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, Nat.le_max_left _ _, [], by simp, by simp,
+        by simp⟩
+    · have hr : r = ({ k with
+            answered := setCount k.answered (src, id) (countOf k.answered (src, id) + 1) },
+          { o with answers := o.answers ++ [(src, m)] }) := by
+        simp only [r, answerId, hg, hc, ↓reduceIte]
+      have ha : countOf (setCount k.answered (src, id) (countOf k.answered (src, id) + 1))
+          (src, id) = countOf k.answered (src, id) + 1 := countOf_setCount_self _ _ _
+      rw [hr]
+      refine ⟨rfl, rfl, rfl, rfl, rfl, fun e he => countOf_setCount_ne _ _ he,
+        by simp only [ha]; omega, [m], rfl, by simp, by simp [ha]⟩
+
+/-- The IWANTs change no output but the answers, and no count but those of their sender.
+
+Each answer carries a message that the cache holds under an ID that an IWANT named.
+
+The answers of each ID are counted, and never past the limit. -/
+private theorem iwant_fold (c : ClientChoices) (s : RouterState) (k0 : GossipCounts) (o0 : Out)
+    (l : List IWant) :
+    let r := l.foldl (receiveIWant c src s) (k0, o0)
+    r.2.forward = o0.forward ∧ r.2.delivered = o0.delivered ∧ r.2.control = o0.control ∧
+    r.1.ihaves = k0.ihaves ∧ r.1.requested = k0.requested ∧
+    (∀ q id, q ≠ src → countOf r.1.answered (q, id) = countOf k0.answered (q, id)) ∧
+    (∀ id, countOf r.1.answered (src, id) ≤
+      max (countOf k0.answered (src, id)) c.gossipRetransmission) ∧
+    ∃ a : List (MessageId × Message), r.2.answers = o0.answers ++ a.map (src, ·.2) ∧
+      (∀ x ∈ a, s.mcache.get x.1 = some x.2 ∧
+        ∃ w ∈ l, ∃ b ∈ w.messageIds, MessageId.ofBytes? b = some x.1) ∧
+      ∀ id, countOf r.1.answered (src, id) =
+        countOf k0.answered (src, id) + (a.filter (·.1 = id)).length := by
+  intro r
+  -- The invariant of both folds, over the IWANTs and over the IDs of one of them.
+  let P (ok : MessageId → Prop) (r : GossipCounts × Out) : Prop :=
+    r.2.forward = o0.forward ∧ r.2.delivered = o0.delivered ∧ r.2.control = o0.control ∧
+    r.1.ihaves = k0.ihaves ∧ r.1.requested = k0.requested ∧
+    (∀ q id, q ≠ src → countOf r.1.answered (q, id) = countOf k0.answered (q, id)) ∧
+    (∀ id, countOf r.1.answered (src, id) ≤
+      max (countOf k0.answered (src, id)) c.gossipRetransmission) ∧
+    ∃ a : List (MessageId × Message), r.2.answers = o0.answers ++ a.map (src, ·.2) ∧
+      (∀ x ∈ a, s.mcache.get x.1 = some x.2 ∧ ok x.1) ∧
+      ∀ id, countOf r.1.answered (src, id) =
+        countOf k0.answered (src, id) + (a.filter (·.1 = id)).length
+  have step : ∀ (ok : MessageId → Prop) (r : GossipCounts × Out) (id : MessageId), ok id →
+      P ok r → P ok (answerId c src s r id) := by
+    rintro ok ⟨k, o⟩ id hid ⟨h1, h2, h3, h4, h5, h6, h7, a, h8, h9, h10⟩
+    dsimp only at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
+    obtain ⟨e1, e2, e3, e4, e5, e6, e7, ms, f1, f2, f3⟩ := answer_step src c s k o id
+    refine ⟨e1.trans h1, e2.trans h2, e3.trans h3, e4.trans h4, e5.trans h5,
+      fun q id' hq => (e6 _ (by simp [hq])).trans (h6 q id' hq), fun id' => ?_,
+      a ++ ms.map (id, ·), by rw [f1, h8]; simp, fun x hx => ?_, fun id' => ?_⟩
+    · by_cases he : id' = id
+      · subst he
+        have := h7 id'
+        omega
+      · rw [e6 _ (by simp [he])]
+        exact h7 id'
+    · rcases List.mem_append.1 hx with hx | hx
+      · exact h9 x hx
+      · obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hx
+        exact ⟨f2 m hm, hid⟩
+    · by_cases he : id' = id
+      · subst he
+        rw [f3, h10]
+        simp [List.filter_append, List.filter_eq_self.2]
+        omega
+      · rw [e6 _ (by simp [he]), h10]
+        simp [List.filter_append, List.filter_map, Function.comp_def, Ne.symm he]
+  have init : ∀ ok, P ok (k0, o0) := fun ok =>
+    ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ _ => rfl, fun _ => Nat.le_max_left _ _, [], by simp,
+      by simp, by simp⟩
+  let ok (id : MessageId) : Prop := ∃ w ∈ l, ∃ b ∈ w.messageIds, MessageId.ofBytes? b = some id
+  have H : P ok r := by
+    refine foldl_inv l (P ok) (receiveIWant c src s) ?_ (init ok)
+    intro r w hw hr
+    unfold receiveIWant
+    refine foldl_inv _ (P ok) (answerId c src s) (fun r id hid hr => step ok r id ?_ hr) hr
+    rw [List.mem_eraseDups, List.mem_filterMap] at hid
+    exact ⟨w, hw, hid⟩
+  exact H
+
+/-- The IDs of one IWANT never drop an answer already sent. -/
+private theorem answer_fold_mono (c : ClientChoices) (s : RouterState) (ids : List MessageId)
+    (a : GossipCounts × Out) {x : PeerId × Message} (hx : x ∈ a.2.answers) :
+    x ∈ (ids.foldl (answerId c src s) a).2.answers :=
+  foldl_inv ids (fun b : GossipCounts × Out => x ∈ b.2.answers) _ (fun ⟨k, o⟩ id _ h => by
+    obtain ⟨-, -, -, -, -, -, -, l, f1, -⟩ := answer_step src c s k o id
+    rw [f1]
+    exact List.mem_append_left _ h) hx
+
+/-- An ID of one IWANT, each listed once, is answered when the cache holds its message.
+
+This needs its count for the sender below the limit before the IWANT. -/
+private theorem answer_fold_mem (c : ClientChoices) (s : RouterState) {id : MessageId}
+    {m : Message} (hm : s.mcache.get id = some m) :
+    ∀ (ids : List MessageId) (a : GossipCounts × Out), ids.Nodup → id ∈ ids →
+      countOf a.1.answered (src, id) < c.gossipRetransmission →
+      (src, m) ∈ (ids.foldl (answerId c src s) a).2.answers := by
+  intro ids
+  induction ids with
+  | nil => intro _ _ h; simp at h
+  | cons x ids ih =>
+    rintro ⟨k, o⟩ hnd hid hc
+    obtain ⟨hx, hnd⟩ := List.nodup_cons.1 hnd
+    rw [List.foldl_cons]
+    by_cases he : x = id
+    · subst he
+      refine answer_fold_mono src c s ids _ ?_
+      have hr : answerId c src s (k, o) x = ({ k with
+            answered := setCount k.answered (src, x) (countOf k.answered (src, x) + 1) },
+          { o with answers := o.answers ++ [(src, m)] }) := by
+        simp only [answerId, hm, Nat.not_le.mpr hc, ↓reduceIte]
+      rw [hr]
+      simp
+    · have hid' : id ∈ ids := by
+        rcases List.mem_cons.1 hid with h | h
+        · exact absurd h.symm he
+        · exact h
+      obtain ⟨-, -, -, -, -, e6, -⟩ := answer_step src c s k o x
+      exact ih _ hnd hid' (by
+        rw [e6 _ (by simp [Ne.symm he])]
+        exact hc)
+
+end Folds
+
+/-- A GRAFT keeps the counts of gossip. -/
+private theorem graft_counts (p : GossipsubParameters) (backoffMs now : Nat) (src : PeerId)
+    (a : RouterState × Out) (l : List Graft) :
+    (l.foldl (receiveGraft p backoffMs now src) a).1.counts = a.1.counts :=
+  foldl_inv l (fun b : RouterState × Out => b.1.counts = a.1.counts) _ (fun ⟨s, o⟩ g _ h => by
+    rcases graft_cases p backoffMs now src s o g with
+      ⟨_, e⟩ | ⟨_, _, _, e⟩ | ⟨_, _, e⟩ | ⟨_, _, _, _, _, e⟩ <;> simpa [e] using h) rfl
+
+/-- A PRUNE keeps the counts of gossip. -/
+private theorem prune_counts (pruneBackoffMs now : Nat) (src : PeerId) (s : RouterState)
+    (e : List (PeerId × ScoreEvent)) (l : List Prune) :
+    (l.foldl (receivePrune pruneBackoffMs now src) (s, e)).1.counts = s.counts :=
+  foldl_inv l (fun a : RouterState × List (PeerId × ScoreEvent) => a.1.counts = s.counts) _
+    (fun r q _ h => by
+    unfold receivePrune
+    dsimp only
+    split <;> exact h) rfl
+
+/-- The IDONTWANTs of an RPC change only the IDs that peers do not want, and their counts. -/
+private theorem receiveIDontWants_fields (c : ClientChoices) (now : Nat) (src : PeerId)
+    (ds : List IDontWant) (x : RouterState) :
+    ∃ dn k, receiveIDontWants c now src ds x =
+      { x with counts := { x.counts with idontwants := k }, dontSend := dn } := by
+  unfold receiveIDontWants
+  dsimp only
+  split
+  · exact ⟨x.dontSend, x.counts.idontwants, rfl⟩
+  · exact ⟨_, _, rfl⟩
+
+section Rpc
+
+variable (p : GossipsubParameters) (c : ClientChoices) (backoffMs pruneBackoffMs : Nat)
+  (standing : PeerId → Standing) (msgId : Message → MessageId)
+  (validate : Message → ValidationResult) (now : Nat) (src : PeerId) (rpc : Rpc) (s : RouterState)
+
+/-- The RPC of a peer that is not ignored is the chain of its folds, then its IDONTWANTs. -/
+private theorem receiveRpc_eq_raw
+    (h : ¬ ((standing src).belowGraylist = true ∧ src ∉ s.explicit)) :
+    ∃ pt s1 a1 a2 s3 t,
+      pt = rpc.subscriptions.foldl (applySubscription src) s.peerTopics ∧
+      s1 = { s with peerTopics := pt } ∧
+      a1 = rpc.publish.foldl (receiveMessage p msgId validate now src) (s1, {}) ∧
+      a2 = rpc.control.graft.foldl (receiveGraft p backoffMs now src) a1 ∧
+      s3 = (rpc.control.prune.foldl (receivePrune pruneBackoffMs now src) (a2.1, [])).1 ∧
+      t = (if (standing src).belowGossip = true ∧ src ∉ s3.explicit then (s3.counts, a2.2)
+        else rpc.control.iwant.foldl (receiveIWant c src s3)
+          (rpc.control.ihave.foldl (receiveIHave p c now src s3) (s3.counts, a2.2))) ∧
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1 =
+        receiveIDontWants c now src rpc.control.idontwant { s3 with counts := t.1 } ∧
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2 =
+        { t.2 with events := t.2.events ++
+          (rpc.control.prune.foldl (receivePrune pruneBackoffMs now src) (a2.1, [])).2 } := by
+  refine ⟨_, _, _, _, _, _, rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩ <;>
+    simp only [receiveRpc, h, ite_false] <;> split <;> rfl
+
+/-- The RPC of a peer that is not ignored is the chain of its folds. -/
+private theorem receiveRpc_eq
+    (h : ¬ ((standing src).belowGraylist = true ∧ src ∉ s.explicit)) :
+    ∃ pt s1 a1 a2 s3 t dn k, pt = rpc.subscriptions.foldl (applySubscription src) s.peerTopics ∧
+      s1 = { s with peerTopics := pt } ∧
+      a1 = rpc.publish.foldl (receiveMessage p msgId validate now src) (s1, {}) ∧
+      a2 = rpc.control.graft.foldl (receiveGraft p backoffMs now src) a1 ∧
+      s3 = (rpc.control.prune.foldl (receivePrune pruneBackoffMs now src) (a2.1, [])).1 ∧
+      t = (if (standing src).belowGossip = true ∧ src ∉ s3.explicit then (s3.counts, a2.2)
+        else rpc.control.iwant.foldl (receiveIWant c src s3)
+          (rpc.control.ihave.foldl (receiveIHave p c now src s3) (s3.counts, a2.2))) ∧
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1 =
+        { s3 with counts := { t.1 with idontwants := k }, dontSend := dn } ∧
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2 =
+        { t.2 with events := t.2.events ++
+          (rpc.control.prune.foldl (receivePrune pruneBackoffMs now src) (a2.1, [])).2 } := by
+  have H := receiveRpc_eq_raw p c backoffMs pruneBackoffMs standing msgId validate now src rpc s h
+  obtain ⟨pt, s1, a1, a2, s3, t, e1, e2, e3, e4, e5, e6, e7, e8⟩ := H
+  obtain ⟨dn, k, hk⟩ := receiveIDontWants_fields c now src rpc.control.idontwant
+    { s3 with counts := t.1 }
+  exact ⟨pt, s1, a1, a2, s3, t, dn, k, e1, e2, e3, e4, e5, e6, e7.trans hk, e8⟩
+
+/-- The tail of an RPC keeps the forwards and deliveries, drops no control, and answers an IWANT.
+
+It counts the gossip of the sender, within the limits, and no other count changes. -/
+private theorem tail_props (cond : Prop) [Decidable cond] (o : Out) (s3 : RouterState)
+    (ctrl : Control) (t : GossipCounts × Out)
+    (ht : t = if cond then (s3.counts, o) else ctrl.iwant.foldl (receiveIWant c src s3)
+      (ctrl.ihave.foldl (receiveIHave p c now src s3) (s3.counts, o))) :
+    t.2.forward = o.forward ∧ t.2.delivered = o.delivered ∧ (∀ x ∈ o.control, x ∈ t.2.control) ∧
+    (∀ x ∈ t.2.answers, x ∈ o.answers ∨ (x.1 = src ∧ ∃ w ∈ ctrl.iwant, ∃ b ∈ w.messageIds, ∃ id,
+      MessageId.ofBytes? b = some id ∧ s3.mcache.get id = some x.2)) ∧
+    (cond → t = (s3.counts, o)) ∧
+    (∀ x ∈ t.2.control, x ∈ o.control ∨ (x.1 = src ∧ ∃ i ∈ ctrl.ihave, i.topicId ∈ s3.topics ∧
+      ∃ ids, x.2 = { iwant := [{ messageIds := ids }] } ∧ ∀ b ∈ ids, b ∈ i.messageIds ∧
+        ∃ id, MessageId.ofBytes? b = some id ∧
+          s3.seen.contains now (p.seen_ttl * 1000) id = false)) ∧
+    (∀ q, q ≠ src → countOf t.1.ihaves q = countOf s3.counts.ihaves q ∧
+      countOf t.1.requested q = countOf s3.counts.requested q ∧
+      ∀ id, countOf t.1.answered (q, id) = countOf s3.counts.answered (q, id)) ∧
+    countOf t.1.ihaves src ≤ max (countOf s3.counts.ihaves src) c.maxIHaveMessages ∧
+    countOf t.1.requested src ≤ max (countOf s3.counts.requested src) c.maxIHaveLength ∧
+    (∀ id, countOf t.1.answered (src, id) ≤
+      max (countOf s3.counts.answered (src, id)) c.gossipRetransmission) ∧
+    (∃ new, t.2.control = o.control ++ new ∧
+      (new.flatMap (·.2.iwant)).length + countOf s3.counts.ihaves src ≤ countOf t.1.ihaves src ∧
+      countOf t.1.requested src = countOf s3.counts.requested src +
+        ((new.flatMap (·.2.iwant)).flatMap (·.messageIds)).length) ∧
+    ∃ a : List (MessageId × Message), t.2.answers = o.answers ++ a.map (src, ·.2) ∧
+      (∀ x ∈ a, s3.mcache.get x.1 = some x.2) ∧
+      ∀ id, countOf t.1.answered (src, id) =
+        countOf s3.counts.answered (src, id) + (a.filter (·.1 = id)).length := by
+  by_cases hb : cond
+  · simp only [hb, ↓reduceIte] at ht
+    subst ht
+    exact ⟨rfl, rfl, fun x hx => hx, fun x hx => Or.inl hx, fun _ => rfl, fun x hx => Or.inl hx,
+      fun _ _ => ⟨rfl, rfl, fun _ => rfl⟩, Nat.le_max_left _ _, Nat.le_max_left _ _,
+      fun _ => Nat.le_max_left _ _, ⟨[], by simp, by simp, by simp⟩, [], by simp, by simp,
+      by simp⟩
+  · simp only [hb, ↓reduceIte] at ht
+    subst ht
+    obtain ⟨i1, i2, i3, i4, i5, i6, i7, new, i8, i9, i10, i11⟩ :=
+      ihave_fold p now src c s3 s3.counts o ctrl.ihave
+    obtain ⟨w1, w2, w3, w4, w5, w6, w7, a, w8, w9, w10⟩ := iwant_fold src c s3
+      (ctrl.ihave.foldl (receiveIHave p c now src s3) (s3.counts, o)).1
+      (ctrl.ihave.foldl (receiveIHave p c now src s3) (s3.counts, o)).2 ctrl.iwant
+    refine ⟨w1.trans i1, w2.trans i2, fun x hx => ?_, fun x hx => ?_, fun h => absurd h hb,
+      fun x hx => ?_, fun q hq => ?_, ?_, ?_, fun id => ?_, ⟨new, ?_, ?_, ?_⟩, a, ?_,
+      fun x hx => (w9 x hx).1, fun id => ?_⟩
+    · rw [w3, i8]; exact List.mem_append_left _ hx
+    · rw [w8, i3] at hx
+      rcases List.mem_append.1 hx with h | h
+      · exact Or.inl h
+      · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
+        obtain ⟨hg, w, hw, b, hb', hid⟩ := (w9 y hy)
+        exact Or.inr ⟨rfl, w, hw, b, hb', y.1, hid, hg⟩
+    · rw [w3, i8] at hx
+      rcases List.mem_append.1 hx with h | h
+      · exact Or.inl h
+      · exact Or.inr (i11 x h)
+    · refine ⟨?_, ?_, fun id => ?_⟩
+      · rw [w4]; exact (i5 q hq).1
+      · rw [w5]; exact (i5 q hq).2
+      · rw [w6 q id hq, i4]
+    · rw [w4]; exact i6
+    · rw [w5]; exact i7
+    · have := w7 id
+      rw [i4] at this
+      exact this
+    · rw [w3, i8]
+    · rw [w4]; exact i9
+    · rw [w5]; exact i10
+    · rw [w8, i3]
+    · rw [w10, i4]
+
+/-- Everything that the theorems need of the result of an RPC that is not ignored. -/
+private theorem receiveRpc_facts (hn : ¬ ((standing src).belowGraylist = true ∧ src ∉ s.explicit))
+    (r : RouterState × Out)
+    (hr : receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s = r) :
+    (∀ x ∈ r.2.forward, x.2 ∈ rpc.publish ∧ x.2.topic ∈ s.topics ∧
+      s.seen.contains now (p.seen_ttl * 1000) (msgId x.2) = false ∧ validate x.2 = .accept) ∧
+    (∀ y ∈ r.2.delivered, y ∈ rpc.publish ∧ y.topic ∈ s.topics ∧
+      s.seen.contains now (p.seen_ttl * 1000) (msgId y) = false ∧ validate y = .accept) ∧
+    (∀ t q, q ∈ peersOf r.1.mesh t → q ∈ peersOf s.mesh t ∨
+      (q = src ∧ t ∈ s.topics ∧ src ∉ s.explicit ∧ backoffEnd s.backoff t src ≤ now ∧
+        ((peersOf s.mesh t).length < p.D_high ∨ src ∈ s.outbound) ∧
+        ∃ g ∈ rpc.control.graft, g.topicId = t)) ∧
+    (∀ g ∈ rpc.control.graft, (src ∈ s.explicit ∨
+      (g.topicId ∈ s.topics ∧ now < backoffEnd s.backoff g.topicId src)) →
+      ∃ b, (src, pruneOf g.topicId b) ∈ r.2.control) ∧
+    r.1.explicit = s.explicit ∧
+    (∀ x ∈ r.2.answers, x.1 = src ∧ ∃ w ∈ rpc.control.iwant, ∃ b ∈ w.messageIds, ∃ id,
+      MessageId.ofBytes? b = some id ∧ r.1.mcache.get id = some x.2) ∧
+    (∀ x ∈ r.2.control, ∀ w ∈ x.2.iwant, x.1 = src ∧ ∃ i ∈ rpc.control.ihave,
+      i.topicId ∈ s.topics ∧ ∀ b ∈ w.messageIds, b ∈ i.messageIds ∧ ∃ id,
+        MessageId.ofBytes? b = some id ∧ s.seen.contains now (p.seen_ttl * 1000) id = false) ∧
+    ((standing src).belowGossip = true → src ∉ s.explicit →
+      r.2.answers = [] ∧ ∀ x ∈ r.2.control, x.2.iwant = []) := by
+  obtain ⟨pt, s1, a1, a2, s3, tl, _dn, _k, hpt, hs1, ha1, ha2, hs3, htl, hr1, hr2⟩ :=
+    receiveRpc_eq p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn
+  rw [hr] at hr1 hr2
+  subst hs1
+  obtain ⟨⟨se, mc, e1, mono⟩, M1, M2, M3, M4⟩ := message_fold p now src msgId validate
+    { s with peerTopics := pt } rpc.publish
+  rw [← ha1] at e1 M1 M2 M3 M4
+  have G := graft_fold p backoffMs now src a1 rpc.control.graft
+  dsimp only at G
+  rw [← ha2] at G
+  obtain ⟨G1, G2, G3, G4, G5, G6, G7, G8, G9, G10, G11⟩ := G
+  obtain ⟨P1, P2, P3, P4, P5⟩ := prune_fold pruneBackoffMs now src a2.1 [] rpc.control.prune
+  rw [← hs3] at P1 P2 P3 P4 P5
+  obtain ⟨T1, T2, T3, T4, T5, T6, -⟩ := tail_props p c now src _ a2.2 s3 rpc.control tl htl
+  have hmesh1 : a1.1.mesh = s.mesh := by rw [e1]
+  have htop1 : a1.1.topics = s.topics := by rw [e1]
+  have hexp1 : a1.1.explicit = s.explicit := by rw [e1]
+  have hbo1 : a1.1.backoff = s.backoff := by rw [e1]
+  have hob1 : a1.1.outbound = s.outbound := by rw [e1]
+  have hseen : ∀ id, s.seen.contains now (p.seen_ttl * 1000) id = true →
+      s3.seen.contains now (p.seen_ttl * 1000) id = true := by
+    intro id h
+    rw [P4, G9, e1]
+    exact mono id h
+  have htop3 : s3.topics = s.topics := by rw [P1, G1, htop1]
+  have hexp3 : s3.explicit = s.explicit := by rw [P2, G2, hexp1]
+  rw [hr1, hr2]
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro x hx
+    rw [T1, G5] at hx
+    exact M1 x hx
+  · intro y hy
+    rw [T2, G6] at hy
+    exact M2 y hy
+  · intro t q hq
+    rcases G11 t q (P5 t q hq) with h | ⟨h1, h2, h3, h4, h5, h6⟩
+    · exact Or.inl (by simpa [hmesh1] using h)
+    · refine Or.inr ⟨h1, ?_, ?_, ?_, ?_, h6⟩
+      · exact htop1 ▸ h2
+      · exact hexp1 ▸ h3
+      · exact hbo1 ▸ h4
+      · simpa [hmesh1, hob1] using h5
+  · intro g hg h
+    obtain ⟨b, hb⟩ := graft_fold_prune p backoffMs now src rpc.control.graft hg a1
+      (by rw [hexp1, htop1, hbo1]; exact h)
+    exact ⟨b, T3 _ (by rw [ha2]; exact hb)⟩
+  · rw [hexp3]
+  · intro x hx
+    rcases T4 x hx with h | h
+    · rw [G7, M4] at h
+      simp at h
+    · exact h
+  · intro x hx w hw
+    rcases T6 x hx with h | ⟨k1, i, hi, k2, ids, k3, k4⟩
+    · rcases G10 x h with h | h
+      · rw [M3] at h
+        simp at h
+      · rw [h] at hw
+        simp at hw
+    · rw [k3] at hw
+      simp only [List.mem_singleton] at hw
+      subst hw
+      refine ⟨k1, i, hi, htop3 ▸ k2, fun b hb => ?_⟩
+      obtain ⟨hb1, id, hid, hc⟩ := k4 b hb
+      refine ⟨hb1, id, hid, ?_⟩
+      cases hh : s.seen.contains now (p.seen_ttl * 1000) id
+      · rfl
+      · rw [hseen id hh] at hc
+        exact absurd hc (by simp)
+  · intro hg hx
+    have hc : (standing src).belowGossip = true ∧ src ∉ s3.explicit :=
+      ⟨hg, by rw [hexp3]; exact hx⟩
+    have e := T5 hc
+    refine ⟨by rw [e]; dsimp only; rw [G7, M4], fun x hx => ?_⟩
+    rw [e] at hx
+    dsimp only at hx
+    rcases G10 x hx with h | h
+    · rw [M3] at h
+      simp at h
+    · exact h
+
+/-- What an RPC that the graylist does not drop does to the seen cache and to what it sends. -/
+private theorem receiveRpc_seen_facts
+    (hn : ¬ ((standing src).belowGraylist = true ∧ src ∉ s.explicit)) (r : RouterState × Out)
+    (hr : receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s = r) :
+    -- It keeps the seen IDs, each at its time or later.
+    (∀ id t, s.seen.Holds id t → r.1.seen.Holds id t) ∧
+    -- It records the ID of each message it forwards or delivers, with the time of the RPC.
+    (∀ x ∈ r.2.forward, r.1.seen.Holds (msgId x.2) now) ∧
+    (∀ y ∈ r.2.delivered, r.1.seen.Holds (msgId y) now) ∧
+    -- It forwards each message it delivers, and nothing else.
+    --
+    -- Each goes to the mesh of its topic before the RPC and to the explicit peers.
+    --
+    -- It skips the peer that sent the RPC, and each peer that does not want the message.
+    r.2.forward = List.flatMap (fun m =>
+      ((peersOf s.mesh m.topic ++ s.explicit).filter
+        fun q => q != src && relaysTo p now s (msgId m) q).map (·, m))
+        r.2.delivered ∧
+    -- With a positive lifetime of the seen cache, it delivers at most one message of each ID.
+    (0 < p.seen_ttl → (r.2.delivered.map msgId).Nodup) := by
+  obtain ⟨pt, s1, a1, a2, s3, tl, _dn, _k, -, hs1, ha1, ha2, hs3, htl, hr1, hr2⟩ :=
+    receiveRpc_eq p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn
+  rw [hr] at hr1 hr2
+  subst hs1
+  obtain ⟨S1, S2, S3, S4, S5⟩ := message_fold_seen p now src msgId validate
+    { s with peerTopics := pt } rpc.publish
+  rw [← ha1] at S1 S2 S3 S4 S5
+  have G := graft_fold p backoffMs now src a1 rpc.control.graft
+  dsimp only at G
+  rw [← ha2] at G
+  obtain ⟨-, -, -, -, G5, G6, -, -, G9, -⟩ := G
+  obtain ⟨-, -, -, P4, -⟩ := prune_fold pruneBackoffMs now src a2.1 [] rpc.control.prune
+  rw [← hs3] at P4
+  obtain ⟨T1, T2, -⟩ := tail_props p c now src _ a2.2 s3 rpc.control tl htl
+  rw [hr1, hr2]
+  dsimp only
+  rw [P4, G9, T1, G5, T2, G6]
+  exact ⟨S1, S2, S3, S4, S5⟩
+
+/-- A GRAFT for a joined topic within the backoff of its sender puts the sender out of the mesh.
+
+This needs a sender that is not explicit, in an RPC that the graylist does not drop. -/
+private theorem receiveRpc_leave_facts
+    (hn : ¬ ((standing src).belowGraylist = true ∧ src ∉ s.explicit)) {g : Graft}
+    (hg : g ∈ rpc.control.graft) (hx : src ∉ s.explicit) (ht : g.topicId ∈ s.topics)
+    (hb : now < backoffEnd s.backoff g.topicId src) :
+    src ∉ peersOf
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.mesh
+        g.topicId := by
+  obtain ⟨pt, s1, a1, a2, s3, tl, _dn, _k, -, hs1, ha1, ha2, hs3, htl, hr1, -⟩ :=
+    receiveRpc_eq p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn
+  subst hs1
+  obtain ⟨⟨se, mc, e1, -⟩, -⟩ := message_fold p now src msgId validate { s with peerTopics := pt }
+    rpc.publish
+  rw [← ha1] at e1
+  have L := graft_fold_leave p backoffMs now src g.topicId rpc.control.graft a1
+    (by rw [e1]; exact hb) (by rw [e1]; exact hx) (by rw [e1]; exact ht) (Or.inr ⟨g, hg, rfl⟩)
+  rw [← ha2] at L
+  obtain ⟨-, -, -, -, P5⟩ := prune_fold pruneBackoffMs now src a2.1 [] rpc.control.prune
+  rw [← hs3] at P5
+  rw [hr1]
+  exact fun h => L (P5 _ _ h)
+
+/-- What an RPC that the graylist does not drop does to the counts of gossip. -/
+private theorem receiveRpc_count_facts
+    (hn : ¬ ((standing src).belowGraylist = true ∧ src ∉ s.explicit)) (r : RouterState × Out)
+    (hr : receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s = r) :
+    (∀ q, q ≠ src → countOf r.1.counts.ihaves q = countOf s.counts.ihaves q ∧
+      countOf r.1.counts.requested q = countOf s.counts.requested q ∧
+      ∀ id, countOf r.1.counts.answered (q, id) = countOf s.counts.answered (q, id)) ∧
+    countOf r.1.counts.ihaves src ≤ max (countOf s.counts.ihaves src) c.maxIHaveMessages ∧
+    (r.2.control.flatMap (·.2.iwant)).length + countOf s.counts.ihaves src ≤
+      countOf r.1.counts.ihaves src ∧
+    countOf r.1.counts.requested src ≤ max (countOf s.counts.requested src) c.maxIHaveLength ∧
+    countOf r.1.counts.requested src = countOf s.counts.requested src +
+      ((r.2.control.flatMap (·.2.iwant)).flatMap (·.messageIds)).length ∧
+    (∀ id, countOf r.1.counts.answered (src, id) ≤
+      max (countOf s.counts.answered (src, id)) c.gossipRetransmission) ∧
+    ∃ a : List (MessageId × Message), r.2.answers = a.map (src, ·.2) ∧
+      (∀ x ∈ a, r.1.mcache.get x.1 = some x.2) ∧
+      ∀ id, countOf r.1.counts.answered (src, id) =
+        countOf s.counts.answered (src, id) + (a.filter (·.1 = id)).length := by
+  obtain ⟨pt, s1, a1, a2, s3, tl, _dn, _k, -, hs1, ha1, ha2, hs3, htl, hr1, hr2⟩ :=
+    receiveRpc_eq p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn
+  rw [hr] at hr1 hr2
+  subst hs1
+  obtain ⟨⟨se, mc, e1, -⟩, -, -, M3, M4⟩ := message_fold p now src msgId validate
+    { s with peerTopics := pt } rpc.publish
+  rw [← ha1] at e1 M3 M4
+  have G := graft_fold p backoffMs now src a1 rpc.control.graft
+  dsimp only at G
+  rw [← ha2] at G
+  obtain ⟨-, -, -, -, -, -, G7, -, -, G10, -⟩ := G
+  have hc3 : s3.counts = s.counts := by
+    rw [hs3, prune_counts, ha2, graft_counts, e1]
+  have hnone : a2.2.control.flatMap (·.2.iwant) = [] := by
+    refine List.flatMap_eq_nil_iff.2 fun x hx => ?_
+    rcases G10 x hx with h | h
+    · rw [M3] at h
+      simp at h
+    · exact h
+  have hans : a2.2.answers = [] := by rw [G7, M4]
+  obtain ⟨-, -, -, -, -, -, T7, T8, T9, T10, ⟨new, T11, T12, T13⟩, a, T14, T15, T16⟩ :=
+    tail_props p c now src _ a2.2 s3 rpc.control tl htl
+  rw [hc3] at T7 T8 T9 T10 T12 T13 T16
+  rw [hr1, hr2]
+  dsimp only
+  refine ⟨T7, T8, ?_, T9, ?_, T10, a, ?_, T15, T16⟩
+  · rw [T11, List.flatMap_append, hnone]; simpa using T12
+  · rw [T11, List.flatMap_append, hnone]; simpa using T13
+  · rw [T14, hans]; simp
+
+/-- An IWANT gets the message of an ID it names, when the cache holds it and the limit allows.
+
+The RPC holds one IWANT, from a peer that is neither graylisted nor ignored for its gossip.
+
+The ID has 20 bytes, and its count for the sender is below the limit before the RPC. -/
+theorem receiveRpc_answer_mem
+    (hn : ¬ ((standing src).belowGraylist = true ∧ src ∉ s.explicit))
+    (hg : ¬ ((standing src).belowGossip = true ∧ src ∉ s.explicit)) {w : IWant}
+    (hw : rpc.control.iwant = [w]) {b : ByteArray} (hb : b ∈ w.messageIds) {id : MessageId}
+    (hid : MessageId.ofBytes? b = some id) {m : Message}
+    (hm : (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+      s).1.mcache.get id = some m)
+    (hc : countOf s.counts.answered (src, id) < c.gossipRetransmission) :
+    (src, m) ∈
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.answers
+    := by
+  obtain ⟨pt, s1, a1, a2, s3, tl, _dn, _k, -, hs1, ha1, ha2, hs3, htl, hr1, hr2⟩ :=
+    receiveRpc_eq p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn
+  rw [hr1] at hm
+  rw [hr2]
+  subst hs1
+  obtain ⟨⟨se, mc, e1, -⟩, -⟩ := message_fold p now src msgId validate
+    { s with peerTopics := pt } rpc.publish
+  rw [← ha1] at e1
+  have hc3 : s3.counts = s.counts := by
+    rw [hs3, prune_counts, ha2, graft_counts, e1]
+  have hx3 : s3.explicit = s.explicit := by
+    obtain ⟨P1, P2, -⟩ := prune_fold pruneBackoffMs now src a2.1 [] rpc.control.prune
+    have G := graft_fold p backoffMs now src a1 rpc.control.graft
+    dsimp only at G
+    rw [← ha2] at G
+    rw [hs3, P2, G.2.1, e1]
+  have hg3 : ¬ ((standing src).belowGossip = true ∧ src ∉ s3.explicit) := by rwa [hx3]
+  simp only [hg3, ↓reduceIte] at htl
+  subst htl
+  obtain ⟨-, -, -, i4, -⟩ := ihave_fold p now src c s3 s3.counts a2.2 rpc.control.ihave
+  rw [hw, List.foldl_cons, List.foldl_nil]
+  unfold receiveIWant
+  refine answer_fold_mem src c s3 hm _ _ (EthLib.Base.nodup_eraseDups _) ?_ ?_
+  · rw [List.mem_eraseDups, List.mem_filterMap]
+    exact ⟨b, hb, hid⟩
+  · rw [i4, hc3]
+    exact hc
+
+end Rpc
+
+variable (p : GossipsubParameters) (c : ClientChoices) (backoffMs pruneBackoffMs : Nat)
+  (standing : PeerId → Standing) (msgId : Message → MessageId)
+  (validate : Message → ValidationResult) (now : Nat) (src : PeerId) (rpc : Rpc) (s : RouterState)
+
+/-- The RPC of a graylisted peer that is not explicit changes nothing and sends nothing. -/
+theorem receiveRpc_graylist (hg : (standing src).belowGraylist = true) (hx : src ∉ s.explicit) :
+    receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s = (s, {}) := by
+  simp [receiveRpc, hg, hx]
+
+/-- Only a message of the RPC that its validation accepted is forwarded or delivered.
+
+Its topic was joined, and its ID was not in the seen cache before the RPC. -/
+theorem receiveRpc_forward_accept {q : PeerId} {m : Message}
+    (h : (q, m) ∈
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.forward ∨
+      m ∈
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now
+          src rpc s).2.delivered) :
+    m ∈ rpc.publish ∧ m.topic ∈ s.topics ∧
+      s.seen.contains now (p.seen_ttl * 1000) (msgId m) = false ∧ validate m = .accept := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn.1
+      hn.2] at h
+    simp at h
+  · obtain ⟨F, D, -⟩ := receiveRpc_facts p c backoffMs pruneBackoffMs standing msgId validate now
+      src rpc s hn _ rfl
+    rcases h with h | h
+    · exact F _ h
+    · exact D _ h
+
+/-- A peer is in the mesh of a topic after the RPC only if it was there, or every rule let it in.
+
+It then sent a GRAFT for the topic, which this node joined.
+
+It is not explicit, and its backoff for the topic had ended.
+
+The mesh was below the high bound before the RPC, or the peer is outbound. -/
+theorem receiveRpc_mesh {t : String} {q : PeerId}
+    (h : q ∈ peersOf
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.mesh t) :
+    q ∈ peersOf s.mesh t ∨
+      (q = src ∧ t ∈ s.topics ∧ src ∉ s.explicit ∧ backoffEnd s.backoff t src ≤ now ∧
+        ((peersOf s.mesh t).length < p.D_high ∨ src ∈ s.outbound) ∧
+        ∃ g ∈ rpc.control.graft, g.topicId = t) := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn.1
+      hn.2] at h
+    exact Or.inl h
+  · obtain ⟨-, -, M, -⟩ := receiveRpc_facts p c backoffMs pruneBackoffMs standing msgId validate now
+      src rpc s hn _ rfl
+    exact M t q h
+
+/-- A peer within its backoff for a topic, and outside its mesh, stays outside it. -/
+theorem receiveRpc_graft_backoff {t : String} {q : PeerId} (hb : now < backoffEnd s.backoff t q)
+    (hm : q ∉ peersOf s.mesh t) :
+    q ∉ peersOf
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.mesh t := by
+  intro hq
+  rcases receiveRpc_mesh p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hq with
+    h | ⟨rfl, -, -, h2, -⟩
+  · exact hm h
+  · omega
+
+/-- A GRAFT from an explicit peer gets a PRUNE.
+
+So does a GRAFT for a joined topic within the backoff of its sender.
+
+This holds for every RPC that the graylist does not drop. -/
+theorem receiveRpc_graft_prune {g : Graft} (hg : g ∈ rpc.control.graft)
+    (hn : ¬((standing src).belowGraylist = true ∧ src ∉ s.explicit))
+    (h : src ∈ s.explicit ∨ (g.topicId ∈ s.topics ∧ now < backoffEnd s.backoff g.topicId src)) :
+    ∃ b, (src, pruneOf g.topicId b) ∈
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+        s).2.control := by
+  obtain ⟨-, -, -, P, -⟩ := receiveRpc_facts p c backoffMs pruneBackoffMs standing msgId validate
+    now src rpc s hn _ rfl
+  exact P g hg h
+
+/-- An RPC keeps the explicit peers. -/
+theorem receiveRpc_explicit_eq :
+    (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.explicit =
+      s.explicit := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn.1
+      hn.2]
+  · obtain ⟨-, -, -, -, E, -⟩ := receiveRpc_facts p c backoffMs pruneBackoffMs standing msgId
+      validate now src rpc s hn _ rfl
+    exact E
+
+/-- If no explicit peer is in a mesh before the RPC, none is after it. -/
+theorem receiveRpc_explicit (h : ∀ t, ∀ q ∈ peersOf s.mesh t, q ∉ s.explicit) :
+    ∀ t, ∀ q ∈ peersOf
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.mesh t,
+      q ∉ (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+        s).1.explicit := by
+  intro t q hq
+  rw [receiveRpc_explicit_eq]
+  rcases receiveRpc_mesh p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hq with
+    h' | ⟨rfl, -, h2, -⟩
+  · exact h t q h'
+  · exact h2
+
+/-- Every message sent in answer to an IWANT goes to the sender of the RPC.
+
+The IWANT named its ID, and the message cache after the RPC holds the message under that ID. -/
+theorem receiveRpc_iwant {q : PeerId} {m : Message}
+    (h : (q, m) ∈
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.answers) :
+    q = src ∧ ∃ w ∈ rpc.control.iwant, ∃ b ∈ w.messageIds, ∃ id,
+      MessageId.ofBytes? b = some id ∧
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.mcache.get
+          id = some m := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn.1
+      hn.2] at h
+    simp at h
+  · obtain ⟨-, -, -, -, -, A, -⟩ := receiveRpc_facts p c backoffMs pruneBackoffMs standing msgId
+      validate now src rpc s hn _ rfl
+    exact A _ h
+
+/-- Every IWANT goes to the sender of the RPC, and answers an IHAVE for a joined topic.
+
+Each ID it asks for was in that IHAVE, has 20 bytes, and was unseen before the RPC. -/
+theorem receiveRpc_ihave {q : PeerId} {ctl : Control} {w : IWant}
+    (h : (q, ctl) ∈
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.control)
+    (hw : w ∈ ctl.iwant) :
+    q = src ∧ ∃ i ∈ rpc.control.ihave, i.topicId ∈ s.topics ∧ ∀ b ∈ w.messageIds,
+      b ∈ i.messageIds ∧ ∃ id, MessageId.ofBytes? b = some id ∧
+        s.seen.contains now (p.seen_ttl * 1000) id = false := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn.1
+      hn.2] at h
+    simp at h
+  · obtain ⟨-, -, -, -, -, -, I, -⟩ := receiveRpc_facts p c backoffMs pruneBackoffMs standing msgId
+      validate now src rpc s hn _ rfl
+    exact I _ h w hw
+
+/-- A peer below the gossip threshold that is not explicit gets no IWANT and no IWANT answer. -/
+theorem receiveRpc_gossip (hg : (standing src).belowGossip = true) (hx : src ∉ s.explicit) :
+    (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.answers =
+        [] ∧
+      ∀ x ∈
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.control,
+        x.2.iwant = [] := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn.1
+      hn.2]
+    simp
+  · obtain ⟨-, -, -, -, -, -, -, K⟩ := receiveRpc_facts p c backoffMs pruneBackoffMs standing msgId
+      validate now src rpc s hn _ rfl
+    exact K hg hx
+
+/-- A GRAFT within the backoff of its sender puts the sender out of the mesh of its topic.
+
+This needs a joined topic and a sender that is neither explicit nor graylisted. -/
+theorem receiveRpc_graft_backoff_leave {g : Graft} (hg : g ∈ rpc.control.graft)
+    (hl : (standing src).belowGraylist = false) (hx : src ∉ s.explicit)
+    (ht : g.topicId ∈ s.topics) (hb : now < backoffEnd s.backoff g.topicId src) :
+    src ∉ peersOf
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.mesh
+        g.topicId :=
+  receiveRpc_leave_facts p c backoffMs pruneBackoffMs standing msgId validate now src rpc s
+    (by simp [hl]) hg hx ht hb
+
+/-- Every ID that the seen cache holds at a time before an RPC, it holds at that time after it. -/
+theorem receiveRpc_seen {id : MessageId} {t : Nat} (he : s.seen.Holds id t) :
+    (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.seen.Holds
+      id t := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn.1
+      hn.2]
+    exact he
+  · exact (receiveRpc_seen_facts p c backoffMs pruneBackoffMs standing msgId validate now src rpc s
+      hn _ rfl).1 id t he
+
+/-- A message that an RPC forwards or delivers has its ID in the seen cache after the RPC.
+
+The ID is held at the time of the RPC or later. -/
+theorem receiveRpc_forward_seen {q : PeerId} {m : Message}
+    (h : (q, m) ∈
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.forward ∨
+      m ∈
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now
+          src rpc s).2.delivered) :
+    (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.seen.Holds
+      (msgId m) now := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn.1
+      hn.2] at h
+    simp at h
+  · obtain ⟨-, F, D, -⟩ := receiveRpc_seen_facts p c backoffMs pruneBackoffMs standing msgId
+      validate now src rpc s hn _ rfl
+    rcases h with h | h
+    · exact F _ h
+    · exact D _ h
+
+/-- An RPC neither forwards nor delivers a message whose ID is in the seen cache.
+
+This holds while the ID is held at a time younger than the lifetime of the cache. -/
+theorem receiveRpc_seen_skip {id : MessageId} {t₀ : Nat} (he : s.seen.Holds id t₀)
+    (ht : now < t₀ + p.seen_ttl * 1000) {q : PeerId} {m : Message} (hid : msgId m = id) :
+    (q, m) ∉
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.forward ∧
+      m ∉
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.delivered
+    := by
+  have hc : s.seen.contains now (p.seen_ttl * 1000) (msgId m) = true := by
+    rw [hid]
+    exact Cache.contains_of_holds _ he ht
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · have := (receiveRpc_forward_accept p c backoffMs pruneBackoffMs standing msgId validate now src
+      rpc s (Or.inl h)).2.2.1
+    simp [hc] at this
+  · have := (receiveRpc_forward_accept p c backoffMs pruneBackoffMs standing msgId validate now src
+      rpc s (q := q) (Or.inr h)).2.2.1
+    simp [hc] at this
+
+/-- After an RPC forwards or delivers a message, no later RPC forwards or delivers its ID.
+
+This holds while the last RPC comes less than the lifetime of the seen cache after the first. -/
+theorem receiveRpc_forward_once {q : PeerId} {m : Message}
+    (h : (q, m) ∈
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.forward ∨
+      m ∈
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.delivered)
+    -- Any RPCs may come between, with any sender, parameters, choices, message ID and validation.
+    (steps : List (RouterState → RouterState))
+    (hsteps : ∀ f ∈ steps, ∃ (p' : GossipsubParameters) (c' : ClientChoices)
+      (backoffMs' pruneBackoffMs' : Nat)
+      (standing' : PeerId → Standing) (msgId' : Message → MessageId)
+      (validate' : Message → ValidationResult) (now' : Nat) (src' : PeerId) (rpc' : Rpc),
+      f = fun r => (receiveRpc p' c' backoffMs' pruneBackoffMs' standing' msgId' validate' now'
+        src' rpc' r).1)
+    {s' : RouterState} (hs' : s' = steps.foldl (fun r f => f r)
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1)
+    -- The last RPC may take any other arguments.
+    --
+    -- It uses the same parameters and message ID function as the first.
+    (c' : ClientChoices) (backoffMs' pruneBackoffMs' : Nat) (standing' : PeerId → Standing)
+    (validate' : Message → ValidationResult) (now' : Nat) (src' : PeerId) (rpc' : Rpc)
+    -- It comes less than the lifetime of the seen cache after the first.
+    (ht : now' < now + p.seen_ttl * 1000) {q' : PeerId} {m' : Message}
+    (hid : msgId m' = msgId m) :
+    (q', m') ∉
+        (receiveRpc p c' backoffMs' pruneBackoffMs' standing' msgId validate' now' src' rpc'
+          s').2.forward ∧
+      m' ∉
+        (receiveRpc p c' backoffMs' pruneBackoffMs' standing' msgId validate' now' src' rpc'
+          s').2.delivered := by
+  have he := receiveRpc_forward_seen p c backoffMs pruneBackoffMs standing msgId validate now src
+    rpc s h
+  have he' : s'.seen.Holds (msgId m) now := by
+    rw [hs']
+    exact foldl_inv steps (fun r : RouterState => r.seen.Holds (msgId m) now)
+      (fun r f => f r) (fun r f hf hr => by
+        obtain ⟨p', c', b', pb', st', mi', v', n', sr', r', rfl⟩ := hsteps f hf
+        exact receiveRpc_seen p' c' b' pb' st' mi' v' n' sr' r' r hr) he
+  exact receiveRpc_seen_skip p c' backoffMs' pruneBackoffMs' standing' msgId validate' now' src'
+    rpc' _ he' ht hid
+
+/-- An RPC forwards each message it delivers to the mesh of its topic and to the explicit peers.
+
+It skips each of them that did not want the message before the RPC.
+
+The mesh is the one before the RPC, and the RPC forwards nothing else.
+
+The sender of the RPC is never among them. -/
+theorem receiveRpc_forward_delivered :
+    (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.forward =
+      List.flatMap (fun m =>
+        ((peersOf s.mesh m.topic ++ s.explicit).filter
+          fun q => q != src && relaysTo p now s (msgId m) q).map (·, m))
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.delivered
+    := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn.1
+      hn.2]
+    rfl
+  · exact (receiveRpc_seen_facts p c backoffMs pruneBackoffMs standing msgId validate now src rpc s
+      hn _ rfl).2.2.2.1
+
+/-- An RPC delivers at most one message of each ID.
+
+It needs a positive lifetime of the seen cache. -/
+theorem receiveRpc_delivered_nodup (hp : 0 < p.seen_ttl) :
+    ((receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.delivered.map
+      msgId).Nodup := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn.1
+      hn.2]
+    exact List.nodup_nil
+  · exact (receiveRpc_seen_facts p c backoffMs pruneBackoffMs standing msgId validate now src rpc s
+      hn _ rfl).2.2.2.2 hp
+
+/-- An RPC keeps each mesh free of a repeated peer.
+
+It needs no mesh to hold a peer twice before the RPC. -/
+theorem receiveRpc_mesh_nodup (h : ∀ t, (peersOf s.mesh t).Nodup) (t : String) :
+    (peersOf
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now
+        src rpc s).1.mesh t).Nodup
+    := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn.1
+      hn.2]
+    exact h t
+  · obtain ⟨pt, s1, a1, a2, s3, tl, _dn, _k, -, hs1, ha1, ha2, hs3, htl, hr1, -⟩ :=
+      receiveRpc_eq p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn
+    subst hs1
+    obtain ⟨⟨se, mc, e1, -⟩, -⟩ := message_fold p now src msgId validate { s with peerTopics := pt }
+      rpc.publish
+    rw [← ha1] at e1
+    have h1 : ∀ t, (peersOf a1.1.mesh t).Nodup := by rw [e1]; exact h
+    have h2 : ∀ t, (peersOf a2.1.mesh t).Nodup := by
+      rw [ha2]
+      refine foldl_inv _ (fun a : RouterState × Out => ∀ t, (peersOf a.1.mesh t).Nodup) _ ?_ h1
+      rintro ⟨s', o⟩ g - hs'
+      exact graft_step_nodup p backoffMs now src s' o g hs'
+    rw [hr1, hs3]
+    exact foldl_inv _ (fun r : RouterState × List (PeerId × ScoreEvent) =>
+        ∀ t, (peersOf r.1.mesh t).Nodup) _
+      (fun r q _ hr => prune_step_nodup pruneBackoffMs now src r.1 r.2 q hr) (b := (a2.1, [])) h2 t
+
+/-- An RPC keeps the fanout, and changes the topics of the peers only by its subscriptions. -/
+private theorem receiveRpc_lists :
+    (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.fanout =
+      s.fanout ∧
+    ((receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.peerTopics =
+        s.peerTopics ∨
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.peerTopics =
+        rpc.subscriptions.foldl (applySubscription src) s.peerTopics) := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn.1
+      hn.2]
+    exact ⟨rfl, Or.inl rfl⟩
+  · obtain ⟨pt, s1, a1, a2, s3, tl, _dn, _k, hpt, hs1, ha1, ha2, hs3, htl, hr1, -⟩ :=
+      receiveRpc_eq p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn
+    subst hs1
+    obtain ⟨⟨se, mc, e1, -⟩, -⟩ := message_fold p now src msgId validate { s with peerTopics := pt }
+      rpc.publish
+    rw [← ha1] at e1
+    have h1 : a1.1.fanout = s.fanout ∧ a1.1.peerTopics = pt := by
+      rw [e1]
+      exact ⟨rfl, rfl⟩
+    have h2 : a2.1.fanout = s.fanout ∧ a2.1.peerTopics = pt := by
+      rw [ha2]
+      refine foldl_inv _ (fun a : RouterState × Out => a.1.fanout = s.fanout ∧
+        a.1.peerTopics = pt) _ ?_ h1
+      rintro ⟨s', o⟩ g - ⟨hf, hp⟩
+      obtain ⟨-, -, -, -, -, -, -, -, gf, gp⟩ := graft_fields p backoffMs now src s' o g
+      exact ⟨gf.trans hf, gp.trans hp⟩
+    have h3 : s3.fanout = s.fanout ∧ s3.peerTopics = pt := by
+      rw [hs3]
+      refine foldl_inv _ (fun r : RouterState × List (PeerId × ScoreEvent) =>
+        r.1.fanout = s.fanout ∧ r.1.peerTopics = pt) _ ?_ (b := (a2.1, [])) h2
+      rintro ⟨r, e⟩ q _ ⟨hf, hp⟩
+      obtain ⟨-, -, -, -, qf, qp, -⟩ := prune_step pruneBackoffMs now src r e q
+      exact ⟨qf.trans hf, qp.trans hp⟩
+    rw [hr1]
+    exact ⟨h3.1, Or.inr (h3.2.trans hpt)⟩
+
+/-- An RPC keeps the fanout. -/
+theorem receiveRpc_fanout :
+    (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.fanout =
+      s.fanout :=
+  (receiveRpc_lists p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1
+
+/-- An RPC keeps each peer listed at most once among the topics of the peers.
+
+It needs each peer to be listed at most once before the RPC. -/
+theorem receiveRpc_peerTopics_nodup (h : (s.peerTopics.map (·.1)).Nodup) :
+    ((receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+      s).1.peerTopics.map (·.1)).Nodup := by
+  rcases (receiveRpc_lists p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2
+    with e | e <;> rw [e]
+  · exact h
+  · exact foldl_inv _ (fun pt : List (PeerId × List String) => (pt.map (·.1)).Nodup) _
+      (fun pt sub _ hpt => applySubscription_nodup src pt sub hpt) h
+
+/-- Distinct messages, each sent to a list of peers that repeats none, give distinct pairs. -/
+private theorem pairs_nodup (ts : Message → List PeerId) (l : List Message) (hl : l.Nodup)
+    (ht : ∀ m ∈ l, (ts m).Nodup) : (l.flatMap fun m => (ts m).map (·, m)).Nodup := by
+  induction l with
+  | nil => exact List.nodup_nil
+  | cons a l ih =>
+    obtain ⟨ha, hl⟩ := List.nodup_cons.1 hl
+    rw [List.flatMap_cons, List.nodup_append]
+    refine ⟨List.Pairwise.map _ (fun x y hxy e => hxy (Prod.mk.inj e).1) (ht a List.mem_cons_self),
+      ih hl fun m hm => ht m (List.mem_cons_of_mem _ hm), fun x hx y hy hxy => ?_⟩
+    subst hxy
+    simp only [List.mem_map, List.mem_flatMap] at hx hy
+    obtain ⟨q, -, rfl⟩ := hx
+    obtain ⟨m, hm, q', -, e⟩ := hy
+    exact ha ((Prod.mk.inj e).2 ▸ hm)
+
+/-- An RPC sends each message it forwards at most once to each peer.
+
+It needs a positive lifetime of the seen cache, and no mesh holding a peer twice before the RPC.
+
+It also needs each explicit peer to be listed once and to be outside every mesh. -/
+theorem receiveRpc_forward_nodup (hp : 0 < p.seen_ttl) (hm : ∀ t, (peersOf s.mesh t).Nodup)
+    (hx : s.explicit.Nodup) (hd : ∀ t, ∀ q ∈ peersOf s.mesh t, q ∉ s.explicit) :
+    (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.forward.Nodup
+    := by
+  rw [receiveRpc_forward_delivered]
+  refine pairs_nodup _ _ (List.Pairwise.of_map msgId (fun a b h e => h (congrArg msgId e))
+    (receiveRpc_delivered_nodup p c backoffMs pruneBackoffMs standing msgId validate now src rpc s
+      hp)) fun m _ => List.Pairwise.filter _ ?_
+  rw [← List.Nodup, List.nodup_append]
+  refine ⟨hm _, hx, fun a ha b hb hab => ?_⟩
+  subst hab
+  exact hd _ a ha hb
+
+/-- An RPC changes the counts of gossip of its sender only.
+
+So the IHAVEs, asked IDs and answers of any other peer keep their counts. -/
+theorem receiveRpc_counts_other {q : PeerId} (hq : q ≠ src) :
+    countOf
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+          s).1.counts.ihaves q = countOf s.counts.ihaves q ∧
+      countOf
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+          s).1.counts.requested q = countOf s.counts.requested q ∧
+      ∀ id, countOf
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+          s).1.counts.answered (q, id) = countOf s.counts.answered (q, id) := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s
+      hn.1 hn.2]
+    exact ⟨rfl, rfl, fun _ => rfl⟩
+  · exact (receiveRpc_count_facts p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+      s hn _ rfl).1 q hq
+
+/-- An RPC reads IHAVEs of its sender only up to the cap per heartbeat, and counts them.
+
+The count of the sender stays within the cap, or at its count before the RPC if that was past it.
+
+It grows by one for each IHAVE that the router reads, so by at least the IWANTs that it sends. -/
+theorem receiveRpc_ihave_count :
+    countOf
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+          s).1.counts.ihaves src ≤ max (countOf s.counts.ihaves src) c.maxIHaveMessages ∧
+      ((receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+          s).2.control.flatMap (·.2.iwant)).length + countOf s.counts.ihaves src ≤
+        countOf
+          (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+            s).1.counts.ihaves src := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s
+      hn.1 hn.2]
+    exact ⟨Nat.le_max_left _ _, by simp⟩
+  · obtain ⟨-, I1, I2, -⟩ := receiveRpc_count_facts p c backoffMs pruneBackoffMs standing msgId
+      validate now src rpc s hn _ rfl
+    exact ⟨I1, I2⟩
+
+/-- An RPC counts every ID that its IWANTs ask the sender for, and asks for none past the cap.
+
+The count of the sender stays within the cap per heartbeat, or at its count before the RPC. -/
+theorem receiveRpc_requested :
+    countOf
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+          s).1.counts.requested src = countOf s.counts.requested src +
+        (((receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+          s).2.control.flatMap (·.2.iwant)).flatMap (·.messageIds)).length ∧
+      countOf
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+          s).1.counts.requested src ≤ max (countOf s.counts.requested src) c.maxIHaveLength := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s
+      hn.1 hn.2]
+    exact ⟨by simp, Nat.le_max_left _ _⟩
+  · obtain ⟨-, -, -, R1, R2, -⟩ := receiveRpc_count_facts p c backoffMs pruneBackoffMs standing
+      msgId validate now src rpc s hn _ rfl
+    exact ⟨R2, R1⟩
+
+/-- An RPC counts each message it sends the sender in answer to an IWANT, under its ID.
+
+Each answer carries the message that the cache holds under that ID after the RPC.
+
+The count of each ID stays within the limit, or at its count before the RPC. -/
+theorem receiveRpc_answered :
+    (∀ id, countOf
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+          s).1.counts.answered (src, id) ≤
+      max (countOf s.counts.answered (src, id)) c.gossipRetransmission) ∧
+    ∃ a : List (MessageId × Message),
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.answers =
+        a.map (src, ·.2) ∧
+      (∀ x ∈ a, (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+        s).1.mcache.get x.1 = some x.2) ∧
+      ∀ id, countOf
+        (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc
+          s).1.counts.answered (src, id) =
+        countOf s.counts.answered (src, id) + (a.filter (·.1 = id)).length := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s
+      hn.1 hn.2]
+    exact ⟨fun _ => Nat.le_max_left _ _, [], rfl, by simp, by simp⟩
+  · obtain ⟨-, -, -, -, -, A1, A2⟩ := receiveRpc_count_facts p c backoffMs pruneBackoffMs standing
+      msgId validate now src rpc s hn _ rfl
+    exact ⟨A1, A2⟩
+
+
+section IDontWant
+
+/-- Filtering out the entries of one peer keeps the lookup of every other peer. -/
+private theorem lookup_filter_ne (l : List (PeerId × SeenCache)) {src q : PeerId} (h : q ≠ src) :
+    (l.filter (·.1 != src)).lookup q = l.lookup q := by
+  induction l with
+  | nil => rfl
+  | cons e l ih =>
+    obtain ⟨a, v⟩ := e
+    by_cases ha : a = src
+    · subst ha
+      have : (q == a) = false := by simpa using h
+      simp [List.lookup_cons, this, ih]
+    · simp [ha, List.lookup_cons, ih]
+
+/-- The looked-up IDs of a peer, after the IDs of one peer are replaced. -/
+private theorem dontSendOf_cons (l : List (PeerId × SeenCache)) (src q : PeerId) (x : SeenCache) :
+    dontSendOf ((src, x) :: l.filter (·.1 != src)) q = if q = src then x else dontSendOf l q := by
+  unfold dontSendOf
+  by_cases h : q = src
+  · subst h
+    simp
+  · have hne : (q == src) = false := by simpa using h
+    simp only [List.lookup_cons, hne, h, ↓reduceIte, lookup_filter_ne l h]
+
+/-- Inserting IDs keeps every ID that a cache holds, at its time or later. -/
+private theorem holds_foldl_insert (ids : List MessageId) (now : Nat) (x : SeenCache)
+    {id : MessageId} {t : Nat} (h : x.Holds id t) :
+    (ids.foldl (fun cache id => cache.insert now id) x).Holds id t :=
+  foldl_inv ids (fun y : SeenCache => y.Holds id t) _
+    (fun y i _ hy => Cache.holds_insert_mono y now i id hy) h
+
+/-- Inserting IDs holds each of them at the time of the insertion. -/
+private theorem holds_foldl_insert_mem (ids : List MessageId) (now : Nat) (x : SeenCache)
+    {id : MessageId} (h : id ∈ ids) :
+    (ids.foldl (fun cache id => cache.insert now id) x).Holds id now := by
+  induction ids generalizing x with
+  | nil => simp at h
+  | cons i ids ih =>
+    rw [List.foldl_cons]
+    rcases List.mem_cons.1 h with rfl | h
+    · exact holds_foldl_insert _ _ _ (Cache.holds_insert x now id)
+    · exact ih _ h
+
+/-- The IDONTWANTs keep every ID that a peer does not want, at its time or later. -/
+private theorem receiveIDontWants_holds (c : ClientChoices) (now : Nat) (src : PeerId)
+    (ds : List IDontWant) (x : RouterState) {q : PeerId} {id : MessageId} {t : Nat}
+    (h : (dontSendOf x.dontSend q).Holds id t) :
+    (dontSendOf (receiveIDontWants c now src ds x).dontSend q).Holds id t := by
+  unfold receiveIDontWants
+  dsimp only
+  split
+  · exact h
+  · dsimp only
+    rw [dontSendOf_cons]
+    split
+    · subst q
+      exact holds_foldl_insert _ _ _ h
+    · exact h
+
+/-- The IDONTWANTs within the cap record each 20-byte ID they name, at the time of the RPC. -/
+private theorem receiveIDontWants_record (c : ClientChoices) (now : Nat) (src : PeerId)
+    (ds : List IDontWant) (x : RouterState) {d : IDontWant}
+    (hd : d ∈ ds.take (c.maxIDontWantMessages - countOf x.counts.idontwants src))
+    {b : ByteArray} (hb : b ∈ d.messageIds) {id : MessageId}
+    (hid : MessageId.ofBytes? b = some id) :
+    (dontSendOf (receiveIDontWants c now src ds x).dontSend src).Holds id now := by
+  unfold receiveIDontWants
+  dsimp only
+  split
+  · rename_i h
+    rw [h] at hd
+    simp at hd
+  · dsimp only
+    simp only [dontSendOf_cons, ↓reduceIte]
+    exact holds_foldl_insert_mem _ _ _
+      (List.mem_filterMap.2 ⟨b, List.mem_flatMap.2 ⟨d, hd, hb⟩, hid⟩)
+
+/-- The GRAFTs keep the IDs that peers do not want. -/
+private theorem graft_dontSend (p : GossipsubParameters) (backoffMs now : Nat) (src : PeerId)
+    (a : RouterState × Out) (l : List Graft) :
+    (l.foldl (receiveGraft p backoffMs now src) a).1.dontSend = a.1.dontSend :=
+  foldl_inv l (fun b : RouterState × Out => b.1.dontSend = a.1.dontSend) _ (fun ⟨s, o⟩ g _ h => by
+    rcases graft_cases p backoffMs now src s o g with
+      ⟨_, e⟩ | ⟨_, _, _, e⟩ | ⟨_, _, e⟩ | ⟨_, _, _, _, _, e⟩ <;> simpa [e] using h) rfl
+
+/-- The PRUNEs keep the IDs that peers do not want. -/
+private theorem prune_dontSend (pruneBackoffMs now : Nat) (src : PeerId) (s : RouterState)
+    (e : List (PeerId × ScoreEvent)) (l : List Prune) :
+    (l.foldl (receivePrune pruneBackoffMs now src) (s, e)).1.dontSend = s.dontSend :=
+  foldl_inv l (fun a : RouterState × List (PeerId × ScoreEvent) => a.1.dontSend = s.dontSend) _
+    (fun r q _ h => by
+    unfold receivePrune
+    dsimp only
+    split <;> exact h) rfl
+
+/-- The IHAVEs and IWANTs keep the count of IDONTWANTs. -/
+private theorem tail_idontwants (p : GossipsubParameters) (c : ClientChoices) (now : Nat)
+    (src : PeerId) (s3 : RouterState) (ctrl : Control) (k : GossipCounts) (o : Out) :
+    (ctrl.iwant.foldl (receiveIWant c src s3)
+      (ctrl.ihave.foldl (receiveIHave p c now src s3) (k, o))).1.idontwants = k.idontwants := by
+  have h1 : (ctrl.ihave.foldl (receiveIHave p c now src s3) (k, o)).1.idontwants =
+      k.idontwants :=
+    foldl_inv ctrl.ihave (fun b : GossipCounts × Out => b.1.idontwants = k.idontwants) _
+      (fun ⟨k', o'⟩ h _ hk => by
+        unfold receiveIHave
+        dsimp only
+        split
+        · exact hk
+        · split
+          · exact hk
+          · split <;> exact hk) rfl
+  refine foldl_inv ctrl.iwant (fun b : GossipCounts × Out => b.1.idontwants = k.idontwants) _
+    (fun ⟨k', o'⟩ w _ hk => ?_) h1
+  unfold receiveIWant
+  refine foldl_inv _ (fun b : GossipCounts × Out => b.1.idontwants = k.idontwants) _
+    (fun ⟨k'', o''⟩ id _ hk' => ?_) hk
+  unfold answerId
+  dsimp only
+  split
+  · exact hk'
+  · split
+    · exact hk'
+    · exact hk'
+
+/-- The state of an RPC that the graylist does not drop, before its IDONTWANTs.
+
+It keeps the IDs that peers do not want, and the counts of IDONTWANTs. -/
+private theorem receiveRpc_idontwant_eq
+    (hn : ¬ ((standing src).belowGraylist = true ∧ src ∉ s.explicit)) :
+    ∃ x : RouterState, x.dontSend = s.dontSend ∧ x.counts.idontwants = s.counts.idontwants ∧
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1 =
+        receiveIDontWants c now src rpc.control.idontwant x := by
+  obtain ⟨pt, s1, a1, a2, s3, t, -, rfl, ha1, ha2, hs3, ht, e, -⟩ :=
+    receiveRpc_eq_raw p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn
+  obtain ⟨⟨se, mc, e1, -⟩, -⟩ := message_fold p now src msgId validate { s with peerTopics := pt }
+    rpc.publish
+  rw [← ha1] at e1
+  refine ⟨{ s3 with counts := t.1 }, ?_, ?_, e⟩
+  · show s3.dontSend = s.dontSend
+    rw [hs3, prune_dontSend, ha2, graft_dontSend, e1]
+  · show t.1.idontwants = s.counts.idontwants
+    have hc3 : s3.counts = s.counts := by rw [hs3, prune_counts, ha2, graft_counts, e1]
+    rw [ht]
+    split
+    · exact congrArg GossipCounts.idontwants hc3
+    · rw [tail_idontwants, hc3]
+
+/-- An RPC keeps every ID that a peer does not want, at its time or later. -/
+theorem receiveRpc_dontSend {q : PeerId} {id : MessageId} {t : Nat}
+    (h : (dontSendOf s.dontSend q).Holds id t) :
+    (dontSendOf
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.dontSend
+        q).Holds id t := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s
+      hn.1 hn.2]
+    exact h
+  · obtain ⟨x, hx, -, e⟩ := receiveRpc_idontwant_eq p c backoffMs pruneBackoffMs standing msgId
+      validate now src rpc s hn
+    rw [e]
+    exact receiveIDontWants_holds c now src _ x (hx ▸ h)
+
+/-- An RPC records each 20-byte ID that an IDONTWANT within the cap names, for its sender.
+
+The IDONTWANT is among the first ones of the RPC that the cap per heartbeat still allows.
+
+The RPC comes from a peer that the graylist does not drop. -/
+theorem receiveRpc_dontSend_record
+    (hn : ¬ ((standing src).belowGraylist = true ∧ src ∉ s.explicit)) {d : IDontWant}
+    (hd : d ∈ rpc.control.idontwant.take
+      (c.maxIDontWantMessages - countOf s.counts.idontwants src))
+    {b : ByteArray} (hb : b ∈ d.messageIds) {id : MessageId}
+    (hid : MessageId.ofBytes? b = some id) :
+    (dontSendOf
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.dontSend
+        src).Holds id now := by
+  obtain ⟨x, -, hk, e⟩ := receiveRpc_idontwant_eq p c backoffMs pruneBackoffMs standing msgId
+    validate now src rpc s hn
+  rw [e]
+  exact receiveIDontWants_record c now src _ x (hk ▸ hd) hb hid
+
+/-- An RPC relays no message to a peer that does not want its ID.
+
+This holds while the latest IDONTWANT of the peer for the ID is younger than the seen lifetime. -/
+theorem receiveRpc_skip_dontSend {q : PeerId} {id : MessageId} {t₀ : Nat}
+    (he : (dontSendOf s.dontSend q).Holds id t₀) (ht : now < t₀ + p.seen_ttl * 1000)
+    {m : Message} (hid : msgId m = id) :
+    (q, m) ∉
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.forward
+    := by
+  intro h
+  rw [receiveRpc_forward_delivered] at h
+  obtain ⟨m', -, hm'⟩ := List.mem_flatMap.1 h
+  obtain ⟨q', hq', e⟩ := List.mem_map.1 hm'
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj e
+  have hr := (List.mem_filter.1 hq').2
+  simp only [relaysTo, hid, Cache.contains_of_holds _ he ht, Bool.not_true, Bool.and_false] at hr
+  exact Bool.noConfusion hr
+
+/-- An RPC never forwards a message back to the peer that sent it. -/
+theorem receiveRpc_forward_ne_src {q : PeerId} {m : Message}
+    (h : (q, m) ∈
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.forward) :
+    q ≠ src := by
+  rw [receiveRpc_forward_delivered] at h
+  obtain ⟨m', -, hm'⟩ := List.mem_flatMap.1 h
+  obtain ⟨q', hq', e⟩ := List.mem_map.1 hm'
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj e
+  have hr := (List.mem_filter.1 hq').2
+  intro hq
+  simp [hq] at hr
+
+end IDontWant
+
+section Events
+
+variable (p : GossipsubParameters) (c : ClientChoices) (backoffMs pruneBackoffMs : Nat)
+  (standing : PeerId → Standing) (msgId : Message → MessageId)
+  (validate : Message → ValidationResult) (now : Nat) (src : PeerId) (rpc : Rpc) (s : RouterState)
+
+/-- The events that a step adds to a list are each about one peer. -/
+private def About (src : PeerId) (old new : List (PeerId × ScoreEvent)) : Prop :=
+  ∃ l, new = old ++ l ∧ ∀ e ∈ l, e.1 = src
+
+private theorem About.refl (l : List (PeerId × ScoreEvent)) : About src l l :=
+  ⟨[], by simp, by simp⟩
+
+private theorem About.trans {a b d : List (PeerId × ScoreEvent)} (h1 : About src a b)
+    (h2 : About src b d) : About src a d := by
+  obtain ⟨l1, rfl, h1⟩ := h1
+  obtain ⟨l2, rfl, h2⟩ := h2
+  refine ⟨l1 ++ l2, by simp, fun e he => ?_⟩
+  rcases List.mem_append.1 he with he | he
+  · exact h1 e he
+  · exact h2 e he
+
+/-- A message adds only events about its sender. -/
+private theorem message_events (a : RouterState × Out) (m : Message) :
+    About src a.2.events (receiveMessage p msgId validate now src a m).2.events := by
+  obtain ⟨s, o⟩ := a
+  unfold receiveMessage
+  dsimp only
+  split
+  · refine ⟨_, rfl, fun e he => ?_⟩
+    split at he <;> simp_all
+  · split <;> exact ⟨_, rfl, by simp⟩
+
+/-- A GRAFT adds only events about its sender. -/
+private theorem graft_events (a : RouterState × Out) (g : Graft) :
+    About src a.2.events (receiveGraft p backoffMs now src a g).2.events := by
+  obtain ⟨s, o⟩ := a
+  rcases graft_cases p backoffMs now src s o g with
+    ⟨_, e⟩ | ⟨_, _, _, e⟩ | ⟨_, _, e⟩ | ⟨_, _, _, _, _, e⟩ <;> rw [e]
+  · exact About.refl src _
+  · refine ⟨_, rfl, fun e he => ?_⟩
+    simp only [List.mem_cons] at he
+    rcases he with rfl | he
+    · rfl
+    · split at he <;> simp_all
+  · exact About.refl src _
+  · exact ⟨_, rfl, by simp⟩
+
+/-- A PRUNE adds only events about its sender. -/
+private theorem prune_events (a : RouterState × List (PeerId × ScoreEvent)) (q : Prune) :
+    About src a.2 (receivePrune pruneBackoffMs now src a q).2 := by
+  obtain ⟨s, l⟩ := a
+  unfold receivePrune
+  dsimp only
+  split
+  · exact About.refl src _
+  · refine ⟨_, rfl, fun e he => ?_⟩
+    split at he <;> simp_all
+
+/-- An IHAVE or an IWANT adds no event. -/
+private theorem tail_events (cond : Prop) [Decidable cond] (o : Out) (s3 : RouterState)
+    (ctrl : Control) :
+    (if cond then (s3.counts, o) else ctrl.iwant.foldl (receiveIWant c src s3)
+      (ctrl.ihave.foldl (receiveIHave p c now src s3) (s3.counts, o))).2.events = o.events := by
+  split
+  · rfl
+  · have h1 : (ctrl.ihave.foldl (receiveIHave p c now src s3) (s3.counts, o)).2.events =
+        o.events := by
+      refine foldl_inv ctrl.ihave (fun a : GossipCounts × Out => a.2.events = o.events) _ ?_ rfl
+      rintro ⟨k, o'⟩ h _ e
+      unfold receiveIHave
+      dsimp only
+      split
+      · exact e
+      · split
+        · exact e
+        · split <;> exact e
+    refine foldl_inv ctrl.iwant (fun a : GossipCounts × Out => a.2.events = o.events) _ ?_ h1
+    rintro a w _ e
+    unfold receiveIWant
+    refine foldl_inv _ (fun a : GossipCounts × Out => a.2.events = o.events) _ ?_ e
+    rintro ⟨k, o'⟩ id _ e'
+    unfold answerId
+    dsimp only
+    split
+    · exact e'
+    · split <;> exact e'
+
+/-- Every event that an RPC names is about the peer that sent it. -/
+theorem receiveRpc_events_src :
+    ∀ e ∈ (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.events,
+      e.1 = src := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn.1
+      hn.2]
+    simp
+  · obtain ⟨pt, s1, a1, a2, s3, tl, _dn, _k, -, -, ha1, ha2, -, htl, -, hr2⟩ :=
+      receiveRpc_eq p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn
+    have h1 : About src [] a1.2.events := by
+      rw [ha1]
+      exact foldl_inv _ (fun a : RouterState × Out => About src [] a.2.events) _
+        (fun a m _ h => h.trans src (message_events p msgId validate now src a m))
+        (About.refl src [])
+    have h2 : About src [] a2.2.events := by
+      rw [ha2]
+      exact foldl_inv _ (fun a : RouterState × Out => About src [] a.2.events) _
+        (fun a g _ h => h.trans src (graft_events p backoffMs now src a g)) h1
+    have h3 : About src [] (rpc.control.prune.foldl (receivePrune pruneBackoffMs now src)
+        (a2.1, [])).2 :=
+      foldl_inv _ (fun a : RouterState × List (PeerId × ScoreEvent) => About src [] a.2) _
+        (fun a q _ h => h.trans src (prune_events pruneBackoffMs now src a q))
+        (About.refl src [])
+    have h4 : tl.2.events = a2.2.events := by
+      rw [htl]
+      exact tail_events p c now src _ _ _ _
+    obtain ⟨l2, e2, f2⟩ := h2
+    obtain ⟨l3, e3, f3⟩ := h3
+    rw [hr2]
+    intro e he
+    simp only [h4, e2, e3, List.nil_append, List.mem_append] at he
+    rcases he with he | he
+    · exact f2 e he
+    · exact f3 e he
+
+/-- A GRAFT for a joined topic within the backoff of its sender names it for a penalty.
+
+The GRAFT is in the list, after other GRAFTs that keep the backoff, and the events only grow. -/
+private theorem graft_fold_penalty {g : Graft} (l : List Graft) (hg : g ∈ l)
+    (acc : RouterState × Out) (hx : src ∉ acc.1.explicit) (ht : g.topicId ∈ acc.1.topics)
+    (hb : now < backoffEnd acc.1.backoff g.topicId src) :
+    (src, .graftInBackoff g.topicId) ∈
+      (l.foldl (receiveGraft p backoffMs now src) acc).2.events := by
+  induction l generalizing acc with
+  | nil => simp at hg
+  | cons x l ih =>
+    obtain ⟨s, o⟩ := acc
+    simp only [List.foldl]
+    rcases List.mem_cons.mp hg with rfl | hg
+    · have hin : (src, ScoreEvent.graftInBackoff g.topicId) ∈
+          (receiveGraft p backoffMs now src (s, o) g).2.events := by
+        rcases graft_cases p backoffMs now src s o g with
+          ⟨h1, -⟩ | ⟨_, _, _, e⟩ | ⟨-, h2, -⟩ | ⟨-, -, h3, -⟩
+        · exact absurd h1 hx
+        · simp [e]
+        · rcases h2 with h2 | h2
+          · exact absurd ht h2
+          · exact absurd hb h2
+        · exact absurd hb h3
+      obtain ⟨l', e, -⟩ := foldl_inv l (fun a : RouterState × Out =>
+          About src (receiveGraft p backoffMs now src (s, o) g).2.events a.2.events) _
+        (fun a g' _ h => h.trans src (graft_events p backoffMs now src a g'))
+        (About.refl src _)
+      rw [e]
+      exact List.mem_append_left _ hin
+    · apply ih hg
+      · obtain ⟨-, f2, -⟩ := graft_fields p backoffMs now src s o x
+        rw [f2]; exact hx
+      · obtain ⟨f1, -⟩ := graft_fields p backoffMs now src s o x
+        rw [f1]; exact ht
+      · exact Nat.lt_of_lt_of_le hb (graft_backoff_mono p backoffMs now src s o x _)
+
+/-- A GRAFT for a joined topic within the backoff of its sender names a behaviour penalty.
+
+This needs a sender that is neither explicit nor graylisted. -/
+theorem receiveRpc_graft_penalty {g : Graft} (hg : g ∈ rpc.control.graft)
+    (hl : (standing src).belowGraylist = false) (hx : src ∉ s.explicit)
+    (ht : g.topicId ∈ s.topics) (hb : now < backoffEnd s.backoff g.topicId src) :
+    (src, .graftInBackoff g.topicId) ∈
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.events := by
+  have hn : ¬ ((standing src).belowGraylist = true ∧ src ∉ s.explicit) := by simp [hl]
+  obtain ⟨pt, s1, a1, a2, s3, tl, _dn, _k, -, hs1, ha1, ha2, -, htl, -, hr2⟩ :=
+    receiveRpc_eq p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn
+  subst hs1
+  obtain ⟨⟨se, mc, e1, -⟩, -⟩ := message_fold p now src msgId validate { s with peerTopics := pt }
+    rpc.publish
+  rw [← ha1] at e1
+  have G := graft_fold_penalty p backoffMs now src rpc.control.graft hg a1
+    (by rw [e1]; exact hx) (by rw [e1]; exact ht) (by rw [e1]; exact hb)
+  rw [← ha2] at G
+  have h4 : tl.2.events = a2.2.events := by
+    rw [htl]
+    exact tail_events p c now src _ _ _ _
+  rw [hr2]
+  simp only [h4]
+  exact List.mem_append_left _ G
+
+/-- The mesh changes from one map to another that a list of events names, peer by peer. -/
+private def Tracks (m0 m : List (String × List PeerId)) (ev : List (PeerId × ScoreEvent)) :
+    Prop :=
+  (∀ t q, q ∈ peersOf m t → q ∈ peersOf m0 t ∨ (q, .graft t) ∈ ev) ∧
+    (∀ t q, q ∈ peersOf m0 t → q ∈ peersOf m t ∨ (q, .prune t) ∈ ev)
+
+private theorem Tracks.refl (m : List (String × List PeerId)) (ev : List (PeerId × ScoreEvent)) :
+    Tracks m m ev :=
+  ⟨fun _ _ h => Or.inl h, fun _ _ h => Or.inl h⟩
+
+private theorem Tracks.trans {m0 m1 m2 : List (String × List PeerId)}
+    {ev1 ev2 : List (PeerId × ScoreEvent)} (h1 : Tracks m0 m1 ev1) (h2 : Tracks m1 m2 ev2)
+    (hsub : ∀ x ∈ ev1, x ∈ ev2) : Tracks m0 m2 ev2 := by
+  refine ⟨fun t q hq => ?_, fun t q hq => ?_⟩
+  · rcases h2.1 t q hq with h | h
+    · rcases h1.1 t q h with h' | h'
+      · exact Or.inl h'
+      · exact Or.inr (hsub _ h')
+    · exact Or.inr h
+  · rcases h1.2 t q hq with h | h
+    · exact h2.2 t q h
+    · exact Or.inr (hsub _ h)
+
+private theorem Tracks.mono {m0 m : List (String × List PeerId)}
+    {ev ev' : List (PeerId × ScoreEvent)} (h : Tracks m0 m ev) (hsub : ∀ x ∈ ev, x ∈ ev') :
+    Tracks m0 m ev' :=
+  ⟨fun t q hq => (h.1 t q hq).imp_right (hsub _), fun t q hq => (h.2 t q hq).imp_right (hsub _)⟩
+
+private theorem About.sub {a b : List (PeerId × ScoreEvent)} (h : About src a b) :
+    ∀ x ∈ a, x ∈ b := by
+  obtain ⟨l, rfl, -⟩ := h
+  exact fun x hx => List.mem_append_left _ hx
+
+/-- A GRAFT names each change that it makes to a mesh. -/
+private theorem graft_tracks (a : RouterState × Out) (g : Graft) :
+    Tracks a.1.mesh (receiveGraft p backoffMs now src a g).1.mesh
+      (receiveGraft p backoffMs now src a g).2.events := by
+  obtain ⟨s, o⟩ := a
+  rcases graft_cases p backoffMs now src s o g with
+    ⟨_, e⟩ | ⟨_, _, _, e⟩ | ⟨_, _, e⟩ | ⟨_, _, _, _, _, e⟩ <;> rw [e]
+  · exact Tracks.refl _ _
+  · refine ⟨fun t q hq => ?_, fun t q hq => ?_⟩
+    · simp only [peersOf_setPeers] at hq
+      split at hq
+      · subst_vars; exact Or.inl (List.mem_filter.1 hq).1
+      · exact Or.inl hq
+    · simp only [peersOf_setPeers]
+      split
+      · rename_i ht
+        subst ht
+        by_cases hs : q = src
+        · subst hs
+          exact Or.inr (by simp [hq])
+        · exact Or.inl (List.mem_filter.2 ⟨hq, by simpa using hs⟩)
+      · exact Or.inl hq
+  · exact Tracks.refl _ _
+  · refine ⟨fun t q hq => ?_, fun t q hq => ?_⟩
+    · simp only [peersOf_setPeers] at hq
+      split at hq
+      · rename_i ht
+        subst ht
+        rcases List.mem_append.1 hq with h | h
+        · exact Or.inl h
+        · simp only [List.mem_singleton] at h
+          subst h
+          exact Or.inr (by simp)
+      · exact Or.inl hq
+    · simp only [peersOf_setPeers]
+      split
+      · rename_i ht
+        subst ht
+        exact Or.inl (List.mem_append_left _ hq)
+      · exact Or.inl hq
+
+/-- A PRUNE names each change that it makes to a mesh. -/
+private theorem prune_tracks (a : RouterState × List (PeerId × ScoreEvent)) (q : Prune) :
+    Tracks a.1.mesh (receivePrune pruneBackoffMs now src a q).1.mesh
+      (receivePrune pruneBackoffMs now src a q).2 := by
+  obtain ⟨s, l⟩ := a
+  unfold receivePrune
+  dsimp only
+  split
+  · exact Tracks.refl _ _
+  · refine ⟨fun t x hx => ?_, fun t x hx => ?_⟩
+    · simp only [peersOf_setPeers] at hx
+      split at hx
+      · subst_vars; exact Or.inl (List.mem_filter.1 hx).1
+      · exact Or.inl hx
+    · simp only [peersOf_setPeers]
+      split
+      · rename_i ht
+        subst ht
+        by_cases hs : x = src
+        · subst hs
+          exact Or.inr (by simp [hx])
+        · exact Or.inl (List.mem_filter.2 ⟨hx, by simpa using hs⟩)
+      · exact Or.inl hx
+
+/-- An RPC names each change that it makes to a mesh. -/
+private theorem receiveRpc_tracks :
+    Tracks s.mesh
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.mesh
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.events := by
+  by_cases hn : (standing src).belowGraylist = true ∧ src ∉ s.explicit
+  · rw [receiveRpc_graylist p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn.1
+      hn.2]
+    exact Tracks.refl _ _
+  · obtain ⟨pt, s1, a1, a2, s3, tl, _dn, _k, -, hs1, ha1, ha2, hs3, htl, hr1, hr2⟩ :=
+      receiveRpc_eq p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn
+    subst hs1
+    obtain ⟨⟨se, mc, e1, -⟩, -⟩ := message_fold p now src msgId validate
+      { s with peerTopics := pt } rpc.publish
+    rw [← ha1] at e1
+    have h2 : Tracks s.mesh a2.1.mesh a2.2.events := by
+      rw [ha2]
+      refine foldl_inv _ (fun a : RouterState × Out => Tracks s.mesh a.1.mesh a.2.events) _
+        (fun a g _ h => h.trans (graft_tracks p backoffMs now src a g)
+          (About.sub src (graft_events p backoffMs now src a g))) ?_
+      rw [e1]
+      exact Tracks.refl _ _
+    have h3 : Tracks a2.1.mesh s3.mesh
+        (rpc.control.prune.foldl (receivePrune pruneBackoffMs now src) (a2.1, [])).2 := by
+      rw [hs3]
+      exact foldl_inv _ (fun a : RouterState × List (PeerId × ScoreEvent) =>
+          Tracks a2.1.mesh a.1.mesh a.2) _
+        (fun a q _ h => h.trans (prune_tracks pruneBackoffMs now src a q)
+          (About.sub src (prune_events pruneBackoffMs now src a q))) (Tracks.refl _ [])
+    have h4 : tl.2.events = a2.2.events := by
+      rw [htl]
+      exact tail_events p c now src _ _ _ _
+    rw [hr1, hr2]
+    simp only [h4]
+    exact (h2.mono fun x hx => List.mem_append_left _ hx).trans
+      (h3.mono fun x hx => List.mem_append_right _ hx) fun x hx => hx
+
+/-- A peer that an RPC adds to a mesh is named as arriving there, for the score. -/
+theorem receiveRpc_graft_event {t : String} {q : PeerId} (hold : q ∉ peersOf s.mesh t)
+    (hnew : q ∈ peersOf
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.mesh t) :
+    (q, .graft t) ∈
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.events :=
+  ((receiveRpc_tracks p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1 t q
+    hnew).resolve_left hold
+
+/-- A peer that an RPC removes from a mesh is named as leaving it, for the score. -/
+theorem receiveRpc_prune_event {t : String} {q : PeerId} (hold : q ∈ peersOf s.mesh t)
+    (hnew : q ∉ peersOf
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).1.mesh t) :
+    (q, .prune t) ∈
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.events :=
+  ((receiveRpc_tracks p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2 t q
+    hold).resolve_left hnew
+
+/-- A message names its first delivery when its ID is new, and seen IDs come from such names. -/
+private theorem message_first (a : RouterState × Out) (m : Message) :
+    (m.topic ∈ a.1.topics → a.1.seen.contains now (p.seen_ttl * 1000) (msgId m) = false →
+      (src, .first m.topic (msgId m) (validate m)) ∈
+        (receiveMessage p msgId validate now src a m).2.events) ∧
+    (receiveMessage p msgId validate now src a m).1.topics = a.1.topics ∧
+    ∀ id, (receiveMessage p msgId validate now src a m).1.seen.contains now
+        (p.seen_ttl * 1000) id = true →
+      a.1.seen.contains now (p.seen_ttl * 1000) id = true ∨
+        (id = msgId m ∧ (src, .first m.topic (msgId m) (validate m)) ∈
+          (receiveMessage p msgId validate now src a m).2.events) := by
+  obtain ⟨s, o⟩ := a
+  unfold receiveMessage
+  dsimp only
+  split
+  · rename_i h
+    exact ⟨fun ht hc => by simp_all, rfl, fun id h => Or.inl h⟩
+  · rename_i h
+    split <;>
+    · refine ⟨fun _ _ => by simp, rfl, fun id hid => ?_⟩
+      rcases (Cache.contains_insert_eq _ _ _ _ _ _).1 hid with h' | ⟨rfl, -⟩
+      · exact Or.inl h'
+      · exact Or.inr ⟨rfl, by simp⟩
+
+/-- The fold of the messages names the first delivery of each new ID on a joined topic.
+
+The name may come from an earlier message of the list with the same ID. -/
+private theorem message_fold_first (l : List Message) (a : RouterState × Out) {m : Message}
+    (hm : m ∈ l) (ht : m.topic ∈ a.1.topics)
+    (hc : a.1.seen.contains now (p.seen_ttl * 1000) (msgId m) = false) :
+    ∃ m' ∈ l, msgId m' = msgId m ∧ (src, .first m'.topic (msgId m) (validate m')) ∈
+      (l.foldl (receiveMessage p msgId validate now src) a).2.events := by
+  have keep : ∀ (l' : List Message) (b : RouterState × Out) x, x ∈ b.2.events →
+      x ∈ (l'.foldl (receiveMessage p msgId validate now src) b).2.events := by
+    intro l' b x hx
+    exact About.sub src (foldl_inv l'
+      (fun a' : RouterState × Out => About src b.2.events a'.2.events) _
+      (fun a' m' _ h => h.trans src (message_events p msgId validate now src a' m'))
+      (About.refl src _)) x hx
+  induction l generalizing a with
+  | nil => simp at hm
+  | cons x l ih =>
+    simp only [List.foldl]
+    obtain ⟨F1, F2, F3⟩ := message_first p msgId validate now src a x
+    rcases List.mem_cons.1 hm with rfl | hm
+    · exact ⟨m, List.mem_cons_self, rfl, keep _ _ _ (F1 ht hc)⟩
+    · cases hc' : (receiveMessage p msgId validate now src a x).1.seen.contains now
+          (p.seen_ttl * 1000) (msgId m) with
+      | false =>
+        obtain ⟨m', hm', e, hin⟩ := ih _ hm (by rw [F2]; exact ht) hc'
+        exact ⟨m', List.mem_cons_of_mem _ hm', e, hin⟩
+      | true =>
+        rcases F3 _ hc' with h | ⟨e, hin⟩
+        · rw [hc] at h; exact absurd h Bool.false_ne_true
+        · refine ⟨x, List.mem_cons_self, e.symm, ?_⟩
+          rw [e]
+          exact keep _ _ _ hin
+
+/-- An RPC names the first delivery of each message of it on a joined topic whose ID is new.
+
+The name carries the topic and the validation of the first message of the RPC with that ID.
+
+This needs a sender that the graylist does not drop. -/
+theorem receiveRpc_first_event {m : Message} (hm : m ∈ rpc.publish)
+    (hn : ¬((standing src).belowGraylist = true ∧ src ∉ s.explicit)) (ht : m.topic ∈ s.topics)
+    (hc : s.seen.contains now (p.seen_ttl * 1000) (msgId m) = false) :
+    ∃ m' ∈ rpc.publish, msgId m' = msgId m ∧ (src, .first m'.topic (msgId m) (validate m')) ∈
+      (receiveRpc p c backoffMs pruneBackoffMs standing msgId validate now src rpc s).2.events := by
+  obtain ⟨pt, s1, a1, a2, s3, tl, _dn, _k, -, hs1, ha1, ha2, -, htl, -, hr2⟩ :=
+    receiveRpc_eq p c backoffMs pruneBackoffMs standing msgId validate now src rpc s hn
+  subst hs1
+  obtain ⟨m', hm', e, hin⟩ := message_fold_first p msgId validate now src rpc.publish
+    ({ s with peerTopics := pt }, {}) hm ht hc
+  rw [← ha1] at hin
+  have h2 : About src a1.2.events a2.2.events := by
+    rw [ha2]
+    exact foldl_inv _ (fun a : RouterState × Out => About src a1.2.events a.2.events) _
+      (fun a g _ h => h.trans src (graft_events p backoffMs now src a g)) (About.refl src _)
+  have h4 : tl.2.events = a2.2.events := by
+    rw [htl]
+    exact tail_events p c now src _ _ _ _
+  refine ⟨m', hm', e, ?_⟩
+  rw [hr2]
+  simp only [h4]
+  exact List.mem_append_left _ (About.sub src h2 _ hin)
+
+end Events
+
+end EthLib.Networking.Proofs.Gossip.Router

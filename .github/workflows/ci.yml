@@ -1,0 +1,1051 @@
+# Build the specs and their proofs, check their compiled declarations, run the
+# test-vector suites, and check the pinned test vectors.
+#
+# The suites need only the library, so they run in a job of their own, beside the proofs.
+# Checking the vectors' digests needs no build, so it has a job of its own.
+
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      clean_build:
+        description: Build EthLib without restoring its build cache or the dependency builds
+        type: boolean
+        default: false
+
+# On master the running run finishes and a newer pending run replaces the older; PRs still cancel.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Build the executable specification and C exports once per commit.
+  # Both the Python vector suites and the parallel proof shards reuse these artifacts.
+  spec-exports:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BUILD_TIMING_SOURCE_SHA: ${{ github.sha }}
+      BUILD_TIMING_SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.6"
+          enable-cache: false
+
+      - name: initialize timing paths
+        run: |
+          echo "BUILD_TIMING_RESULTS=$RUNNER_TEMP/ethlib-spec-timing/results.jsonl" >> "$GITHUB_ENV"
+          echo "BUILD_TIMING_LOG_DIR=$RUNNER_TEMP/ethlib-spec-timing" >> "$GITHUB_ENV"
+
+      # Before any build, Lake clones the packages of the manifest and compiles their Lake configurations.
+      # Both depend only on the toolchain and the manifest, so they have a cache of their own.
+      # It leaves out the builds inside the packages, which the Mathlib and dependency caches hold.
+      - name: restore the package sources
+        id: packages
+        if: inputs.clean_build != true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .lake/packages
+            .lake/config
+          key: ethlib-packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+
+      # With no entry for this manifest, the newest entry for this toolchain restores, and Lake rebuilds what changed.
+      - name: restore EthLib spec build
+        if: inputs.clean_build != true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/build
+          key: ethlib-spec-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ethlib-spec-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
+            ethlib-spec-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-
+
+      - name: install Lean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bash scripts/install_elan.sh
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # The library and the exports import no module of Mathlib or of the other packages.
+      # So this step only loads the workspace, and clones the packages when their cache missed.
+      - name: fetch the dependencies
+        run: lake env true
+
+      # The library alone comes first, so a broken specification fails before the exports or proofs.
+      - name: library
+        run: bash scripts/build_timing_report.sh run library_build "$BUILD_TIMING_RESULTS" -- lake build --wfail EthLib
+
+      - name: exports
+        run: bash scripts/build_timing_report.sh run exports_build "$BUILD_TIMING_RESULTS" -- lake build --wfail Exports
+
+      - name: build the gas coverage runner
+        run: |
+          bash scripts/build_timing_report.sh run gas_coverage_build "$BUILD_TIMING_RESULTS" -- lake build --wfail gas-coverage
+          cp .lake/build/bin/gas-coverage "$RUNNER_TEMP/gas-coverage"
+
+      - name: upload the gas coverage runner
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ethlib-gas-coverage
+          path: ${{ runner.temp }}/gas-coverage
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
+
+      - name: stage spec and export artifacts
+        run: >-
+          uv run --no-project --python 3.12 python scripts/proof_shards.py stage spec-exports
+          --out-dir "$RUNNER_TEMP/ethlib-spec-exports"
+
+      - name: upload spec and export artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ethlib-spec-exports
+          path: ${{ runner.temp }}/ethlib-spec-exports
+          compression-level: 1
+          retention-days: 1
+
+      - name: prepare EthLib spec cache
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: bash scripts/prepare_build_cache.sh
+
+      - name: save EthLib spec build
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/build
+          key: ethlib-spec-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # A package's `.lake` directory holds its builds, which the Mathlib and dependency caches hold.
+      # A cache path cannot leave out a directory inside `.lake/packages`, so the job removes them before it saves.
+      - name: leave the package builds out of the package sources
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.packages.outputs.cache-hit != 'true'
+        run: rm -rf .lake/packages/*/.lake
+
+      # The key holds no commit, so only the first master run after a manifest change saves it.
+      - name: save the package sources
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .lake/packages
+            .lake/config
+          key: ethlib-packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+
+      - name: build timing report
+        if: ${{ always() && env.BUILD_TIMING_RESULTS != '' }}
+        run: bash scripts/build_timing_report.sh render "$BUILD_TIMING_RESULTS" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: upload build timing
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ethlib-spec-timing
+          path: ${{ runner.temp }}/ethlib-spec-timing
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Elaborate proofs in disjoint shards in parallel, then hand each shard's owned files to `build`.
+  proofs:
+    name: proofs (${{ matrix.shard }})
+    needs: [spec-exports]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - base-ser-net
+          - crypto-core
+          - execution
+          - consensus-forkchoice
+          - consensus-rest
+    env:
+      BUILD_TIMING_SOURCE_SHA: ${{ github.sha }}
+      BUILD_TIMING_SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.6"
+          enable-cache: false
+
+      - name: initialize timing paths
+        run: |
+          echo "BUILD_TIMING_RESULTS=$RUNNER_TEMP/ethlib-proofs-timing/results.jsonl" >> "$GITHUB_ENV"
+          echo "BUILD_TIMING_LOG_DIR=$RUNNER_TEMP/ethlib-proofs-timing" >> "$GITHUB_ENV"
+
+      # With no entry for this manifest, the newest entry for this toolchain restores, and Lake rebuilds what changed.
+      - name: restore EthLib build
+        if: inputs.clean_build != true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/build
+          key: ethlib-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ethlib-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
+            ethlib-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-
+
+      # Overlay this commit's freshly built spec and export artifacts on top of any cached build.
+      - name: download spec and export artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ethlib-spec-exports
+          path: .lake/build
+
+      - name: install Lean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bash scripts/install_elan.sh
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # The package sources and their compiled Lake configurations, which `spec-exports` saves.
+      - name: restore the package sources
+        if: inputs.clean_build != true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .lake/packages
+            .lake/config
+          key: ethlib-packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+
+      # EthLib reaches only part of the Mathlib cache, so the step fetches only that part.
+      # The script reads the imports of the packages, which `lake env true` clones if their cache missed.
+      - name: fetch the Mathlib cache
+        shell: bash
+        run: |
+          lake env true
+          listed=$(uv run --no-project --python 3.12 python scripts/mathlib_cache.py modules)
+          mapfile -t modules <<< "$listed"
+          if [ -z "$listed" ]; then
+            echo "::error::scripts/mathlib_cache.py listed no module"
+            exit 1
+          fi
+          lake exe cache get "${modules[@]}"
+
+      # With no entry for this manifest, the newest entry for this toolchain restores, and Lake rebuilds what changed.
+      - name: restore dependency builds
+        if: inputs.clean_build != true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .lake/packages/VCVio/.lake/build
+            .lake/packages/PolyFun/.lake/build
+            .lake/packages/cslib/.lake/build
+          key: ethlib-deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ethlib-deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
+            ethlib-deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-
+
+      - name: build shard
+        shell: bash
+        run: |
+          listed=$(uv run --no-project --python 3.12 python scripts/proof_shards.py targets "${{ matrix.shard }}")
+          read -r -a targets <<< "$listed"
+          if [ "${#targets[@]}" -eq 0 ]; then
+            echo "::error::shard ${{ matrix.shard }} has no targets"
+            exit 1
+          fi
+          bash scripts/build_timing_report.sh run proofs_build "$BUILD_TIMING_RESULTS" -- lake build --wfail "${targets[@]}"
+
+      # A cached module that the list above missed would build from source, which only slows the run.
+      - name: no Mathlib module built from source
+        run: >-
+          uv run --no-project --python 3.12 python scripts/mathlib_cache.py check-log
+          "$BUILD_TIMING_LOG_DIR/proofs_build.log"
+
+      - name: stage shard artifacts
+        run: >-
+          uv run --no-project --python 3.12 python scripts/proof_shards.py stage "${{ matrix.shard }}"
+          --out-dir "$RUNNER_TEMP/ethlib-proofs-stage"
+
+      - name: upload shard artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ethlib-proofs-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ethlib-proofs-stage
+          compression-level: 1
+          retention-days: 1
+
+      # A failed shard still publishes its log and the times of its command.
+      - name: build timing report
+        if: ${{ always() }}
+        run: |
+          mkdir -p "$BUILD_TIMING_LOG_DIR"
+          bash scripts/build_timing_report.sh render "$BUILD_TIMING_RESULTS" \
+            > "$BUILD_TIMING_LOG_DIR/report.md"
+          cat "$BUILD_TIMING_LOG_DIR/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # The name must not match `ethlib-proofs-*`, which `build` merges into its build directory.
+      - name: upload build timing
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ethlib-shard-timing-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ethlib-proofs-timing
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Merge the disjoint proof shards, finish the top-level targets and run every verification check.
+  # It runs even when a shard fails: its full build then reports that shard's errors itself.
+  build:
+    needs: [spec-exports, proofs]
+    if: ${{ !cancelled() && needs.spec-exports.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      BUILD_TIMING_SOURCE_SHA: ${{ github.sha }}
+      BUILD_TIMING_SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
+
+    steps:
+      # The first parent of a pull request's merge commit is the base branch.
+      # The memory step compares the two commits to find the changed Lean files.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.6"
+          enable-cache: false
+
+      - name: initialize timing paths
+        run: |
+          echo "BUILD_TIMING_RESULTS=$RUNNER_TEMP/ethlib-build-timing/results.jsonl" >> "$GITHUB_ENV"
+          echo "BUILD_TIMING_LOG_DIR=$RUNNER_TEMP/ethlib-build-timing" >> "$GITHUB_ENV"
+
+      # Keep EthLib's artifacts apart from Mathlib, whose cache is fetched below.
+      # The newest entry for this toolchain and manifest restores, or else the newest entry for this toolchain.
+      # Each module's trace holds its sources and its imports, so Lake rebuilds what changed.
+      # An entry of another toolchain never restores, since Lake could use none of it.
+      - name: restore EthLib build
+        if: inputs.clean_build != true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/build
+          key: ethlib-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ethlib-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
+            ethlib-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-
+
+      - name: keep earlier module times
+        run: |
+          mkdir -p "$BUILD_TIMING_LOG_DIR"
+          if [ -f .lake/build/ethlib-module-times.json ]; then
+            cp .lake/build/ethlib-module-times.json "$BUILD_TIMING_LOG_DIR/module-times-base.json"
+          fi
+
+      - name: download spec and export artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ethlib-spec-exports
+          path: .lake/build
+
+      - name: download proof shard artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ethlib-proofs-*
+          path: .lake/build
+          merge-multiple: true
+
+      # Installs elan and the Lean toolchain; only this step gets the token.
+      # The builds run as named steps below, so the log shows which part failed.
+      - name: install Lean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bash scripts/install_elan.sh
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # The package sources and their compiled Lake configurations, which `spec-exports` saves.
+      - name: restore the package sources
+        if: inputs.clean_build != true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .lake/packages
+            .lake/config
+          key: ethlib-packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+
+      # EthLib reaches only part of the Mathlib cache, so the step fetches only that part.
+      # The script reads the imports of the packages, which `lake env true` clones if their cache missed.
+      - name: fetch the Mathlib cache
+        shell: bash
+        run: |
+          lake env true
+          listed=$(uv run --no-project --python 3.12 python scripts/mathlib_cache.py modules)
+          mapfile -t modules <<< "$listed"
+          if [ -z "$listed" ]; then
+            echo "::error::scripts/mathlib_cache.py listed no module"
+            exit 1
+          fi
+          lake exe cache get "${modules[@]}"
+
+      # The Mathlib cache does not hold these packages, so without this step every run builds them.
+      # Lake compares content hashes, so it rebuilds any restored module whose inputs differ.
+      # So with no entry for this manifest, the newest entry for this toolchain restores.
+      - name: restore dependency builds
+        if: inputs.clean_build != true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .lake/packages/VCVio/.lake/build
+            .lake/packages/PolyFun/.lake/build
+            .lake/packages/cslib/.lake/build
+          key: ethlib-deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ethlib-deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
+            ethlib-deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-
+
+      # Verify that the downloaded spec and export artifacts are up-to-date.
+      - name: exports
+        id: exports
+        run: bash scripts/build_timing_report.sh run exports_build "$BUILD_TIMING_RESULTS" -- lake build --wfail Exports
+
+      # The C docstrings, the contract and the type stub must match the Lean docstrings and codes.
+      - name: binding contract
+        if: ${{ !cancelled() }}
+        run: lake exe gen-bindings --check
+
+      # The Unicode table in Lean must match the pinned UnicodeData.txt.
+      - name: unicode table
+        if: ${{ !cancelled() }}
+        run: uv run --no-project --python 3.12 python scripts/generate_unicode_nfkd.py --check
+
+      # The BIP-39 word list in Lean must match the pinned english.txt.
+      - name: BIP-39 word list
+        if: ${{ !cancelled() }}
+        run: uv run --no-project --python 3.12 python scripts/generate_bip39_wordlist.py --check
+
+      # The build pipeline regressions below run in this Python environment.
+      # The exports were built in `spec-exports` and verified above, so skip invoking Lake again.
+      - name: bindings
+        id: bindings
+        if: ${{ !cancelled() && steps.exports.outcome == 'success' }}
+        env:
+          ETHLIB_SKIP_LAKE: "1"
+        run: bash scripts/build_timing_report.sh run bindings_build "$BUILD_TIMING_RESULTS" -- uv sync --frozen --extra test
+
+      # Finish the remaining unsharded umbrella modules and `EthLib.Engine.Proofs`.
+      - name: proofs
+        id: proofs
+        if: ${{ !cancelled() }}
+        run: bash scripts/build_timing_report.sh run proofs_build "$BUILD_TIMING_RESULTS" -- lake build --wfail
+
+      # A cached module that the fetch missed would build from source, which only slows the run.
+      - name: no Mathlib module built from source
+        if: ${{ !cancelled() && steps.proofs.outcome == 'success' }}
+        run: >-
+          uv run --no-project --python 3.12 python scripts/mathlib_cache.py check-log
+          "$BUILD_TIMING_LOG_DIR/exports_build.log" "$BUILD_TIMING_LOG_DIR/proofs_build.log"
+
+      # Elaborate each Lean file that the pull request adds or changes once more.
+      # The job summary shows its time and its peak memory.
+      # On the 16 GB runner, a file above 4 GiB warns, and a file above 6 GiB fails.
+      - name: memory of changed files
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        # An explicit bash sets pipefail, so a failed diff fails the step.
+        shell: bash
+        run: |
+          git diff --name-only --diff-filter=AMR -z HEAD^1 HEAD -- EthLib.lean 'EthLib/*.lean' \
+            | xargs -0 uv run --no-project --python 3.12 python scripts/check_memory.py \
+                --summary "$GITHUB_STEP_SUMMARY"
+
+      # Build every checker executable and fixture library once, before the checks below.
+      # The parallel checks then only read these targets, without competing over `.lake/build`.
+      - name: build checkers and fixtures
+        if: ${{ !cancelled() }}
+        run: |
+          lake build --wfail KernelVectors Exports:shared known-answers check-decls \
+            check-accessors rule-history check-theorems proof-coverage \
+            CheckAccessorsTest RuleHistoryTest CheckTheoremsTest \
+            CheckTheoremsAttributesTest ProofCoverageTest
+          # `CheckDeclsTest` plants intentional `sorry` findings, so build it without `--wfail`.
+          lake build CheckDeclsTest
+
+      # Known answers that the kernel checks, outside the default build.
+      # Each file must elaborate alone in under 20 CPU seconds, with a peak memory under 2 GiB.
+      # check-decls does not read this library, so a search rejects the tactics
+      # that trust compiled code, and axioms.
+      - name: kernel vectors
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          if grep -rnE 'native_decide|\+native|bv_decide|ofReduceBool|implemented_by|@\[extern|\baxiom\b' \
+              tests/kernel; then
+            echo "::error::tests/kernel trusts compiled code or states an axiom"
+            exit 1
+          fi
+          find tests/kernel -name '*.lean' -print0 | sort -z \
+            | xargs -0 uv run --no-project --python 3.12 python scripts/check_memory.py \
+                --warn-gib 2 --fail-gib 2 --fail-cpu-seconds 20 --summary "$GITHUB_STEP_SUMMARY"
+
+      # Every compiled declaration: its axioms, and anything the kernel cannot
+      # unfold or the compiler runs differently. Only the findings that exist
+      # today, listed in scripts/check_decls_baseline.txt, pass.
+      # It runs outside the parallel checks: it needs the most memory, and it records a timing row.
+      - name: declarations
+        if: ${{ !cancelled() }}
+        run: >-
+          bash scripts/build_timing_report.sh run declarations "$BUILD_TIMING_RESULTS" --
+          lake env .lake/build/bin/check-decls
+
+      - name: theorem baseline
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PUSH_BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: |
+          # PR merge commits and newly created branches use their first parent.
+          baseline_base=HEAD^1
+          if [[ -n "$PUSH_BEFORE" && ! "$PUSH_BEFORE" =~ ^0+$ ]]; then
+            baseline_base="$PUSH_BEFORE"
+            if ! git cat-file -e "$baseline_base^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "$baseline_base"
+            fi
+          fi
+          uv run --no-project --python 3.12 python scripts/check_theorems_baseline.py --base "$baseline_base"
+
+      # Run the other checkers, fixture scripts and regressions concurrently.
+      # No Lean check here builds in the root package; a fixture package builds in a temporary one.
+      - name: verification checks
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          BINDINGS_OUTCOME: ${{ steps.bindings.outcome }}
+        run: |
+          args=()
+          if [ "$BINDINGS_OUTCOME" = "success" ]; then
+            args+=(--with-bindings)
+          fi
+          uv run --no-project --python 3.12 python scripts/run_build_checks.py "${args[@]}"
+
+      # A separate package that requires EthLib, as a downstream project does, must still build.
+      # EthLib is built above, so this elaborates one small file, in a few seconds.
+      # It runs after the parallel checks, since it shares the root's build directory.
+      # The package has no manifest, so Lake resolves it from the root's; Mathlib's update hook
+      # would then fetch its cache, which the packages built above make unneeded.
+      - name: downstream package
+        if: ${{ !cancelled() && steps.proofs.outcome == 'success' }}
+        working-directory: tests/downstream
+        env:
+          MATHLIB_NO_CACHE_ON_UPDATE: "1"
+        run: lake build --wfail
+
+      - name: every proof shard passed
+        if: ${{ always() && needs.proofs.result != 'success' }}
+        run: |
+          echo "::error::a proof shard did not pass: ${{ needs.proofs.result }}"
+          exit 1
+
+      # A failed run still publishes its logs and the status of each measured command.
+      - name: build timing report
+        if: ${{ always() }}
+        run: |
+          mkdir -p "$BUILD_TIMING_LOG_DIR"
+          uv run --no-project --python 3.12 python scripts/module_times.py update .lake/build/ethlib-module-times.json \
+            --commit "$GITHUB_SHA" \
+            "$BUILD_TIMING_LOG_DIR/exports_build.log" \
+            "$BUILD_TIMING_LOG_DIR/bindings_build.log" \
+            "$BUILD_TIMING_LOG_DIR/proofs_build.log"
+          cp .lake/build/ethlib-module-times.json "$BUILD_TIMING_LOG_DIR/module-times.json"
+          bash scripts/build_timing_report.sh render "$BUILD_TIMING_RESULTS" \
+            > "$BUILD_TIMING_LOG_DIR/report.md"
+          cat "$BUILD_TIMING_LOG_DIR/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: upload build timing
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ethlib-build-timing
+          path: ${{ runner.temp }}/ethlib-build-timing
+          if-no-files-found: warn
+          retention-days: 30
+
+      # Only successful master pushes publish a cache for later builds to consume.
+      - name: prepare EthLib cache
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: bash scripts/prepare_build_cache.sh
+
+      - name: save EthLib build
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/build
+          key: ethlib-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # Each master run saves under a new key, so the newest entry holds every module imported now.
+      - name: prepare dependency cache
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: |
+          for package in VCVio PolyFun cslib; do
+            bash scripts/prepare_build_cache.sh ".lake/packages/$package/.lake/build"
+          done
+
+      - name: save dependency builds
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .lake/packages/VCVio/.lake/build
+            .lake/packages/PolyFun/.lake/build
+            .lake/packages/cslib/.lake/build
+          key: ethlib-deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # The vector suites run the library through the bindings, so they do not wait for the proofs.
+  # They reuse the compiled spec and export objects from `spec-exports`, without invoking Lake.
+  # They run on each Python version from 3.10 to 3.14, so a feature that an older version lacks
+  # fails here and not first in the wheel test of a release.
+  # They also run on the free-threaded 3.14t build, where the extension runs without the GIL.
+  suites:
+    name: suites (Python ${{ matrix.python }})
+    needs: [spec-exports]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.14t"]
+    env:
+      BUILD_TIMING_SOURCE_SHA: ${{ github.sha }}
+      BUILD_TIMING_SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
+      # uv sync and uv run use this Python instead of the one in .python-version.
+      UV_PYTHON: ${{ matrix.python }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.6"
+          enable-cache: false
+
+      - name: initialize timing paths
+        run: |
+          echo "BUILD_TIMING_RESULTS=$RUNNER_TEMP/ethlib-suites-timing/results.jsonl" >> "$GITHUB_ENV"
+          echo "BUILD_TIMING_LOG_DIR=$RUNNER_TEMP/ethlib-suites-timing" >> "$GITHUB_ENV"
+
+      - name: download spec and export artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ethlib-spec-exports
+          path: .lake/build
+
+      # `setup.py` needs the Lean toolchain headers and `libleanshared` to link the extension.
+      - name: install Lean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bash scripts/install_elan.sh
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: bindings
+        env:
+          ETHLIB_SKIP_LAKE: "1"
+        run: bash scripts/build_timing_report.sh run bindings_build "$BUILD_TIMING_RESULTS" -- uv sync --frozen --extra test
+
+      # One test process per core, and the 25 slowest tests in the log.
+      # An idle process takes queued tests from a busy one, so a few long consensus cases do not run alone at the end.
+      - name: vector suites
+        run: bash scripts/build_timing_report.sh run test_path "$BUILD_TIMING_RESULTS" -- uv run --no-sync pytest -n auto --dist worksteal --durations=25
+
+      # The catalogue checks of the consensus parity read the member lists of its two archives.
+      # Without them, the check that each runnable group keeps vendored cases skips.
+      # The fetcher downloads an archive only when its member list is missing from the cache.
+      - name: restore archive member lists
+        if: matrix.python == '3.12'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archives/*.members.json
+          key: ethlib-archive-members-${{ hashFiles('tests/sources.toml') }}
+          restore-keys: |
+            ethlib-archive-members-
+
+      - name: consensus parity catalogue
+        if: matrix.python == '3.12'
+        env:
+          ETHLIB_ARCHIVES: ${{ runner.temp }}/archives
+        run: >-
+          uv run --no-sync pytest -m archive bindings/python/tests/parity/test_consensus.py
+          -k "not test_case"
+
+      - name: restore the execution parity archive
+        if: matrix.python == '3.12'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archives/*.tar.gz
+          key: ethlib-execution-archive-${{ hashFiles('tests/sources.toml') }}
+
+      - name: read the legacy archive pin
+        id: legacy-pin
+        if: matrix.python == '3.12'
+        env:
+          PYTHONPATH: bindings/python/tests
+        run: |
+          uv run --no-sync python - <<'PY' >> "$GITHUB_OUTPUT"
+          from archives import fetch_archives
+          from parity.catalogue import LEGACY
+          print(f"sha256={fetch_archives.load()[LEGACY].sha256}")
+          PY
+
+      - name: restore the legacy archive
+        id: legacy-archive
+        if: matrix.python == '3.12'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archives/${{ steps.legacy-pin.outputs.sha256 }}.tar.gz
+          key: ethlib-legacy-archive-${{ steps.legacy-pin.outputs.sha256 }}
+
+      - name: download the gas coverage runner
+        if: matrix.python == '3.12'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ethlib-gas-coverage
+          path: .lake/build/bin
+
+      - name: gas coverage fixtures
+        if: matrix.python == '3.12'
+        env:
+          ETHLIB_ARCHIVES: ${{ runner.temp }}/archives
+          ETHLIB_REQUIRE_GAS_COVERAGE: '1'
+        run: |
+          chmod +x .lake/build/bin/gas-coverage
+          uv run --no-sync pytest bindings/python/tests/parity/test_gas_coverage.py
+
+      - name: verify the legacy archive before saving
+        id: verify-legacy-archive
+        if: >-
+          ${{ !cancelled() && matrix.python == '3.12'
+          && github.event_name == 'push' && github.ref == 'refs/heads/master'
+          && steps.legacy-archive.outputs.cache-hit != 'true'
+          && steps.legacy-pin.outputs.sha256 != '' }}
+        env:
+          LEGACY_ARCHIVE_SHA256: ${{ steps.legacy-pin.outputs.sha256 }}
+        run: |
+          archive="$RUNNER_TEMP/archives/$LEGACY_ARCHIVE_SHA256.tar.gz"
+          if [[ -f "$archive" ]] &&
+            printf '%s  %s\n' "$LEGACY_ARCHIVE_SHA256" "$archive" | sha256sum --check --status
+          then
+            echo 'verified=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: save the legacy archive
+        if: ${{ !cancelled() && steps.verify-legacy-archive.outputs.verified == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archives/${{ steps.legacy-pin.outputs.sha256 }}.tar.gz
+          key: ethlib-legacy-archive-${{ steps.legacy-pin.outputs.sha256 }}
+
+      # The pinned history files check the layout that the format documents leave open.
+      - name: pinned history files
+        if: matrix.python == '3.12'
+        env:
+          ETHLIB_ARCHIVES: ${{ runner.temp }}/archives
+        run: uv run --no-sync pytest -m archive bindings/python/tests/history
+
+      # The embedded KZG trusted setup, against its pinned setup file of under 1 MB.
+      - name: pinned KZG trusted setup
+        if: matrix.python == '3.12'
+        env:
+          ETHLIB_ARCHIVES: ${{ runner.temp }}/archives
+        run: uv run --no-sync pytest -m archive bindings/python/tests/kzg/test_trusted_setup.py
+
+      # The generators rewrite every case, so a changed vector shows up as a diff.
+      - name: unchanged vectors
+        run: git diff --exit-code -- tests/cryptography
+
+      - name: suites timing report
+        if: ${{ always() }}
+        run: |
+          mkdir -p "$BUILD_TIMING_LOG_DIR"
+          bash scripts/build_timing_report.sh render "$BUILD_TIMING_RESULTS" \
+            > "$BUILD_TIMING_LOG_DIR/report.md"
+          cat "$BUILD_TIMING_LOG_DIR/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: upload suites timing
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ethlib-suites-timing-python-${{ matrix.python }}
+          path: ${{ runner.temp }}/ethlib-suites-timing
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Whether a change reaches the execution parity suite, and the shard of 200 that samples it.
+  # scripts/parity_sample.py decides from the imports of the suite and from a list of fixed files.
+  # The hash of the pull request's head commit, or of the pushed commit, picks the shard.
+  parity-plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.sample.outputs.run }}
+      shard: ${{ steps.sample.outputs.shard }}
+
+    steps:
+      # The first parent of a pull request's merge commit is the base branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.6"
+          enable-cache: false
+
+      # A push compares the last commit before it with the pushed commit, so every commit of the push counts.
+      # A pull request compares its merge commit with the base branch.
+      - name: reached paths
+        id: sample
+        shell: bash
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: |
+          base=HEAD^1
+          if [ -n "$BEFORE" ] && git fetch --quiet --depth=1 origin "$BEFORE"; then
+            base=$BEFORE
+          fi
+          git diff --name-only "$base" HEAD \
+            | uv run --no-project --python 3.12 python scripts/parity_sample.py "$COMMIT" 200 \
+            >> "$GITHUB_OUTPUT"
+
+  # One shard of the execution parity suite, which vectors-slow.yml runs whole each week.
+  # A shard holds about 1,800 cases.
+  # On GitHub runners in November 2026, a run that downloaded the archive took about 6 minutes.
+  # Of those, the build took 2 minutes, and the download and the shard together 2.6 minutes.
+  # A change that breaks 1,000 cases escapes the sample with probability 0.7 percent.
+  parity-sample:
+    needs: [parity-plan, spec-exports]
+    if: needs.parity-plan.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.6"
+          enable-cache: false
+
+      - name: download spec and export artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ethlib-spec-exports
+          path: .lake/build
+
+      - name: install Lean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bash scripts/install_elan.sh
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: bindings
+        env:
+          ETHLIB_SKIP_LAKE: "1"
+        run: uv sync --frozen --extra test
+
+      # The pinned release of execution-spec-tests, about 940 MB, which the fetcher checks.
+      # A new pin changes the key, so a run never reads a stale archive.
+      - name: restore the archive
+        id: archive
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archives/*.tar.gz
+          key: ethlib-execution-archive-${{ hashFiles('tests/sources.toml') }}
+
+      # To replay a failure, set ETHLIB_ARCHIVES to a cache directory and run this command with the printed shard.
+      - name: execution parity sample
+        env:
+          ETHLIB_ARCHIVES: ${{ runner.temp }}/archives
+          ETHLIB_PARITY_SHARD: ${{ needs.parity-plan.outputs.shard }}
+        run: |
+          echo "ETHLIB_PARITY_SHARD=$ETHLIB_PARITY_SHARD"
+          uv run --no-sync pytest -n auto --dist worksteal -m archive \
+            bindings/python/tests/parity/test_execution.py
+
+      # Only master saves the archive, in the one cache entry that every pull request can read.
+      - name: save the archive
+        if: >-
+          !cancelled() && steps.archive.outputs.cache-hit != 'true'
+          && github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/archives/*.tar.gz
+          key: ethlib-execution-archive-${{ hashFiles('tests/sources.toml') }}
+
+  vectors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.6"
+          enable-cache: false
+
+
+      # Every pinned vector must match its recorded digest.
+      # Only the standard library is used, so the runner's Python is enough.
+      - run: uv run --no-project --python 3.12 python tests/cryptography/check_vectors.py
+
+      # The check must fail on a missing manifest and on a changed, unlisted
+      # or deleted case.
+      - run: uv run --no-project --python 3.12 python -m unittest tests/cryptography/test_check_vectors.py
+
+  # Lint, format-check, type-check and spell-check the Python code, with the tools that uv.lock pins.
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.6"
+          enable-cache: false
+
+      - name: lock file
+        run: uv lock --check
+
+      # The type checker reads the test dependencies and the stub of the extension.
+      # So the extension itself, which needs a Lean build, stays out.
+      - name: install the tools
+        run: uv sync --locked --python 3.12 --extra test --group lint --no-install-project
+
+      - name: lint
+        run: uv run --no-sync ruff check --no-fix --show-fixes
+
+      - name: format
+        run: uv run --no-sync ruff format --check
+
+      - name: types
+        run: uv run --no-sync ty check
+
+      # The package supports Python 3.10, so its types are checked as Python 3.10 reads them too.
+      - name: types of the package on Python 3.10
+        run: uv run --no-sync ty check --python-version 3.10 bindings/python/ethlib
+
+      - name: spelling
+        run: git ls-files -z '*.py' | xargs -0 uv run --no-sync codespell
+
+      # Each test expects the whole message of an exception, through the helper of raising.py.
+      - name: exception messages
+        run: uv run --no-sync python scripts/check_raises.py
+
+      # A module docstring is one line, and no docstring wraps a sentence onto a second line.
+      - name: docstrings
+        run: uv run --no-sync python scripts/check_docstrings.py
+
+      # Each proof module belongs to exactly one shard of the proof build.
+      - name: proof shards
+        run: uv run --no-sync python scripts/proof_shards.py check
+
+      # The tests of every script, which import the scripts by name.
+      # The build job runs the regressions of the Lake pipeline, which need a Lean toolchain.
+      - name: scripts, unit tests
+        run: uv run --no-sync python -m unittest discover -s scripts
+
+  soundness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      # The layout check finds the changed lines from the merge base, so it needs the history.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.6"
+          enable-cache: false
+
+      # SOUNDNESS.md must name the package version in pyproject.toml, and its
+      # generated facts must match the repository. These checks use only the
+      # standard library, without installing the native bindings.
+      - run: uv run --no-project --python 3.12 python scripts/soundness_facts.py --check
+
+      # Every import follows the rules of ARCHITECTURE.md, and every module is reached
+      # from a library root.
+      - run: uv run --no-project --python 3.12 python scripts/check_layers.py
+
+      # Every C export that reads a fork name caps it at the last fork whose rules it holds.
+      - run: uv run --no-project --python 3.12 python scripts/check_fork_cap.py
+
+      # No Lean comment quotes code in a programming language or cites the Python specs,
+      # except notation that its source writes, listed with a reason in the allowlist.
+      - run: uv run --no-project --python 3.12 python scripts/check_comment_code.py
+
+      # No library module runs a command such as #print or #eval at every build,
+      # except one listed with a reason in the allowlist.
+      # lake exe check-decls, in the build job, fails on any axiom beyond the three standard ones.
+      - run: uv run --no-project --python 3.12 python scripts/check_lean_commands.py
+
+      # Every test cites only the pinned commits of tests/sources.toml, and every pinned
+      # vector directory names its sources.
+      # pyproject.toml and lakefile.lean declare one release version.
+      - run: uv run --no-project --python 3.12 python scripts/release_manifest.py --check
+
+      - run: uv run --no-project --python 3.12 python scripts/check_fixture_pins.py
+
+      # Each Lean line that a pull request changes has at most 100 characters.
+      # In a comment, no two sentence lines touch, and no sentence runs onto a second line.
+      # Lines that the pull request does not change are not checked.
+      - name: Lean layout of the changed lines
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: uv run --no-project --python 3.12 python scripts/check_lean_layout.py --base "origin/${BASE_REF}" --github
+
+      # No sentence of a Lean comment runs onto a second line, in any file.
+      - name: Lean comments, one sentence per line
+        run: uv run --no-project --python 3.12 python scripts/check_lean_layout.py --all --rule wrap --github
+
+      # The allowlist names every hand conversion that remains in the Python package.
+      - name: Python package, no hand conversion outside the allowlist
+        run: uv run --no-project --python 3.12 python scripts/check_python_boundary.py
+
+      # No sentence of a Python comment runs onto a second line, in any file.
+      - name: Python comments, one sentence per line
+        run: uv run --no-project --python 3.12 python scripts/check_python_comments.py --all --github
+

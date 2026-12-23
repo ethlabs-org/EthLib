@@ -1,0 +1,486 @@
+module
+
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CheckpointConsistency
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDriftBound
+public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Bound
+public import EthLib.Consensus.Proofs.Transition.EffectiveKept
+public import EthLib.Consensus.Proofs.ForkChoice.JustifiedVotes
+public import EthLib.Consensus.Proofs.Transition.Trace
+public import EthLib.Consensus.Proofs.Accessors
+public import EthLib.Consensus.Proofs.Transition.EpochUpdates
+public import EthLib.Consensus.Proofs.Transition.Committees
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalSigners
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
+import EthLib.Consensus.Proofs.DirectSafety.IntervalFunding
+import EthLib.Consensus.Proofs.Transition.FfgJustification
+
+/-!
+# The voters of a call pin the justification
+
+The pin reserve bounds quorum drift even when another store counts the votes on a different branch.
+
+With enough stake left after that drift, the call's voters intersect the justified quorum.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus.Models.Network
+
+open Base Uint64 Models DirectSafety PinDrift
+
+variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
+section PinReader
+
+open Serialization.Ssz
+
+variable {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
+  {anchorBlock : BeaconBlock preset fork} {assignment : Assignment preset}
+  {genesisTimeMs : UInt64} {J : Set ValidatorIndex}
+  {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
+    genesisTimeMs) J}
+
+/-- The finalized checkpoint of the call's target state is on the justified chain of another store.
+-/
+theorem pin_finRead {A B : Store preset fork}
+    (reachedA : Store.Reachable config anchorState anchorBlock A)
+    (reachedB : Store.Reachable config anchorState anchorBlock B)
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (unknownParent : A.blocks[anchorBlock.parentRoot]? = none)
+    (same : ∀ (r : Root) (b c : BeaconBlock preset fork),
+      A.blocks[r]? = some b → B.blocks[r]? = some c → b = c)
+    (chain : A.getCheckpointBlock A.justifiedCheckpoint.root A.finalizedCheckpoint.epoch =
+      .ok A.finalizedCheckpoint.root)
+    -- Per the finality fact, the other store's justified chain reads the caller's finalized block.
+    (justifiedRead : B.getCheckpointBlock B.justifiedCheckpoint.root A.finalizedCheckpoint.epoch =
+      .ok A.finalizedCheckpoint.root)
+    {head : ForkChoiceNode} (headOk : A.getHead config = .ok head)
+    {epoch : Epoch} {target : Checkpoint}
+    (epochOk : A.getCurrentStoreEpoch config = .ok epoch)
+    -- The caller's store holds the target block's state, and its head leads to that block.
+    (targetOk : A.getCurrentTarget config head.root = .ok target)
+    {anc : BeaconState preset fork}
+    (ancLe : anc.finalizedCheckpoint.epoch ≤ A.finalizedCheckpoint.epoch)
+    (ancRead : A.getCheckpointBlock target.root anc.finalizedCheckpoint.epoch =
+      .ok anc.finalizedCheckpoint.root)
+    (finalizedLe : A.finalizedCheckpoint.epoch ≤ epoch) :
+    B.getCheckpointBlock B.justifiedCheckpoint.root anc.finalizedCheckpoint.epoch =
+      .ok anc.finalizedCheckpoint.root := by
+  obtain ⟨epoch', block, epochOk', targetRead, rfl⟩ := Store.getCurrentTarget_eq_ok_iff.mp targetOk
+  obtain rfl : epoch' = epoch := Except.ok.inj (epochOk'.symm.trans epochOk)
+  -- The head reads the finalized block, as a viable leaf or as the justified block.
+  have headRead : A.getCheckpointBlock head.root A.finalizedCheckpoint.epoch =
+      .ok A.finalizedCheckpoint.root := by
+    rcases Store.getHead_viable headOk with viable | ⟨-, same⟩
+    · exact reachedA.isViableLeaf_finalized (UInt64.le_of_eq anchorSlot) unknownParent viable
+    · rw [congrArg ForkChoiceNode.root same]
+      exact chain
+  -- The target block reads it too, and so it reads the finalized block of the target state.
+  have targetFinalized : A.getCheckpointBlock block A.finalizedCheckpoint.epoch =
+      .ok A.finalizedCheckpoint.root :=
+    (Store.getCheckpointBlock_trans targetRead finalizedLe) ▸ headRead
+  -- The block of the target state reads the finalized block of that state.
+  have middle : A.getCheckpointBlock A.finalizedCheckpoint.root anc.finalizedCheckpoint.epoch =
+      .ok anc.finalizedCheckpoint.root := by
+    rw [← Store.getCheckpointBlock_trans targetFinalized ancLe]
+    exact ancRead
+  -- The other store's justified chain reads the caller's finalized block, which it holds.
+  obtain ⟨-, finalizedBlock, -, finalizedHeld, -, -⟩ :=
+    Store.isAncestor_of_getCheckpointBlock justifiedRead
+  obtain ⟨boundary, checkpointBlock, boundaryOk, checkpointHeld, checkpointLe, -⟩ :=
+    Store.isAncestor_of_getCheckpointBlock ancRead
+  have aboveAnchor : anchorBlock.slot ≤ boundary :=
+    UInt64.le_trans (reachedA.anchorSlot_le (UInt64.le_of_eq anchorSlot) checkpointHeld)
+      checkpointLe
+  -- The two stores agree on their blocks, so the earlier read passes to the other store.
+  have received := Store.getCheckpointBlock_of_same_blocks reachedB same boundaryOk aboveAnchor
+    ⟨finalizedBlock, finalizedHeld⟩ middle
+  rw [Store.getCheckpointBlock_trans justifiedRead ancLe]
+  exact received
+
+/-- The a priori guard holds at the finalized state for the head selected by each honest store.
+
+The guard uses the epoch of the pulled-up head state.
+
+It is asked only within the withdrawal delay from the finalized state, where the proof reads it.
+
+Until the target state's finality advances past the anchor, its finalized state is the anchor. -/
+def PinGuarded (last : ℕ) : Prop :=
+  ∀ u ∈ J, ∀ n (node : ForkChoiceNode) (pulled anc fin : BeaconState preset fork)
+    (target : Checkpoint),
+    (e.world n).time ≤ last →
+    ((e.world n).state u).getHead config = .ok node →
+    ((e.world n).state u).getPulledUpHeadState config node.root = .ok pulled →
+    ((e.world n).state u).getCurrentTarget config node.root = .ok target →
+    ((e.world n).state u).blockStates[target.root]? = some anc →
+    (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
+      ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
+    (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
+    (getCurrentEpoch pulled).toNat + 2 - (getCurrentEpoch fin).toNat ≤
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
+    DirectSafety.Apriori.aprioriGuardAt config ⟨fork, fin⟩ (getCurrentEpoch pulled).toNat
+
+/-- Past the withdrawal delay the reserve covers three times the stake of any active voters. -/
+private theorem voterStake_le_deepReserve {pulled anc fin : BeaconState preset fork}
+    {voters : Finset ValidatorIndex} (early : fork < .pq) (indexable : pulled.RegistryIndexable)
+    -- From PQ a voter is a member of an attesting set, active by `AttestingSetsActive`.
+    (inRange : AttestingSetsInRange pulled) (activeSets : AttestingSetsActive pulled)
+    (active : voters ⊆ activeVoters pulled)
+    (deep : ¬ (getCurrentEpoch pulled).toNat + 2 - (getCurrentEpoch fin).toNat ≤
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    3 * stake (fun v => balanceAt pulled v.toNat) voters ≤ pinReserve config pulled anc fin := by
+  let t := pinTerms config pulled anc fin
+  have fall (i : ℕ) : t.fall i = balanceAt pulled i := by
+    change (if _ then balanceAt pulled i - t.floorC i else balanceAt pulled i) = _
+    exact ite_eq_right deep
+  have sumLe := voters_sum_le (voters := voters) (positions := t.positions.filter
+    fun i => t.current i = true) (balanceAt pulled) fun v hv => by
+      obtain ⟨w, found, enabled⟩ :=
+        (mem_getActiveValidatorIndices_of_indexable indexable inRange).mp
+          (List.mem_toFinset.mp (active hv))
+      -- An attesting validator is active: from PQ by `AttestingSetsActive`.
+      exact Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1,
+        isActiveAt_eq_true_iff.mpr
+          ⟨w, found, isActiveValidator_of_isAttestingAtFork activeSets found enabled⟩⟩
+  have charge (s : PinTerms preset) :
+      3 * (∑ i ∈ s.positions with s.current i = true, s.fall i) ≤ s.total := by
+    unfold PinTerms.total
+    omega
+  have bound := charge t
+  simp only [fall] at bound
+  refine Nat.le_trans ?_ (pinTerms_total_le_pinReserve_of_lt_pq early config pulled anc fin)
+  change 3 * (∑ v ∈ voters, balanceAt pulled v.toNat) ≤ t.total
+  omega
+
+/-- The voters of a call pin the justified checkpoints of the call's epoch. -/
+theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store preset fork}
+    {g : ForkedBeaconState preset} {horizon anchorEpoch : Epoch} {margin first last : ℕ}
+    (bls : checks = .bls)
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (anchorEpochOk : anchor.justifiedCheckpoint.epoch = anchorEpoch)
+    (anchorHeader : anchorState.latestBlockHeader.slot = anchorBlock.slot ∧
+      anchorState.latestBlockHeader.proposerIndex = anchorBlock.proposerIndex ∧
+      anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
+      SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
+    (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
+    (parameters : DirectSafety.Parameters preset)
+    (delay : preset.InclusionDelayPositive)
+    (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    (roots : HeldBlockStateRootsNonzero (e := e) last) (absent : AnchorParentAbsent (e := e) last)
+    (bounded : HonestStoreEpochsBounded (e := e) horizon last)
+    (enough : HeldRunStakeFloor (e := e) pre horizon last)
+    (terminal : HeldTerminalStakeFloor (e := e) horizon last)
+    (unslashed : HonestCountedStatesUnslashed (e := e) last)
+    -- The receiver's justified chain agrees with the caller's finalized checkpoint at its epoch.
+    --
+    -- This agreement is required only if the receiver's justified epoch reaches that epoch.
+    (finality : ∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ last → (e.world j).time ≤ last →
+      ((e.world i).state a).finalizedCheckpoint.epoch ≤
+        ((e.world j).state b).justifiedCheckpoint.epoch →
+      ((e.world j).state b).getCheckpointBlock ((e.world j).state b).justifiedCheckpoint.root
+        ((e.world i).state a).finalizedCheckpoint.epoch =
+          .ok ((e.world i).state a).finalizedCheckpoint.root)
+    -- The a priori guard holds at the selected head's finalized state, within the withdrawal delay.
+    (guarded : PinGuarded (e := e) last)
+    -- The theorem covers only `pectra ≤ fork < glamsterdam`.
+    (preGloas : fork < .glamsterdam) (electra : .pectra ≤ fork)
+    (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
+    (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
+    (exitWindow : preset.SeedLookaheadAtLeastThree)
+    (maxAligned : MaxEffectiveBalancesAligned preset)
+    (long : 1 < preset.SLOTS_PER_EPOCH)
+    (facts : PinPresetFacts preset) :
+    -- Take honest voters with more than a third of the sum of the total, margin and pin reserve.
+    --
+    -- A justified checkpoint of the call's epoch then has a signer among them.
+    --
+    -- Otherwise two honest stores collide.
+    JustifiedPinned (e := e) anchorEpoch margin first last := by
+  subst bls
+  have early : fork < .pq := Nat.lt_trans preGloas (by decide)
+  obtain ⟨sound, -, -⟩ := DirectSafety.run_justified_separated pre genesis
+  have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by have := parameters.slots; omega
+  have twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat := by
+    have := UInt64.lt_iff_toNat_lt.mp long
+    simp only [UInt64.toNat_one] at this
+    omega
+  intro u caller n head pulled total epoch voters callTime headRead pulledOk totalOk epochOk
+    target anc fin targetOk ancOk finHeld finAnchor votersOk quorum w receiver k slot _ high
+    _ slotOk justifiedEpoch afterAnchorEpoch
+  -- This producer runs before Gloas, so the pin uses the active total and voters.
+  simp only [show ¬ .pq ≤ fork from Nat.not_le_of_lt early, ↓reduceDIte, justificationVoters] at totalOk votersOk
+  have slots := Store.slotDuration_pos slotOk
+  have heldEarly := Execution.heldStatesBeforeUpgrade_of_bounded (e := e) anchored start
+    anchorSlot slots positive forkWindow bounded
+  obtain agree | collision := Execution.blocksAgree_or_collision (e := e) last
+  swap
+  · exact .inr collision
+  left
+  obtain ⟨node, nodeOk, rfl⟩ := headRead
+  by_cases lag : (getCurrentEpoch pulled).toNat + 2 - (getCurrentEpoch fin).toNat ≤
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
+  swap
+  · have bound := voterStake_le_deepReserve (anc := anc) early
+      (BeaconState.RegistryWithinLimit.indexable (pulled.validators.bound preGloas))
+      -- Before Gloas no attesting set is read.
+      (.of_lt early _) (AttestingSetsWellFormed.of_lt early _).active
+      (fun {_} hv => (votersOk _ hv).2) lag
+    omega
+  obtain ⟨anchorRoot, -, -, -, anchorJustified, -⟩ := getForkchoiceStore_anchor anchored
+  have anchorEpochEq : getCurrentEpoch anchorState = anchorEpoch := by
+    rw [← anchorEpochOk, anchorJustified]
+  have later : getCurrentEpoch anchorState <
+      ((e.world k).state w).justifiedCheckpoint.epoch := by
+    rw [anchorEpochEq, justifiedEpoch]
+    exact afterAnchorEpoch
+  have reachedA := e.forwardReachableWith (anchorState := anchorState) (anchorBlock := anchorBlock)
+    (fun a member => (start a member) ▸ Store.ForwardReachableWith.anchor anchored) n u caller
+  have reachedB := e.forwardReachableWith (anchorState := anchorState) (anchorBlock := anchorBlock)
+    (fun a member => (start a member) ▸ Store.ForwardReachableWith.anchor anchored) k w receiver
+  have nonzeroA := roots u caller n callTime
+  have targetEpoch : target.epoch = epoch := Store.epoch_eq_of_getCurrentTarget epochOk targetOk
+  -- The caller's finalized epoch is at most its store's epoch, which is the receiver's justified.
+  have finalizedLe : ((e.world n).state u).finalizedCheckpoint.epoch ≤ epoch :=
+    UInt64.le_trans (reachedA.reachable.finalized_le_justified sound)
+      (reachedA.forwardReachable.justified_epoch_le_current sound slots
+        (UInt64.le_of_eq anchorSlot) epochOk).1
+  have justifiedLe : ((e.world n).state u).finalizedCheckpoint.epoch ≤
+      ((e.world k).state w).justifiedCheckpoint.epoch := justifiedEpoch ▸ finalizedLe
+  have ancLe : anc.finalizedCheckpoint.epoch ≤ ((e.world n).state u).finalizedCheckpoint.epoch :=
+    ((reachedA.reachable.ordered_finalized sound).2) ancOk
+  obtain ⟨-, -, -, ancReads⟩ :=
+    Store.Reachable.finalizedState_of_blockState reachedA.reachable sound anchorSlot parameters
+      nonzeroA ancOk
+  have signed := (Execution.justifiedSigned_at (epoch := getCurrentEpoch anchorState) anchored
+    start anchorSlot anchorHeader anchorZero slots parameters
+    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans preGloas (by decide)))) delay genesis
+    pre (pre.registrationsPossessed_of_uncrossed
+      (.of_lt_izar (Nat.lt_trans preGloas (by decide)))) roots absent
+    heldEarly bounded enough terminal (UInt64.le_refl _) receiver high slotOk later
+    (· ∈ voters)
+    fun root base state totalC held shape rootRead _ justifiedLe' near inside totalOkC => by
+    -- The receiver's chain at the counting root passes the finalized block of the target state.
+    have finReadRoot : getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
+        ((e.world k).state w).getCheckpointBlock root anc.finalizedCheckpoint.epoch =
+          .ok anc.finalizedCheckpoint.root := by
+      intro laterAnc
+      have justifiedRead := pin_finRead reachedA.reachable reachedB.reachable anchorSlot
+        (absent u caller n callTime) (agree u caller w receiver n k callTime high)
+        (finality u caller u caller n n callTime callTime
+          (reachedA.reachable.finalized_le_justified sound))
+        (finality u caller w receiver n k callTime high justifiedLe) nodeOk epochOk targetOk ancLe
+        (ancReads laterAnc) finalizedLe
+      rw [Store.getCheckpointBlock_trans rootRead (UInt64.le_trans ancLe justifiedLe)]
+      exact justifiedRead
+    have counts : CountedState ((e.world k).state w) config state :=
+      ⟨root, base, held, shape.imp id fun ⟨slot', childRoot, child, found, parent, le, ok⟩ =>
+        ⟨.bls, slot', childRoot, child, found, parent, le, ok⟩⟩
+    obtain ⟨pulledEpoch, split, ⟨toFin⟩, ⟨fromFin⟩, ⟨toPulled⟩, ⟨toCounted⟩, finalizedS,
+        laterS⟩ :=
+      setting_runs_of_call anchored start anchorSlot positive genesis pre
+        forkWindow bounded caller callTime pulledOk targetOk
+        ancOk finHeld finAnchor ancReads receiver high (agree u caller w receiver n k callTime high)
+        held
+        (shape.imp id fun ⟨slot', _, _, _, _, _, ok⟩ => ⟨slot', ok⟩) finReadRoot
+        (by rw [targetEpoch, ← justifiedEpoch]; exact justifiedLe')
+        (UInt64.le_iff_toNat_le.mpr inside)
+    have nearPulled : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch pulled).toNat + 1 := by
+      rw [pulledEpoch, targetEpoch]
+      rw [justifiedEpoch] at near
+      exact near
+    have guard := guarded u caller n node pulled anc fin target callTime nodeOk pulledOk targetOk
+      ancOk finHeld finAnchor lag
+    have setting : Setting config .bls g split fin pulled anc state voters :=
+      ⟨genesis, ⟨toFin⟩, ⟨fromFin⟩, ⟨toPulled⟩, ⟨toCounted⟩, preGloas, electra, bands, caps,
+        exitWindow, parameters, maxAligned, twoSlots, lag, ⟨total, totalOk⟩,
+        facts, guard, finalizedS, laterS, nearPulled,
+        fun v member => ⟨(votersOk v member).2,
+          unslashed w receiver k state high counts v (votersOk v member).1⟩⟩
+    -- The counted state uses the active total throughout this pre-PQ setting.
+    simp only [show ¬ .pq ≤ fork from Nat.not_le_of_lt early, ↓reduceDIte] at totalOkC
+    have pin := PinDrift.le_pinReserve setting totalOkC totalOk
+    have splitStake := Finset.sum_filter_add_sum_filter_not (quorumVoters state) (· ∈ voters)
+      (fun v => balanceAt state v.toNat)
+    unfold Models.stake at pin quorum ⊢
+    beta_reduce at pin quorum ⊢
+    omega).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
+  obtain ⟨v, voter, i, before, m, sent, data, member, target', slotLt⟩ := signed
+  exact ⟨v, voter, i, before, m, sent, data, member, target', slotLt⟩
+
+section Deployed
+
+variable [DecidablePred (· ∈ J)] {anchor : Store preset fork} {g : ForkedBeaconState preset}
+  {horizon anchorEpoch : Epoch} {margin first last : ℕ}
+  (bls : checks = .bls)
+  (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+  (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+  (anchorEpochOk : anchor.justifiedCheckpoint.epoch = anchorEpoch)
+  (anchorHeader : anchorState.latestBlockHeader.slot = anchorBlock.slot ∧
+    anchorState.latestBlockHeader.proposerIndex = anchorBlock.proposerIndex ∧
+    anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
+    SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
+  (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
+  (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+  (roots : HeldBlockStateRootsNonzero (e := e) last) (absent : AnchorParentAbsent (e := e) last)
+  (bounded : HonestStoreEpochsBounded (e := e) horizon last)
+  (enough : HeldRunStakeFloor (e := e) pre horizon last)
+  (terminal : HeldTerminalStakeFloor (e := e) horizon last)
+  (unslashed : HonestCountedStatesUnslashed (e := e) last)
+  (finality : ∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ last → (e.world j).time ≤ last →
+    ((e.world i).state a).finalizedCheckpoint.epoch ≤
+      ((e.world j).state b).justifiedCheckpoint.epoch →
+    ((e.world j).state b).getCheckpointBlock ((e.world j).state b).justifiedCheckpoint.root
+      ((e.world i).state a).finalizedCheckpoint.epoch =
+        .ok ((e.world i).state a).finalizedCheckpoint.root)
+  (guarded : PinGuarded (e := e) last)
+  (preGloas : fork < .glamsterdam) (electra : .pectra ≤ fork)
+  (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
+
+include bls anchored start anchorSlot anchorEpochOk anchorHeader anchorZero genesis pre roots
+  absent bounded enough terminal unslashed finality guarded preGloas electra forkWindow
+
+/-- On the mainnet preset, the voters of a call pin the justified checkpoints of its epoch.
+
+From Electra until Gloas this assumes cross-store finality and the guard for the selected head. -/
+theorem justifiedPinned_of_setting.mainnet (mainnet : preset = Preset.mainnet) :
+    JustifiedPinned (e := e) anchorEpoch margin first last := by
+  subst mainnet
+  exact justifiedPinned_of_setting bls anchored start anchorSlot anchorEpochOk anchorHeader
+    anchorZero ⟨by decide, by decide, by decide⟩ Preset.inclusionDelayPositive_mainnet
+    genesis pre roots absent bounded enough terminal unslashed finality guarded preGloas electra
+    forkWindow Preset.incrementWithinUpwardBand_mainnet CapOrder.mainnet
+    Preset.seedLookaheadAtLeastThree_mainnet maxEffectiveBalancesAligned_mainnet (by decide)
+      PinPresetFacts.mainnet
+
+/-- On the minimal preset, the voters of a call pin the justified checkpoints of its epoch.
+
+From Electra until Gloas this assumes cross-store finality and the guard for the selected head. -/
+theorem justifiedPinned_of_setting.minimal (minimal : preset = Preset.minimal) :
+    JustifiedPinned (e := e) anchorEpoch margin first last := by
+  subst minimal
+  exact justifiedPinned_of_setting bls anchored start anchorSlot anchorEpochOk anchorHeader
+    anchorZero ⟨by decide, by decide, by decide⟩ Preset.inclusionDelayPositive_minimal
+    genesis pre roots absent bounded enough terminal unslashed finality guarded preGloas electra
+    forkWindow Preset.incrementWithinUpwardBand_minimal CapOrder.minimal
+    Preset.seedLookaheadAtLeastThree_minimal maxEffectiveBalancesAligned_minimal (by decide)
+      PinPresetFacts.minimal
+
+end Deployed
+
+section
+
+variable {Δ time : ℕ} {anchor : Store preset fork} {horizon : Epoch} {margin : ℕ}
+  {g : ForkedBeaconState preset}
+  -- The anchor and its store: every honest store starts there, at an epoch boundary.
+  (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+  (start : ∀ a ∈ J, e.start a = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+  (anchorBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
+  -- The delay fits a slot, and honest stores agree on duty windows.
+  (fits : DelayFits fork config genesisTimeMs Δ)
+  (windows : AssignmentWindowAgreement (e := e) time) (params : DirectSafety.Parameters preset)
+  -- Through the limit, honest stores hold only blocks with nonzero state roots.
+  (roots : HeldBlockStateRootsNonzero (e := e) time)
+  -- Through the limit, no honest store holds the anchor's parent.
+  (absent : AnchorParentAbsent (e := e) time)
+  -- The anchor state comes from genesis by a run.
+  (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+  -- Honest store epochs are within the horizon, with the run and terminal stake floors.
+  (storeBound : HonestStoreEpochsBounded (e := e) horizon time)
+  (enough : HeldRunStakeFloor (e := e) pre horizon time)
+  (terminal : HeldTerminalStakeFloor (e := e) horizon time)
+  {u w : ValidatorIndex} (caller : u ∈ J) (receiver : w ∈ J) {n k : ℕ}
+  {head : ForkChoiceNode} {origin : Root} {target : Checkpoint}
+  -- The caller's head passes the no-conflict test for its current target.
+  (headOk : ((e.world n).state u).getHead config = .ok head)
+  (check : ((e.world n).state u).willNoConflictingCheckpointBeJustified config head.root =
+    .ok true)
+  (targetOk : ((e.world n).state u).getCurrentTarget config head.root = .ok target)
+  -- The call's count is reserved, and the target is after the anchor's justified epoch.
+  (reserved : ReservedTargetVotes (e := e) margin u n head.root)
+  (afterAnchor : anchor.justifiedCheckpoint.epoch < target.epoch)
+  -- The call is at the start of its slot.
+  {callSlot : Slot} {callBegin : UInt64}
+  (callOk : ((e.world n).state u).getCurrentSlot config = .ok callSlot)
+  (callBeginOk : computeTimeAtSlotMs config genesisTimeMs callSlot = .ok callBegin)
+  (atCall : (e.world n).time = callBegin.toNat)
+  -- The origin is a block of the target epoch on the caller's head chain.
+  (originEpochOk : ((e.world n).state u).getBlockEpoch origin = .ok target.epoch)
+  (descends : ((e.world n).state u).isAncestor ⟨head.root, .pending⟩ ⟨origin, .pending⟩ =
+    .ok true)
+  -- Up-to-date honest heads descend from the origin from the call through the next epoch's start.
+  {nextEpoch : Epoch} {first : Slot} {begin : UInt64}
+  (nextOk : addChecked target.epoch 1 = .ok nextEpoch)
+  (firstOk : computeStartSlotAtEpoch preset nextEpoch = .ok first)
+  (beginOk : computeTimeAtSlotMs config genesisTimeMs first = .ok begin)
+  (covers : HonestHeadsCover (e := e) origin (e.world n).time (begin.toNat + 1))
+  -- The caller and receiver events are both by the limit, in either order.
+  (callBound : (e.world n).time ≤ time) (byTime : (e.world k).time ≤ time)
+  -- The receiver is up to date, and its justified checkpoint is of the target epoch.
+  (ready : UpToDate config checks sources (e.world k).time ((e.world k).view w)
+    ((e.world k).state w))
+  (sameEpoch : ((e.world k).state w).justifiedCheckpoint.epoch = target.epoch)
+include anchored start anchorSlot anchorBoundary fits windows params roots absent genesis pre
+  storeBound enough terminal caller receiver headOk check targetOk reserved afterAnchor callOk
+  callBeginOk atCall originEpochOk descends nextOk firstOk beginOk covers callBound byTime
+  ready sameEpoch
+
+/-- From Electra until Gloas, the setting gives the main theorem's pin and held-state fork bound.
+
+The conclusion is the main theorem's, under its other premises, including coverage and the reserve.
+
+The setting is BLS checks, anchor-header conditions, positive inclusion delay and the fork window.
+
+It adds no honest slashing in counted states, cross-store finality, pin guard and preset facts. -/
+theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint_of_setting
+    [DecidablePred (· ∈ J)]
+    -- Honest stores check signatures with BLS.
+    (bls : checks = .bls)
+    -- The anchor header matches the anchor block except for its zero state root.
+    (header : anchorState.latestBlockHeader.slot = anchorBlock.slot ∧
+      anchorState.latestBlockHeader.proposerIndex = anchorBlock.proposerIndex ∧
+      anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
+      SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
+    (zero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
+    -- The inclusion delay is positive, and honest validators are unslashed in counted states.
+    (delay : preset.InclusionDelayPositive) (unslashed : HonestCountedStatesUnslashed (e := e) time)
+    -- Each honest justified chain reads each honest finalized checkpoint whose epoch it reaches.
+    (finality : ∀ a ∈ J, ∀ b ∈ J, ∀ i j, (e.world i).time ≤ time → (e.world j).time ≤ time →
+      ((e.world i).state a).finalizedCheckpoint.epoch ≤
+        ((e.world j).state b).justifiedCheckpoint.epoch →
+      ((e.world j).state b).getCheckpointBlock ((e.world j).state b).justifiedCheckpoint.root
+        ((e.world i).state a).finalizedCheckpoint.epoch =
+          .ok ((e.world i).state a).finalizedCheckpoint.root)
+    -- The pin guard holds, the fork is Electra until Gloas, and the horizon precedes the next fork.
+    (guarded : PinGuarded (e := e) time)
+    (preGloas : fork < .glamsterdam) (electra : .pectra ≤ fork)
+    (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
+    -- The facts of the preset that the pin reads.
+    (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
+    (exitWindow : preset.SeedLookaheadAtLeastThree)
+    (maxAligned : MaxEffectiveBalancesAligned preset) (long : 1 < preset.SLOTS_PER_EPOCH)
+    (facts : PinPresetFacts preset) :
+    ((e.world k).state w).justifiedCheckpoint = target ∨ HonestCollision (e := e) time ∨
+      CrossStoreJustifiedEvidence (e := e) pre time := by
+  -- The call reads a slot, so the slot duration is positive.
+  have slots := Store.slotDuration_pos callOk
+  -- The fork window bounds the held states before the next fork.
+  have early := Execution.heldStatesBeforeUpgrade_of_bounded (e := e) anchored start anchorSlot
+    slots params.slots forkWindow storeBound
+  -- The setting pins the justified checkpoints of each epoch past the anchor's justified one.
+  have pins := justifiedPinned_of_setting (margin := margin) (first := 0) bls anchored start
+    anchorSlot rfl header zero params delay genesis pre roots absent storeBound enough
+    terminal unslashed finality guarded preGloas electra forkWindow bands caps exitWindow
+    maxAligned long facts
+  exact (Execution.justified_eq_currentTarget_of_noConflictingCheckpoint anchored start anchorSlot
+    anchorBoundary slots fits windows params roots absent genesis pre storeBound enough terminal
+    caller receiver headOk check targetOk reserved afterAnchor callOk callBeginOk atCall
+    originEpochOk descends nextOk firstOk beginOk covers callBound byTime ready sameEpoch
+    (pre.registrationsPossessed_of_uncrossed (.of_lt_izar (Nat.lt_trans preGloas (by decide))))
+    early (pins u caller n)
+    ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
+end
+
+end PinReader
+
+end EthLib.Consensus.Models.Network
