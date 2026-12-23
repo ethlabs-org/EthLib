@@ -1037,8 +1037,7 @@ The epoch prefix starts after slot processing, and may hold any stages. -/
 private theorem newly_slashed_epoch_prefix {x m : ForkedBeaconState preset}
     (pre : Run config checks x m) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
-      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
+    (start : SlashedActivated x.state)
     {s t : BeaconState preset m.fork} {stages : List EpochStage}
     (cached : processSlot m.state = .ok s)
     (trace : EpochTrace (EpochStage.action config checks) stages s t)
@@ -1125,12 +1124,6 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
     ∀ event ∈ recorded, event.source = .slashings →
       actualBalanceAt event.before i.toNat ≤ actualBalanceAt event.after i.toNat ∧
         event.after.state.validators.data = event.before.state.validators.data := by
-  -- Before Heze no registered validator needs to be eligible.
-  have xEarly : x.fork < .glamsterdam := Nat.lt_of_le_of_lt
-    ((fork_le_of_chainSteps pre.chainSteps).trans step.chainStep.fork_le) early
-  have startPair : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
-      RegisteredValidatorsEligible x.state ⟨heze, before⟩ :=
-    ⟨activated, fun heze => absurd heze (Nat.not_le_of_lt (Nat.lt_trans xEarly (by decide)))⟩
   have same : cached.validators = m.state.validators := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     rfl
@@ -1211,13 +1204,13 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
   cases slashed : u.slashed with
   | true =>
     rcases start with ⟨unslashed, short⟩ | ⟨vslashed, wait⟩
-    · have kept := newly_slashed_epoch_prefix pre caps delay startPair cachedOk fixed
+    · have kept := newly_slashed_epoch_prefix pre caps delay activated cachedOk fixed
         i.toNat v u w initial located found unslashed slashed
       exact sites.2.2.2.2.2.1 rfl i w found kept.1
         (newly_slashed_epoch_not_due (getCurrentEpoch x.state)
           (getCurrentEpoch registered) w kept.2.2 (by rwa [epoch]))
     · -- A key slashed at the start keeps its slash and its withdrawable epoch.
-      obtain ⟨flag, -, lower⟩ := Run.slashed_withdrawableEpoch_mono_epoch pre caps startPair
+      obtain ⟨flag, -, lower⟩ := Run.slashed_withdrawableEpoch_mono_epoch pre caps activated
         cachedOk fixed i.toNat v w initial found vslashed
       refine sites.2.2.2.2.2.1 rfl i w found flag ?_
       intro due
