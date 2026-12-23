@@ -1021,6 +1021,9 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     --
     -- The bound is the largest PQ effective balance.
     (caps : CapOrder preset) (capped : EffectiveBalancesCapped state)
+    -- From Izar each stored maximum is within Izar's largest effective balance.
+    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (computed : processEpoch config checks state = .ok after) :
     RunBounded config { start with supply := start.supply + extra } budget (elapsed + 1) after := by
   have loadLe := processEpoch_registryLoad_le computed
@@ -1091,7 +1094,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
       rw [congrFun (processEpoch_consolidation_eq computed).2 electra]
       exact holds.consolidationChurn electra,
     QueueCapped.processEpoch holds.consolidationQueue computed, slashedLe.trans holds.slashed,
-    .of_processEpoch caps computed capped holds.coreEntry, fun gloas => ?_,
+    .of_processEpoch caps computed storedBound capped holds.coreEntry, fun gloas => ?_,
     fun gloas => by
       rw [((processEpoch_lists computed).1 gloas).1,
         (processEpoch_lists computed).2.2 (Nat.le_trans (by decide) gloas)]

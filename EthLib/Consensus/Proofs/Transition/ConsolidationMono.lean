@@ -17,6 +17,7 @@ public import EthLib.Consensus.Proofs.Transition.Trace
 import Batteries.Data.UInt
 public import EthLib.Consensus.Proofs.Transition.Totality.EpochExits
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
+import EthLib.Consensus.Proofs.Transition.EffectiveKept
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.ChainRoots
@@ -200,16 +201,11 @@ private theorem cursorKept_processVoluntaryExitRequest {electra : .pectra ≤ fo
     | (cases ok; rfl)
     | exact cursorKept_liftInitiateValidatorExit ok
 
-private theorem cursorKept_processValidatorPreregistrationRequest {electra : .pectra ≤ fork}
-    {pq : .izar ≤ fork} {s t : BeaconState preset fork} {request : ValidatorPreregistrationRequest}
-    (ok : processValidatorPreregistrationRequest s pq request = .ok t) :
-    CursorKept electra s t := by
-  unfold processValidatorPreregistrationRequest at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  repeat' split at ok
-  all_goals first
-    | (cases ok; done)
-    | (cases ok; rfl)
+/-- From Izar, a sweep threshold request keeps the end of the consolidation queue. -/
+private theorem cursorKept_processSetSweepThresholdRequest {electra : .pectra ≤ fork}
+    {pq : .izar ≤ fork} {s t : BeaconState preset fork} {request : SetSweepThresholdRequest}
+    (ok : processSetSweepThresholdRequest s pq request = .ok t) : CursorKept electra s t := by
+  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩ <;> rfl
 
 private theorem cursorKept_processBuilderDepositRequest {electra : .pectra ≤ fork}
     {gloas : .glamsterdam ≤ fork} {s t : BeaconState preset fork}
@@ -217,7 +213,7 @@ private theorem cursorKept_processBuilderDepositRequest {electra : .pectra ≤ f
     (ok : processBuilderDepositRequest config checks s gloas request = .ok t) :
     CursorKept electra s t := by
   -- The builder registry and key lists do not affect the cursor.
-  obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
   rfl
 
 private theorem cursorKept_processBuilderExitRequest {electra : .pectra ≤ fork}
@@ -419,14 +415,11 @@ private theorem consolidationCharged_applyParentExecutionPayload {gloas : .glams
         (fun _ _ _ ok => cursorKept_processBuilderExitRequest ok) exitsOk).trans ?_)
     split at ran
     · simp only [bind_ok_iff] at ran
-      obtain ⟨_, registeredOk, _, builderPre, exitedOk⟩ := ran
-      exact (CursorKept.foldlM
-        (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok)
-        registeredOk).trans <|
-        (CursorKept.foldlM (fun _ _ _ ok => by
-          obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-          rfl) builderPre).trans
-        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok) exitedOk)
+      obtain ⟨_, exitedOk, thresholdsOk⟩ := ran
+      exact (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok)
+        exitedOk).trans
+        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processSetSweepThresholdRequest ok)
+          thresholdsOk)
     · unfold processParentPqRegistrations at ran
       split at ran
       · simp only [bind_ok_iff, ← Array.foldlM_toList] at ran
@@ -827,18 +820,41 @@ theorem runCharged_advanceSlotAcross {epochCharge : Nat}
     rw [Nat.zero_mul, Nat.add_zero]
     exact high
 
-/-- The upgrade from Izar to PQ carries the end of the consolidation queue and the slot.
-
-Since spec 1747ff569 neither upgrade restarts a departure queue: both carry them. -/
-theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .izar}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+/-- The upgrade to Izar carries the earliest consolidation epoch and the slot. -/
+theorem upgradeToIzar1880_earliestConsolidationEpoch {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
       post.slot = pre.slot := by
-  obtain ⟨-, -, -, -, -, -, -, -, slot, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, carried, -⟩ :=
-    upgradeToPq_carry ok
-  exact ⟨carried, slot⟩
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at ok
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, _, -, updated,
+    updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
+  -- The consolidations of the upgrade move only balances.
+  have movedEq : moved = { first with balances := moved.balances } := by
+    simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
+    obtain ⟨_, -, folded⟩ := movedOk
+    refine foldlM_ok_invariant (fun s => s = { first with balances := s.balances }) ?_ rfl folded
+    rintro s ⟨source, target⟩ t held step
+    simp only [bind_ok_iff] at step
+    obtain ⟨_, -, _, -, step⟩ := step
+    split at step
+    · simp only [applyConsolidation, bind_ok_iff] at step
+      obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := step
+      obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+      obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+      have swap : ∀ balances, { s with balances } = { first with balances } := fun _ => by rw [held]
+      exact swap _
+    · cases step
+      exact held
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk, movedEq]
+  unfold IzarUpgrade.initial at firstOk
+  dsimp only at firstOk
+  split at firstOk
+  · cases firstOk
+    exact ⟨rfl, rfl⟩
+  · cases firstOk
 
-/-- The slot that crosses from Heze to PQ: the run bound starts at the first PQ state.
+/-- The slot that crosses from Heze to Izar: the run bound starts at the first Izar state.
 
 Its queue end is at most the later of the Heze queue end and the first epoch, plus a charge.
 
@@ -852,25 +868,13 @@ theorem runCharged_crossing {epochCharge : Nat}
   obtain ⟨epochs, low, high⟩ := advanceSlot_charged law (by decide) advancedOk
   rw [processUpgrades] at upgraded
   split at upgraded
-  · obtain ⟨izar, izarOk, upgraded⟩ := bind_ok_iff.mp upgraded
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at izarOk
-    obtain ⟨mid, izarOk, rfl⟩ := izarOk
-    -- The slot reaches PQ only through Izar, and both upgrades carry the queue and the slot.
-    have izarCarried := (upgradeToIzar_departureQueues izarOk).2.2.2
-    have izarSlot := upgradeToIzar_slot izarOk
-    rw [processUpgrades] at upgraded
-    split at upgraded
-    rotate_left
-    · cases upgraded
-      dsimp only at pq
-      exact absurd pq (by decide)
-    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp upgraded
+  · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp upgraded
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
     obtain ⟨post, postOk, rfl⟩ := nextOk
     rw [processUpgrades_of_not_due (upgradeDue_of_pq (x := ⟨.pq, post⟩) (Nat.le_refl _))] at rest
     cases rest
-    obtain ⟨carried, slot⟩ := upgradeToPq_earliestConsolidationEpoch postOk
-    have slot : post.slot = advanced.slot := slot.trans izarSlot
+    -- The upgrade carries the queue end and the slot.
+    obtain ⟨carried, slot⟩ := upgradeToIzar1880_earliestConsolidationEpoch postOk
     have epoch : getCurrentEpoch post = getCurrentEpoch advanced := by
       unfold getCurrentEpoch; rw [slot]
     have after : queueEnd ⟨.pq, post⟩ = (post.earliestConsolidationEpoch (by decide)).toNat :=
@@ -879,9 +883,9 @@ theorem runCharged_crossing {epochCharge : Nat}
       rfl
     refine ⟨pq, ?_, ?_, ?_⟩
     · unfold epochOf; dsimp only; rw [epoch]; exact epochs
-    · rw [after, before, carried, izarCarried]
+    · rw [after, before, carried]
       exact low
-    · rw [after, before, carried, izarCarried]
+    · rw [after, before, carried]
       unfold epochOf; dsimp only
       rw [epoch, Nat.zero_mul, Nat.add_zero]
       exact high
@@ -1059,48 +1063,45 @@ theorem horizonCeiling_far_of_anchor {epochCharge horizon blocks : Nat}
 
 /-! ## Capped charges
 
-Suppose every effective balance is within its credential cap.
+Suppose every effective balance is within the bound of its fork.
 
 Then a booking amount is at most `bidCapAt` of its fork.
 
-So it is at most `bidCapAt preset .pq`.
+A request then charges at most `requestChargeCapped` of its fork.
 
-That holds since PQ keeps Electra's caps.
+On mainnet that is 64 epochs before Izar and 256 from Izar.
 
-A request then charges at most `requestChargeCapped`, 64 epochs on mainnet.
-
-A block charges at most `blockChargeCapped`, 128 epochs on mainnet.
+A PQ block charges at most `blockChargeCapped`, 512 epochs on mainnet.
 
 The epoch side is `epochConsolidationChargeCapped`, 459,776 epochs on mainnet.
 
-An epoch of 32 blocks then charges the queue at most 463,872 epochs.
+An epoch of 32 blocks then charges the queue at most 476,160 epochs.
 
-From a low anchor, `FAR_FUTURE_EPOCH` is then about `4.0e13` epochs away, about `4.8e8` years.
+From a low anchor, `FAR_FUTURE_EPOCH` is then about `3.9e13` epochs away, about `4.7e8` years.
 
 Every state that a run from genesis reaches has capped effective balances. -/
 
-/-- The charge of one consolidation booking of an amount at most `bidCapAt preset .pq`. -/
-def requestChargeCapped (preset : Preset) : Nat :=
-  bookingCharge (bidCapAt preset .pq) (preset.MIN_ACTIVATION_BALANCE.toNat + 1)
+/-- The charge of one consolidation booking of an amount at most `bidCapAt` of the fork. -/
+def requestChargeCapped (preset : Preset) (fork : Base.Fork) : Nat :=
+  bookingCharge (bidCapAt preset fork) (preset.MIN_ACTIVATION_BALANCE.toNat + 1)
 
-/-- The most that one block can charge the end of the queue, with capped effective balances. -/
+/-- The most that one PQ block can charge the end of the queue, with capped effective balances. -/
 def blockChargeCapped (preset : Preset) : Nat :=
-  preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * requestChargeCapped preset
+  preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * requestChargeCapped preset .pq
 
-/-- On mainnet a block charges the queue at most 128 epochs with capped balances. -/
-theorem blockChargeCapped_mainnet : blockChargeCapped Preset.mainnet = 128 := by decide
+/-- On mainnet a PQ block charges the queue at most 512 epochs with capped balances. -/
+theorem blockChargeCapped_mainnet : blockChargeCapped Preset.mainnet = 512 := by decide
 
 /-- On mainnet an epoch charges the queue at most 459,776 epochs with capped balances. -/
 theorem epochConsolidationChargeCapped_mainnet :
     epochConsolidationChargeCapped Preset.mainnet Config.mainnet = 459776 := by decide
 
-/-- From Electra, an effective balance within its credential cap is at most `bidCapAt .pq`. -/
+/-- From Electra, an effective balance within the bound of its fork is at most `bidCapAt`. -/
 private theorem effectiveBalance_le_bidCapAt {s : BeaconState preset fork}
     (electra : .pectra ≤ fork)
     (capped : EffectiveBalancesCapped s) {v : Validator} (member : v ∈ s.validators.data) :
-    v.effectiveBalance.toNat ≤ bidCapAt preset .pq :=
-  Nat.le_trans (UInt64.le_iff_toNat_le.mp (capped v member))
-    (Nat.le_trans (capBoundAt_le_bidCapAt electra v) (bidCapAt_le_largest fork))
+    v.effectiveBalance.toNat ≤ bidCapAt preset fork :=
+  Nat.le_trans (UInt64.le_iff_toNat_le.mp (capped v member)) (capBoundAt_le_bidCapAt electra v)
 
 /-- A consolidation request on capped effective balances keeps the end of the queue, or books once.
 
@@ -1110,8 +1111,8 @@ theorem consolidationCharged_processConsolidationRequest_capped {electra : .pect
     (capped : EffectiveBalancesCapped s)
     (ok : processConsolidationRequest config s electra request = .ok t) :
     ConsolidationCharged electra
-      ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) (requestChargeCapped preset)
-      s t := by
+      ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
+      (requestChargeCapped preset fork) s t := by
   rcases consolidationRequest_cases ok with
     rfl | ⟨_, _, _, switched⟩ | ⟨_, source, _, _, accepted, queued⟩
   · exact (ConsolidationCharged.refl _ _).mono (Nat.le_refl _) (Nat.zero_le _)
@@ -1142,9 +1143,9 @@ theorem consolidationCharged_processConsolidationRequest_capped {electra : .pect
     obtain ⟨_, written⟩ := setValidator_ok run.writtenOk
     rw [ConsolidationRun.result, written]
     rfl
-  -- The amount is at most `bidCapAt .pq`, and the rate is above `MIN_ACTIVATION_BALANCE`.
+  -- The amount is at most `bidCapAt` of the fork, and the rate is above `MIN_ACTIVATION_BALANCE`.
   have share : source.effectiveBalance.toNat / run.churn.perEpochChurn.toNat ≤
-      bidCapAt preset .pq / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) := by
+      bidCapAt preset fork / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) := by
     have rateLow := UInt64.lt_iff_toNat_lt.mp above
     rw [← sameRate] at rateLow
     exact Nat.div_le_div small (by omega) (by omega)
@@ -1159,6 +1160,25 @@ theorem consolidationCharged_processConsolidationRequest_capped {electra : .pect
     unfold bookingCharge at charged
     omega
 
+/-- A step that keeps the registry size and each effective balance keeps the bound of the fork.
+
+Before Izar a cap step keeps it. From Izar the bound is the same for each validator. -/
+private theorem capped_of_effectiveKept {s t : BeaconState preset fork}
+    (step : Internal.CapStep config s t) (kept : EffectiveKept s t)
+    (size : t.validators.data.size = s.validators.data.size) (capped : EffectiveBalancesCapped s) :
+    EffectiveBalancesCapped t := by
+  by_cases izar : .izar ≤ fork
+  · intro validator member
+    obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
+    have insideS : i < s.validators.data.size := size ▸ inside
+    have bound := capped _ (Array.getElem_mem insideS)
+    have same := kept i insideS
+    simp only [effectiveAt, Array.getElem?_eq_getElem inside, Array.getElem?_eq_getElem insideS,
+      Option.map_some, Option.getD_some] at same
+    rw [capBoundAt_of_izar izar, UInt64.le_iff_toNat_le] at bound ⊢
+    omega
+  · exact step.capped (fun late => absurd late izar) capped
+
 /-- Consolidation requests on capped effective balances book at most once each.
 
 Each request keeps the slot and the caps. -/
@@ -1168,7 +1188,7 @@ theorem consolidationCharged_foldlM_capped {electra : .pectra ≤ fork} (caps : 
       requests.foldlM (processConsolidationRequest config · electra ·) s = .ok t →
       ConsolidationCharged electra
         ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
-        (requests.length * requestChargeCapped preset) s t
+        (requests.length * requestChargeCapped preset fork) s t
   | [], _, _, _, ok => by
     cases ok
     exact (ConsolidationCharged.refl _ _).mono (Nat.le_refl _) (Nat.zero_le _)
@@ -1179,7 +1199,10 @@ theorem consolidationCharged_foldlM_capped {electra : .pectra ≤ fork} (caps : 
       unfold getCurrentEpoch
       rw [(frame_processConsolidationRequest first).slot]
     have cappedM : EffectiveBalancesCapped m :=
-      (Internal.CapStep.consolidationRequest caps first).1.capped capped
+      capped_of_effectiveKept
+        (Internal.CapStep.consolidationRequest (config := config) caps first).1
+        (effectiveKept_consolidationRequest first) (sameSizes_processConsolidationRequest first).1
+        capped
     have tail := consolidationCharged_foldlM_capped caps cappedM later
     rw [epoch] at tail
     have := (consolidationCharged_processConsolidationRequest_capped capped first).trans tail
@@ -1201,13 +1224,14 @@ private theorem capped_foldlM {α : Type} {step : BeaconState preset fork → α
     obtain ⟨_, one, two⟩ := ok
     exact capped_foldlM kept two (kept one held)
 
-/-- From Gloas, a full parent's requests on capped balances charge at most `blockChargeCapped`. -/
+/-- From Gloas, each request of a full parent on capped balances charges at most one booking. -/
 private theorem consolidationCharged_applyParentExecutionPayload_capped
     {gloas : .glamsterdam ≤ fork} (caps : CapOrder preset) {s t : BeaconState preset fork}
     {requests : ExecutionRequests preset fork} (capped : EffectiveBalancesCapped s)
     (ok : applyParentExecutionPayload config checks s gloas requests = .ok t) :
     ConsolidationCharged (Nat.le_trans (by decide) gloas)
-      ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) (blockChargeCapped preset)
+      ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
+      (preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * requestChargeCapped preset fork)
       s t := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) gloas
   unfold applyParentExecutionPayload at ok
@@ -1244,7 +1268,9 @@ private theorem consolidationCharged_applyParentExecutionPayload_capped
       obtain ⟨_, _, rfl⟩ := processDepositRequest_fields ok
       exact held) depositsOk cappedSettled
   have cappedWithdrawn : EffectiveBalancesCapped withdrawn :=
-    capped_foldlM (fun ok held => (Internal.CapStep.withdrawalRequest ok).1.capped held)
+    capped_foldlM (fun ok held =>
+      capped_of_effectiveKept (Internal.CapStep.withdrawalRequest (config := config) ok).1
+        (effectiveKept_withdrawalRequest ok) (sameSizes_processWithdrawalRequest ok).1 held)
       withdrawalsOk cappedDeposited
   have booked := consolidationCharged_foldlM_capped (config := config) caps cappedWithdrawn
     consolidationsOk
@@ -1255,14 +1281,11 @@ private theorem consolidationCharged_applyParentExecutionPayload_capped
         (fun _ _ _ ok => cursorKept_processBuilderExitRequest ok) exitsOk).trans ?_)
     split at ran
     · simp only [bind_ok_iff] at ran
-      obtain ⟨_, registeredOk, _, builderPre, exitedOk⟩ := ran
-      exact (CursorKept.foldlM
-        (fun _ _ _ ok => cursorKept_processValidatorPreregistrationRequest ok)
-        registeredOk).trans <|
-        (CursorKept.foldlM (fun _ _ _ ok => by
-          obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-          rfl) builderPre).trans
-        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok) exitedOk)
+      obtain ⟨_, exitedOk, thresholdsOk⟩ := ran
+      exact (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok)
+        exitedOk).trans
+        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processSetSweepThresholdRequest ok)
+          thresholdsOk)
     · unfold processParentPqRegistrations at ran
       split at ran
       · simp only [bind_ok_iff, ← Array.foldlM_toList] at ran
@@ -1288,8 +1311,7 @@ private theorem consolidationCharged_applyParentExecutionPayload_capped
   have total := (front.trans booked).trans back
   refine total.mono (Nat.le_refl _) ?_
   rw [Array.length_toList]
-  unfold blockChargeCapped
-  have := Nat.mul_le_mul_right (requestChargeCapped preset) counted
+  have := Nat.mul_le_mul_right (requestChargeCapped preset fork) counted
   omega
 
 /-- From PQ, a block on capped effective balances charges the queue at most `blockChargeCapped`.
@@ -1353,7 +1375,13 @@ theorem consolidationCharged_processBlock_capped (pq : .pq ≤ fork) (caps : Cap
       s parented := by
     rcases processParentExecutionPayload_cases paidOk with rfl | applied
     · exact (ConsolidationCharged.refl _ _).mono (Nat.le_refl _) (Nat.zero_le _)
-    · exact consolidationCharged_applyParentExecutionPayload_capped caps capped applied
+    · have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+      have same : requestChargeCapped preset fork = requestChargeCapped preset .pq := by
+        unfold requestChargeCapped
+        rw [bidCapAt_of_izar izar, bidCapAt_of_izar (fork := .pq) (by decide)]
+      unfold blockChargeCapped
+      rw [← same]
+      exact consolidationCharged_applyParentExecutionPayload_capped caps capped applied
   have operations : CursorKept electra input last := by
     unfold processOperations at operatedOk
     simp only [gloas, ↓reduceDIte] at operatedOk
@@ -1518,22 +1546,27 @@ theorem runChargedCapped_block {epochCharge : Nat} {fork : Base.Fork}
 
 They are `blockChargeCapped` per block and `epochCharge` per elapsed epoch.
 
-Each state of the run caps its effective balances, as a run from genesis does. -/
+Each state of the run caps its effective balances, as a run from genesis does.
+
+That needs Izar's ceiling to be at least Electra's (`order`), as on mainnet and minimal. -/
 theorem Run.runChargedCapped {epochCharge : Nat}
     (law : EpochChargedCapped preset config checks epochCharge) (caps : CapOrder preset)
+    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {g x : ForkedBeaconState preset} (shared : Run config checks g x)
     (genesis : Genesis config checks g) (pq : .pq ≤ x.fork) :
     {y : ForkedBeaconState preset} → (run : Run config checks x y) →
       RunChargedCapped epochCharge run.blocks x y
   | _, .nil => .refl pq
   | _, .snoc pre (.slot ok) => by
-    have head := Run.runChargedCapped law caps shared genesis pq pre
-    have capped := Run.effectiveBalance_le_capBoundAt (shared.append pre) genesis caps
+    have head := Run.runChargedCapped law caps order shared genesis pq pre
+    have capped :=
+      Run.effectiveBalance_le_capBoundAt (shared.append pre) genesis caps fun _ => order
     simpa [Run.blocks] using
       head.trans (runChargedCapped_advanceSlotAcross law head.pq capped ok)
   | _, .snoc pre (.block _ _ _ ok) => by
-    have head := Run.runChargedCapped law caps shared genesis pq pre
-    have capped := Run.effectiveBalance_le_capBoundAt (shared.append pre) genesis caps
+    have head := Run.runChargedCapped law caps order shared genesis pq pre
+    have capped :=
+      Run.effectiveBalance_le_capBoundAt (shared.append pre) genesis caps fun _ => order
     simpa [Run.blocks] using head.trans (runChargedCapped_block head.pq caps capped ok)
 
 /-- The ceiling of a run with capped charges.
@@ -1542,11 +1575,11 @@ It is `max (queueEnd x) (epochOf y + 1 + MAX_SEED_LOOKAHEAD)`, plus the charges.
 
 The second term of the `max` is read at the final state, so it can advance by one each epoch.
 
-On mainnet, with the capped charges and 32 blocks an epoch, its charges add 463,872 per epoch.
+On mainnet, with the capped charges and 32 blocks an epoch, its charges add 476,160 per epoch.
 
-From a low anchor it stays below `FAR_FUTURE_EPOCH` for about `4.0e13` epochs.
+From a low anchor it stays below `FAR_FUTURE_EPOCH` for about `3.9e13` epochs.
 
-That is about 484 million years at 384 seconds an epoch.
+That is about 471 million years at 384 seconds an epoch.
 
 There is no uniform horizon from an arbitrary reached anchor, whose queue end may be near FAR. -/
 def runCeilingCapped (epochCharge blocks : Nat) (x y : ForkedBeaconState preset) : Nat :=
@@ -1558,6 +1591,7 @@ def runCeilingCapped (epochCharge blocks : Nat) (x y : ForkedBeaconState preset)
 The ceiling must be strictly below `FAR_FUTURE_EPOCH`. -/
 theorem Run.earliestConsolidationEpoch_ne_far_capped {epochCharge : Nat}
     (law : EpochChargedCapped preset config checks epochCharge) (caps : CapOrder preset)
+    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {g a : ForkedBeaconState preset} (shared : Run config checks g a)
     (genesis : Genesis config checks g) {fork : Base.Fork} {b : BeaconState preset fork}
     (pqa : .pq ≤ a.fork) (pq : .pq ≤ fork) (run : Run config checks a ⟨fork, b⟩)
@@ -1565,7 +1599,7 @@ theorem Run.earliestConsolidationEpoch_ne_far_capped {epochCharge : Nat}
     (b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat ≤
         runCeilingCapped epochCharge run.blocks a ⟨fork, b⟩ ∧
       b.earliestConsolidationEpoch (Nat.le_trans (by decide) pq) ≠ FAR_FUTURE_EPOCH := by
-  have upper := (Run.runChargedCapped law caps shared genesis pqa run).upper
+  have upper := (Run.runChargedCapped law caps order shared genesis pqa run).upper
   rw [queueEnd_of_pq pq] at upper
   refine ⟨upper, fun far => ?_⟩
   rw [far] at upper
