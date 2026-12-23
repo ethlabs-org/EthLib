@@ -242,7 +242,7 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
       subst synced
       exact (PotentialRiseOn.refl _ _).mono (Nat.zero_le _)
   have whole := head.trans (slashed.trans (votes.trans (tail.trans sync)))
-  obtain ⟨-, -, bound⟩ := whole ⟨matched, capped, exiting, rfl⟩
+  obtain ⟨-, -, bound⟩ := whole ⟨matched, fun _ => capped, exiting, rfl⟩
   -- The deposits of the parent payload and those of the block make the deposits of the block.
   have deposits : (if gloas : .glamsterdam ≤ fork then
       ((block.body.parentExecutionRequests gloas).deposits.data.toList.map
