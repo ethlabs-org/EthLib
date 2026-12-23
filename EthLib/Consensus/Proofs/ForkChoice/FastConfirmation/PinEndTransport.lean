@@ -583,7 +583,9 @@ theorem pinSlashSlack_eq_zero {pq : .pq ≤ fork} {split pulled counted : Beacon
 
 The old assumption gives the new one, and `PinSlashOver` never holds for an honest caller.
 
-The reserve term `pinCorrelation` is zero for a finalized state on the run to the call's head.
+The reserve term `pinCorrelation` is zero for a pulled-up head that an honest store reads by `last`.
+
+The finalized state has to be on the run to that head, at depth 4 or less.
 
 `Execution.callObligations_of_uncharged` gives the step for the obligations of a call. -/
 theorem slashCharge_of_unslashed {g : ForkedBeaconState preset} {last : ℕ}
