@@ -818,7 +818,16 @@ The term is zero only below a ceiling of 20,971,520 ETH at the first state.
 
 At the second state that ceiling is 18,644,992 ETH.
 
-The core and an orbit that a draw fills at 8,192 ETH a member already hold 23,068,672 ETH. -/
+The core and an orbit that a draw fills at 8,192 ETH a member already hold 23,068,672 ETH.
+
+As arithmetic, with the observed terms at zero, the period theorem's share of the core is then:
+
+- 21.28% over 860 epochs at the first state;
+- 19.82% over 967 epochs at the second.
+
+With maxima of 2,048 ETH, before Izar, it gave 23.17% at both, because the term was zero.
+
+The target of a 10% decay is 23.33%. -/
 theorem churnShortfallAt_reference :
     churnShortfallAt Config.mainnet Preset.mainnet (24510464 * 10 ^ 9) 853333333332 =
         864000000008 ∧
