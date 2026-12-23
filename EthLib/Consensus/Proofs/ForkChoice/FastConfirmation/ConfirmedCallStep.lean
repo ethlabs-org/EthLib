@@ -49,6 +49,9 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-! ## The observed start of a call -/
 
+-- What each call leaves on top of its pin reserve.
+variable {margin : ℕ}
+
 /-- At an epoch's first slot, a call after the first one starts from the earlier call's view. -/
 private theorem observedStart {Δ : ℕ} {anchor : Store preset fork} {limit : ℕ}
     {horizon : Epoch} {g : ForkedBeaconState preset} (pre : Run config checks g ⟨fork, anchorState⟩)
@@ -297,7 +300,7 @@ private theorem anchor_facts {Δ : ℕ} {anchor : Store preset fork} {limit : �
     {firstSlot : Slot}
     (ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot) :
     ∀ n ∈ events, (e.world n).time ≤ limit →
-      CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n
+      CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
         anchor.finalizedCheckpoint.root ∧
       HonestHeadsCover (e := e) anchor.finalizedCheckpoint.root (e.world n).time (limit + 1) := by
   intro n member _
@@ -338,8 +341,9 @@ private theorem carried_facts {Δ : ℕ} {anchor : Store preset fork} {limit : �
     (nBound : (e.world n).time ≤ limit)
     (earlier : ∀ i' < i, ∀ n' fcr' after',
       CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i' n' fcr' after' →
-      CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n' after'.confirmedRoot) :
-    CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n fcr.confirmedRoot ∧
+      CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n'
+        after'.confirmedRoot) :
+    CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n fcr.confirmedRoot ∧
       HonestHeadsCover (e := e) fcr.confirmedRoot (e.world n).time (limit + 1) := by
   cases i with
   | zero =>
@@ -479,11 +483,11 @@ private theorem finalized_invariant {Δ : ℕ} {anchor : Store preset fork}
     (ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot)
     (good : Good (e := e) horizon limit)
     (anchorFacts : ∀ n ∈ events, (e.world n).time ≤ limit →
-      CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n
+      CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
         anchor.finalizedCheckpoint.root ∧
       HonestHeadsCover (e := e) anchor.finalizedCheckpoint.root (e.world n).time (limit + 1))
     {n : ℕ} (member : n ∈ events) (nBound : (e.world n).time ≤ limit) :
-    CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n
+    CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
       ((e.world n).state u).finalizedCheckpoint.root := by
   by_cases same : ((e.world n).state u).finalizedCheckpoint = anchor.finalizedCheckpoint
   · rw [same]
@@ -778,7 +782,7 @@ private theorem observed_facts [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : S
     (good : Good (e := e) horizon limit)
     -- The first call observes the anchor's finalized checkpoint, whose invariant is given.
     (anchorInvariant : ∀ n ∈ events, (e.world n).time ≤ limit →
-      CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n
+      CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
         anchor.finalizedCheckpoint.root)
     {i n : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
@@ -786,7 +790,7 @@ private theorem observed_facts [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : S
     {head base : Root} {slot : Slot}
     (slotOk : ((e.world n).state u).getCurrentSlot config = .ok slot)
     (replaces : ((e.world n).state u).ReplacesBase config after head base slot) :
-    (CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n
+    (CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
         after.currentEpochObservedJustifiedCheckpoint.root ∧
       -- Its block is on every up-to-date honest head from the call to the limit.
       HonestHeadsCover (e := e) after.currentEpochObservedJustifiedCheckpoint.root
@@ -910,7 +914,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     (absent : AnchorParentAbsent (e := e) limit)
-    {n : ℕ} (pinned : JustifiedPinnedAt (e := e) anchorEpoch 0 0 limit u n)
+    {n : ℕ} (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 limit u n)
     (signedAll : JustifiedHonestlySigned (e := e) anchorEpoch 0 limit)
     (beforeAltair : fork < .altair → QuorumDriftWithin (e := e) horizon limit)
     -- From PQ the quorum drift bound is an open assumption on the run (PQ-FORK).
@@ -948,12 +952,12 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     {i : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     (nBound : (e.world n).time ≤ limit)
-    (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after)
+    (obligations : CallObligations (e := e) margin limit u optimistic n fcr after)
     (earlier : ∀ i' < i, ∀ n' fcr' after',
       CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i' n' fcr' after' →
-      CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n'
+      CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n'
         after'.confirmedRoot) :
-    CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n after.confirmedRoot ∨
+    CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n after.confirmedRoot ∨
       HonestCollision (e := e) limit ∨ HistoricalDirectSafetyEvidence (e := e) pre limit ∨
       CrossStoreDirectSafetyEvidence (e := e) pre limit ∨
       CrossStoreJustifiedEvidence (e := e) pre limit ∨
@@ -973,7 +977,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
       genesis, possessed, heldEarly, enough, terminal, absent, signedAll,
       included, stale, reference, caller,
       confirmationEpoch, anchorEpochBefore, upToDate, atSlots }
-  suffices goal : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n
+  suffices goal : CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
       after.confirmedRoot ∨ Bad (e := e) pre limit from goal
   -- Honest justified checkpoints agree, or the cross-store justified evidence holds.
   rcases (e.selectedCheckpointsAgree_or_evidence anchored start anchorSlot roots
@@ -1010,7 +1014,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     exact e.quorumDriftWithin anchored start anchorSlot slots positive genesis pre room altair early
       delays forkWindow bounded maxLookahead band withdrawDelay caps activation
   have good : Good (e := e) horizon limit := ⟨agree, finality, blocks, quorum⟩
-  have anchorFacts := anchor_facts ctx
+  have anchorFacts := anchor_facts (margin := margin) ctx
   have member : n ∈ events := List.mem_of_getElem? calls.1
   obtain ⟨head, slot, start0, headOk, slotOk, selects, result⟩ :=
     Store.onFastConfirmation_checked calls.2.2
@@ -1019,11 +1023,12 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   -- Each start keeps the invariant, and the walk from the head to the start then keeps it too.
   --
   -- The selected start keeps the invariant and, for a walk, covers from the call on.
-  have startFacts : (CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start0 ∧
+  have startFacts : (CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
+        start0 ∧
       HonestHeadsCover (e := e) start0 (e.world n).time (limit + 1)) ∨
       Bad (e := e) pre limit ∨
       (start0 = ((e.world n).state u).finalizedCheckpoint.root ∧
-        CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start0 ∧
+        CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n start0 ∧
         (((e.world n).state u).finalizedCheckpoint = anchor.finalizedCheckpoint →
           HonestHeadsCover (e := e) start0 (e.world n).time (limit + 1))) := by
     obtain ⟨base, baseCase, startCase⟩ := selects
@@ -1048,7 +1053,8 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     · exact .inr bad
     · exact .inl inv
   -- A walk: the start's facts, then the walk's inputs, holding, coverage and invariant.
-  have startBoth : (CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start0 ∧
+  have startBoth : (CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
+        start0 ∧
       HonestHeadsCover (e := e) start0 (e.world n).time (limit + 1)) ∨
       Bad (e := e) pre limit := by
     rcases startFacts with facts | bad | ⟨rfl, inv, covers⟩
@@ -1189,14 +1195,14 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     --
     -- Only the calls of the caller's list up to this one are read.
     (pinned : ¬ (.pectra ≤ fork ∧ fork < .glamsterdam) →
-      WalkPinned (e := e) anchorEpoch 0 0 limit u events i)
+      WalkPinned (e := e) anchorEpoch margin 0 limit u events i)
     -- An assumption on the run from Electra up to Gloas: the pin, or the guard and preset facts.
     --
     -- With the guard, the preset facts and the other premises, the pin follows without evidence.
     --
     -- The preset facts hold on mainnet and minimal.
     (pinOrGuard : .pectra ≤ fork → fork < .glamsterdam →
-      JustifiedPinned (e := e) anchorEpoch 0 0 limit ∨
+      JustifiedPinned (e := e) anchorEpoch margin 0 limit ∨
         (PinGuarded (e := e) limit ∧ PinPresetFacts preset))
     -- An assumption on the run: the anchor's latest header is the anchor block's.
     --
@@ -1264,11 +1270,11 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- Only the calls up to this one are read, so the run may end at this call.
     (obligations : ∀ i n fcr after,
       CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after →
-      CallObligations (e := e) 0 limit u optimistic n fcr after)
+      CallObligations (e := e) margin limit u optimistic n fcr after)
     {n : ℕ} {fcr after : FastConfirmationStore}
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     (bound : (e.world n).time ≤ limit) :
-    (CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n after.confirmedRoot ∨
+    (CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n after.confirmedRoot ∨
       Bad (e := e) pre limit) ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
@@ -1292,7 +1298,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
   by_cases bad : Bad (e := e) pre limit
   · exact .inr bad
   -- From Electra up to Gloas, the voters of each call pin its justification.
-  have pinnedRun : WalkPinned (e := e) anchorEpoch 0 0 limit u events i := by
+  have pinnedRun : WalkPinned (e := e) anchorEpoch margin 0 limit u events i := by
     by_cases window : .pectra ≤ fork ∧ fork < .glamsterdam
     · rcases pinOrGuard window.1 window.2 with held | ⟨guarded, facts⟩
       · exact held.walk caller events i
@@ -1420,14 +1426,14 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     (absent : AnchorParentAbsent (e := e) limit)
     -- An assumption on the run outside Electra up to Gloas: each call's justification is pinned.
     (pinned : ¬ (.pectra ≤ fork ∧ fork < .glamsterdam) →
-      JustifiedPinned (e := e) anchorEpoch 0 0 limit)
+      JustifiedPinned (e := e) anchorEpoch margin 0 limit)
     -- An assumption on the run from Electra up to Gloas: the pin, or the guard and preset facts.
     --
     -- With the guard, the preset facts and the other premises, the pin follows without evidence.
     --
     -- The preset facts hold on mainnet and minimal.
     (pinOrGuard : .pectra ≤ fork → fork < .glamsterdam →
-      JustifiedPinned (e := e) anchorEpoch 0 0 limit ∨
+      JustifiedPinned (e := e) anchorEpoch margin 0 limit ∨
         (PinGuarded (e := e) limit ∧ PinPresetFacts preset))
     -- An assumption on the run: the anchor's latest header is the anchor block's.
     --
@@ -1497,7 +1503,7 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- Each call assumes its obligations.
     (obligations : ∀ i n fcr after,
       CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after →
-      CallObligations (e := e) 0 limit u optimistic n fcr after)
+      CallObligations (e := e) margin limit u optimistic n fcr after)
     {n : ℕ} {slot next : Slot} {following : UInt64}
     (lastEvent : events.getLast? = some n)
     (slotOk : ((e.world n).state u).getCurrentSlot config = .ok slot)
@@ -1615,14 +1621,14 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
     (absent : AnchorParentAbsent (e := e) limit)
     -- An assumption on the run outside Electra up to Gloas: each call's justification is pinned.
     (pinned : ¬ (.pectra ≤ fork ∧ fork < .glamsterdam) →
-      JustifiedPinned (e := e) anchorEpoch 0 0 limit)
+      JustifiedPinned (e := e) anchorEpoch margin 0 limit)
     -- An assumption on the run from Electra up to Gloas: the pin, or the guard and preset facts.
     --
     -- With the guard, the preset facts and the other premises, the pin follows without evidence.
     --
     -- The preset facts hold on mainnet and minimal.
     (pinOrGuard : .pectra ≤ fork → fork < .glamsterdam →
-      JustifiedPinned (e := e) anchorEpoch 0 0 limit ∨
+      JustifiedPinned (e := e) anchorEpoch margin 0 limit ∨
         (PinGuarded (e := e) limit ∧ PinPresetFacts preset))
     -- An assumption on the run: the anchor's latest header is the anchor block's.
     --
@@ -1678,7 +1684,7 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
     -- Each call assumes its obligations.
     (obligations : ∀ i n fcr after,
       CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after →
-      CallObligations (e := e) 0 limit u optimistic n fcr after)
+      CallObligations (e := e) margin limit u optimistic n fcr after)
     {n : ℕ} {slot next : Slot} {following : UInt64}
     (lastEvent : events.getLast? = some n)
     (slotOk : ((e.world n).state u).getCurrentSlot config = .ok slot)
