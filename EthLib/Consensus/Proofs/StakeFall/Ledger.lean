@@ -122,9 +122,8 @@ theorem parent_level {fork : Fork} {gloas : .glamsterdam ≤ fork} (i : Nat)
   · -- An empty parent keeps the state.
     rw [ite_eq_left empty] at ok
     obtain rfl := Except.ok.inj ok
-    rcases processParentExecutionPayload_ok parentedOk with ⟨-, -, same⟩ | ⟨full, -⟩ | ⟨full, -⟩
+    rcases processParentExecutionPayload_ok parentedOk with ⟨-, -, same⟩ | ⟨full, -⟩
     · simp only [level, same]
-    · exact absurd full empty
     · exact absurd full empty
   rw [ite_eq_right empty] at ok
   simp only [bind_ok_iff] at ok

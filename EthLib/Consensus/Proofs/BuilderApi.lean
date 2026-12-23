@@ -441,7 +441,7 @@ theorem BlindedBeaconBlockBody.sized_of_lt (before : fork < .glamsterdam)
     decide
   have requests : (SszType.desc (ExecutionRequests preset fork)).countsBounded = true := by
     unfold SszType.desc ExecutionRequests.instSszType SszType.forkContainer
-    simp [gloas, heze, noPq, SszType.container, SszFields.descs, Desc.countsBounded,
+    simp [gloas, heze, SszType.container, SszFields.descs, Desc.countsBounded,
       Desc.allCountsBounded, forkList, limitedForkList, bound]
     decide
   unfold SszType.desc BlindedBeaconBlockBody.instSszType
