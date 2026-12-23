@@ -121,15 +121,42 @@ def stakeBeforeFlags (config : Config) (preset : Preset) (o : StakeObserved) (W 
       W * consolidationChurnAt config preset (UInt64.ofNat A)) -
     2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
 
+/-- The stake of the core at `x` that the window can displace, at most.
+
+An entrant into a full core displaces the lowest-ranked member, at twice its balance of the budget.
+
+So the displaced balance is at most half of the entry budget that the window can spend. -/
+def displacedStake (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
+  (o.bank + W * exitChurnAt config preset (UInt64.ofNat A)) / 2
+
+/-- The count of the candidates for the orbit in the window, at most. -/
+def candidatesAt (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
+  o.candidates + (o.depositCarry + W * activationChurnAt config preset (UInt64.ofNat A)) /
+    preset.MIN_ACTIVATION_BALANCE.toNat
+
 /-- What the source and target penalties of the rewards pass take from the core, at most.
 
 A member that misses a flag pays its base reward times the flag's weight over 64.
 
 The base reward is its stake times the factor over the root of the total.
 
+A displaced member can be drawn into the orbit.
+
+It then pays that penalty times the candidates over the orbit size.
+
+The two orbits that the opening state fixes can hold members of the core, in one pass each.
+
+Each holds at most the orbit size times the Izar cap.
+
+So its scaled penalty is the cap times the candidates, since the orbit size cancels.
+
 The total stays above half of the floor, which the penalties themselves must not cut. -/
 def flagPenalties (config : Config) (preset : Preset) (o : StakeObserved) (W A : Nat) : Nat :=
-  W * o.coreUnslashed * preset.BASE_REWARD_FACTOR.toNat /
+  (W * o.coreUnslashed * preset.BASE_REWARD_FACTOR.toNat +
+      W * displacedStake config preset o W A * preset.BASE_REWARD_FACTOR.toNat *
+        candidatesAt config preset o W A / config.ORBIT_SIZE.toNat +
+      2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat * preset.BASE_REWARD_FACTOR.toNat *
+        candidatesAt config preset o W A) /
     Nat.sqrt (stakeBeforeFlags config preset o W A / 2)
 
 /-- A floor on the total active stake over the window, read from the unslashed core at `x`.
@@ -258,8 +285,38 @@ theorem stakeFloor_anti (config : Config) (preset : Preset) (o : StakeObserved) 
     exact Nat.zero_le _
   · have positive : 0 < Nat.sqrt (stakeBeforeFlags config preset o W A' / 2) := by omega
     have flags : flagPenalties config preset o W A ≤ flagPenalties config preset o W A' := by
+      have lower : (UInt64.ofNat A).toNat ≤ (UInt64.ofNat A').toNat := by
+        rw [toNat_ofNat_stake (Nat.lt_of_le_of_lt le fits), toNat_ofNat_stake fits]
+        exact le
+      have exit := exitChurnAt_mono (preset := preset) config lower
+      have activation := activationChurnAt_mono (preset := preset) config lower
+      have displaced : displacedStake config preset o W A ≤ displacedStake config preset o W A' :=
+        Nat.div_le_div_right (Nat.add_le_add_left (Nat.mul_le_mul_left W exit) _)
+      have count : candidatesAt config preset o W A ≤ candidatesAt config preset o W A' :=
+        Nat.add_le_add_left (Nat.div_le_div_right
+          (Nat.add_le_add_left (Nat.mul_le_mul_left W activation) _)) _
+      have scaled : W * displacedStake config preset o W A * preset.BASE_REWARD_FACTOR.toNat *
+              candidatesAt config preset o W A / config.ORBIT_SIZE.toNat ≤
+          W * displacedStake config preset o W A' * preset.BASE_REWARD_FACTOR.toNat *
+              candidatesAt config preset o W A' / config.ORBIT_SIZE.toNat :=
+        Nat.div_le_div_right
+          (Nat.mul_le_mul (Nat.mul_le_mul_right _ (Nat.mul_le_mul_left W displaced)) count)
+      have opening : 2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat * preset.BASE_REWARD_FACTOR.toNat *
+          candidatesAt config preset o W A ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat *
+          preset.BASE_REWARD_FACTOR.toNat * candidatesAt config preset o W A' :=
+        Nat.mul_le_mul_left _ count
+      have numerator : W * o.coreUnslashed * preset.BASE_REWARD_FACTOR.toNat +
+            W * displacedStake config preset o W A * preset.BASE_REWARD_FACTOR.toNat *
+              candidatesAt config preset o W A / config.ORBIT_SIZE.toNat +
+            2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat * preset.BASE_REWARD_FACTOR.toNat *
+              candidatesAt config preset o W A ≤
+          W * o.coreUnslashed * preset.BASE_REWARD_FACTOR.toNat +
+            W * displacedStake config preset o W A' * preset.BASE_REWARD_FACTOR.toNat *
+              candidatesAt config preset o W A' / config.ORBIT_SIZE.toNat +
+            2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat * preset.BASE_REWARD_FACTOR.toNat *
+              candidatesAt config preset o W A' := by omega
       unfold flagPenalties
-      exact Nat.div_le_div_left root positive
+      exact Nat.le_trans (Nat.div_le_div_right numerator) (Nat.div_le_div_left root positive)
     have half : stakeBeforeFlags config preset o W A' / 2 ≤
         stakeBeforeFlags config preset o W A / 2 := Nat.div_le_div_right base
     have kept : ¬(Nat.sqrt (stakeBeforeFlags config preset o W A / 2) = 0 ∨
