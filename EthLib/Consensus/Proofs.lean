@@ -313,6 +313,7 @@ public import EthLib.Consensus.Proofs.StakeFall.Attribution
 public import EthLib.Consensus.Proofs.StakeFall.Floor
 public import EthLib.Consensus.Proofs.StakeFall.Ledger
 public import EthLib.Consensus.Proofs.StakeFall.Rise
+public import EthLib.Consensus.Proofs.StakeFall.SlotCap
 public import EthLib.Consensus.Proofs.StakeFall.Window
 public import EthLib.Consensus.Proofs.StakeMovement
 public import EthLib.Consensus.Proofs.Time
@@ -473,6 +474,7 @@ public import EthLib.Consensus.Proofs.Transition.SlashingRetention
 public import EthLib.Consensus.Proofs.Transition.SlashingsHistory
 public import EthLib.Consensus.Proofs.Transition.Slot
 public import EthLib.Consensus.Proofs.Transition.StateTransition
+public import EthLib.Consensus.Proofs.Transition.StoredBound
 public import EthLib.Consensus.Proofs.Transition.SyncAggregate
 public import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 public import EthLib.Consensus.Proofs.Transition.TargetFlags
@@ -567,6 +569,7 @@ public import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 public import EthLib.Consensus.Proofs.Transition.ValidatorStep
+public import EthLib.Consensus.Proofs.Transition.ValidatorVrfKeys
 public import EthLib.Consensus.Proofs.Transition.WeakSubjectivityCheckpoint
 public import EthLib.Consensus.Proofs.Transition.WeakSubjectivitySafety
 public import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts

@@ -75,82 +75,32 @@ theorem PaymentFacts.upgradeToHeze {pre : BeaconState preset .glamsterdam}
       obtain rfl := upgradeToHeze_ok_iff.mp computed
       exact holds.queued⟩
 
-/-- The upgrade to PQ keeps the facts on the payments.
-
-It carries the payments, the window, the bid and the queue. -/
-theorem PaymentFacts.upgradeToPq {pre : BeaconState preset .izar}
-    {post : BeaconState preset .pq} (holds : PaymentFacts pre (by decide))
-    (computed : upgradeToPq config pre = .ok post) : PaymentFacts post (by decide) := by
-  have covered := BuilderDebtCovered.upgradeToPq holds.covered computed
-  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw computed
-  unfold upgradeToPqLookahead at midOk
-  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
-  obtain ⟨lookahead, -, midOk⟩ := bind_ok_iff.mp midOk
-  simp only [pure, Except.pure, Except.ok.injEq] at midOk
-  subst midOk
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  rw [upgradeAttestingSets_frame setsOk] at covered ⊢
-  exact ⟨covered, holds.funded, holds.genesis, holds.bidAt, holds.queued⟩
-
-/-- An output of a successful filter map is the image of one of its inputs. -/
-private theorem mem_of_filterMapM_ok {α β ε : Type} {f : α → Except ε (Option β)} :
-    ∀ {l : List α} {out : List β}, l.filterMapM f = .ok out →
-      ∀ y ∈ out, ∃ x ∈ l, f x = .ok (some y)
-  | [], out, mapped, y, member => by
-    simp only [List.filterMapM_nil, pure, Except.pure, Except.ok.injEq] at mapped
-    subst mapped
-    exact absurd member List.not_mem_nil
-  | x :: l, out, mapped, y, member => by
-    rw [List.filterMapM_cons, bind_ok_iff] at mapped
-    obtain ⟨image, first, mapped⟩ := mapped
-    cases image with
-    | none =>
-      obtain ⟨x', inside, ok⟩ := mem_of_filterMapM_ok mapped y member
-      exact ⟨x', List.mem_cons_of_mem _ inside, ok⟩
-    | some z =>
-      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at mapped
-      obtain ⟨rest, tailOk, rfl⟩ := mapped
-      rcases List.mem_cons.mp member with rfl | member
-      · exact ⟨x, List.mem_cons_self, first⟩
-      · obtain ⟨x', inside, ok⟩ := mem_of_filterMapM_ok tailOk y member
-        exact ⟨x', List.mem_cons_of_mem _ inside, ok⟩
-
 /-- With a positive quorum, the upgrade to Izar keeps the facts on the payments.
 
 It queues the nonzero payments of unregistered builders that reached the quorum.
 
 That keeps each queued withdrawal positive. -/
-theorem PaymentFacts.upgradeToIzar (positive : preset.PaymentQuorumPositive)
+theorem PaymentFacts.upgradeToIzar1880 (positive : preset.PaymentQuorumPositive)
     {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (holds : PaymentFacts pre (by decide))
-    (computed : upgradeToIzar config pre = .ok post) : PaymentFacts post (by decide) :=
-  ⟨BuilderDebtCovered.upgradeToIzar positive holds.covered computed,
-    WeightedPaymentsFunded.upgradeToIzar holds.funded computed,
-    GenesisFirstHalfEmpty.upgradeToIzar holds.genesis computed,
-    ValuedBidAtLatestBlock.upgradeToIzar holds.bidAt computed, by
+    {post : BeaconState preset .pq} (holds : PaymentFacts pre (by decide))
+    (computed : upgradeToIzar1880 config pre = .ok post) : PaymentFacts post (by decide) :=
+  ⟨BuilderDebtCovered.upgradeToIzar1880 positive holds.covered computed,
+    WeightedPaymentsFunded.upgradeToIzar1880 holds.funded computed,
+    GenesisFirstHalfEmpty.upgradeToIzar1880 holds.genesis computed,
+    ValuedBidAtLatestBlock.upgradeToIzar1880 holds.bidAt computed, by
       -- The queue is the old queue, then a withdrawal of each nonzero payment it adds.
-      obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged computed
-      obtain ⟨-, -, -, -, withdrawals, -⟩ := upgradeToIzar_builderFields computed mergeOk
-      obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape mergeOk
-      unfold computeBuilderPendingWithdrawals at withdrawals
-      obtain ⟨_, -, rest⟩ := bind_ok_iff.mp withdrawals
-      obtain ⟨added, addedOk, done⟩ := bind_ok_iff.mp rest
-      simp only [pure, Except.pure, Except.ok.injEq] at done
+      obtain ⟨-, -, paid, -⟩ := upgradeToIzar1880_builderFields computed
+      obtain ⟨_, -, -, -, withdrawals⟩ := buildersAndPayments_ok paid
       intro pending member
-      rw [← done] at member
-      simp only [Array.toList_append, List.mem_append] at member
-      rcases member with old | new
+      rw [withdrawals, List.mem_append, List.mem_filterMap] at member
+      rcases member with old | ⟨payment, -, added⟩
       · exact holds.queued pending old
-      obtain ⟨payment, -, ok⟩ := mem_of_filterMapM_ok addedOk pending new
-      by_cases zero : payment.withdrawal.amount = 0
-      · simp [zero, pure, Except.pure] at ok
-      simp only [zero, beq_iff_eq, ↓reduceIte, bind, Except.bind] at ok
-      split at ok
-      · cases ok
-      split at ok <;> simp only [pure, Except.pure, Except.ok.injEq] at ok
-      · cases ok
-        exact UInt64.pos_iff_ne_zero.mpr zero
-      · cases ok⟩
+      split at added
+      · rename_i cleared
+        cases added
+        simp only [clearedAtIzar, Bool.and_eq_true, bne_iff_ne, ne_eq] at cleared
+        exact UInt64.pos_iff_ne_zero.mpr cleared.1.1
+      · cases added⟩
 
 /-- From Gloas, with a positive quorum, one slot keeps the facts on the payments. -/
 theorem PaymentFacts.advanceSlot (positive : preset.PaymentQuorumPositive)

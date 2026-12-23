@@ -984,11 +984,14 @@ theorem passPenalties_le (altair : .altair ≤ fork) (before : fork < .pq)
 
 /-! ## From PQ: the bounds with the orbit factor -/
 
-/-- From PQ, an orbit position named once is scaled once: `orbitScaleAt` is `x * C / K` there. -/
+/-- From PQ, an unslashed orbit position named once is scaled once.
+
+`orbitScaleAt` is `x * C / K` there. -/
 theorem orbitScaleAt_of_mem {pq : .pq ≤ fork} {set : AttestingSet preset} {j : Nat}
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
     (nodup : set.orbit.data.toList.Nodup) (member : j ∈ set.orbit.data.toList.map (·.toNat))
-    (x : Nat) :
+    -- The scaling skips a slashed member.
+    (unslashed : ¬ (state.validators.data[j]?).any (·.slashed) = true) (x : Nat) :
     orbitScaleAt state j x = x * set.orbitCandidateCount.toNat / set.orbit.data.size := by
   have positions : (set.orbit.data.toList.map (·.toNat)).Nodup :=
     nodup.map_on fun a _ b _ same => UInt64.toNat_inj.mp same
@@ -997,7 +1000,7 @@ theorem orbitScaleAt_of_mem {pq : .pq ≤ fork} {set : AttestingSet preset} {j :
     rw [List.count, List.countP_map] at this
     exact this
   unfold orbitScaleAt
-  rw [dite_eq_left_of_eq_true (eq_true pq), read]
+  rw [dite_eq_left_of_eq_true (eq_true pq), ite_eq_right unslashed, read]
   dsimp only
   rw [once]
   rfl
@@ -1286,9 +1289,16 @@ private theorem passPenalties_le_pq_of_altair (altair : .altair ≤ fork) (pq : 
       rw [weightIs]
       exact inactivityLe.trans (Nat.div_le_div_right (Nat.mul_le_mul_left _ scoreLe))
     by_cases orbit : j ∈ O
-    · -- On the orbit each flag entry is scaled once: `x * C / K`.
-      rw [orbitScaleAt_of_mem read nodup orbit, orbitScaleAt_of_mem read nodup orbit,
-        orbitScaleAt_of_mem read nodup orbit, hcount, hsize] at bound
+    · -- On the orbit each flag entry of an unslashed key is scaled once: `x * C / K`.
+      by_cases slashed : (state.validators.data[j]?).any (·.slashed) = true
+      · -- A slashed member keeps its deltas.
+        rw [orbitScaleAt_of_slashed slashed, orbitScaleAt_of_slashed slashed,
+          orbitScaleAt_of_slashed slashed] at bound
+        refine Nat.le_trans ?_ (Nat.le_add_right _ _)
+        omega
+      rw [orbitScaleAt_of_mem read nodup orbit slashed,
+        orbitScaleAt_of_mem read nodup orbit slashed,
+        orbitScaleAt_of_mem read nodup orbit slashed, hcount, hsize] at bound
       -- Each scaled entry is the entry plus its uplift.
       have s1 := mul_div_le_add_uplift (source.2.getD j 0).toNat C K
       have t1 := mul_div_le_add_uplift (target.2.getD j 0).toNat C K
@@ -1547,8 +1557,15 @@ theorem passRewards_le_pq (pq : .pq ≤ fork)
       simp only [F, weightIs]
       exact Nat.div_le_div_right (Nat.mul_le_mul_right _ baseLe)
     by_cases orbit : j ∈ O
-    · rw [orbitScaleAt_of_mem read nodup orbit, orbitScaleAt_of_mem read nodup orbit,
-        orbitScaleAt_of_mem read nodup orbit, hcount, hsize] at bound
+    · by_cases slashed : (state.validators.data[j]?).any (·.slashed) = true
+      · -- A slashed member keeps its deltas.
+        rw [orbitScaleAt_of_slashed slashed, orbitScaleAt_of_slashed slashed,
+          orbitScaleAt_of_slashed slashed] at bound
+        refine Nat.le_trans ?_ (Nat.le_add_right _ _)
+        omega
+      rw [orbitScaleAt_of_mem read nodup orbit slashed,
+        orbitScaleAt_of_mem read nodup orbit slashed,
+        orbitScaleAt_of_mem read nodup orbit slashed, hcount, hsize] at bound
       have s1 := mul_div_le_add_uplift (source.1.getD j 0).toNat C K
       have t1 := mul_div_le_add_uplift (target.1.getD j 0).toNat C K
       have h1 := mul_div_le_add_uplift (head.1.getD j 0).toNat C K
@@ -1683,8 +1700,12 @@ private theorem replayRewards_credits_le_pq_of_altair (altair : .altair ≤ fork
       intro i _
       rw [(scaledOk.getD i).1]
       by_cases orbit : i ∈ O
-      · rw [orbitScaleAt_of_mem read nodup orbit]
-        simp only [orbit, ↓reduceIte]
+      · simp only [orbit, ↓reduceIte]
+        by_cases slashed : (state.validators.data[i]?).any (·.slashed) = true
+        · -- A slashed member keeps its reward.
+          rw [orbitScaleAt_of_slashed slashed]
+          exact Nat.le_add_right _ _
+        rw [orbitScaleAt_of_mem read nodup orbit slashed]
         exact mul_div_le_add_uplift _ _ _
       · have absent : ∀ index ∈ set.orbit.data, index.toNat ≠ i := fun index listed same =>
           orbit (List.mem_map.mpr ⟨index, Array.mem_toList_iff.mpr listed, same⟩)
@@ -1812,9 +1833,16 @@ private theorem passPenalties_le_pq_entries_of_altair (altair : .altair ≤ fork
       simp only [F, weightIs]
       exact Nat.div_le_div_right (Nat.mul_le_mul_right _ baseLe)
     by_cases orbit : j ∈ O
-    · -- On the orbit each flag entry is scaled once: `x * C / K`.
-      rw [orbitScaleAt_of_mem read nodup orbit, orbitScaleAt_of_mem read nodup orbit,
-        orbitScaleAt_of_mem read nodup orbit, hcount, hsize] at bound
+    · -- On the orbit each flag entry of an unslashed key is scaled once: `x * C / K`.
+      by_cases slashed : (state.validators.data[j]?).any (·.slashed) = true
+      · -- A slashed member keeps its deltas.
+        rw [orbitScaleAt_of_slashed slashed, orbitScaleAt_of_slashed slashed,
+          orbitScaleAt_of_slashed slashed] at bound
+        refine Nat.le_trans ?_ (Nat.le_add_right _ _)
+        omega
+      rw [orbitScaleAt_of_mem read nodup orbit slashed,
+        orbitScaleAt_of_mem read nodup orbit slashed,
+        orbitScaleAt_of_mem read nodup orbit slashed, hcount, hsize] at bound
       -- Each scaled entry is the entry plus its uplift.
       have s1 := mul_div_le_add_uplift (source.2.getD j 0).toNat C K
       have t1 := mul_div_le_add_uplift (target.2.getD j 0).toNat C K
