@@ -210,6 +210,8 @@ theorem derivedCreditedDrift_le_budget {g x y : ForkedBeaconState preset}
     (excluded : Finset BLSPubkey)
     (shared : Run config checks g x) (tail : Run config checks x y) (high : Nat)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -229,7 +231,7 @@ theorem derivedCreditedDrift_le_budget {g x y : ForkedBeaconState preset}
     (fun pre within => ?_) tail
   -- Each quorum at the prefix's end leaves the membership drift and its credited charges.
   have member :=
-    coreMembershipLawPq shared pre high genesis caps ring order fits twoSlots
+    coreMembershipLawPq shared pre high genesis caps raised ring order fits twoSlots
       possessed keys upgraded within
   have charged := creditedCharges_le_derived excluded high pre within
   unfold creditedStateDrift
@@ -252,7 +254,10 @@ theorem accountableDriftBoundPq_credited_observed {g x a b : ForkedBeaconState p
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (window : RingWindow preset)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -291,12 +296,12 @@ theorem accountableDriftBoundPq_credited_observed {g x a b : ForkedBeaconState p
         rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
       have onLeft := derivedCreditedDrift_le_budget (accountableKeys shared left right) shared
         left _
-        genesis caps window order fits bands delays withdrawDelay twoSlots room inHorizon
+        genesis caps raised window order fits bands delays withdrawDelay twoSlots room inHorizon
           possessed keys
         upgraded start
       have onRight := derivedCreditedDrift_le_budget (accountableKeys shared left right) shared
         right _
-        genesis caps window order fits bands delays withdrawDelay twoSlots room inHorizon
+        genesis caps raised window order fits bands delays withdrawDelay twoSlots room inHorizon
           possessed keys
         upgraded start
       have le₁ := le_max_left
