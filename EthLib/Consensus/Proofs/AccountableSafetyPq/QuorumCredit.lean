@@ -63,6 +63,7 @@ theorem coreBalance_credited {g x u : ForkedBeaconState preset}
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys) (upgraded : PqInSharedPrefix x)
     (within : (getCurrentEpoch u.state).toNat ≤ high + 1)
     (excluded Q : Finset BLSPubkey) (recentQ : Q ⊆ recentRefKeys u.state) :
@@ -70,7 +71,7 @@ theorem coreBalance_credited {g x u : ForkedBeaconState preset}
       voterCredit excluded Q x u + creditedChargesAt excluded Q tail high := by
   classical
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -214,6 +215,7 @@ theorem derivedCreditedDrift_le_budget {g x y : ForkedBeaconState preset}
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
     derivedCreditedDrift excluded high tail ≤
@@ -227,7 +229,8 @@ theorem derivedCreditedDrift_le_budget {g x y : ForkedBeaconState preset}
     (fun pre within => ?_) tail
   -- Each quorum at the prefix's end leaves the membership drift and its credited charges.
   have member :=
-    coreMembershipLawPq shared pre high genesis caps ring order fits twoSlots keys upgraded within
+    coreMembershipLawPq shared pre high genesis caps ring order fits twoSlots
+      possessed keys upgraded within
   have charged := creditedCharges_le_derived excluded high pre within
   unfold creditedStateDrift
   refine Finset.sup_le fun Q quorum => ?_
@@ -235,7 +238,7 @@ theorem derivedCreditedDrift_le_budget {g x y : ForkedBeaconState preset}
     Finset.mem_powerset.mp (Finset.mem_filter.mp quorum).1
   have split := stateDrift_le_coreMembershipDrift_add pre
   have balanced := coreBalance_credited shared pre high genesis caps ring bands delays
-    withdrawDelay twoSlots room inHorizon keys upgraded within excluded Q recentQ
+    withdrawDelay twoSlots room inHorizon possessed keys upgraded within excluded Q recentQ
   have least : creditedChargesAt excluded Q pre high ≤ creditedCharges excluded pre high :=
     Finset.le_sup (f := fun Q => creditedChargesAt excluded Q pre high) quorum
   omega
@@ -248,6 +251,7 @@ The tail's balance charges stay observed: falls only of the non-voters and accou
 theorem accountableDriftBoundPq_credited_observed {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset) (window : RingWindow preset)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
@@ -287,11 +291,13 @@ theorem accountableDriftBoundPq_credited_observed {g x a b : ForkedBeaconState p
         rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
       have onLeft := derivedCreditedDrift_le_budget (accountableKeys shared left right) shared
         left _
-        genesis caps window order fits bands delays withdrawDelay twoSlots room inHorizon keys
+        genesis caps window order fits bands delays withdrawDelay twoSlots room inHorizon
+          possessed keys
         upgraded start
       have onRight := derivedCreditedDrift_le_budget (accountableKeys shared left right) shared
         right _
-        genesis caps window order fits bands delays withdrawDelay twoSlots room inHorizon keys
+        genesis caps window order fits bands delays withdrawDelay twoSlots room inHorizon
+          possessed keys
         upgraded start
       have le₁ := le_max_left
         (derivedCreditedCharges (accountableKeys shared left right)

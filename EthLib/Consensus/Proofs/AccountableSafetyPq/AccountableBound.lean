@@ -30,7 +30,7 @@ def CoreMembershipLawPqWith (budget : ForkedBeaconState preset → Nat → Nat) 
   (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
   Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
   ExitChurnOrder config → RingStakeFits config preset → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
-  ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
+  shared.RegistrationsPossessed → ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
   (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreMembershipDrift tail ≤
       budget x high + openingRotation x + 2 * pinCarryExcess (config := config) x.state
@@ -49,6 +49,7 @@ def AccountableDriftBoundPqWith (budget balance : ForkedBeaconState preset → N
   (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b),
   -- The preset meets the parameters of the source bound, and `g` is a genesis state.
   Parameters preset → Genesis (config := config) (checks := checks) g →
+  shared.RegistrationsPossessed →
   -- The preset orders its caps, and from PQ its ring window holds.
   CapOrder preset → RingWindow preset →
   -- The departure queues obey their churn order, and the stake fits.
@@ -104,6 +105,7 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
   (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b),
   -- The preset meets the parameters of the source bound, and `g` is a genesis state.
   Parameters preset → Genesis (config := config) (checks := checks) g →
+  shared.RegistrationsPossessed →
   -- The preset orders its caps, and from PQ its ring window holds.
   CapOrder preset → RingWindow preset →
   -- The departure queues obey their churn order, and the stake fits.
@@ -154,6 +156,7 @@ theorem derivedDrift_le_coreDriftWith {budget balance : ForkedBeaconState preset
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
     derivedDrift high tail ≤
@@ -167,9 +170,9 @@ theorem derivedDrift_le_coreDriftWith {budget balance : ForkedBeaconState preset
   -- Each prefix splits into its membership and balance parts, and each fits its law.
   have split := stateDrift_le_coreMembershipDrift_add pre
   have member :=
-    membership shared pre high genesis caps ring order fits twoSlots keys upgraded within
+    membership shared pre high genesis caps ring order fits twoSlots possessed keys upgraded within
   have balanced := balances shared pre high genesis caps ring bands delays withdrawDelay twoSlots
-    horizon room inHorizon keys upgraded within
+    horizon room inHorizon possessed keys upgraded within
   have charged := balanceChargesAt_le_derived high pre within
   unfold coreDriftWith
   omega
@@ -180,7 +183,7 @@ theorem accountableDriftBoundPqWith_of_laws {budget balance : ForkedBeaconState 
       budget)
     (balances : CoreBalanceLaw (config := config) (checks := checks) balance) :
     AccountableDriftBoundPqWith (config := config) (checks := checks) budget balance := by
-  intro g x a b shared left right parameters genesis caps window order fits bands delays
+  intro g x a b shared left right parameters genesis possessed caps window order fits bands delays
     withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
   -- A collision of the prefix's legacy keys is the bound's last alternative.
   by_cases keys : LegacyKeyCollision shared.legacyKeys
@@ -198,9 +201,11 @@ theorem accountableDriftBoundPqWith_of_laws {budget balance : ForkedBeaconState 
         rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
       -- Each tail's observed drift fits the core drift, the opening, the carry and its charges.
       have onLeft := derivedDrift_le_coreDriftWith membership balances shared left _ genesis caps
-        window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded start
+        window order fits bands delays withdrawDelay twoSlots room inHorizon
+          possessed keys upgraded start
       have onRight := derivedDrift_le_coreDriftWith membership balances shared right _ genesis caps
-        window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded start
+        window order fits bands delays withdrawDelay twoSlots room inHorizon
+          possessed keys upgraded start
       have chargesLe := le_max_left
         (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat left)
         (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat right)
@@ -230,6 +235,7 @@ theorem derivedDrift_le_coreDrift {balance : ForkedBeaconState preset → Nat �
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
     derivedDrift high tail ≤
@@ -237,7 +243,7 @@ theorem derivedDrift_le_coreDrift {balance : ForkedBeaconState preset → Nat �
         2 * pinCarryExcess (config := config) x.state + derivedBalanceCharges high tail :=
   derivedDrift_le_coreDriftWith (budget := coreMembershipBudgetPq (config := config))
     membership balances shared tail high genesis caps ring order fits bands delays withdrawDelay
-    twoSlots room inHorizon keys upgraded start
+    twoSlots room inHorizon possessed keys upgraded start
 
 /-- The a priori bound from PQ follows from the membership law and a balance law. -/
 theorem accountableDriftBoundPq_of_laws {balance : ForkedBeaconState preset → Nat → Nat}
@@ -308,7 +314,7 @@ def CoreMembershipLawPqAtWith (budget : ForkedBeaconState preset → Nat → Gwe
   (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat) (A : Gwei),
   Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
   ExitChurnOrder config → RingStakeFits config preset → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
-  ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
+  shared.RegistrationsPossessed → ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
   (getCurrentEpoch u.state).toNat ≤ high + 1 → TailCeiling tail A →
     coreMembershipDrift tail ≤
       budget x high A + openingRotation x +
@@ -337,6 +343,7 @@ theorem derivedDrift_le_coreDriftAtWith {budget : ForkedBeaconState preset → N
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1)
     (ceiling : WindowCeiling tail high A) :
@@ -355,9 +362,9 @@ theorem derivedDrift_le_coreDriftAtWith {budget : ForkedBeaconState preset → N
   -- Each prefix splits into its membership and balance parts, and each fits its law.
   have split := stateDrift_le_coreMembershipDrift_add pre
   have member := membership shared pre high A genesis caps ring order fits twoSlots
-    keys upgraded within (ceiling pre post same within)
+    possessed keys upgraded within (ceiling pre post same within)
   have balanced := balances shared pre high genesis caps ring bands delays withdrawDelay
-    twoSlots horizon room inHorizon keys upgraded within
+    twoSlots horizon room inHorizon possessed keys upgraded within
   have charged := balanceChargesAt_le_derived high pre within
   omega
 
@@ -371,6 +378,7 @@ def AccountableDriftBoundPqAtWith (budget : ForkedBeaconState preset → Nat →
   ∀ {g x a b : ForkedBeaconState preset}
   (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b),
   Parameters preset → Genesis (config := config) (checks := checks) g →
+  shared.RegistrationsPossessed →
   CapOrder preset → RingWindow preset → ExitChurnOrder config → RingStakeFits config preset →
   preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
   1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
@@ -405,7 +413,7 @@ theorem accountableDriftBoundPqAtWith_of_laws {budget : ForkedBeaconState preset
       (checks := checks) budget)
     (balances : CoreBalanceLaw (config := config) (checks := checks) balance) :
     AccountableDriftBoundPqAtWith (config := config) (checks := checks) budget balance := by
-  intro g x a b shared left right parameters genesis caps window order fits bands delays
+  intro g x a b shared left right parameters genesis possessed caps window order fits bands delays
     withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict A ceilingLeft
     ceilingRight
   -- A collision of the prefix's legacy keys is the bound's last alternative.
@@ -424,10 +432,12 @@ theorem accountableDriftBoundPqAtWith_of_laws {budget : ForkedBeaconState preset
         rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
       -- Each tail's observed drift fits the core drift, the opening, the carry and its charges.
       have onLeft := derivedDrift_le_coreDriftAtWith membership balances shared left _ A genesis
-        caps window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded
+        caps window order fits bands delays withdrawDelay twoSlots room inHorizon
+          possessed keys upgraded
         start ceilingLeft
       have onRight := derivedDrift_le_coreDriftAtWith membership balances shared right _ A genesis
-        caps window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded
+        caps window order fits bands delays withdrawDelay twoSlots room inHorizon
+          possessed keys upgraded
         start ceilingRight
       have chargesLe := le_max_left
         (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat left)
@@ -485,6 +495,7 @@ theorem coreMembershipDrift_le_of_later_netAt (window : RingWindow preset) (caps
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
     (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1)
@@ -498,16 +509,17 @@ theorem coreMembershipDrift_le_of_later_netAt (window : RingWindow preset) (caps
   set leaving := ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) ∪
     (recentRefKeys y \ refKeys y) with hl
   have opening := coreMembershipDrift_le_opening window caps twoSlots genesis pq shared tail
-    clear ledgerTail leaving hl
+    possessed clear ledgerTail leaving hl
   have next := nextLeaving_sum_le window caps twoSlots genesis pq shared tail later ledgerTail
     leaving hl
   obtain ⟨booked, -, bound⟩ := leavingBooked_le_open_with window caps twoSlots genesis pq shared
-    tail .nil clear ledgerTail leaving (exitCapAt config preset A)
+    tail .nil possessed clear ledgerTail leaving (exitCapAt config preset A)
     (consolidationCapAt config preset A) ((ceiling.rates order).1)
     (fun step member _ => (ceiling.rates order).2 step member) (high + 1) within ∅
     (fun _ member => absurd member (Finset.notMem_empty _))
     (fun _ member => absurd member (Finset.notMem_empty _))
-  have popped := leavingPopped_le window genesis pq shared tail clear ledgerTail leaving hl
+  have popped := leavingPopped_le window genesis pq shared tail
+    possessed clear ledgerTail leaving hl
   have entries := Run.CoreLedger.entries_le_budgetAt order ledgerTail high within ceiling
   have queued := queued_sum_le tail high ((leaving.filter (· ∈ nextRefKeys x)).filter
       (fun k => ∃ old ∈ x.validators.data.toList, old.pubkey = k ∧
@@ -540,7 +552,8 @@ It is `coreMembershipLawPqAt` with the later epochs on `coreMembershipDrift_le_o
 theorem coreMembershipLawPqNetAt :
     CoreMembershipLawPqAtWith (preset := preset) (config := config) (checks := checks)
       (coreMembershipBudgetPqNetAt (config := config)) := by
-  intro g x u shared tail high A genesis caps window order _fits twoSlots clearShared upgraded
+  intro g x u shared tail high A genesis caps window order _fits twoSlots
+    possessed clearShared upgraded
     within ceiling
   obtain ⟨fork, x⟩ := x
   obtain ⟨uf, u⟩ := u
@@ -557,21 +570,23 @@ theorem coreMembershipLawPqNetAt :
   change (getCurrentEpoch x).toNat ≤ (getCurrentEpoch u).toNat at order'
   by_cases same : (getCurrentEpoch u).toNat = (getCurrentEpoch x).toNat
   · have drift := coreMembershipDrift_le_of_sameEpoch window twoSlots genesis pq shared tail
-      clear ledgerTail (UInt64.toNat_inj.mp same)
+      possessed clear ledgerTail (UInt64.toNat_inj.mp same)
     have entries := Run.CoreLedger.entries_le_budgetAt order ledgerTail high within ceiling
     unfold coreMembershipBudgetPqNetAt
     omega
   · exact coreMembershipDrift_le_of_later_netAt window caps order twoSlots genesis pq shared tail
-      clear ledgerTail high within (by omega) ceiling
+      possessed clear ledgerTail high within (by omega) ceiling
 
 /-- **At `pinCoreTotal` the net law at a ceiling gives back task 483's net law.** -/
 theorem coreMembershipLawPqNet_of_atWith
     (law : CoreMembershipLawPqAtWith (preset := preset) (config := config) (checks := checks)
       (coreMembershipBudgetPqNetAt (config := config))) :
     CoreMembershipLawPqNet (preset := preset) (config := config) (checks := checks) := by
-  intro g x u shared tail high genesis caps window order fits twoSlots clearShared upgraded within
+  intro g x u shared tail high genesis caps window order fits twoSlots
+    possessed clearShared upgraded within
   exact law shared tail high (pinCoreTotal config preset) genesis caps window order fits twoSlots
-    clearShared upgraded within (tailCeiling_pinCoreTotal genesis caps fits upgraded shared tail)
+    possessed clearShared upgraded within
+    (tailCeiling_pinCoreTotal genesis caps fits upgraded shared tail)
 
 /-- A tail's observed drift at a ceiling `A` on its window.
 
@@ -586,6 +601,7 @@ theorem derivedDrift_le_coreDriftAt {g x y : ForkedBeaconState preset}
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (possessed : shared.RegistrationsPossessed)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1)
     (ceiling : WindowCeiling tail high A) :
@@ -595,7 +611,8 @@ theorem derivedDrift_le_coreDriftAt {g x y : ForkedBeaconState preset}
         2 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
           x.state + derivedBalanceCharges high tail :=
   derivedDrift_le_coreDriftAtWith coreMembershipLawPqAt coreBalanceLaw shared tail high A genesis
-    caps ring order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded start
+    caps ring order fits bands delays withdrawDelay twoSlots room inHorizon
+      possessed keys upgraded start
     ceiling
 
 /-- **Direct accountable safety from PQ at a ceiling `A` on each tail's window.**
@@ -608,6 +625,7 @@ At `A = pinCoreTotal` `windowCeiling_pinCoreTotal` discharges both premises. -/
 theorem accountableDriftBoundPqAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
@@ -635,7 +653,8 @@ theorem accountableDriftBoundPqAt {g x a b : ForkedBeaconState preset}
             (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat right) ∨
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     LegacyKeyCollision shared.legacyKeys :=
-  accountableDriftBoundPqAt_atWith shared left right parameters genesis caps window order fits
+  accountableDriftBoundPqAt_atWith shared left right parameters genesis possessed
+    caps window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict A
     ceilingLeft ceilingRight
 
