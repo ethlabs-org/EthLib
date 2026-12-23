@@ -2850,8 +2850,8 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Split core exits](#the-split-cores-scheduled-exits) | `Run.splitCore_exitWeights_le`, `pinExitEnvelopeLaw_of_run` | not yet witnessed |
 | [Core entry progress](#core-entry-makes-aggregate-progress-while-an-entrant-waits-pq-orbit-swarm-task-411) (pq-orbit-swarm task 411) | `RankedWithEntrant.stall`, `Run.carry_of_stalls`, `Run.admits_of_stalls` | not yet witnessed |
 | | `Run.admits_mainnet`, `Run.admits_minimal` | not yet witnessed; restated over `Config.ScheduledFrom` (pq-orbit-swarm task 436) |
-| [Departure charges across the upgrade](#a-departure-charge-is-exact-unless-the-upgrade-lowered-its-exit) (pq-orbit-swarm task 433) | `upgradeToPq_exitEpoch_of_active`, `upgradeToPq_exit_far_of_active`, `upgradeToPq_inactive_of_assigned` | not yet witnessed; `BoundaryControl.upgradeToPq_heze_ok` reaches a PQ state but no control shows a validator active there |
-| | `Run.departureCharge_endpoint`, `Run.chargesExact_of_active`, `Run.pq_or_pqForkEpoch_le`, `Stop.charge_endpoint`, `Stop.charge_cutoff`, `Stop.inactive_charge_cutoff`, `StakeFall.bookedPrice_spec_of_leaver` | not yet witnessed; `upgradePqValidator_lowers_control` checks one local lowering, not these premises |
+| [Departure charges across the upgrade](#a-departure-charge-is-exact-unless-the-upgrade-lowered-its-exit) (pq-orbit-swarm task 433) | `upgradeToIzar1880_exitEpoch_of_active` and its `_from` form | the local lowering control does not witness an active validator crossing |
+| | `Run.departureCharge_endpoint`, `Run.chargesExact_of_active`, `Run.izar_or_izarForkEpoch_le`, `Stop.charge_endpoint`, `Stop.charge_cutoff`, `Stop.inactive_charge_cutoff`, `StakeFall.bookedPrice_spec_of_leaver` | `legacyValidatorExit_lowers_control` checks one local lowering, not these premises |
 | [Leak restores a frozen core](#from-pq-an-inactivity-leak-restores-two-thirds-of-a-frozen-core-pq-orbit-c9ff9d9a8-pq-orbit-swarm-task-430) (pq-orbit-swarm task 430) | `twoThirds_of_coreTarget_leakRun`, `twoThirds_of_leakRun_core`, `coreFrozen_of_kept` | `twoThirds_of_coreTarget_leakRun`: premises witnessed by `LeakWitness.leakRun_witness` (`review/kernel-controls/KernelControls/LeakWitness.lean`, pq-orbit-swarm task 442), consistency only: `missing` is made trivially true, since the offline members start at the threshold of 1,024 ETH. The run is two epoch transitions and a block, at a constructed leaking minimal PQ state of eight validators that is not a run from genesis, with `.acceptAll`; the proposed variant with a starting balance of 1,025 ETH needs at least 92 transitions and is open. The theorem bounds the initial actual balance by `start`, while `missing` reads the effective balance, so `missing` binding alone does not force that start. `twoThirds_of_leakRun_core` and `coreFrozen_of_kept`: not yet witnessed |
 | [Honest core quorum](#the-honest-core-quorum-of-plausible-liveness-follows-from-one-margin-at-x-pq-orbit-swarm-task-429) (pq-orbit-swarm task 429) | `quorum_of_x`, `quorum_of_genesis` | not yet witnessed; `R` and `F` are open premises (pq-orbit-swarm task 457); light cores are covered by `quorum_of_genesis_top` (pq-orbit-swarm task 458); `last_slot_term_needed` and `honestCoreMargin_mainnet` check arithmetic only; on minimal `genesis_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks` is a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
 | [Honest core quorum for light cores](#the-honest-core-quorum-for-light-cores-reads-the-excluded-stake-at-the-source-pq-orbit-swarm-task-458) (pq-orbit-swarm task 458) | `quorum_of_genesis_top` | not yet witnessed; `subsetRises` and `F` are open premises (pq-orbit-swarm task 457); `light_core_mainnet`, `light_core_6144` and `mixed_core_mainnet` check arithmetic only; on minimal `genesisTop_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks` is a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
@@ -12462,27 +12462,25 @@ This section records the earlier seat-based frozen cap and its controls, not the
 
 - **Declarations:** `Stop.charge_endpoint`, `Stop.charge_cutoff` and `Stop.inactive_charge_cutoff` in `Proofs/DirectSafety/Apriori/Contracts/Ledger`.
 - **Before (first form):** the charged exit epoch of a stop is the exit epoch of its validator at the end of the run, with no premise.
-  That fails across the upgrade to PQ, which lowers an assigned exit after the fork epoch to the fork epoch (`upgradePqValidator`).
-  For a charge at an exit `E` with `PQ_FORK_EPOCH < E` and cutoff `PQ_FORK_EPOCH`, the endpoint is within the cutoff but the charge is not.
+  The direct upgrade can lower a later exit to the fork epoch (`legacyValidatorExit`).
+  For a lowered exit booked at `E` with `IZAR_FORK_EPOCH < E` and cutoff `IZAR_FORK_EPOCH`, the endpoint is within the cutoff but the charge is not.
 - **Before (second form):** each took `noCrossing : y.fork < .pq ∨ .pq ≤ x.fork`.
 - **After (pq-orbit-swarm task 433):** each takes `exact : tail.ChargesExact i`, that each departure charge of `i` on the run ends at its epoch.
   `Run.chargesExact_of_noCrossing` gives it from `noCrossing`, so the old statements follow.
   `Run.chargesExact_of_active` gives it, across the upgrade, for a validator active at a PQ state `R` of the run.
-  A lowered charge needs a run that crosses into PQ, and then `R` has reached `PQ_FORK_EPOCH` (`Run.pq_or_pqForkEpoch_le`).
-- **Why it holds.** `Run.departureCharge_endpoint`: along any run, a charge's validator ends at the charge's epoch, or the run crossed the upgrade and its exit fell to `PQ_FORK_EPOCH` from after it.
+  A lowered charge needs a run that crosses into Izar, and then `R` has reached `IZAR_FORK_EPOCH` (`Run.izar_or_izarForkEpoch_le`).
+- **Why it holds.** `Run.departureCharge_endpoint`: along any run, a charge's validator ends at the charge's epoch, or the run crossed the upgrade and its exit fell to `IZAR_FORK_EPOCH` from after it.
   A lowered exit is at most the epoch of every PQ state, so a validator active at a PQ state was not lowered.
   Inside PQ each assigned exit is kept (`Run.registryLifecycle_of_pq`).
-- **At the upgrade.** `upgradeToPq_exitEpoch_of_active`: a validator active at the epoch of the first PQ state has the exit epoch it had before.
-  `upgradeToPq_exit_far_of_active`: with each registration naming an unexited validator (`RegisteredValidatorsEligible.Eligible`, which every reachable state has), that exit is unassigned before and after.
-  So of the two cases, an unassigned exit and an assigned exit that the upgrade keeps, only the first occurs.
-  `upgradeToPq_inactive_of_assigned` states the exclusion: a validator with an exit assigned before the upgrade is not active after it.
-  Since a booking sets a finite exit that stays set (`Run.exitsFall`), no validator active at a reachable PQ state has a booking before the upgrade.
-  Heze removes a validator's registration when its exit or consolidation starts, and an unregistered validator's exit falls to the upgrade epoch.
-- **What is not covered.** A validator whose exit the run booked before the upgrade at an epoch after `PQ_FORK_EPOCH`, and which the upgrade lowers to it.
+- **At the upgrade.** `upgradeToIzar1880_exitEpoch_of_active` and its `_from` form preserve an active validator's exit epoch.
+  A registered validator with an exit booked for E+4 can stay active at the upgrade epoch E and keep that booking.
+  Retire `upgradeToIzar_exit_far_of_active`, its `_from` form and `upgradeToIzar_inactive_of_assigned`.
+- **What is not covered.** A validator whose exit the run booked before the upgrade at an epoch after `IZAR_FORK_EPOCH`, and which the upgrade lowers to it.
   For such a booking `noCrossing` is false, so it is no remedy: the exact endpoint and cutoff fail there.
   It is unregistered at the upgrade, and leaves the active set there; pq-orbit-swarm task 432 describes these validators and their queue entries.
   For it the booked epoch is later than its exit, and the endpoint disjunction of `Run.departureCharge_endpoint` still holds and states the gap.
-  `upgradePqValidator_lowers_control` checks only a local lowering in the kernel: one `upgradePqValidator` call takes an exit at 10 to 5 at an upgrade at epoch 5.
+  `legacyValidatorExit_lowers_control` checks one local lowering from 10 to 5 for an unslashed legacy validator whose withdrawal date is at least 5.
+  The rule skips slashed validators and those already withdrawable before the upgrade epoch.
   It is not a booking or a crossing run.
 - **Callers:** `Penalties`, `Contracts/Cohorts` and `Assembly` pass `Run.chargesExact_of_noCrossing` with the left disjunct before Gloas; `bookedPrice_spec` reads `exact` (see the attribution section).
 
@@ -13589,7 +13587,7 @@ pq-orbit-swarm task 419 proves a per-step attribution of the falls in active eff
   `exit_assigned_of_unbooked` shows, at every fork, that an unbooked validator of `x` with an exit at `y` already had it assigned at `x`.
 - **A history that starts before PQ (pq-orbit-swarm task 433).** The first state `x` may come before the upgrade to PQ: the two theorems take `pq : .pq ≤ m.fork`, for the input `m` of the slot that enters `R`, in place of `pq : .pq ≤ x.fork`.
   A leaver is active at `R`, so each of its bookings ends at its exit (`bookedPrice_spec_of_leaver`, through `Run.chargesExact_of_active`).
-  On reachable states no leaver has a booking before the upgrade (`upgradeToPq_inactive_of_assigned`), so the gain is the earlier start of the history, not an exact price for a pre-upgrade booking.
+  This includes a registered leaver who keeps a pre-upgrade booking and is still active at `R`.
   `bookedPrice_spec` takes `exact : run.ChargesExact i` in place of `pq : .pq ≤ x.fork`.
 - **The exceptions.** The validator of a legacy deposit is created with its exit at the current epoch and is never active (`pq/beacon-chain.md:1986`), so it counts on neither side.
   Exits that the upgrade assigns at the fork epoch (`PqUnqueuedExit`) leave the active set at the upgrade, before the first PQ epoch, so no step here sees them.

@@ -9,6 +9,9 @@ Not yet released.
 
 ### New validators at Izar
 
+- Removed `upgradeToIzar_exit_far_of_active`, `upgradeToIzar_exit_far_of_active_from` and `upgradeToIzar_inactive_of_assigned`. A registered validator can keep an assigned exit and stay active across the upgrade.
+- Renamed `upgradeToIzar_exitEpoch_of_active` and its `_from` form to `upgradeToIzar1880_exitEpoch_of_active` and `upgradeToIzar1880_exitEpoch_of_active_from` for the direct upgrade. The local control is now `legacyValidatorExit_lowers_control`.
+
 Legacy deposits and the upgrade now use the same Keccak-256 derivations, with eight zero bytes after each digest.
 The legacy deposit key also binds the withdrawal credentials.
 
@@ -715,7 +718,7 @@ pq-orbit-swarm task 433 adds `Proofs/Transition/UpgradeActiveExit.lean`.
 - New: `Run.departureCharge_endpoint` (along any run a charge ends at its epoch, or the upgrade lowered it to `PQ_FORK_EPOCH`), `Run.ChargesExact`, `Run.chargesExact_of_noCrossing`, `Run.chargesExact_of_active`, `Run.pq_or_pqForkEpoch_le`, and the control `upgradePqValidator_lowers_control`.
 - Newly public, moved from `ForkChoice/FastConfirmation/QuorumDrift.lean` to `Transition/UpgradeActiveExit.lean`: `processUpgrades_epoch_of_crossing` and `advanceSlotAcross_epoch_of_crossing`.
 - New: `StakeFall.bookedPrice_spec_of_leaver`: each leaver's bookings end at its exit, on a run that may start before PQ.
-  On reachable states a leaver has no booking before the upgrade (`upgradeToPq_inactive_of_assigned`), so the gain is the earlier start of the run, not the price of a pre-upgrade booking.
+  A registered validator can keep its E+4 booking while active at the Izar upgrade at E. `Run.chargesExact_of_active` prices that pre-upgrade booking exactly too.
 - Changed, stronger: `Stop.charge_endpoint`, `Stop.charge_cutoff` and `Stop.inactive_charge_cutoff`.
   ```text
   old: … (noCrossing : y.fork < .pq ∨ .pq ≤ x.fork)
