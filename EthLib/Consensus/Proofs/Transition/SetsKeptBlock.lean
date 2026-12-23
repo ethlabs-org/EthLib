@@ -207,10 +207,10 @@ private theorem setsSame_processParentExecutionPayload {gloas : .glamsterdam ≤
       setsSame_foldlM (fun _ _ _ ok => setsSame_processConsolidationRequest ok) consolidationsOk
     have five : SetsSame consolidated builderDeposited :=
       setsSame_foldlM (fun _ _ _ ok => by
-        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
         rfl) buildersOk
     have six : SetsSame builderDeposited exited := setsSame_foldlM (fun _ _ _ ok => by
-      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       rfl) exitsOk
     exact six.trans (five.trans (four.trans (three.trans (two.trans one))))
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
@@ -221,20 +221,16 @@ private theorem setsSame_processParentExecutionPayload {gloas : .glamsterdam ≤
   · have kept := upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk
     exact kept
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-    buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+    buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   have builders := upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
     exitsOk
-  have preregistered := setsSame_foldlM (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
-    rfl) preregisteredOk
-  have builderPreregistered := setsSame_foldlM (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-    rfl) builderPreregisteredOk
-  have requested := setsSame_foldlM
-    (fun _ _ _ ok => setsSame_processVoluntaryExitRequest ok) requestedOk
-  exact requested.trans (builderPreregistered.trans (preregistered.trans builders))
+  have exits := setsSame_foldlM
+    (fun _ _ _ ok => setsSame_processVoluntaryExitRequest ok) voluntaryOk
+  have thresholds := setsSame_foldlM (fun _ _ _ ok => by
+    rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩ <;> rfl) thresholdsOk
+  exact thresholds.trans (exits.trans builders)
 
 private theorem setsSame_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}

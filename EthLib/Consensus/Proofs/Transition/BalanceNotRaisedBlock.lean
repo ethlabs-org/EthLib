@@ -1094,19 +1094,17 @@ private theorem downZ_processVoluntaryExitRequest {pq : .izar ≤ fork}
   · exact DownZ.refl _ _
   · exact ⟨down_initiateValidatorExit exited index, fixed_initiateValidatorExit exited⟩
 
-/-- From Izar, a preregistration request writes only the list of preregistrations. -/
-private theorem downZ_processValidatorPreregistrationRequest {izar : .izar ≤ fork}
-    {request : ValidatorPreregistrationRequest} {index : Nat}
-    (computed : processValidatorPreregistrationRequest state izar request = .ok after) :
+/-- From Izar, a sweep threshold request keeps every balance and the fields.
+
+It writes at most the stored maximum effective balance of one validator. -/
+private theorem downZ_processSetSweepThresholdRequest {pq : .izar ≤ fork}
+    {request : SetSweepThresholdRequest} {index : Nat}
+    (computed : processSetSweepThresholdRequest state pq request = .ok after) :
     DownZ index state after := by
-  unfold processValidatorPreregistrationRequest at computed
-  dsimp only at computed
-  repeat' split at computed
-  all_goals first
-    | cases computed; exact DownZ.refl _ _
-    | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp computed
-      cases eq
-      exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
+  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨_, -, rfl⟩
+  · exact DownZ.refl _ _
+  · exact ⟨BalanceDown.of_balances rfl,
+      FixedZ.of_eq (grows := by simp [BeaconState.putValidator])⟩
 
 /-- From Gloas, the payload of the parent keeps a balance from rising and keeps the fields.
 
@@ -1135,18 +1133,14 @@ private theorem fixedZ_processParentExecutionPayload {gloas : .glamsterdam ≤ f
       fixed_processConsolidationRequest ok⟩) consolidationsOk).trans <|
     (DownZ.foldlM (fun _ _ _ ok => ?_) buildersOk).trans <|
     (DownZ.foldlM (fun _ _ _ ok => ?_) exitsOk).trans ?_
-  · obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+  · obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
     exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
-  · obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+  · obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
     exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
   split at last
-  · obtain ⟨_, pre, rest⟩ := bind_ok_iff.mp last
-    obtain ⟨_, builderPre, exits⟩ := bind_ok_iff.mp rest
-    exact (DownZ.foldlM (fun _ _ _ ok => downZ_processValidatorPreregistrationRequest ok)
-      pre).trans <| (DownZ.foldlM (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-        exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩) builderPre).trans
-      (DownZ.foldlM (fun _ _ _ ok => downZ_processVoluntaryExitRequest ok) exits)
+  · obtain ⟨_, exits, thresholds⟩ := bind_ok_iff.mp last
+    exact (DownZ.foldlM (fun _ _ _ ok => downZ_processVoluntaryExitRequest ok) exits).trans
+      (DownZ.foldlM (fun _ _ _ ok => downZ_processSetSweepThresholdRequest ok) thresholds)
   · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
     exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
 

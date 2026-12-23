@@ -450,12 +450,13 @@ private theorem Lives.foldlM {α ε : Type} {step : BeaconState preset fork → 
       exact ⟨before.1.trans lives before.2 slashed, before.2.trans life⟩)
     ⟨Lives.refl s, .refl s⟩ computed).1
 
-/-- Replacing a validator, read by its index, by one later than it. -/
-theorem Lives.setValidator {index : ValidatorIndex} {old validator : Validator}
-    (found : getValidator s index = .ok old) (set : s.setValidator index validator = .ok t)
-    (step : Later old validator) : Lives s t := by
-  obtain ⟨inside, rfl⟩ := setValidator_ok set
-  have read : s.validators.data[index.toNat]? = some old := getValidator_eq_ok_iff.mp found
+/-- Replacing the validator at a position by one later than it. -/
+private theorem Lives.putValidator {index : Nat} {validator : Validator}
+    (inside : index < s.validators.data.size)
+    (step : Later s.validators.data[index] validator) :
+    Lives s (s.putValidator index inside validator) := by
+  have read : s.validators.data[index]? = some s.validators.data[index] :=
+    Array.getElem?_eq_getElem inside
   refine ⟨fun other v w found' read' => ?_, fun other w none read' => ?_⟩
   · simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
       Array.getElem?_set] at read'
@@ -476,6 +477,15 @@ theorem Lives.setValidator {index : ValidatorIndex} {old validator : Validator}
       cases none
     · rw [none] at read'
       cases read'
+
+/-- Replacing a validator, read by its index, by one later than it. -/
+theorem Lives.setValidator {index : ValidatorIndex} {old validator : Validator}
+    (found : getValidator s index = .ok old) (set : s.setValidator index validator = .ok t)
+    (step : Later old validator) : Lives s t := by
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  have read : s.validators.data[index.toNat]? = some old := getValidator_eq_ok_iff.mp found
+  obtain ⟨_, oldEq⟩ := Array.getElem?_eq_some_iff.mp read
+  exact Lives.putValidator inside (oldEq ▸ step)
 
 private theorem lives_initiateValidatorExit {index : ValidatorIndex}
     (computed : initiateValidatorExit config s index = .ok t) : Lives s t := by
@@ -663,7 +673,9 @@ A new validator is not activated.
 
 From PQ the exit requests of the payload start ordinary exits.
 
-Those exits set an exit only from `FAR_FUTURE_EPOCH`. -/
+Those exits set an exit only from `FAR_FUTURE_EPOCH`.
+
+The sweep threshold requests after them change only stored maximum effective balances. -/
 theorem livesLifecycle_processParentExecutionPayload
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
@@ -684,6 +696,12 @@ theorem livesLifecycle_processParentExecutionPayload
       · exact ⟨Lives.refl _, .refl _, .refl _⟩
       · exact ⟨lives_initiateValidatorExit exited, registryLifecycle_initiateValidatorExit exited,
           .of_frame (frame_initiateValidatorExit exited).toFrame⟩)
+    (fun ok => by
+      have slashed := SlashedPersistence.of_frame (frame_processSetSweepThresholdRequest ok).toFrame
+      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
+      · exact ⟨Lives.refl _, .refl _, .refl _⟩
+      · exact ⟨Lives.putValidator position.isLt ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩,
+          .putValidator position.isLt ⟨fun _ => rfl, fun _ => rfl⟩, slashed⟩)
     computed
   exact ⟨held.1, held.2.1⟩
 
@@ -1656,10 +1674,10 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     have settledEq := settleParentPayment_eq settledOk
     have settle := Ledger.of_eq (s := s) (t := settled) (by rw [settledEq]) (by rw [settledEq])
     have builders := Ledger.foldlM (fun _ _ _ ok => by
-      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
       exact Ledger.of_eq rfl rfl) buildersOk
     have exits := Ledger.foldlM (fun _ _ _ ok => by
-      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       exact Ledger.of_eq rfl rfl) exitsOk
     obtain ⟨conv, requests, card⟩ := ledger_requests depositsOk withdrawalsOk consolidationsOk
     refine ⟨conv, ((settle.zero_left requests).zero_right builders).zero_right exits, ?_⟩

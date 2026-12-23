@@ -222,10 +222,10 @@ private theorem pqKeys_parent {checks : SignatureChecks} {gloas : .glamsterdam �
   have three := foldlM_ok_invariant (PqKeysDistinct · heze)
     (fun _ _ _ h ok => pqKeys_consolidationRequest ok h) two consolidations
   have four := foldlM_ok_invariant (PqKeysDistinct · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq before ok
+    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
     exact h) three builders
   have five := foldlM_ok_invariant (PqKeysDistinct · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
     exact h) four exits
   have preserved := pqKeys_parentPqRegistrations registrations five
   exact preserved

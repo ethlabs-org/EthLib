@@ -182,7 +182,7 @@ private theorem marksKept_processDepositRequest {electra : .pectra ≤ fork}
     {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     MarksKept state after := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields computed
   exact MarksKept.of_data
 
 theorem marksKept_processConsolidationRequest {electra : .pectra ≤ fork}
@@ -240,7 +240,7 @@ theorem marksKept_processVoluntaryExitRequest {pq : .izar ≤ fork}
 /-- From Izar, a sweep threshold request keeps the marks.
 
 It writes at most the stored maximum effective balance of one validator. -/
-private theorem marksKept_processSetSweepThresholdRequest {pq : .izar ≤ fork}
+theorem marksKept_processSetSweepThresholdRequest {pq : .izar ≤ fork}
     {request : SetSweepThresholdRequest}
     (computed : processSetSweepThresholdRequest state pq request = .ok after) :
     MarksKept state after := by
