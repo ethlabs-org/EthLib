@@ -55,7 +55,7 @@ The others are the opening rotation, the carried excess, the opening deficit and
 noncomputable def xTermsPq (x : ForkedBeaconState preset) (W : Nat) : Nat :=
   4 * windowQueuedCoreExitStake x ((getCurrentEpoch x.state).toNat + W - 1) +
     2 * openingRotation x + 4 * pinCarryExcess (config := config) x.state +
-    4 * openingDeficit x + slashedRefStake x.state
+    4 * openingDeficit x + 4 * openingSweepExcess x + slashedRefStake x.state
 
 /-- **Accountable safety at PQ over a window that `x` certifies.**
 
@@ -69,6 +69,7 @@ then the decayed core total is at most three times the accountable stake at `x`'
 theorem accountable_of_certifiedWindowPq {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
@@ -92,7 +93,8 @@ theorem accountable_of_certifiedWindowPq {g x a b : ForkedBeaconState preset}
         300 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) ∨
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     LegacyKeyCollision shared.legacyKeys := by
-  rcases accountable_share_direct shared left right parameters genesis caps window order fits
+  rcases accountable_share_direct shared left right parameters genesis possessed
+    caps window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
     core with bound | collision
   · rcases bound with direct | hashes
@@ -125,7 +127,7 @@ noncomputable def xTermsPqAt (x : ForkedBeaconState preset) (W : Nat) (A : Gwei)
     2 * openingRotation x +
     4 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
       x.state +
-    4 * openingDeficit x + slashedRefStake x.state
+    4 * openingDeficit x + 4 * openingSweepExcess x + slashedRefStake x.state
 
 /-- At the ceiling `pinCoreTotal` the terms are `xTermsPq`. -/
 theorem xTermsPqAt_pinCoreTotal (x : ForkedBeaconState preset) (W : Nat) :
@@ -140,6 +142,7 @@ It is `accountable_of_certifiedWindowPq` with the churns and the carry read at `
 theorem accountable_of_certifiedWindowPqAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
@@ -165,7 +168,8 @@ theorem accountable_of_certifiedWindowPqAt {g x a b : ForkedBeaconState preset}
         300 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) ∨
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     LegacyKeyCollision shared.legacyKeys := by
-  rcases accountable_share_directAt shared left right parameters genesis caps window order fits
+  rcases accountable_share_directAt shared left right parameters genesis possessed
+    caps window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
     core A ceilingLeft ceilingRight with bound | collision
   · rcases bound with direct | hashes
@@ -200,7 +204,7 @@ noncomputable def xTermsPqNetAt (x : ForkedBeaconState preset) (A : Gwei) : Nat 
   2 * openingRotation x +
     4 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
       x.state +
-    4 * openingDeficit x + slashedRefStake x.state
+    4 * openingDeficit x + 4 * openingSweepExcess x + slashedRefStake x.state
 
 /-- **Accountable safety at PQ over a window that `x` certifies, on the net budget at a ceiling.**
 
@@ -212,6 +216,7 @@ The core exits queued at `x` are bounded from the run (`queueBoundAt`), not obse
 theorem accountable_of_certifiedWindowPqNetAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
     (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
@@ -254,13 +259,14 @@ theorem accountable_of_certifiedWindowPqNetAt {g x a b : ForkedBeaconState prese
     LegacyKeyCollision shared.legacyKeys := by
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
-  rcases accountable_share_direct_netAt shared left right parameters genesis caps window order
+  rcases accountable_share_direct_netAt shared left right parameters genesis possessed
+    caps window order
     fits bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
     core A ceilingLeft ceilingRight with bound | collision
   · rcases bound with direct | hashes
     · set high := b.state.finalizedCheckpoint.epoch.toNat
       have queued := Run.windowQueuedCoreExitStake_le_queueBoundAt genesis caps window twoSlots
-        order upgraded shared keys A totals XE XC inherited r R rise riseSum high
+        order upgraded shared possessed keys A totals XE XC inherited r R rise riseSum high
       refine .inl (.inl (certified_of_charges
         (charges := directChargesPqNetAt config x high A +
           directObservedPqAt (config := config) x high A left right)

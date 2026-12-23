@@ -425,7 +425,9 @@ Each position's effective balance at `x` exceeds its booking by at most `r` (tas
 theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : Fork}
     {x : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
-    (shared : Run config checks g ⟨fork, x⟩) (clear : NoLegacyKeyCollision shared)
+    (shared : Run config checks g ⟨fork, x⟩)
+    (possessed : shared.RegistrationsPossessed)
+    (clear : NoLegacyKeyCollision shared)
     (exitCap consolidationCap : ℕ)
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       shared.Contains step → .pq ≤ a.fork → ∀ rate : Gwei,
@@ -447,7 +449,7 @@ theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : 
         (XE + XC) + ∑ v ∈ queuedCorePositions pq x high, r v := by
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   have unique : PubkeysDistinct x :=
-    Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis clear
+    Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed clear
   have positions := windowQueuedCoreExitStake_le_positions pq unique high
   -- Split the run at the step into PQ.
   obtain ⟨m, n, toM, step, rest, split, notPq, nPq⟩ :=
@@ -564,7 +566,9 @@ theorem Run.windowQueuedCoreExitStake_le_ceiling {g : ForkedBeaconState preset} 
     {x : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (order : ExitChurnOrder config) (pq : .pq ≤ fork)
-    (shared : Run config checks g ⟨fork, x⟩) (clear : NoLegacyKeyCollision shared) (A : Gwei)
+    (shared : Run config checks g ⟨fork, x⟩)
+    (possessed : shared.RegistrationsPossessed)
+    (clear : NoLegacyKeyCollision shared) (A : Gwei)
     (totals : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       shared.Contains step → .pq ≤ a.fork →
         ∀ total, getTotalActiveBalance a.state = .ok total → total.toNat ≤ A.toNat)
@@ -581,7 +585,7 @@ theorem Run.windowQueuedCoreExitStake_le_ceiling {g : ForkedBeaconState preset} 
           (getCurrentEpoch x).toNat) *
           (exitCapAt config preset A + consolidationCapAt config preset A) +
         (XE + XC) + ∑ v ∈ queuedCorePositions pq x high, r v :=
-  Run.windowQueuedCoreExitStake_le genesis caps window twoSlots pq shared clear _ _
+  Run.windowQueuedCoreExitStake_le genesis caps window twoSlots pq shared possessed clear _ _
     (fun step member late _ computed =>
       exitChurnLimit_le_exitCapAt order (totals step member late) computed)
     (fun step member late _ computed =>
@@ -595,7 +599,9 @@ theorem Run.windowQueuedCoreExitStake_le_pin {g : ForkedBeaconState preset} {for
     {x : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset) (pq : .pq ≤ fork)
-    (shared : Run config checks g ⟨fork, x⟩) (clear : NoLegacyKeyCollision shared)
+    (shared : Run config checks g ⟨fork, x⟩)
+    (possessed : shared.RegistrationsPossessed)
+    (clear : NoLegacyKeyCollision shared)
     (XE XC : ℕ)
     (inherited : UpgradeQueuesCarry shared (pinExitChurn config preset)
       (pinConsolidationChurn config preset) XE XC)
@@ -609,7 +615,8 @@ theorem Run.windowQueuedCoreExitStake_le_pin {g : ForkedBeaconState preset} {for
           (getCurrentEpoch x).toNat) *
           (pinExitChurn config preset + pinConsolidationChurn config preset) +
         (XE + XC) + ∑ v ∈ queuedCorePositions pq x high, r v :=
-  Run.windowQueuedCoreExitStake_le_ceiling genesis caps window twoSlots order pq shared clear
+  Run.windowQueuedCoreExitStake_le_ceiling genesis caps window twoSlots order pq shared
+    possessed clear
     (pinCoreTotal config preset)
     (fun step member late => by
       obtain ⟨pre, -, -⟩ := shared.contains_split step member
@@ -631,6 +638,7 @@ theorem Run.windowQueuedCoreExitStake_le_queueBoundAt {g x : ForkedBeaconState p
     (genesis : Genesis config checks g) (caps : CapOrder preset) (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (order : ExitChurnOrder config)
     (upgraded : PqInSharedPrefix x) (shared : Run config checks g x)
+    (possessed : shared.RegistrationsPossessed)
     (clear : NoLegacyKeyCollision shared) (A : Gwei)
     (totals : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       shared.Contains step → .pq ≤ a.fork →
@@ -652,7 +660,7 @@ theorem Run.windowQueuedCoreExitStake_le_queueBoundAt {g x : ForkedBeaconState p
   have pq : .pq ≤ fork := upgraded
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
   have bound := Run.windowQueuedCoreExitStake_le_ceiling genesis caps window twoSlots order pq
-    shared clear A totals XE XC inherited high r
+    shared possessed clear A totals XE XC inherited high r
     (fun v member => rise v (Finset.mem_filter.mp member).1)
   -- The queued positions are core positions, and each stored epoch is at most its opening.
   have subset : ∑ v ∈ queuedCorePositions pq x high, r v ≤ R :=

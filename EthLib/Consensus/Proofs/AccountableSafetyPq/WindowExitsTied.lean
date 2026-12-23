@@ -248,7 +248,7 @@ private theorem Run.windowExitsPartials_le_open_carry_tied {g : ForkedBeaconStat
   -- Each queue takes its churn per epoch, one overshoot and its carry at `x` above the PQ churn.
   set M := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-  have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
+  have pqLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
   have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp
@@ -705,7 +705,7 @@ theorem Run.bookingsPartials_le_jointFrom {g : ForkedBeaconState preset} {fork :
   set e := pinExitChurn config preset
   set k := pinConsolidationChurn config preset
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-  have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
+  have pqLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
   have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp

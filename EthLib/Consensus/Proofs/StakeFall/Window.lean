@@ -1,7 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.StakeFall.Attribution
-public import EthLib.Consensus.Proofs.StakeFall.Ledger
+public import EthLib.Consensus.Proofs.StakeFall.RunPath
 import Batteries.Data.UInt
 
 /-!
@@ -45,6 +45,40 @@ namespace EthLib.Consensus.StakeFall
 open Base DirectSafety
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+/-- A stayer keeps its opening effective balance or funds the last change from the floor.
+
+Only penalties and queued partial withdrawals can lower that floor after the change. -/
+theorem run_effective_le_level {g R z y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g R) (pre : Run config checks R z) (after : Run config checks z y)
+    (pq : .pq ≤ R.fork) (caps : CapOrder preset) (within : y.state.RegistryWithinLimit)
+    {i : Nat} (inside : i < R.state.validators.data.size)
+    (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch)
+    {high : Nat} (cover : (getCurrentEpoch z.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : pre.balanceEvents high = .ok events) :
+    effectiveAt z i ≤ max (effectiveAt R i)
+      (min (actualBalanceAt z i) (capAt z i) + (penalties i events + partials i events)) := by
+  rw [← charged_eq]
+  induction pre generalizing events with
+  | nil => exact Nat.le_max_left _ _
+  | @snoc m u pre step ih =>
+    have forkM := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have insideM := Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
+    rcases step_effective step forkM insideM with same | funded
+    · have epoch := UInt64.le_iff_toNat_le.mp
+        (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
+      have covered : (getCurrentEpoch m.state).toNat ≤ high + 1 := by omega
+      simp only [Run.balanceEvents, bind_ok_iff, covered, ↓reduceIte, pure, Except.pure,
+        Except.ok.injEq] at replayed
+      obtain ⟨earlier, earlierOk, added, addedOk, rfl⟩ := replayed
+      have prior := ih ((Run.nil.snoc step).append after) covered earlierOk
+      have floor := run_floor genesis (history.append pre) (Run.nil.snoc step) after forkM caps
+        within insideM stays (Nat.le_refl _) cover (events := added)
+        (by simp [Run.balanceEvents, covered, addedOk, bind, Except.bind, pure, Except.pure])
+      rw [charged_append]
+      omega
+    · exact Nat.le_trans funded (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_max_right _ _))
 
 /-- What recorded passes take from position `i` beyond penalties and queued partial withdrawals.
 
@@ -105,26 +139,33 @@ theorem actualBalanceAt_le_of_hysteresis {s : ForkedBeaconState preset}
     simp only [effectiveAt, actualBalanceAt, found, owned, Option.map_some, Option.getD_some]
     exact band
 
-/-- On a run from genesis, an effective balance is within its cap. -/
+/-- On a run from genesis that ends before Izar, an effective balance is within its cap.
+
+From Izar a sweep threshold request can lower the cap below the effective balance. -/
 theorem effectiveAt_le_capAt {g s : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (reach : Run config checks g s)
-    (caps : CapOrder preset) (i : Nat) : effectiveAt s i ≤ capAt s i := by
+    (caps : CapOrder preset) (early : s.fork < .izar) (i : Nat) :
+    effectiveAt s i ≤ capAt s i := by
   cases found : s.state.validators.data[i]? with
   | none => simp [effectiveAt, found]
   | some v =>
-    have bound := reach.effectiveBalance_le_capBoundAt genesis caps v (Array.mem_of_getElem? found)
-    rw [capBoundAt_eq_withdrawalMaxEffectiveBalance] at bound
+    have bound := reach.effectiveBalance_capped_of_lt_pq genesis caps early v
+      (Array.mem_of_getElem? found)
     simpa [effectiveAt, capAt, found] using UInt64.le_iff_toNat_le.mp bound
 
-/-- Along a run, a cap only rises. -/
+/-- Along a run that ends before Izar, a cap only rises.
+
+From Izar a sweep threshold request can lower it. -/
 theorem capAt_mono {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (caps : CapOrder preset) (i : Nat) : capAt x i ≤ capAt y i := by
+    (caps : CapOrder preset) (early : y.fork < .izar) (i : Nat) : capAt x i ≤ capAt y i := by
   cases found : x.state.validators.data[i]? with
   | none => simp [capAt, found]
   | some v =>
-    obtain ⟨w, foundW, mono⟩ := run.validatorCap_mono caps i v found
-    rw [capBoundAt_eq_withdrawalMaxEffectiveBalance,
-      capBoundAt_eq_withdrawalMaxEffectiveBalance] at mono
+    have earlyX : x.fork < .izar :=
+      Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) early
+    obtain ⟨w, foundW, mono⟩ := run.validatorCap_mono caps
+      (fun _ late => absurd late (Nat.not_le_of_lt early)) i v found
+    rw [capBoundAt_of_lt_izar earlyX, capBoundAt_of_lt_izar early] at mono
     simpa [capAt, found, foundW] using UInt64.le_iff_toNat_le.mp mono
 
 /-! ## One validator -/
@@ -161,12 +202,39 @@ theorem window_fall {g R y : ForkedBeaconState preset}
   unfold windowTerm
   omega
 
-/-- A position whose effective balance ends at its cap has not fallen: its cap only rises. -/
+/-- Before Izar, a position whose effective balance ends at its cap has not fallen.
+
+Its cap only rises there. -/
 theorem window_fall_at_cap {g R y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (seg : Run config checks R y) (caps : CapOrder preset)
-    {i : Nat} (atCap : capAt y i ≤ effectiveAt y i) : effectiveAt R i ≤ effectiveAt y i :=
-  (effectiveAt_le_capAt genesis history caps i).trans ((capAt_mono seg caps i).trans atCap)
+    (early : y.fork < .izar) {i : Nat} (atCap : capAt y i ≤ effectiveAt y i) :
+    effectiveAt R i ≤ effectiveAt y i :=
+  (effectiveAt_le_capAt genesis history caps
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps seg.chainSteps) early) i).trans
+      ((capAt_mono seg caps early i).trans atCap)
+
+/-- From PQ, a position rises by at most its credits, the two bands and its opening surplus.
+
+It may start at its cap or enter the registry after `R`, unlike in `window_rise`. -/
+theorem window_rise_charged {R y : ForkedBeaconState preset} (seg : Run config checks R y)
+    (pq : .pq ≤ R.fork) (matchedR : BalancesMatch R.state) (matchedY : BalancesMatch y.state)
+    (bands : preset.IncrementWithinUpwardBand) (atY : Hysteresis y.state)
+    {events : List (BalanceEvent preset)}
+    (replayed : seg.balanceEvents (getCurrentEpoch y.state).toNat = .ok events) (i : Nat) :
+    effectiveAt y i ≤ effectiveAt R i + credits i events + windowTerm preset +
+      openingSurplusAt R i := by
+  unfold windowTerm
+  by_cases inside : i < R.state.validators.data.size
+  · have rise := run_rise .nil seg pq matchedR bands (by omega) rfl replayed inside
+    rw [List.nil_append] at rise
+    omega
+  · have ledger := run_level seg pq (by omega) replayed i
+    have down := effectiveAt_le_of_hysteresis atY matchedY i
+    have outside : R.state.balances.data.size ≤ i := by rw [matchedR]; omega
+    have zero : actualBalanceAt R i = 0 := by
+      simp [actualBalanceAt, Array.getElem?_eq_none outside]
+    omega
 
 /-- From PQ, over any number of epochs, the rise of an effective balance is booked, up to two bands.
 
@@ -192,7 +260,7 @@ theorem window_rise {g R y : ForkedBeaconState preset}
   unfold windowTerm
   omega
 
-/-- A position at its cap at `R` rises by at most the rise of its cap.
+/-- Before Izar, a position at its cap at `R` rises by at most the rise of its cap.
 
 A cap rises when a switch to compounding credentials raises it from the activation balance.
 
@@ -200,10 +268,10 @@ That switch queues the balance above the activation balance again, which returns
 theorem window_rise_at_cap {g R y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (seg : Run config checks R y) (caps : CapOrder preset)
-    {i : Nat} (atCap : capAt R i ≤ effectiveAt R i) :
+    (early : y.fork < .izar) {i : Nat} (atCap : capAt R i ≤ effectiveAt R i) :
     effectiveAt y i ≤ effectiveAt R i + (capAt y i - capAt R i) := by
-  have capped := effectiveAt_le_capAt genesis (history.append seg) caps i
-  have mono := capAt_mono seg caps i
+  have capped := effectiveAt_le_capAt genesis (history.append seg) caps early i
+  have mono := capAt_mono seg caps early i
   omega
 
 /-- From PQ, a validator active at `y` falls by its penalties and partials, up to two bands.
@@ -212,13 +280,15 @@ Neither its credits nor its other debits enter.
 
 The smaller of its balance and its cap at `R` falls only by penalties and partials (`run_floor`).
 
-The sweep pays only above the cap, and a switch to compounding leaves the old cap.
+The sweep pays only above the cap, and an accepted sweep threshold covers the balance.
 
 A consolidation source pays only once it has exited.
 
-At `R` the effective balance is within that floor and the downward band.
+At `R` the effective balance is within that floor, the downward band and the sweep excess.
 
-At `y` it is within the floor less the upward band, or at its cap, which only rises.
+The excess is not zero only if the effective balance at `R` exceeds its cap.
+
+At `y` the effective balance is at least the floor less the upward band, or at least its cap.
 
 The registry at `y` must be within its limit, as the sweep reads it. -/
 theorem window_fall_charged {g R y : ForkedBeaconState preset}
@@ -230,7 +300,8 @@ theorem window_fall_charged {g R y : ForkedBeaconState preset}
     (replayed : seg.balanceEvents (getCurrentEpoch y.state).toNat = .ok events)
     {i : Nat} (inside : i < R.state.validators.data.size) (stays : activeAt y i) :
     effectiveAt R i ≤
-      effectiveAt y i + penalties i events + partials i events + windowTerm preset := by
+      effectiveAt y i + penalties i events + partials i events + windowTerm preset +
+        openingSweepExcessAt R i := by
   have exits : ∀ w, y.state.validators.data[i]? = some w →
       getCurrentEpoch y.state < w.exitEpoch := fun w read => by
     simp only [activeAt, read, Option.any_some, isActiveValidator, Bool.and_eq_true,
@@ -242,9 +313,7 @@ theorem window_fall_charged {g R y : ForkedBeaconState preset}
   have matchedR := (history.invariant genesis.invariant).balancesMatch
   have matchedY := ((history.append seg).invariant genesis.invariant).balancesMatch
   have down := effectiveAt_le_of_hysteresis atR matchedR i
-  have capR := effectiveAt_le_capAt genesis history caps i
-  have mono := capAt_mono seg caps i
-  have capY := effectiveAt_le_capAt genesis (history.append seg) caps i
+  have opening := opening_floor (Nat.le_trans (by decide) pq) down
   unfold windowTerm
   by_cases below : effectiveAt y i < capAt y i
   · have up := actualBalanceAt_le_of_hysteresis atY matchedY below
@@ -274,34 +343,53 @@ private theorem sum_split (S : Finset Nat) (p : Nat → Prop) [DecidablePred p] 
 
 /-- From PQ, over any number of epochs, the total fall of a set is booked, up to two bands each.
 
-The total effective balance of `S` at `R`, plus its fallers' credits, is at most four amounts.
+The total effective balance of `S` at `R` is at most five amounts, less the credits below the cap.
 
-They are its total at `y`, and its fallers' penalties, queued partial withdrawals and other debits.
+They are its total at `y`, and its fallers' penalties and queued partial withdrawals.
+
+The other debits and the credits enter only for the fallers that end below their cap.
+
+A faller that ends at its cap must be active at `y`, and adds its sweep excess at `R`.
+
+Its credits do not enter: they can stay above a lowered cap, where the effective balance ends.
 
 Each faller adds the two bands once, whatever the number of epochs. -/
 theorem window_fall_sum {g R y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (seg : Run config checks R y) (pq : .pq ≤ R.fork)
     (caps : CapOrder preset) (atR : Hysteresis R.state) (atY : Hysteresis y.state)
+    (within : y.state.RegistryWithinLimit)
     {events : List (BalanceEvent preset)}
     (replayed : seg.balanceEvents (getCurrentEpoch y.state).toNat = .ok events)
-    (S : Finset Nat) :
-    ∑ i ∈ S, effectiveAt R i + ∑ i ∈ fallersIn S R y, credits i events ≤
+    (S : Finset Nat)
+    (members : ∀ i ∈ fallersIn S R y, capAt y i ≤ effectiveAt y i → activeAt y i) :
+    ∑ i ∈ S, effectiveAt R i +
+        ∑ i ∈ fallersIn S R y, (if effectiveAt y i < capAt y i then credits i events else 0) ≤
       ∑ i ∈ S, effectiveAt y i +
-        ∑ i ∈ fallersIn S R y,
-          (penalties i events + partials i events + otherDebits i events) +
+        ∑ i ∈ fallersIn S R y, (penalties i events + partials i events +
+          (if effectiveAt y i < capAt y i then otherDebits i events
+            else openingSweepExcessAt R i)) +
         windowTerm preset * (fallersIn S R y).card := by
-  have fallen : ∑ i ∈ fallersIn S R y, (effectiveAt R i + credits i events) ≤
-      ∑ i ∈ fallersIn S R y, (effectiveAt y i +
-        (penalties i events + partials i events + otherDebits i events) + windowTerm preset) :=
+  have fallen : ∑ i ∈ fallersIn S R y,
+        (effectiveAt R i + (if effectiveAt y i < capAt y i then credits i events else 0)) ≤
+      ∑ i ∈ fallersIn S R y, (effectiveAt y i + (penalties i events + partials i events +
+        (if effectiveAt y i < capAt y i then otherDebits i events
+          else openingSweepExcessAt R i)) + windowTerm preset) :=
     Finset.sum_le_sum fun i member => by
       have lower := (Finset.mem_filter.mp member).2
-      have below : effectiveAt y i < capAt y i := by
-        have capR := effectiveAt_le_capAt genesis history caps i
-        have mono := capAt_mono seg caps i
+      split
+      · next below =>
+        have one := window_fall genesis history seg pq atR atY replayed below
         omega
-      have one := window_fall genesis history seg pq atR atY replayed below
-      omega
+      · next atCap =>
+        have inside : i < R.state.validators.data.size := by
+          by_contra outside
+          have : effectiveAt R i = 0 := by
+            simp [effectiveAt, Array.getElem?_eq_none (Nat.le_of_not_lt outside)]
+          omega
+        have one := window_fall_charged genesis history seg pq caps atR atY within replayed inside
+          (members i member (Nat.le_of_not_lt atCap))
+        omega
   have kept : ∑ i ∈ S.filter (fun i => ¬ effectiveAt y i < effectiveAt R i), effectiveAt R i ≤
       ∑ i ∈ S.filter (fun i => ¬ effectiveAt y i < effectiveAt R i), effectiveAt y i :=
     Finset.sum_le_sum fun i member => Nat.le_of_not_lt (Finset.mem_filter.mp member).2
@@ -316,33 +404,36 @@ theorem window_fall_sum {g R y : ForkedBeaconState preset}
 
 /-- From PQ, over any number of epochs, the total rise of a set is booked, up to two bands each.
 
-Take the risers of `S` below their cap at `R`.
+The total effective balance of `S` at `y` is at most four amounts.
 
-The total effective balance of `S` at `y`, plus their debits, is at most four amounts.
+They are its total at `R`, the credits of its risers, and two bands for each riser.
 
-They are its total at `R`, their credits, and two bands for each of them.
+The fourth is the opening surplus of the risers that start at their cap.
 
-The fourth is the rise in cap of the risers that start at their cap. -/
+The left side also holds the debits of the risers that start below their cap. -/
 theorem window_rise_sum {g R y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (seg : Run config checks R y) (pq : .pq ≤ R.fork)
-    (caps : CapOrder preset) (atR : Hysteresis R.state) (atY : Hysteresis y.state)
+    (bands : preset.IncrementWithinUpwardBand)
+    (atR : Hysteresis R.state) (atY : Hysteresis y.state)
     {events : List (BalanceEvent preset)}
     (replayed : seg.balanceEvents (getCurrentEpoch y.state).toNat = .ok events)
     (S : Finset Nat) :
     ∑ i ∈ S, effectiveAt y i + ∑ i ∈ risersIn S R y, debits i events ≤
       ∑ i ∈ S, effectiveAt R i + ∑ i ∈ risersIn S R y, credits i events +
-        windowTerm preset * (risersIn S R y).card +
-        ∑ i ∈ cappedRisersIn S R y, (capAt y i - capAt R i) := by
+        ∑ i ∈ cappedRisersIn S R y, (credits i events + openingSurplusAt R i) +
+        windowTerm preset * ((risersIn S R y).card + (cappedRisersIn S R y).card) := by
   have risen : ∑ i ∈ risersIn S R y, (effectiveAt y i + debits i events) ≤
       ∑ i ∈ risersIn S R y, (effectiveAt R i + credits i events + windowTerm preset) :=
     Finset.sum_le_sum fun i member =>
       window_rise genesis history seg pq atR atY replayed (Finset.mem_filter.mp member).2.2
   have capped : ∑ i ∈ cappedRisersIn S R y, effectiveAt y i ≤
-      ∑ i ∈ cappedRisersIn S R y, (effectiveAt R i + (capAt y i - capAt R i)) :=
-    Finset.sum_le_sum fun i member => by
-      have atCap := (Finset.mem_filter.mp member).2.2
-      exact window_rise_at_cap genesis history seg caps (Nat.le_of_not_lt atCap)
+      ∑ i ∈ cappedRisersIn S R y,
+        (effectiveAt R i + (credits i events + openingSurplusAt R i) + windowTerm preset) :=
+    Finset.sum_le_sum fun i _ => by
+      have one := window_rise_charged seg pq (history.invariant genesis.invariant).balancesMatch
+        ((history.append seg).invariant genesis.invariant).balancesMatch bands atY replayed i
+      omega
   have kept : ∑ i ∈ S.filter (fun i => ¬ effectiveAt R i < effectiveAt y i), effectiveAt y i ≤
       ∑ i ∈ S.filter (fun i => ¬ effectiveAt R i < effectiveAt y i), effectiveAt R i :=
     Finset.sum_le_sum fun i member => Nat.le_of_not_lt (Finset.mem_filter.mp member).2
@@ -355,14 +446,17 @@ theorem window_rise_sum {g R y : ForkedBeaconState preset}
     rfl
   rw [Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_const,
     smul_eq_mul] at risen
-  rw [Finset.sum_add_distrib] at capped
+  rw [Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul] at capped
   rw [sum_split S (fun i => effectiveAt R i < effectiveAt y i) (effectiveAt R),
     sum_split S (fun i => effectiveAt R i < effectiveAt y i) (effectiveAt y),
     splitRisers (effectiveAt R), splitRisers (effectiveAt y)]
-  rw [Nat.mul_comm] at risen
+  rw [Nat.mul_comm] at risen capped
+  rw [Nat.mul_add]
   omega
 
 /-- From PQ, a set active at `y` falls by its fallers' penalties and partials, two bands each.
+
+Each faller also adds its sweep excess at `R`.
 
 Neither credits nor other debits enter: this is the form for the stayers of a core. -/
 theorem window_fall_charged_sum {g R y : ForkedBeaconState preset}
@@ -377,10 +471,12 @@ theorem window_fall_charged_sum {g R y : ForkedBeaconState preset}
     ∑ i ∈ S, effectiveAt R i ≤
       ∑ i ∈ S, effectiveAt y i +
         ∑ i ∈ fallersIn S R y, (penalties i events + partials i events) +
-        windowTerm preset * (fallersIn S R y).card := by
+        windowTerm preset * (fallersIn S R y).card +
+        ∑ i ∈ fallersIn S R y, openingSweepExcessAt R i := by
   have fallen : ∑ i ∈ fallersIn S R y, effectiveAt R i ≤
       ∑ i ∈ fallersIn S R y,
-        (effectiveAt y i + (penalties i events + partials i events) + windowTerm preset) :=
+        (effectiveAt y i + (penalties i events + partials i events) + windowTerm preset +
+          openingSweepExcessAt R i) :=
     Finset.sum_le_sum fun i member => by
       obtain ⟨inS, -⟩ := Finset.mem_filter.mp member
       have one := window_fall_charged genesis history seg pq caps atR atY within replayed
@@ -389,7 +485,8 @@ theorem window_fall_charged_sum {g R y : ForkedBeaconState preset}
   have kept : ∑ i ∈ S.filter (fun i => ¬ effectiveAt y i < effectiveAt R i), effectiveAt R i ≤
       ∑ i ∈ S.filter (fun i => ¬ effectiveAt y i < effectiveAt R i), effectiveAt y i :=
     Finset.sum_le_sum fun i member => Nat.le_of_not_lt (Finset.mem_filter.mp member).2
-  rw [Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul] at fallen
+  rw [Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_const,
+    smul_eq_mul] at fallen
   rw [sum_split S (fun i => effectiveAt y i < effectiveAt R i) (effectiveAt R),
     sum_split S (fun i => effectiveAt y i < effectiveAt R i) (effectiveAt y)]
   unfold fallersIn at fallen ⊢

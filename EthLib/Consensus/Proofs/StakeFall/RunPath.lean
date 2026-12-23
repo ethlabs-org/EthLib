@@ -27,7 +27,8 @@ open Base DirectSafety
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
   {fork : Fork} {s t : BeaconState preset fork} {i a : Nat} {x : BalancePoint}
 
-private theorem request_cap {izar : .izar ≤ fork} {request : SetSweepThresholdRequest}
+/-- A request keeps the maximum or sets it at least as high as the current balance. -/
+theorem request_cap {izar : .izar ≤ fork} {request : SetSweepThresholdRequest}
     (ok : processSetSweepThresholdRequest s izar request = .ok t) (i : Nat) :
     capAt ⟨fork, t⟩ i = capAt ⟨fork, s⟩ i ∨ actualBalanceAt ⟨fork, s⟩ i ≤ capAt ⟨fork, t⟩ i := by
   unfold processSetSweepThresholdRequest at ok
@@ -182,6 +183,34 @@ theorem run_balancePath {z y : ForkedBeaconState preset} (run : Run config check
     | block engine signed due ok =>
       obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
       exact block_path forkM run.processedOk insideM path
+
+/-- A later entrant has no opening balance. Its credits before `m` cover its balance there. -/
+theorem run_rise {z m y : ForkedBeaconState preset} (pre : Run config checks z m)
+    (rest : Run config checks m y) (pq : .pq ≤ z.fork) (matched : BalancesMatch z.state)
+    (bands : preset.IncrementWithinUpwardBand) {high : Nat}
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {first last : List (BalanceEvent preset)} (one : pre.balanceEvents high = .ok first)
+    (two : rest.balanceEvents high = .ok last) (insideM : i < m.state.validators.data.size) :
+    effectiveAt y i ≤ effectiveAt m i + credits i (first ++ last) + preset.upwardBand +
+      openingSurplusAt z i := by
+  have late : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  have covered := Nat.le_trans (UInt64.le_iff_toNat_le.mp
+    (currentEpoch_le_of_chainSteps rest.chainSteps)) cover
+  obtain ⟨b, paid, path⟩ := run_balancePath rest late cover two i insideM
+  rw [credits_append]
+  by_cases inside : i < z.state.validators.data.size
+  · obtain ⟨a, funded, prior⟩ := run_balancePath pre pq covered one i inside
+    have rise := rise_from_any_start bands prior path
+    rw [openingSurplusAt, ite_eq_left (show .izar ≤ z.fork from Nat.le_trans (by decide) pq)]
+    simp only [pointAt] at rise ⊢
+    omega
+  · have outside : z.state.balances.data.size ≤ i := by rw [matched]; omega
+    have level := run_level pre pq covered one i
+    have zero : actualBalanceAt z i = 0 := by
+      simp [actualBalanceAt, Array.getElem?_eq_none outside]
+    have rise := path.funded
+    simp only [pointAt] at rise
+    omega
 
 /-- A step keeps the effective balance or sets it at most to both the balance and the cap. -/
 theorem step_effective {m z : ForkedBeaconState preset} (step : Step config checks m z)

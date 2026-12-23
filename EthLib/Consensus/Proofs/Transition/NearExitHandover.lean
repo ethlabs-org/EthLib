@@ -331,7 +331,7 @@ theorem nearExitKept_processPendingDeposits (pq : .pq ≤ fork) {s t : BeaconSta
 
 /-- From PQ, an epoch is in the relation, given a PQ fork epoch and old checkpoints below FAR. -/
 theorem nearExitKept_processEpoch (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (live : config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
@@ -346,7 +346,7 @@ theorem nearExitKept_processEpoch (pq : .pq ≤ fork)
 
 /-- From PQ, a slot is in the relation, given a PQ fork epoch and old checkpoints below FAR. -/
 theorem nearExitKept_advanceSlot (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (live : config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
@@ -384,7 +384,7 @@ Then from PQ, a successful run of slots is in the relation, for every count.
 
 Each slot keeps the old checkpoints below FAR. -/
 private theorem nearExitKept_advanceSlots (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) :
+    (live : config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) :
     ∀ {count : Nat} {s t : BeaconState preset fork},
       (s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
         s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
@@ -404,7 +404,7 @@ private theorem nearExitKept_advanceSlots (pq : .pq ≤ fork)
 
 Then from PQ, advancing to a later slot is in the relation. -/
 theorem nearExitKept_processSlots (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {slot : Slot}
+    (live : config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {slot : Slot}
     {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
@@ -421,7 +421,7 @@ It needs the live PQ fork epoch not to be FAR, and the old checkpoints to be bel
 
 It also needs blocks that never move the queue end back. -/
 theorem nearExitKept_stateTransition (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {engine : ExecutionEngine preset fork}
+    (live : config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {engine : ExecutionEngine preset fork}
     (blockEarliest : ∀ {s t : BeaconState preset fork} {block : BeaconBlock preset fork},
       processBlock config checks engine s block = .ok t →
         EarliestLe (Nat.le_trans (by decide) pq) s t)
@@ -447,7 +447,7 @@ theorem nearExitKept_processBlock_pq (pq : .pq ≤ fork) {engine : ExecutionEngi
 
 Then from PQ, the state transition of a block is in the relation. -/
 theorem nearExitKept_stateTransition_pq (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {engine : ExecutionEngine preset fork}
+    (live : config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {engine : ExecutionEngine preset fork}
     {signed : SignedBeaconBlock preset fork} {validateResult : Bool}
     {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧

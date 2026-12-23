@@ -1527,7 +1527,7 @@ def CoreBalanceLawCap (checks : SignatureChecks) (balance : ForkedBeaconState pr
   preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
   1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
   ∀ horizon : Epoch, AnchorRegistryRoom preset x.state horizon → high + 1 ≤ horizon.toNat →
-  ¬ LegacyKeyCollision shared.legacyKeys →
+  shared.RegistrationsPossessed → ¬ LegacyKeyCollision shared.legacyKeys →
   PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreBalanceDrift tail ≤ balance x high + balanceChargesCap tail high
 
@@ -1538,10 +1538,10 @@ It is `coreBalanceLaw` with each rise charged by `riseChargesCap`, through `held
 theorem coreBalanceLawCap {checks : SignatureChecks} :
     CoreBalanceLawCap (preset := preset) (config := config) checks coreBalanceBudget := by
   intro g x u shared tail high genesis caps ring bands delays withdrawDelay twoSlots horizon room
-    inHorizon keys upgraded within
+    inHorizon possessed keys upgraded within
   classical
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -1560,11 +1560,12 @@ theorem coreBalanceLawCap {checks : SignatureChecks} :
     Finset.sum_le_sum_of_subset (Finset.filter_subset _ _)
   have fallSplit : ∑ k ∈ refKeys x.state, (StakeFall.penalties (keyPosition x.state k) events +
         StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
-          openingDeficitAt x (keyPosition x.state k)) =
+          openingDeficitAt x (keyPosition x.state k) +
+          StakeFall.openingSweepExcessAt x (keyPosition x.state k)) =
       fallChargesAt x events + StakeFall.windowTerm preset * (refKeys x.state).card +
-        openingDeficit x := by
+        openingDeficit x + openingSweepExcess x := by
     simp only [Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul, fallChargesAt,
-      openingDeficit]
+      openingDeficit, openingSweepExcess]
     ring
   unfold coreBalanceDrift coreBalanceBudget balanceChargesCap
   rw [tailEv]
