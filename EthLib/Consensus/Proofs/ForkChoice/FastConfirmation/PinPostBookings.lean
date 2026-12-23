@@ -46,6 +46,9 @@ The split's carries fit a churn and their part of `pinCarryExcess fin` (`Run.pin
 An exit outside the queues would be at the PQ fork epoch, at or before the split's. -/
 theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset) (order : ExitChurnOrder config)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
     (pq : .pq ≤ fork) {fin split last : BeaconState preset fork}
@@ -113,7 +116,7 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
       rw [atFork] at landed
       omega
     have amount : charge.amount ≤ M := by
-      have bound := charge_amount_le genesis caps (toSplit.append toLast) charge
+      have bound := charge_amount_le genesis caps (toSplit.append toLast) izarCap charge
         (by rw [Run.departureCharges_append]; exact List.mem_append_right _ charged)
       simpa [capMaxAt_of_pq pq] using bound
     rcases matched charge charged with ⟨x, xIn, xIndex, xEpoch, xAmount⟩ | ⟨-, atFork⟩
