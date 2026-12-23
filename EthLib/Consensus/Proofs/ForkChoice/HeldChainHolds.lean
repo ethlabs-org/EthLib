@@ -223,6 +223,8 @@ theorem Run.chainHolds_of_inputs {start : RunStart} {step : BlockStep} {limits :
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     -- Only a run that reaches Izar needs the delays of the upgrade to fit.
     (delays : .izar ≤ y.fork → config.UpgradeDelayFits)
+    -- From Izar the stored maximum is a whole number of increments, and the increment is small.
+    (izarAligned : IzarAlignment preset y.fork)
     (consensus : x.fork.consensus = x.fork)
     (fresh : x.state.latestBlockHeader.slot = x.state.slot)
     (holds : ChainHolds config start step budget startEpoch blocks x.state)
@@ -239,10 +241,11 @@ theorem Run.chainHolds_of_inputs {start : RunStart} {step : BlockStep} {limits :
   have slotY := advanceSlotsAcross_slot k adv
   have holdsU := ChainHolds.of_chainReaches conditions fits
     (fun f le => covers f (Nat.le_trans le uLe)) inclusion conditions.run.withdrawable
-    activationIncrement (fun pq => delays (Nat.le_trans pq uLe)) holds reach budgeted.2
+    activationIncrement (fun pq => delays (Nat.le_trans pq uLe))
+    (fun izar => izarAligned (Nat.le_trans izar uLe)) holds reach budgeted.2
     ((Nat.div_le_div_right (by omega)).trans within) (Nat.le_refl _) (Nat.le_refl _)
   exact ⟨count, ChainHolds.of_advanceSlotsAcross (conditions.spend budgeted.2) fits k holdsU
-    (by rw [← slotY]; exact within) sig sup delays adv⟩
+    (by rw [← slotY]; exact within) sig sup delays izarAligned adv⟩
 
 /-! ## The states that a store holds -/
 
@@ -273,6 +276,7 @@ theorem Store.Reachable.chainHolds_of_blockState {fork : Fork}
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    (params : IzarAlignment preset fork)
     (consensus : fork.consensus = fork)
     (fresh : anchorState.latestBlockHeader.slot = anchorState.slot)
     (holds : ChainHolds config start step budget startEpoch blocks anchorState)
@@ -289,7 +293,7 @@ theorem Store.Reachable.chainHolds_of_blockState {fork : Fork}
   obtain ⟨run⟩ := reachable.nonempty_run_of_blockState imported early held
   obtain ⟨budgeted, signers, opened, charged⟩ := inputs run
   obtain ⟨count, chain⟩ := run.chainHolds_of_inputs conditions fits covers inclusion
-    activationIncrement delays consensus fresh holds within budgeted signers opened charged
+    activationIncrement delays params consensus fresh holds within budgeted signers opened charged
   exact ⟨run.blockSpent, count, budgeted.2, chain⟩
 
 /-- On mainnet, a state that a reachable PQ store holds keeps the facts of a PQ chain.
@@ -327,7 +331,8 @@ theorem Store.Reachable.chainHolds_of_blockState_pqMainnet {fork : Fork} (pq : .
     (fun next member => by simp [Config.nextFork] at member)
     (chainConditions_pqMainnet earlyEpoch) (Nat.le_refl _)
     (fun f _ => blockStep_covers_pqMainnet startEpoch f) (by decide) (by decide)
-    (fun _ => Config.upgradeDelayFits_mainnet) rfl fresh holds held within fun run =>
+    (fun _ => Config.upgradeDelayFits_mainnet) (fun _ => ⟨by decide, by decide⟩) rfl fresh holds
+    held within fun run =>
       ⟨(inputs run).1, Run.signersAtEnds_of_pq (Nat.le_refl _) run, (inputs run).2⟩
 
 end EthLib.Consensus
