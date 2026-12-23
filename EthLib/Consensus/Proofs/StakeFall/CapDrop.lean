@@ -4,13 +4,13 @@ public import EthLib.Consensus.Proofs.StakeFall.Rise
 import Batteries.Data.UInt
 
 /-!
-# Proofs: the fall of one effective balance when its stored maximum was lowered
+# Proofs: the fall of one effective balance above its stored maximum
 
-At Izar an owner can lower the stored maximum below the effective balance.
-
-The next update that leaves the band then lowers the effective balance to that maximum.
+An update that leaves the band lowers such an effective balance to that maximum.
 
 This fall needs no penalty and no payment, so a bound on it must read the opening maximum.
+
+From Izar no run from genesis reaches such a state (`Run.effectiveBalance_le_maxEffectiveBalance`).
 -/
 
 @[expose] public section
@@ -54,9 +54,7 @@ private theorem aligned_le {a b band inc : Nat} (small : band < inc) (aligned : 
 
 The sweep takes only what is above the effective balance, so it is not in `taken`.
 
-A request lowers the maximum only to the balance of its time or above.
-
-So the maximum is still the opening one or more, or it covers that lower balance. -/
+The maximum is at least the opening one, or it covers that lower balance. -/
 theorem updatedEffectiveBalance_drop_le (bands : p.IncrementWithinUpwardBand)
     (small : p.downwardBand < p.EFFECTIVE_BALANCE_INCREMENT.toNat)
     {cap balance effective result : Gwei}
@@ -116,7 +114,7 @@ theorem quarter_band :
       4 * Preset.minimal.downwardBand ≤ Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat := by
   decide
 
-/-- The bound without the opening maximum is false at Izar.
+/-- The bound without the opening maximum is false for an effective balance above its maximum.
 
 A validator has 8,000 ETH effective and a maximum of 100 ETH. After a 2 ETH credit it falls by
 7,900 ETH, while the band fall of its balance is zero. -/

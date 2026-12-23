@@ -24,6 +24,25 @@ From Izar no request changes a stored maximum, and `Run.capAt_eq_of_izar` keeps 
 - Changed: `effectiveRise_le_pq`, `effectiveRise_le_pq_risers`, `effectiveRise_le_pq_risers_inside`, `effectiveRise_le_pq_risers_split` and `effectiveRise_le_pq_credits` lose the arguments `raised`, `T`, `onPath` and `unraised`, the term `raiseCharge`, and the premise that compares the maximum at `R` with the one at `P`. Drop those arguments at each call.
 - Unchanged: `effectiveRise_le`, the bound before PQ.
 
+### Breaking change: the branch corrections say nothing on stored maxima from Izar
+
+`Run.balanceCorrections_of_same_epoch` loses its clause on the stored maximum from Izar. Use `Run.capAt_eq_of_izar` for a validator in the first registry, or `Run.capAt_le_of_izar` for every position. A pattern that names a later clause has one component fewer.
+
+### Breaking change: the fall bounds charge no maximum below the effective balance
+
+From Izar every effective balance on a run from genesis is within its stored maximum (`Run.effectiveBalance_le_maxEffectiveBalance`). So the bounds on the fall of effective balances over an epoch end no longer charge for the opposite case.
+
+- Changed: `effectiveFall_le`, `effectiveFall_le_of_scales` and `effectiveFall_le_of_scales_risers` lose the premises `small`, `aligned` and `params`, and the last term of the bound. Drop those arguments at each call.
+- Changed: `effectiveFall_at_crossing_of_pq` loses the same three premises and takes `caps : CapOrder preset` just before `within`. Its bound reads the balance less the penalty, without the maximum.
+- Changed: `PinBranchDrift.pinEndFall_le_falls` takes `caps : CapOrder preset` just before `window`. Its bound is the same.
+
+### Breaking change: the stake fall proofs follow no moved maximum
+
+From Izar no request changes a stored maximum, so the parts of `StakeFall` that followed such a change are gone.
+
+- Removed: the constructor `BalancePath.request`. A path keeps the maximum of its start. Drop that case where you match on a path.
+- Removed: `capsMoved`, `capsMoved_of_data` and `capsMoved_trans`, with the modules `StakeFall.CapRaises` and `StakeFall.EpochCapRaises`. Use `Run.capAt_eq_of_izar` from `Transition.BranchLedger`, which holds for a run of any length.
+
 ### Breaking change: a fast-confirmation call reserves nothing for stored maxima
 
 From Izar no request changes a stored maximum, so no effective balance on a run from genesis is above it. A call no longer reserves stake for that case.

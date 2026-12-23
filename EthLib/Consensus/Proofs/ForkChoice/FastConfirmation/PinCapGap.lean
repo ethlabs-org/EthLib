@@ -8,6 +8,7 @@ import all EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPartialQueue
 import all EthLib.Consensus.Proofs.Transition.EffectiveFall
 import EthLib.Consensus.Proofs.StakeFall.RunPath
 import EthLib.Consensus.Proofs.Transition.Block
+import EthLib.Consensus.Proofs.Transition.BranchLedger
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.SlashedPersistence
 import EthLib.Consensus.Proofs.Transition.SlotCap
@@ -290,7 +291,7 @@ private theorem kept_block {g fin : ForkedBeaconState preset} {f : Fork}
       subst w'
       exact clean)
   have stored : capAt ⟨f, s⟩ v.toNat ≤ capAt ⟨f, run.result⟩ v.toNat :=
-    block_stored izar processed v.toNat
+    (Run.nil.snoc (Step.block engine signed due ok)).capAt_le_of_izar izar v.toNat
   have same : effectiveAt ⟨f, run.result⟩ v.toNat = effectiveAt ⟨f, s⟩ v.toNat :=
     effectiveKept_processBlock processed v.toNat inside
   have eff : effectiveAt ⟨f, s⟩ v.toNat = val.effectiveBalance.toNat := by
