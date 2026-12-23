@@ -120,6 +120,45 @@ theorem level_keeps_of_rates {denominator base extra W : Nat}
     scaled raised
   simpa using lifted
 
+/-- **The effective balance is within the opening values plus the rises of the level.**
+
+An effective balance is at most the larger of its opening value and the level plus the charges.
+
+The level at the start is at most `base + extra`.
+
+Then the effective balance of epoch `j` is at most `base + extra` plus the rises before it.
+
+That is the sum that `level_keeps_of_rates` reads.
+
+The levels must fall by at most the charges in each epoch before `j`. -/
+theorem raised_of_effective_le_level {base extra : Nat}
+    (penalty withdrawn level effective : Nat → Nat) {W : Nat} (fall : ∀ j < W, level j ≤ level (j + 1) + penalty j + withdrawn j)
+    (opening : level 0 ≤ base + extra)
+    (bound : ∀ j < W, effective j ≤ max base
+      (level j + ∑ i ∈ range j, (penalty i + withdrawn i))) :
+    ∀ j < W, effective j ≤ base + extra +
+      ∑ i ∈ range j, (level (i + 1) + penalty i + withdrawn i - level i) := by
+  -- The rises add up to the level at `j` plus the charges, less the opening level.
+  have telescoped : ∀ n ≤ W, level 0 + ∑ i ∈ range n, (level (i + 1) + penalty i + withdrawn i -
+      level i) = level n + ∑ i ∈ range n, (penalty i + withdrawn i) := by
+    intro n
+    induction n with
+    | zero => intro _; simp
+    | succ n ih =>
+      intro le
+      rw [sum_range_succ, sum_range_succ]
+      have := fall n (by omega)
+      have := ih (by omega)
+      omega
+  intro j lt
+  have := telescoped j lt.le
+  have := bound j lt
+  rcases Nat.le_total base (level j + ∑ i ∈ range j, (penalty i + withdrawn i)) with large | small
+  · rw [Nat.max_eq_right large] at *
+    omega
+  · rw [Nat.max_eq_left small] at *
+    omega
+
 /-- The scores of `W` epochs in a leak add up to `W * s + bias * (W * (W + 1) / 2)`, at most.
 
 A score is at most `s` at the opening and rises by at most `bias` each epoch.
