@@ -519,36 +519,36 @@ theorem getCoreEntryChurnLimit_ge {state : BeaconState preset fork} {churn : Gwe
 
 /-- **Figures (task 411, item 3).** The least count of updates that reaches the cost from zero.
 
-Each update adds one churn at the stated rate, and the cost is read at the Electra cap.
+Each update adds one churn at the stated rate, and the cost is read at the Izar cap.
 
 A starting carry, a cheaper entrant or a higher churn each admit sooner.
 
-Three times `MAX_EFFECTIVE_BALANCE_ELECTRA` is 6,144 ETH on both presets, and the cap is 2,048 ETH.
+Three times `MAX_EFFECTIVE_BALANCE_IZAR` is 24,576 ETH on both presets, and the cap is 8,192 ETH.
 
-- 16 updates at 384 ETH, 48 at the mainnet floor of 128 ETH, 96 at the minimal floor of 64 ETH.
-- With an empty retained core: 6, 16 and 32 updates. -/
+- 64 updates at 384 ETH, 192 at the mainnet floor of 128 ETH, 384 at the minimal floor of 64 ETH.
+- With an empty retained core: 22, 64 and 128 updates. -/
 theorem coreEntry_figures :
-    3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 16 * 384000000000 ∧
-      3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤
-        48 * Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ∧
-      3 * Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤
-        96 * Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ∧
-      Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 6 * 384000000000 ∧
-      Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤
-        16 * Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ∧
-      Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤
-        32 * Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ∧
+    3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 64 * 384000000000 ∧
+      3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤
+        192 * Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ∧
+      3 * Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤
+        384 * Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ∧
+      Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤ 22 * 384000000000 ∧
+      Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤
+        64 * Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ∧
+      Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤
+        128 * Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ∧
       -- Each count is the least at that rate from zero: one update fewer stays below the cost.
-      15 * 384000000000 < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ∧
-      47 * Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat <
-        3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ∧
-      95 * Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat <
-        3 * Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ∧
-      5 * 384000000000 < Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ∧
-      15 * Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat <
-        Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ∧
-      31 * Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat <
-        Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ∧
+      63 * 384000000000 < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat ∧
+      191 * Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat <
+        3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat ∧
+      383 * Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat <
+        3 * Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat ∧
+      21 * 384000000000 < Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat ∧
+      63 * Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat <
+        Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat ∧
+      127 * Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat <
+        Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat ∧
       Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat %
         Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 ∧
       Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat %
@@ -739,9 +739,9 @@ theorem Run.admits_of_stalls {checks : SignatureChecks} {x y : ForkedBeaconState
     · exact .inr ⟨(empty ▸ perm).eq_nil, high⟩)
   exact ⟨index, inCore, fun inside => notKept (perm.mem_iff.mpr inside)⟩
 
-/-- **On a mainnet schedule an entrant is admitted after at most 47 stalls, from any carry.**
+/-- **On a mainnet schedule an entrant is admitted after at most 191 stalls, from any carry.**
 
-It is 15 stalls when the retained core of the update is empty.
+It is 63 stalls when the retained core of the update is empty.
 
 Each churn read is at least the floor of 128 ETH, and the update reads balances within the cap. -/
 theorem Run.admits_mainnet {checks : SignatureChecks} {config : Config}
@@ -752,7 +752,7 @@ theorem Run.admits_mainnet {checks : SignatureChecks} {config : Config}
     (input : UpdateInput config checks y.state before)
     (updated : EpochStage.action config checks .attestingSetUpdate before = .ok next)
     (bounded : ∀ index balance, effectiveBalanceAt before index = .ok balance →
-      balance.toNat ≤ Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+      balance.toNat ≤ Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (entrant : ∀ epoch candidates retained, coreUpdateEpoch before = .ok epoch →
       getAttestingCandidates before epoch = .ok candidates →
       coreRetained before pq' epoch = .ok retained →
@@ -761,7 +761,7 @@ theorem Run.admits_mainnet {checks : SignatureChecks} {config : Config}
         ∃ candidate ∈ candidates, candidate ∉ retained ∧ ∃ validator,
           before.validators.data[candidate.toNat]? = some validator ∧
             validator.exitEpoch = FAR_FUTURE_EPOCH)
-    (late : 47 ≤ epochAt y - epochAt x ∨ (15 ≤ epochAt y - epochAt x ∧
+    (late : 191 ≤ epochAt y - epochAt x ∨ (63 ≤ epochAt y - epochAt x ∧
       ∀ epoch retained, coreUpdateEpoch before = .ok epoch →
         coreRetained before pq' epoch = .ok retained → retained = [])) :
     ∃ (epoch : Epoch) (candidates : List ValidatorIndex)
@@ -790,9 +790,9 @@ theorem Run.admits_mainnet {checks : SignatureChecks} {config : Config}
     have := Nat.mul_le_mul_right config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
     omega
 
-/-- **On a minimal schedule an entrant is admitted after at most 95 stalls, from any carry.**
+/-- **On a minimal schedule an entrant is admitted after at most 383 stalls, from any carry.**
 
-It is 31 stalls when the retained core of the update is empty, at the floor of 64 ETH. -/
+It is 127 stalls when the retained core of the update is empty, at the floor of 64 ETH. -/
 theorem Run.admits_minimal {checks : SignatureChecks} {config : Config}
     (scheduled : config.ScheduledFrom Config.minimal) {x y : ForkedBeaconState Preset.minimal}
     (pq : .pq ≤ x.fork) (run : Run config checks x y) {churns : Nat → Gwei}
@@ -801,7 +801,7 @@ theorem Run.admits_minimal {checks : SignatureChecks} {config : Config}
     (input : UpdateInput config checks y.state before)
     (updated : EpochStage.action config checks .attestingSetUpdate before = .ok next)
     (bounded : ∀ index balance, effectiveBalanceAt before index = .ok balance →
-      balance.toNat ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+      balance.toNat ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (entrant : ∀ epoch candidates retained, coreUpdateEpoch before = .ok epoch →
       getAttestingCandidates before epoch = .ok candidates →
       coreRetained before pq' epoch = .ok retained →
@@ -810,7 +810,7 @@ theorem Run.admits_minimal {checks : SignatureChecks} {config : Config}
         ∃ candidate ∈ candidates, candidate ∉ retained ∧ ∃ validator,
           before.validators.data[candidate.toNat]? = some validator ∧
             validator.exitEpoch = FAR_FUTURE_EPOCH)
-    (late : 95 ≤ epochAt y - epochAt x ∨ (31 ≤ epochAt y - epochAt x ∧
+    (late : 383 ≤ epochAt y - epochAt x ∨ (127 ≤ epochAt y - epochAt x ∧
       ∀ epoch retained, coreUpdateEpoch before = .ok epoch →
         coreRetained before pq' epoch = .ok retained → retained = [])) :
     ∃ (epoch : Epoch) (candidates : List ValidatorIndex)

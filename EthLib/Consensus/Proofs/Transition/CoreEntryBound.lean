@@ -86,28 +86,25 @@ theorem effectiveBalanceAt_le_pq (caps : CapOrder preset)
     exact top.trans (UInt64.le_iff_toNat_le.mp izar)
   · cases read
 
-/-- The update of the core keeps a budget of at most the largest PQ effective balance.
+/-- The legacy update of the core keeps a budget of at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
-That holds when each effective balance it reads is at most that balance.
+That holds when each effective balance it reads is at most that cap.
 
-In a leak the budget stops at that balance.
+In a leak the budget stops at that cap.
 
 Otherwise the entry loop keeps 0, or less than an effective balance.
 
 That is the effective balance of the first entrant it does not admit. -/
-theorem updateCore_coreEntry_le
-    (izar : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+theorem updateCore_coreEntry_le {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch : Epoch} {candidates core : List ValidatorIndex}
     (computed : updateCore config state pq epoch candidates = .ok (after, core))
     (bounded : ∀ index balance, effectiveBalanceAt state index = .ok balance →
-      balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) :
-    (after.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
+      balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) :
+    (after.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   obtain ⟨previousEpoch, previousSet, left, -, -, -, -, cases⟩ := updateCore_budget computed
   rcases cases with ⟨-, -, leak⟩ | ⟨-, churn, budget, entrants, admitted, -, -, -, admittedOk, -⟩
-  · -- A leak banks at most the Electra cap, which is at most the Izar cap.
-    rw [leak]
-    exact (Nat.min_le_right _ _).trans (UInt64.le_iff_toNat_le.mp izar)
+  · rw [leak]
+    exact Nat.min_le_right _ _
   · have admitted := admittedOk
     obtain ⟨entered, remaining, taken, steps, stopped⟩ := admitEntrants_budget admitted
     rcases stopped with ⟨-, zero⟩ | ⟨-, -, -, zero⟩ | ⟨head, balance, -, -, read, below, kept⟩

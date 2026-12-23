@@ -15,7 +15,7 @@ From PQ the near window charges three reserves at each update input (`UpdateInpu
 They are the opening `core_entry_balance`, the core entry churn and the departed core stake.
 
 A source that a run from genesis reaches meets each of them at a fixed bound:
-- the opening balance is at most `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`;
+- the opening balance is at most `3 * MAX_EFFECTIVE_BALANCE_IZAR`;
 - the churn is at most `coreEntryChurnCap`, read at a set of `CORE_SIZE + ORBIT_SIZE` at the cap;
 - the departed stake is at most a full core, `CORE_SIZE` times `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
@@ -38,12 +38,14 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-! ## The core entry budget along a run -/
 
-/-- One step keeps the core entry budget below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, or at 0.
+/-- One step keeps the core entry budget below `3 * MAX_EFFECTIVE_BALANCE_IZAR`, or at 0.
 
 The effective balances of the state before the step must be within their caps.
 
 The upgrade to PQ writes a zero budget. -/
-theorem Step.coreEntryWithin (caps : CapOrder preset) {x y : ForkedBeaconState preset}
+theorem Step.coreEntryWithin (caps : CapOrder preset)
+    (izar : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (capped : EffectiveBalancesCapped x.state)
     (within : CoreEntryWithin x.state) : CoreEntryWithin y.state := by
   by_cases late : Fork.pq ≤ y.fork
@@ -53,7 +55,7 @@ theorem Step.coreEntryWithin (caps : CapOrder preset) {x y : ForkedBeaconState p
     | slot computed =>
       obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
       obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) early upgraded
-      exact CoreEntryWithin.of_advanceSlot caps advancedOk capped within
+      exact CoreEntryWithin.of_advanceSlot caps izar advancedOk capped within
     | block engine signed due computed =>
       obtain ⟨blockRun, same⟩ := applySignedBlock_steps computed
       rw [same]
@@ -76,15 +78,17 @@ theorem Step.coreEntryWithin (caps : CapOrder preset) {x y : ForkedBeaconState p
       · exact held
     | block => exact absurd late early
 
-/-- A run from genesis keeps the core entry budget below three Electra caps, or at 0.
+/-- A run from genesis keeps the core entry budget below three Izar caps, or at 0.
 -/
-theorem Run.coreEntryWithin (caps : CapOrder preset) {g x : ForkedBeaconState preset}
+theorem Run.coreEntryWithin (caps : CapOrder preset)
+    (izar : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {g x : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (run : Run config checks g x) :
     CoreEntryWithin x.state := by
   induction run with
   | nil => exact .of_lt (by rw [genesis.phase0]; decide) _
   | snoc pre step held =>
-    exact step.coreEntryWithin caps (pre.effectiveBalance_le_capBoundAt genesis caps) held
+    exact step.coreEntryWithin caps izar (pre.effectiveBalance_le_capBoundAt genesis caps) held
 
 end EthLib.Consensus
 
@@ -114,12 +118,14 @@ theorem UpdateInputWithin.capped (caps : CapOrder preset) {g : ForkedBeaconState
 /-- An update input of a source reached from genesis opens with a budget below three PQ caps, or 0.
 
 The stages before the update keep the budget that the slot started with. -/
-theorem UpdateInputWithin.coreEntryWithin (caps : CapOrder preset) {g : ForkedBeaconState preset}
+theorem UpdateInputWithin.coreEntryWithin (caps : CapOrder preset)
+    (izar : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) {source update : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩)
     (input : UpdateInputWithin config checks source update) : CoreEntryWithin update := by
   obtain ⟨state, slotRun, _, ⟨run⟩, -, -, head, -⟩ := input
-  have within : CoreEntryWithin state := (pre.append run).coreEntryWithin caps genesis
+  have within : CoreEntryWithin state := (pre.append run).coreEntryWithin caps izar genesis
   obtain ⟨_, cachedEq⟩ := processSlot_ok slotRun.cachedOk
   have kept : CoreKept slotRun.cached update := coreKept_epochTrace (by decide) head
   intro pq
@@ -140,13 +146,15 @@ theorem balanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
 
 /-! ## The three producers -/
 
-/-- `RunCoreOpeningWithin` at three Electra caps, for a source reached from genesis.
+/-- `RunCoreOpeningWithin` at three Izar caps, for a source reached from genesis.
 -/
-theorem runCoreOpeningWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconState preset}
+theorem runCoreOpeningWithin_of_run (caps : CapOrder preset)
+    (izar : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) {source : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩) :
-    RunCoreOpeningWithin config checks source (3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) :=
-  fun _ input pq => (input.coreEntryWithin caps genesis pre).le pq
+    RunCoreOpeningWithin config checks source (3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) :=
+  fun _ input pq => (input.coreEntryWithin caps izar genesis pre).le pq
 
 /-- The core entry churn of a set of `CORE_SIZE + ORBIT_SIZE` members at the PQ cap.
 
