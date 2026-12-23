@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Penalties
+import all EthLib.Consensus.Proofs.Transition.SlotCap
 import Batteries.Data.UInt
 
 /-!
@@ -321,7 +322,8 @@ private theorem initialOwnership_potential {x : ForkedBeaconState preset} {high 
 /-- An unslashed key active at the start is supported at its effective balance. -/
 private theorem initialOwnership_weight {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (keys : NoLegacyKeyCollision shared) {i : Nat} {v : Validator}
+    (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared)
+    {i : Nat} {v : Validator}
     (found : x.state.validators.data[i]? = some v)
     (now : isActiveValidator v (getCurrentEpoch x.state) = true) (clean : v.slashed = false)
     -- From PQ the key attests at the current epoch.
@@ -333,7 +335,7 @@ private theorem initialOwnership_weight {g x : ForkedBeaconState preset}
   -- The run starts at genesis, before PQ, so its attesting sets stay in the registry.
   have inRange := shared.attestingSetsInRange
     (.of_lt (by rw [genesis.phase0]; decide) _)
-  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
   have member := Array.mem_toList_iff.mpr (Array.mem_of_getElem? found)
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   have back := toNat_toUInt64_of_indexable indexable inside
@@ -355,7 +357,8 @@ private theorem initialOwnership_weight {g x : ForkedBeaconState preset}
 It meets the initial ownership facts and the reserve cut at `x` itself. -/
 theorem initialOwnership_exists {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (keys : NoLegacyKeyCollision shared) (high : Nat)
+    (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared)
+    (high : Nat)
     -- From PQ each key active at `x` in the current or previous epoch attests then.
     (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
       ∀ epoch, (epoch = getCurrentEpoch x.state ∨ epoch = getPreviousEpoch x.state) →
@@ -376,7 +379,7 @@ theorem initialOwnership_exists {g x : ForkedBeaconState preset}
   -- The run starts at genesis, before PQ, so its attesting sets stay in the registry.
   have inRange := shared.attestingSetsInRange
     (.of_lt (by rw [genesis.phase0]; decide) _)
-  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
   -- The capped excess of an active key is held at its endpoint.
   have excess : ∀ i v, x.state.validators.data[i]? = some v →
       isActiveValidator v (getCurrentEpoch x.state) = true →
@@ -531,7 +534,7 @@ theorem initialOwnership_exists {g x : ForkedBeaconState preset}
       · rw [isAttestingAtFork_of_lt (Nat.lt_of_not_le pq)]
         exact active
     by_cases now : isActiveValidator v (getCurrentEpoch x.state) = true
-    · have weight := initialOwnership_weight shared genesis keys found now supp.1
+    · have weight := initialOwnership_weight shared genesis possessed keys found now supp.1
         fun pq => atPq pq i v found _ (.inl rfl) now
       rw [weight, effective found]
       omega
@@ -2174,7 +2177,8 @@ An active key is supported at its effective balance and holds its capped excess 
 A key still to activate holds its potential at the endpoint. -/
 theorem initialOwnership_endpointCover {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (keys : NoLegacyKeyCollision shared) (high : Nat)
+    (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared)
+    (high : Nat)
     -- From PQ each key active at `x` attests.
     (atPq : .pq ≤ x.fork → ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
       isActiveValidator v (getCurrentEpoch x.state) = true →
@@ -2182,7 +2186,7 @@ theorem initialOwnership_endpointCover {g x : ForkedBeaconState preset}
     EndpointCoverAll x x (initialOwnership x high) := by
   intro i v found clean notExited _
   by_cases now : isActiveValidator v (getCurrentEpoch x.state) = true
-  · have weight := initialOwnership_weight shared genesis keys found now clean
+  · have weight := initialOwnership_weight shared genesis possessed keys found now clean
       fun pq => atPq pq i v found now
     have kept := initialOwnership_excess (high := high) found now
     simp only [potential, found, Option.map_some, Option.getD_some] at kept
@@ -3684,10 +3688,15 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
         rw [sameCredentials, below, was, minimum]
         exact Nat.le_min.mpr
           ⟨(Nat.min_le_left _ _).trans (Nat.min_le_left _ _), Nat.min_le_right _ _⟩
+      by_cases izar : .izar ≤ fork
+      · -- From Izar the cap is the stored maximum, which the switch does not write.
+        show min _ _ ≤ min _ (withdrawalMaxEffectiveBalance preset fork run.validator).toNat
+        simp only [withdrawalMaxEffectiveBalance, izar, ↓reduceIte, below, was]
+        omega
       · -- Otherwise the old cap is the activation balance.
         simp only [Bool.not_eq_true] at comp
         show min _ _ ≤ min _ (withdrawalMaxEffectiveBalance preset fork run.validator).toNat
-        simp only [withdrawalMaxEffectiveBalance, comp, Bool.false_eq_true,
+        simp only [withdrawalMaxEffectiveBalance, izar, comp, Bool.false_eq_true,
           ↓reduceIte, electra, getMaxEffectiveBalance, below, was]
         omega
   · rw [Array.getElem?_set_ne _ same] at foundV
@@ -3725,11 +3734,12 @@ theorem endpointCover_switch {x : ForkedBeaconState preset} {fork : Fork}
 
 It has the same key, effective balance, credentials and slashed flag.
 
-Any assigned epoch is unchanged. -/
+Any assigned epoch is unchanged, and so is the stored maximum from Izar. -/
 private theorem processRegistryUpdates_lookup {fork : Fork} {u v : BeaconState preset fork}
     (ok : processRegistryUpdates config u = .ok v) :
     ∀ (i : Nat) (w : Validator), v.validators.data[i]? = some w → ∃ w₀,
-      u.validators.data[i]? = some w₀ ∧ ValidatorSame w₀ w ∧ ValidatorLifecycle w₀ w := by
+      u.validators.data[i]? = some w₀ ∧ ValidatorSame w₀ w ∧ ValidatorLifecycle w₀ w ∧
+        (.izar ≤ fork → w.maxEffectiveBalance = w₀.maxEffectiveBalance) := by
   have sizes := (sameSizes_processRegistryUpdates ok).1
   -- The registry updates keep each lifecycle at every fork.
   have lifecycle : RegistryLifecycle u v := by
@@ -3746,7 +3756,15 @@ private theorem processRegistryUpdates_lookup {fork : Fork} {u v : BeaconState p
   rw [found] at found' found''
   cases found'
   cases found''
-  exact ⟨_, foundU, same, life⟩
+  refine ⟨_, foundU, same, life, fun izar => ?_⟩
+  -- From Izar each entry update writes only epochs, so it keeps the stored maximum.
+  obtain ⟨later, read, stored⟩ :=
+    processRegistryUpdates_invariant_of_electra (Nat.le_trans (by decide) izar)
+      (StakeFall.StoredKept u) (fun _ _ _ _ _ pre one => pre.trans (.entry one)) (.same rfl) ok
+      i _ foundU
+  rw [found] at read
+  cases read
+  exact stored
 
 /-- Every epoch is at most the far future. -/
 theorem le_far (e : Epoch) : e ≤ FAR_FUTURE_EPOCH := by
@@ -3757,16 +3775,21 @@ theorem le_far (e : Epoch) : e ≤ FAR_FUTURE_EPOCH := by
 
 /-- Let a step keep every validator's key, effective balance, credentials and slashed flag.
 
+From Izar let it also keep every stored maximum.
+
 Then it keeps each entry of the registry. -/
 private theorem registryKept_of_lookup {fork : Fork} {u v : BeaconState preset fork}
     (lookup : ∀ (i : Nat) (w : Validator), v.validators.data[i]? = some w → ∃ w₀,
-      u.validators.data[i]? = some w₀ ∧ ValidatorSame w₀ w ∧ ValidatorLifecycle w₀ w) :
+      u.validators.data[i]? = some w₀ ∧ ValidatorSame w₀ w ∧ ValidatorLifecycle w₀ w ∧
+        (.izar ≤ fork → w.maxEffectiveBalance = w₀.maxEffectiveBalance)) :
     RegistryEntriesKept u v := by
   intro i w found
-  obtain ⟨w₀, foundU, ⟨key, effective, credentials, slashed⟩, life⟩ := lookup i w found
+  obtain ⟨w₀, foundU, ⟨key, effective, credentials, slashed⟩, life, stored⟩ := lookup i w found
   refine ⟨w₀, foundU, key, effective, ?_, fun clean => slashed.symm.trans clean, life⟩
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
-  rw [credentials]
+  split
+  · exact stored ‹_›
+  · rw [credentials]
 
 /-- A step that keeps the registry, the balances and the current epoch keeps the endpoint cover.
 
