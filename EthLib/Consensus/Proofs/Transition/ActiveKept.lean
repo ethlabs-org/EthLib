@@ -1632,7 +1632,7 @@ theorem upgradeNext_toPq {pre : ForkedBeaconState preset}
 /-- An upgrade that reaches the tag `.izar` or a later one reaches `.pq`.
 
 No upgrade ends at `.izar`. -/
-private theorem upgradeNext_pq_of_izar_le {pre : ForkedBeaconState preset}
+theorem upgradeNext_pq_of_izar_le {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (late : .izar ≤ post.val.fork) :
     .pq ≤ post.val.fork := by
