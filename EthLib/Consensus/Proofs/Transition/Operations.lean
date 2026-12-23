@@ -2067,28 +2067,33 @@ theorem depositRequestsStartIndex_processDepositRequest_of_fusaka {electra : .pe
   obtain ⟨_, _, rfl⟩ := computed
   rfl
 
-/-- A successful deposit request can change only preregistrations, the start index and the queue. -/
+/-- A successful deposit request can change only the start index and the queue.
+
+From Izar a request that names a legacy key changes nothing.
+
+Any other request records its index and appends to the queue. -/
 theorem processDepositRequest_fields {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
-    ∃ regs start pending, after = { state with
-      validatorPreregistrations := regs, depositRequestsStartIndex := start,
-      pendingDeposits := pending } := by
+    ∃ start pending, after = { state with
+      depositRequestsStartIndex := start, pendingDeposits := pending } := by
   have run := (processDepositRequest_success_iff electra request).mp computed
   dsimp only at run
-  repeat' split at run
-  all_goals first
-    | exact ⟨_, _, _, run.symm⟩
-    | obtain ⟨pending, _, rfl⟩ := run
-      unfold recordDepositRequestsStart
-      repeat' split
-      all_goals exact ⟨_, _, _, rfl⟩
+  split at run
+  -- A legacy key from Izar leaves the state unchanged.
+  · exact ⟨_, _, run.symm⟩
+  -- Any other request writes the start index and appends to the queue.
+  · obtain ⟨pending, _, rfl⟩ := run
+    obtain ⟨start, recorded⟩ :=
+      recordDepositRequestsStart_eq (state := state) (index := request.index)
+    rw [recorded]
+    exact ⟨start, _, rfl⟩
 
 /-- A successful deposit request keeps the validator registry and balances at every fork. -/
 theorem processDepositRequest_registry_balances {electra : .pectra ≤ fork}
     {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     after.validators = state.validators ∧ after.balances = state.balances := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields computed
   exact ⟨rfl, rfl⟩
 
 /-- A successful deposit request leaves the state unchanged or appends its deposit. -/
