@@ -1,10 +1,43 @@
 # PQ known answers
 
 These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-withdrawals`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static`, `pq-xmss-sign`, `pq-signing` and the three `pq-*-signature` families.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-withdrawals`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static`, `pq-xmss-sign`, `pq-signing`, the three `pq-*-signature` families and the four `izar-*` families.
 
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 The fixture sources below record the commits used to generate the bytes.
+
+## Izar cases at 1880af939
+
+`minimal/izar/` comes from the merged Izar specification, ethlabs-org/consensus-specs `1880af939139059909460d27ee8df15dc38fcb4a`.
+Every fork before Izar is at epoch 0 and Izar is at epoch 2, on the minimal preset.
+Each case starts from the state that `upgrade_to_izar` gives for 64 registered validators at slot 16.
+
+`fork_choice/on_block/izar_block` holds an anchor and one self-built block two epochs later.
+The store of the specification takes the block, with `PTC_SIZE_IZAR` = 8 empty votes of each kind.
+`data.yaml` gives the root of the block, the head after it, the root of its state and the Izar fork digest.
+The family `izar-on-block` runs the handlers, and `izar-digest` decodes the block under that digest.
+
+`operations/attester_slashing/` holds three slashings of validator 5, for the family `izar-attester-slashing`.
+`last_index` also names index 63, the last of the registry, and is accepted.
+`index_past_registry` names index 64 instead, and the lookup of its key raises an `IndexError`.
+`invalid_signature_before_index_past_registry` has an empty first signature too, so the attestation is invalid before that lookup.
+
+`gossip/attester_slashing/` holds a slashing one millisecond before the topic opens, and when it opens, for the family `izar-slashing-gossip`.
+The topic opens at the start of epoch 2, less the 500 ms of `MAXIMUM_GOSSIP_CLOCK_DISPARITY`.
+A slashing with 65 signatures, one over the limit, shows that the epoch is checked first.
+
+The signatures are those of py-lean-pq 0.26.0, the version that the specification pins at this commit.
+EthLib's XMSS verifier follows 0.24.0b1, whose signatures 0.26.0 rejects, and it rejects those of 0.26.0.
+So the families accept each signature but the empty one, which are the verdicts of the specification.
+
+In a checkout of that commit, with `$ETHLIB` the root of an EthLib checkout and `$OUT` an empty directory:
+
+```bash
+make build
+uv run python "$ETHLIB/tests/consensus/pq/generator/izar_vectors.py" "$OUT"
+```
+
+Then copy `$OUT/minimal/izar` to `minimal/izar`; two runs give the same bytes.
 
 ## XMSS verify cases at ca2ef0242
 

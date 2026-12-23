@@ -89,6 +89,12 @@ version = "ethlabs-org/consensus-specs pq-orbit eda0e51e7, package eth-consensus
 source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/pq_vectors/test_pq_ws_period_vectors.py"
 imports = ["eth_consensus_specs", "snappy"]
 
+[generators."izar pyspec, EthLib scenarios"]
+computes = "the Izar Python specification of ethlabs-org/consensus-specs, unchanged, called by a script that EthLib wrote; each case records what its on_block, process_attester_slashing or validate_attester_slashing_gossip does, with XMSS in py-lean-pq"
+version = "ethlabs-org/consensus-specs 1880af939, package eth-consensus-specs 1.7.1, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/izar_vectors.py"
+imports = ["eth_consensus_specs", "snappy"]
+
 [generators."pq pyspec reftests"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its own PQ tests and three of its Heze tests, with XMSS in py-lean-pq"
 version = "ethlabs-org/consensus-specs pq-orbit eda0e51e7, package eth-consensus-specs 1.7.0-beta.6, py-lean-pq 0.24.0b1, with the libraries of its uv.lock"
@@ -390,6 +396,10 @@ generator = "ethlib"
 [[directories."tests/consensus/pq"]]
 cases = ["minimal/heze/operations/validator_pq_registration_request/pyspec_tests/**"]
 generator = "pq pyspec Heze registrations"
+
+[[directories."tests/consensus/pq"]]
+cases = ["minimal/izar/**"]
+generator = "izar pyspec, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]
 cases = ["mainnet/pq/weak_subjectivity/**"]
