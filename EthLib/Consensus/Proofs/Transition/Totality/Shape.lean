@@ -254,8 +254,6 @@ private theorem Sized.of_action {stage : EpochStage} {s t : BeaconState preset f
         consolidations
     · subst edge
       exact shaped
-  case preregistrationExpiry =>
-    split at edge <;> subst edge <;> exact shaped.of_eq
   case pendingConsolidations =>
     split at edge
     · have matched := (mutatorEpochFrameLaws.toEpochStepLaws.epochEdge
