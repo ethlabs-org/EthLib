@@ -870,7 +870,9 @@ private theorem balanceChargesCapNoPartials_le_row
 
 It is `Run.balanceChargesCap_le_mainnet` with no hypothesis on the fall partials.
 
-They ride in the direct share's departure term instead (`coreMembershipLawPqJoint`). -/
+They ride in the direct share's departure term instead (`coreMembershipLawPqJoint`).
+
+`noDeficit` includes the sweep excess at `x` from Izar (`deficitOf`). -/
 theorem Run.balanceChargesCapNoPartials_le_mainnet
     {g x u : ForkedBeaconState Preset.mainnet}
     (genesis : Genesis Config.mainnet checks g) (history : Run Config.mainnet checks g x)
@@ -1104,7 +1106,9 @@ theorem accountable_share_direct_jointCap {g x a b : ForkedBeaconState preset}
 
 They are `Run.balanceChargesCapNoPartials_le_mainnet`'s hypotheses with `L = 0`.
 
-Observed at 0 at the end: the rises' partials, headroom and deficit, absent keys' headroom too. -/
+Observed at 0 at the end: the rises' partials, headroom and deficit, absent keys' headroom too.
+
+From Izar the deficit includes the sweep excess at `x` (`deficitOf`), so that is 0 as well. -/
 def TailRowLabelsMainnet {g x u : ForkedBeaconState Preset.mainnet}
     (_history : Run Config.mainnet checks g x) (tail : Run Config.mainnet checks x u)
     (high n : Nat) : Prop :=
