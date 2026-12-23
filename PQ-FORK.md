@@ -1173,8 +1173,8 @@ windowQueuedCoreExitStake x high ≤ 2 · MAX_EFFECTIVE_BALANCE_ELECTRA
 - **The rise `r` is a separate premise, also unproved: task 459's per-key rise.** It is a position's effective balance at `x` against any booking of its exit, and it is zero in the rows. A key at 2,048 ETH is at the cap and cannot rise. As an illustration, not a bound: at 34,000,000 ETH of active stake the base reward is 347 Gwei per increment, so a key at 2,048 ETH earns about 0.71 mETH an epoch of base reward, about 3.6 mETH over 5 epochs. That figure covers neither other balance credits nor the time between a booking and `x`, so it does not bound `r`.
 
 **The bound against task 483's credit.**
-- It does not recover `queueCredit_mainnet`'s assumed 14 · 512 ETH. The run gives two maximal balances and both churns over the held epochs, 768 ETH an epoch on mainnet.
-- It makes `queueOverfill_mainnet`'s case, 2 · 512 ETH an epoch, unreachable for core members, up to those constants, `XE + XC` and `Σ r`.
+- `queueCredit_mainnet` assumes 14 · 2,048 ETH. The run also charges two maximal balances and both churns over the held epochs, 3,072 ETH an epoch at the Izar ring ceiling.
+- `queueOverfill_mainnet` assumes twice the exit churn, 4,096 ETH an epoch. Comparing rates alone leaves out the two maximal balances, `XE + XC` and `Σ r`.
 
 ### The net law at a ceiling, through one layer
 
@@ -1423,10 +1423,10 @@ A shorter window credits fewer epochs: at q = 10, a one-epoch window credits one
 The lookahead part holds even for empty queues: the old budget counted `windowEpochs` epochs, while no booking lands within the lookahead.
 
 - **A queue held at the PQ churn.** At q = 10 on mainnet, with the window reaching both openings, the queue holds 14 epochs.
-  Its core exits are assumed at most 7,168 ETH, a premise of the control.
-  The direct reading charges them at most 28,672 ETH, and the credit of 4 · 14 · 512 = 28,672 ETH covers them (`queueCredit_mainnet`).
-- **A queue overfilled before the upgrade.** At twice the PQ churn the same 14 epochs are assumed to hold up to 14,336 ETH, charged up to 57,344 ETH.
-  Against the same credit, up to 28,672 ETH stays uncovered (`queueOverfill_mainnet`), since the credit counts epochs at the PQ churn only.
+  Its core exits are assumed at most 28,672 ETH, a premise of the control.
+  The credit of 4 · 14 · 2,048 = 114,688 ETH covers the entire charge (`queueCredit_mainnet`).
+- **A queue overfilled before the upgrade.** At twice the PQ churn the same 14 epochs are assumed to hold up to 57,344 ETH, charged up to 229,376 ETH.
+  Against the same credit, up to 114,688 ETH stays uncovered (`queueOverfill_mainnet`). This is four times the old 28,672 ETH because churn rose from 512 to 2,048 ETH per epoch. That rate assumes every ring member holds 8,192 ETH. A realistic core has much lower churn.
   Fewer queued exits, or the consolidation credit, leave less uncovered.
   What the open epoch carries above the PQ churn stays in `pinCarryExcess`, at weight 4.
 - Both controls take the bound on the queued exits as a premise, and check arithmetic only.
