@@ -180,7 +180,7 @@ The reason: the upgrade to Izar lowers exits and keeps the carried queues, so it
 
 | Statement | Old | New |
 |---|---|---|
-| `RegistryLifecycleTo.chainStep`, `Run.registryLifecycleTo`, `ChainStep.activeKeptTo`, `activeKept_of_chainSteps`, `PqUnqueuedExit`, `ChainStep.exit_assigned_activated`, `not_held_of_exit_fork`, the lifecycle bound in TailChargesPricing | exits lowered to `PQ_FORK_EPOCH` | to `IZAR_FORK_EPOCH` |
+| `RegistryLifecycleTo.chainStep`, `Run.registryLifecycleTo`, `ChainStep.activeKeptTo`, `activeKept_of_chainSteps`, `PqUnqueuedExit`, `ChainStep.exit_assigned_activated`, the lifecycle bound in TailChargesPricing | exits lowered to `PQ_FORK_EPOCH` | to `IZAR_FORK_EPOCH` |
 | `VoteHeldToDelay`, `withdrawable_of_active` | exception exit at the PQ epoch, `fell` from `.pq ≤` | at the Izar epoch, from `.izar ≤` |
 | `Run.departure_charge_of_assigned`, `Run.departure_charge_exit` | lowered-exit disjunct from `.pq ≤ y.fork` | from `.izar ≤ y.fork`, at `IZAR_FORK_EPOCH` |
 | `Run.departureCallTraces_seats`, `_seatsLowered`, `Run.PqUpgrade` | crossing at PQ, unmatched exit at the PQ epoch | crossing at Izar (`x < .izar ∧ .izar ≤ y`), named by `Run.IzarUpgrade`; unmatched exit at the Izar epoch |
