@@ -200,8 +200,8 @@ theorem accountableDriftBoundPqWith_of_laws {budget balance : ForkedBeaconState 
   -- A collision of the prefix's legacy keys is the bound's last alternative.
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
-  rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) enoughA
-    enoughB ordered conflict with evidence | collision
+  rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) possessed
+    enoughA enoughB ordered conflict with evidence | collision
   · rcases evidence with bound | hashes
     · -- The horizon `fin(b) + 1` does not overflow: `fin(b)` is at most `b`'s current epoch.
       have finLe := UInt64.le_iff_toNat_le.mp
@@ -441,8 +441,8 @@ theorem accountableDriftBoundPqAtWith_of_laws {budget : ForkedBeaconState preset
   -- A collision of the prefix's legacy keys is the bound's last alternative.
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
-  rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) enoughA
-    enoughB ordered conflict with evidence | collision
+  rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) possessed
+    enoughA enoughB ordered conflict with evidence | collision
   · rcases evidence with bound | hashes
     · -- The horizon `fin(b) + 1` does not overflow: `fin(b)` is at most `b`'s current epoch.
       have finLe := UInt64.le_iff_toNat_le.mp

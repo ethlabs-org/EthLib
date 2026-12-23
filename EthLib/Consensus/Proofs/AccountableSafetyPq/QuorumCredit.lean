@@ -141,6 +141,8 @@ theorem coreBalance_credited {g x u : ForkedBeaconState preset}
   have voterRises := splitV fun k => effectiveWeight u.state k - (minWeight tail k).getD 0
   unfold coreBalanceDrift voterCredit creditedChargesAt riseChargesAt
   rw [tailEv]
+  -- From Izar the opening surplus covers a rise of the cap, so no term counts it.
+  simp only [show .izar ≤ x.fork from Nat.le_trans (by decide) pq, ↓reduceIte, Nat.add_zero]
   dsimp only [V, Vn, Ve] at *
   omega
 
@@ -285,6 +287,7 @@ theorem accountableDriftBoundPq_credited_observed {g x a b : ForkedBeaconState p
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountable_safety_credited shared left right parameters genesis (fun _ => upgraded)
+    possessed
     enoughA enoughB ordered conflict with evidence | collision
   · rcases evidence with bound | hashes
     · -- The horizon `fin(b) + 1` does not overflow: `fin(b)` is at most `b`'s current epoch.

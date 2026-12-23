@@ -398,8 +398,8 @@ theorem accountableDriftBoundPqJointMin {g x a b : ForkedBeaconState preset}
   -- A collision of the prefix's legacy keys is the bound's last alternative.
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
-  rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) enoughA
-    enoughB ordered conflict with evidence | collision
+  rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) possessed
+    enoughA enoughB ordered conflict with evidence | collision
   · rcases evidence with bound | hashes
     · -- The horizon `fin(b) + 1` does not overflow: `fin(b)` is at most `b`'s current epoch.
       have finLe := UInt64.le_iff_toNat_le.mp
@@ -487,6 +487,8 @@ theorem accountable_share_direct_jointMin {g x a b : ForkedBeaconState preset}
       have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
+      -- The shared run is past Izar, so Electra's maximum is at most Izar's.
+      have maxima := UInt64.le_iff_toNat_le.mp (raised (Nat.le_trans (by decide) upgraded))
       -- The entry bank is at most three maximal balances from genesis.
       have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
