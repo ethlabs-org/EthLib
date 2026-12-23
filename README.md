@@ -5,6 +5,8 @@
 > **The accountable-safety bounds are not valid for Izar.** A sweep request can lower a validator’s stored maximum below its effective balance. The effective balance can fall later without an exit. `StakeFall.window_fall_charged` misses that loss.
 > Do not use `accountable_share_direct`, its net or `At` forms, or `accountable_safety_of_wsPeriodPq` for Izar until their charges cover this loss. The balance change was reproduced with blocks. No run with conflicting finality was constructed.
 >
+> **We are checking the Izar fast-confirmation results for the same gap.** Their proofs also rely on the stored maximum never falling and effective balance never exceeding it. Both assumptions can fail. We have not established whether the conclusions fail.
+>
 > **The first comparison covered the state transition. It did not cover fork choice or peer-to-peer gossip.** Independent reviews confirmed five fixes: removal of obsolete preregistration fields, request layout and sweep dispatch, builder deposit credentials, legacy builder exits, and reward and penalty scaling for slashed orbit members. Broader checks found the following differences from the Izar specification.
 >
 > 1. **Fork choice cannot import a new Izar block.** `addBlock` calls `recordBlockPtcVotes`, which returns `forkNotYetSpecified` from `.pq` (Izar) onward. Even if the state transition succeeds, the handler cannot grow the store beyond its anchor. Already-known blocks can still take the no-op path. Do not rely on fork choice, fast confirmation or safety results about these stores to describe a growing Izar chain.
