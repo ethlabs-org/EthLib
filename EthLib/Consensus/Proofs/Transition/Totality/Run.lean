@@ -243,6 +243,9 @@ theorem RunHolds.of_advanceSlotAcross {start : RunStart}
     (delays : config.UpgradeDelayFits)
     -- From PQ, the consolidation charge of an epoch fits one step of the exit ceiling.
     (consolidation : epochConsolidationChargeAt preset config budget ≤ start.exitStep preset budget)
+    -- An upgrade to Izar needs Electra's largest effective balance to be at most Izar's.
+    (order : forked.fork < .izar → .izar ≤ next.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (computed : advanceSlotAcross config checks forked = .ok next) :
     RunHolds config start budget startEpoch next.state := by
   obtain ⟨quietCurrent, quiet⟩ := holds.quiet_of_advanceSlotAcross computed
@@ -250,9 +253,37 @@ theorem RunHolds.of_advanceSlotAcross {start : RunStart}
     fits (holds.toChainHolds (holds.budgeted conditions within)) within (holds.signers signers)
     (fun boundary _ _ pq => absurd pq (Nat.not_le_of_lt (early boundary)))
     (fun boundary izar => absurd izar (Nat.not_le_of_lt (holds.lt_izar (early boundary))))
-    (fun _ => delays)
+    (fun _ => delays) order
     computed)
     quietCurrent quiet
+
+/-- A slot that crosses Izar upgrades from Heze, whose bounds order the two maxima. -/
+theorem IzarUpgradeIndicesAt.order {forked next : ForkedBeaconState preset}
+    (indices : IzarUpgradeIndicesAt config checks forked)
+    (computed : advanceSlotAcross config checks forked = .ok next)
+    (early : forked.fork < .izar) (late : .izar ≤ next.fork) :
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
+  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+  have bounds := indices advanced advancedOk
+  -- Each upgrade before the crossing leaves the facts of the upgrades after it.
+  replace early : (⟨forked.fork, advanced⟩ : ForkedBeaconState preset).fork < .izar := early
+  generalize (⟨forked.fork, advanced⟩ : ForkedBeaconState preset) = upgrading
+    at bounds upgraded early
+  fun_induction processUpgrades config checks upgrading with
+  | case1 upgrading due more =>
+    obtain ⟨post, postOk, rest⟩ := bind_ok_iff.mp upgraded
+    by_cases crossed : .izar ≤ post.val.fork
+    · have heze := (upgradeNext_eq_pq_of_crossing postOk early crossed).1
+      clear more rest crossed postOk post
+      obtain ⟨fork, pre⟩ := upgrading
+      dsimp only at heze
+      subst heze
+      exact (bounds _ (.refl _) due pre rfl).2.electra
+    · exact more post (fun reached pass => bounds reached (.step due postOk pass)) rest
+        (Nat.lt_of_not_le crossed)
+  | case2 upgrading _ =>
+    cases upgraded
+    exact absurd late (Nat.not_le_of_lt early)
 
 /-- A run of slots succeeds and keeps a fact when each of its slot advances does. -/
 theorem advanceSlotsAcross_of_step {Holds Ahead : ForkedBeaconState preset → Prop}
@@ -362,7 +393,7 @@ private theorem advanceSlotsAcross_run
         stepSized stepWithin stepSigners stepEarly consolidation stepDraws
         stepUpgradeDraws stepIndices stepInputs stepLimit
       exact ⟨next, nextOk, RunHolds.of_advanceSlotAcross conditions fits holds stepWithin
-        stepSigners stepEarly delays consolidation nextOk⟩)
+        stepSigners stepEarly delays consolidation (stepIndices.order nextOk) nextOk⟩)
     count holds within (fun steps below reached reachedOk =>
       ⟨signers steps below reached reachedOk, (draws steps below reached reachedOk).1,
         (draws steps below reached reachedOk).2, sized steps below reached reachedOk,
