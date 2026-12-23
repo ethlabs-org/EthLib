@@ -8,7 +8,9 @@ import EthLib.Consensus.Proofs.Transition.Requests
 /-!
 # Proofs: a PQ slot keeps each existing validator's stored maximum
 
-Only a block can process a threshold request. A deposit can set a maximum at a new position.
+Only a block can process a threshold request.
+
+A deposit can set a maximum at a new position.
 -/
 
 @[expose] public section

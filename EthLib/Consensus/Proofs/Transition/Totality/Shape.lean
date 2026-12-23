@@ -9,12 +9,14 @@ import EthLib.Consensus.Proofs.Transition.EpochJustification
 import EthLib.Consensus.Proofs.Transition.EpochParticipation
 import EthLib.Consensus.Proofs.Transition.EpochRewards
 import EthLib.Consensus.Proofs.Transition.EpochUpdates
+import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.Invariants
-import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.StateTransition
+import EthLib.Consensus.Proofs.Transition.StoredBound
 import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
+import EthLib.Consensus.Proofs.Transition.UpgradePq
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 
 /-!
@@ -25,14 +27,15 @@ The totality theorems of the epoch steps read lists indexed by the registry.
 They assume a shape of the state:
 
 - Each such list has one entry for each validator.
-- From Electra, each effective balance is at most the largest one of its validator.
+- Before Izar, each effective balance is at most the cap of its validator.
+- From Izar, the preset bounds the effective balance and the stored maximum separately.
 - From Electra, each queued consolidation names two validators of the registry.
 
 Before Electra they assume a weaker bound on the effective balances, which that cap implies.
 
 One epoch keeps these facts, and so does one slot and a run of slots within a fork.
 
-So do the upgrades, when the caps of the preset grow at Electra.
+So do the upgrades, when the preset orders the caps at Electra and on entry to Izar.
 -/
 
 @[expose] public section
@@ -48,7 +51,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 The balances, the flags and the scores have one entry for each validator.
 
-Each effective balance is within its cap.
+From Izar a sweep request can lower the stored maximum below the effective balance.
 
 From Electra, each queued consolidation is inside the registry. -/
 structure Shaped (state : BeaconState preset fork) : Prop where
@@ -56,12 +59,9 @@ structure Shaped (state : BeaconState preset fork) : Prop where
   balancesMatch : BalancesMatch state
   participationMatches : ParticipationMatches state
   inactivityScoresMatch : InactivityScoresMatch state
-  -- From Electra the epoch steps also assume a cap on each effective balance.
-  --
-  -- The cap is the largest effective balance of its validator.
-  --
-  -- Before Electra, the epoch steps assume a weaker bound, which this cap implies.
   capped : EffectiveBalancesCapped state
+  storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+    v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR
   -- From Electra, each queued consolidation names two validators of the registry.
   inside : ConsolidationsInside state
 
@@ -78,9 +78,11 @@ private theorem Shaped.sized {s : BeaconState preset fork} (shaped : Shaped s) :
 
 /-- The facts other than the caps and the caps give the shape. -/
 private theorem Sized.shaped {s : BeaconState preset fork} (sized : Sized s)
-    (capped : EffectiveBalancesCapped s) : Shaped s :=
+    (capped : EffectiveBalancesCapped s)
+    (stored : .izar ≤ fork → ∀ v ∈ s.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) : Shaped s :=
   ⟨sized.balancesMatch, sized.participationMatches, sized.inactivityScoresMatch, capped,
-    sized.inside⟩
+    stored, sized.inside⟩
 
 /-- A step that keeps the registry, the queue of consolidations and the sizes keeps the facts. -/
 private theorem Sized.of_kept {s t : BeaconState preset fork} (sized : Sized s)
@@ -374,13 +376,16 @@ private theorem processEpoch_sized (computed : processEpoch config checks state 
 /-- One epoch keeps the shape of the state. -/
 theorem processEpoch_shaped (computed : processEpoch config checks state = .ok after)
     (shaped : Shaped state) : Shaped after :=
-  -- The update of the effective balances caps each one.
-  (processEpoch_sized computed shaped.sized).shaped (processEpoch_capped computed shaped.capped)
+  (processEpoch_sized computed shaped.sized).shaped
+    (processEpoch_capped computed shaped.storedBound shaped.capped)
+    (fun izar => maxEffectiveBalance_le_izar_processEpoch izar computed (shaped.storedBound izar))
 
 /-- One slot keeps the shape of the state. -/
 theorem advanceSlot_shaped (computed : advanceSlot config checks state = .ok after)
     (shaped : Shaped state) : Shaped after := by
-  have capped := advanceSlot_capped computed shaped.capped
+  have capped := advanceSlot_capped computed shaped.storedBound shaped.capped
+  have stored := fun izar => maxEffectiveBalance_le_izar_advanceSlot izar computed
+    (shaped.storedBound izar)
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have epochedSized : Sized run.epoched := by
@@ -389,7 +394,7 @@ theorem advanceSlot_shaped (computed : advanceSlot config checks state = .ok aft
       exact processEpoch_sized epochedOk shaped.sized.of_eq
     · rw [same, cachedEq]
       exact shaped.sized.of_eq
-  exact epochedSized.of_eq.shaped capped
+  exact epochedSized.of_eq.shaped capped stored
 
 /-- A run of slots within one fork keeps the shape of the state. -/
 theorem advanceSlots_shaped {count : Nat}
@@ -411,6 +416,8 @@ It must carry the registry, the flags and the scores.
 Each queued consolidation after it must name validators of the registry before it. -/
 private theorem Shaped.of_carried_inside {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} (shaped : Shaped s) (capped : EffectiveBalancesCapped t)
+    (stored : .izar ≤ h → ∀ v ∈ t.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (matched : BalancesMatch t) (altair : .altair ≤ f) (forward : f ≤ h)
     (validators : t.validators.data.size = s.validators.data.size)
     (previous : (t.previousEpochParticipation (Nat.le_trans altair forward)).data =
@@ -422,7 +429,7 @@ private theorem Shaped.of_carried_inside {f h : Fork} {s : BeaconState preset f}
     (consolidations : ∀ (electra : .pectra ≤ h), ∀ c ∈ (t.pendingConsolidations electra).data,
       c.sourceIndex.toNat < s.validators.data.size ∧
         c.targetIndex.toNat < s.validators.data.size) : Shaped t := by
-  refine ⟨matched, fun _ => ⟨?_, ?_⟩, fun _ => ?_, capped, fun electra c member => ?_⟩
+  refine ⟨matched, fun _ => ⟨?_, ?_⟩, fun _ => ?_, capped, stored, fun electra c member => ?_⟩
   · rw [validators, ← (shaped.participationMatches altair).1]
     exact congrArg Array.size previous
   · rw [validators, ← (shaped.participationMatches altair).2]
@@ -439,6 +446,7 @@ It must carry the registry, the flags and the scores.
 Each queued consolidation after it must be one queued before it. -/
 private theorem Shaped.of_carried {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} (shaped : Shaped s) (capped : EffectiveBalancesCapped t)
+    (early : h < .izar)
     (matched : BalancesMatch t) (altair : .altair ≤ f) (forward : f ≤ h)
     (validators : t.validators.data.size = s.validators.data.size)
     (previous : (t.previousEpochParticipation (Nat.le_trans altair forward)).data =
@@ -449,7 +457,8 @@ private theorem Shaped.of_carried {f h : Fork} {s : BeaconState preset f}
       (s.inactivityScores altair).data)
     (consolidations : ∀ (electra : .pectra ≤ h), ∀ c ∈ (t.pendingConsolidations electra).data,
       ∃ early : .pectra ≤ f, c ∈ (s.pendingConsolidations early).data) : Shaped t :=
-  shaped.of_carried_inside capped matched altair forward validators previous current scores
+  shaped.of_carried_inside capped (fun izar => absurd izar (Nat.not_le.mpr early))
+    matched altair forward validators previous current scores
     fun electra c member =>
       let ⟨early, found⟩ := consolidations electra c member
       shaped.inside early c found
@@ -496,57 +505,57 @@ private theorem QueueKept.queueCompoundingExcess {s t : BeaconState preset fork}
   · cases computed
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- The upgrade to Izar keeps the size of the registry and carries three lists:
-
-both lists of flags and the scores.
-
-Each pending consolidation keeps its source.
-
-Its target stays or moves to a validator of the registry.
-
-The registration filter keeps it. -/
-private theorem upgradeToIzar_lists {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok post) :
-    post.validators.data.size = pre.validators.data.size ∧
-      (post.previousEpochParticipation (by decide)).data =
-        (pre.previousEpochParticipation (by decide)).data ∧
-      (post.currentEpochParticipation (by decide)).data =
-        (pre.currentEpochParticipation (by decide)).data ∧
-      (post.inactivityScores (by decide)).data = (pre.inactivityScores (by decide)).data ∧
-      ∀ c ∈ (post.pendingConsolidations (by decide)).data, ∃ d ∈
-        (pre.pendingConsolidations (by decide)).data, c.sourceIndex = d.sourceIndex ∧
-          (c.targetIndex = d.targetIndex ∨ c.targetIndex.toNat < pre.validators.data.size) := by
-  have size := upgradeToIzar_validators_size computed
-  obtain ⟨merged, mid, mergeOk, upgraded, midPost⟩ := upgradeToIzar_merged computed
-  obtain ⟨g, retargeted, moved⟩ := removeUnfinalizedPqRegistrations_retarget mergeOk
-  obtain ⟨vs, bs, registrations, _, consolidations, withdrawals, shape⟩ :=
-    removeUnfinalizedPqRegistrations_shape mergeOk
-  subst midPost
-  replace upgraded := upgradeToIzarMerged_redraw upgraded
-  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-  unfold upgradeToIzarMergedLookahead at upgraded
-  obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨withdrawals', -, upgraded⟩ := bind_ok_iff.mp upgraded
-  dsimp only at upgraded
-  split at upgraded
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-  simp only [pure, Except.pure, bind, Except.bind] at upgraded
-  split at upgraded
-  · cases upgraded
-  simp only [Except.ok.injEq] at upgraded
-  subst upgraded
-  refine ⟨size, ?_, ?_, ?_, fun c member => ?_⟩
-  · simp only [carryList]; rw [shape]
-  · simp only [carryList]; rw [shape]
-  · simp only [carryList]; rw [shape]
-  · simp only [carryList] at member
-    rw [retargeted] at member
-    obtain ⟨d, found, rfl⟩ := Array.mem_map.mp member
-    refine ⟨d, found, rfl, ?_⟩
-    rcases moved d.targetIndex with same | ⟨inside, -⟩
-    · exact .inl same
-    · exact .inr inside
+open IzarUpgrade in
+private theorem upgradeToIzar1880_lists {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    (post.previousEpochParticipation (by decide)).data =
+      (pre.previousEpochParticipation (by decide)).data ∧
+    (post.currentEpochParticipation (by decide)).data =
+      (pre.currentEpochParticipation (by decide)).data ∧
+    (post.inactivityScores (by decide)).data = (pre.inactivityScores (by decide)).data ∧
+    (post.pendingConsolidations (by decide)).data = #[] := by
+  unfold upgradeToIzar1880 at ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨⟨_, _, _⟩, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨start, built, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨moved, transfers, ok⟩ := bind_ok_iff.mp ok
+  -- The upgrade settles the old queue by changing only balances.
+  have same : moved = { start with balances := moved.balances } := by
+    replace transfers := liftAccessor_ok.mp transfers
+    unfold processConsolidations at transfers
+    obtain ⟨_, -, fold⟩ := bind_ok_iff.mp transfers
+    unfold processConsolidationsWith at fold
+    refine foldlM_ok_invariant (fun a : BeaconState preset .pq =>
+      a = { start with balances := a.balances }) ?_ rfl fold
+    rintro a ⟨_, _⟩ b held step
+    simp only [bind_ok_iff] at step
+    obtain ⟨_, -, _, -, applied⟩ := step
+    split at applied
+    · simp only [applyConsolidation, bind_ok_iff] at applied
+      obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := applied
+      obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+      obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+      have swap : ∀ bs, { a with balances := bs } = { start with balances := bs } := by
+        intro bs
+        rw [held]
+      exact swap _
+    · cases applied; exact held
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, balances, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, drawn, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, result⟩ := bind_ok_iff.mp ok
+  cases result
+  rw [upgradeAttestingSets_frame (liftAccessor_ok.mp drawn),
+    processEffectiveBalanceUpdates_frame balances, same]
+  unfold initial at built
+  dsimp only at built
+  split at built
+  · cases built; exact ⟨rfl, rfl, rfl, rfl⟩
+  · cases built
 
 /-- The upgrade to the next fork keeps the shape of the state.
 
@@ -554,14 +563,19 @@ The caps of the preset are assumed in order.
 
 The largest balance before Electra must be at most the least one from Electra.
 
-That one must be at most the largest one for compounding credentials. -/
+On entry to Izar its cap must cover the Electra cap for compounding credentials. -/
 theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (caps : CapOrder preset)
+    (order : pre.fork < .izar → .izar ≤ post.val.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (computed : upgradeNext config checks pre = .ok post) (shaped : Shaped pre.state) :
     Shaped post.val.state := by
-  have capped := upgradeNext_capped caps computed shaped.capped
+  have capped := upgradeNext_capped caps order computed shaped.capped
+  have stored := fun early izar => maxEffectiveBalance_le_izar_upgradeNext caps izar
+    (order early izar) shaped.capped computed
   have matched := (upgradeFrame_upgradeNext computed).balancesMatch shaped.balancesMatch
+  have size := upgradeNext_validators_size_eq computed
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
@@ -569,7 +583,8 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := computed
     dsimp only at shaped capped matched ⊢
     obtain ⟨validators, -, previous, current, scores, -⟩ := upgradeToAltair_spec upgraded
-    refine ⟨matched, fun _ => ⟨?_, ?_⟩, fun _ => ?_, capped, fun electra => absurd electra ?_⟩
+    refine ⟨matched, fun _ => ⟨?_, ?_⟩, fun _ => ?_, capped,
+      fun izar => absurd izar (by decide), fun electra => absurd electra ?_⟩
     · rw [validators]; exact previous
     · rw [validators]; exact current
     · rw [validators]; exact scores
@@ -577,7 +592,7 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
   case altair | bellatrix | shapella =>
     subst computed
     dsimp only at shaped capped matched ⊢
-    refine shaped.of_carried capped matched (by decide) (by decide) ?_ ?_ ?_ ?_
+    refine shaped.of_carried capped (by decide) matched (by decide) (by decide) ?_ ?_ ?_ ?_
       (fun electra => absurd electra (by decide)) <;>
       simp [carryFields, carryList, carryRooted] <;> rw [dite_eq_left (by decide)]
   · obtain ⟨_, upgraded, rfl⟩ := computed
@@ -588,7 +603,7 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
       (QueueKept.foldlM (fun _ _ _ ok => QueueKept.queuePreActivation ok) queued).trans
         (QueueKept.foldlM (fun _ _ _ ok => QueueKept.queueCompoundingExcess ok) compounded)
     clear queued compounded
-    refine shaped.of_carried capped matched (by decide) (by decide) ?_ ?_ ?_ ?_ ?_
+    refine shaped.of_carried capped (by decide) matched (by decide) (by decide) ?_ ?_ ?_ ?_ ?_
     · rw [size]; simp [carryFields, carryRooted]
     · rw [previous]; simp [carryFields, carryList]; rw [dite_eq_left (by decide)]
     · rw [current]; simp [carryFields, carryList]; rw [dite_eq_left (by decide)]
@@ -603,7 +618,7 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
     obtain ⟨_, -, rfl⟩ := upgraded
     have altair : Fork.altair ≤ Fork.pectra := by decide
     have electra : Fork.pectra ≤ Fork.pectra := by decide
-    refine shaped.of_carried capped matched altair (by decide) ?_ ?_ ?_ ?_
+    refine shaped.of_carried capped (by decide) matched altair (by decide) ?_ ?_ ?_ ?_
       (fun _ c member => ⟨electra, ?_⟩) <;> clear capped matched
     · simp [carryFields, carryRooted]
     · simp [carryFields, carryList, altair]
@@ -618,40 +633,36 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
     obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
     obtain ⟨validators, -, -, -, consolidations, -⟩ :=
       upgradeFields_lists (config := config) state root
-    exact shaped.of_carried capped matched (by decide) (by decide)
+    exact shaped.of_carried capped (by decide) matched (by decide) (by decide)
       (congrArg Array.size validators) rfl rfl rfl
       (fun _ c member => ⟨by decide, consolidations ▸ member⟩)
   · obtain ⟨_, upgraded, rfl⟩ := computed
     dsimp only at shaped capped matched ⊢
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
-    exact shaped.of_carried capped matched (by decide) (by decide) rfl rfl rfl rfl
+    exact shaped.of_carried capped (by decide) matched (by decide) (by decide) rfl rfl rfl rfl
       (fun _ c member => ⟨by decide, member⟩)
   · obtain ⟨_, upgraded, rfl⟩ := computed
-    dsimp only at shaped capped matched ⊢
-    obtain ⟨size, previous, current, scores, consolidations⟩ := upgradeToIzar_lists upgraded
-    -- A retargeted consolidation keeps its source, and a new target is in the registry.
-    refine shaped.of_carried_inside capped matched (by decide) (by decide) size previous current
-      scores fun _ c member => ?_
-    obtain ⟨d, found, source, target⟩ := consolidations c member
-    have inside := shaped.inside (by decide) d found
-    rw [source]
-    exact ⟨inside.1, target.elim (· ▸ inside.2) id⟩
-  case izar =>
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    dsimp only at shaped capped matched ⊢
-    -- The upgrade to PQ carries the registry and every list.
-    obtain ⟨validators, -, previous, current, scores, -, -, consolidations, -⟩ :=
-      upgradeToPq_carry upgraded
-    exact shaped.of_carried capped matched (by decide) (by decide)
-      (congrArg Array.size validators) previous current scores
-      (fun _ c member => ⟨by decide, consolidations ▸ member⟩)
+    dsimp only at shaped capped matched stored size ⊢
+    obtain ⟨previous, current, scores, empty⟩ := upgradeToIzar1880_lists upgraded
+    refine shaped.of_carried_inside capped (stored (by decide)) matched (by decide) (by decide)
+      size previous current scores fun _ c member => ?_
+    simp [empty] at member
 
 /-- The upgrades due at a slot keep the shape of the state, under the same conditions. -/
 theorem processUpgrades_shaped {forked upgraded : ForkedBeaconState preset}
     (caps : CapOrder preset)
+    (order : forked.fork < .izar → .izar ≤ upgraded.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (computed : processUpgrades config checks forked = .ok upgraded)
-    (shaped : Shaped forked.state) : Shaped upgraded.state :=
-  processUpgrades_induction (property := fun forked => Shaped forked.state)
-    (fun held ok => upgradeNext_shaped caps ok held) shaped computed
+    (shaped : Shaped forked.state) : Shaped upgraded.state := by
+  obtain ⟨-, held⟩ := processUpgrades_induction
+    (property := fun s => forked.fork ≤ s.fork ∧ (s.fork ≤ upgraded.fork → Shaped s.state))
+    (fun {pre post} ⟨forward, held⟩ ok => by
+      have step := Nat.le_of_lt post.property
+      refine ⟨Nat.le_trans forward step, fun later => upgradeNext_shaped caps ?_ ok
+        (held (Nat.le_trans step later))⟩
+      exact fun early izar => order (Nat.lt_of_le_of_lt forward early) (Nat.le_trans izar later))
+    ⟨Nat.le_refl _, fun _ => shaped⟩ computed
+  exact held (Nat.le_refl _)
 
 end EthLib.Consensus
