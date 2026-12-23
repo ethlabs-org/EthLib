@@ -69,7 +69,8 @@ theorem CoreEntryWithin.of_lt (before : fork < .pq) (state : BeaconState preset 
 theorem effectiveBalanceAt_le_pq (caps : CapOrder preset)
     (pq : .pq ≤ fork)
     {state : BeaconState preset fork} (capped : EffectiveBalancesCapped state)
-    {index : ValidatorIndex} {balance : Gwei} (read : effectiveBalanceAt state index = .ok balance) :
+    {index : ValidatorIndex} {balance : Gwei}
+    (read : effectiveBalanceAt state index = .ok balance) :
     balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   unfold effectiveBalanceAt getValidator at read
   split at read
@@ -278,7 +279,8 @@ theorem CoreEntryWithin.of_processEpoch (caps : CapOrder preset)
     CoreEntryWithin after := by
   intro pq
   obtain ⟨before, next, head, updated, tail⟩ := processEpoch_cut .attestingSetUpdate computed
-  have cappedBefore : EffectiveBalancesCapped before := (CapStep.epochTrace head).capped stored capped
+  have cappedBefore : EffectiveBalancesCapped before :=
+    (CapStep.epochTrace head).capped stored capped
   have edge := EpochStage.action_cases.mp updated
   simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
   have withinBefore : CoreEntryWithin before := fun pq' => by
