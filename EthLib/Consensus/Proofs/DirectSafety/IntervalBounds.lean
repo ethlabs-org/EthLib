@@ -1849,7 +1849,9 @@ private theorem intervalLoss_sweepThreshold_step {fork : Fork} {s t : BeaconStat
   · rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
     · exact .refl _
     · exact effectiveKept_setValidatorAt (index := position.val)
-        (old := s.validators.data[position]) (by simp [getValidatorAt])
+        (old := s.validators.data[position])
+        (v := { s.validators.data[position] with maxEffectiveBalance := request.threshold })
+        (by simp [getValidatorAt])
         (by simp [BeaconState.setValidatorAt]) rfl
   · obtain ⟨w, located, -⟩ :=
       (registryLifecycle_processSetSweepThresholdRequest ok).validators i v found
@@ -4195,9 +4197,9 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconStat
         obtain ⟨z, read, mono⟩ := keep.2 caps i w located
         rw [found, Option.some.injEq] at read
         subst z
-        -- Before PQ the bound is the cap.
-        rw [capBoundAt_of_lt_pq (Nat.lt_trans before (by decide)),
-          capBoundAt_of_lt_pq (Nat.lt_trans before (by decide))] at mono
+        -- Before Izar the bound is the cap.
+        rw [capBoundAt_of_lt_izar (Nat.lt_trans before (by decide)),
+          capBoundAt_of_lt_izar (Nat.lt_trans before (by decide))] at mono
         have plain : hasCompoundingWithdrawalCredential v = false := by
           simp only [hasEth1WithdrawalCredential, beq_iff_eq] at eth1
           simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, eth1,
