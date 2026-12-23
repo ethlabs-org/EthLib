@@ -4,7 +4,11 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveBand
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinKeyPath
 public import EthLib.Consensus.Proofs.StakeFall.RunPath
 public import EthLib.Consensus.Proofs.StakeFall.Attribution
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveFloor
 import EthLib.Consensus.Proofs.Transition.BranchLedger
+import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
+import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.ActiveKeptPq
 import Batteries.Data.UInt
 -- The private read of the effective balance that a slot step writes.
 import all EthLib.Consensus.Proofs.StakeFall.RunPath
@@ -121,33 +125,175 @@ theorem charged_le_stepLoss_add_stepDebit (i : ℕ) {x y : ForkedBeaconState pre
   unfold stepLoss stepDebit
   omega
 
-/-- One step moves a balance within its credits and its charges. -/
-theorem step_balance {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (history : Run config checks g x) (step : Step config checks x y) (pq : .pq ≤ x.fork)
-    (caps : CapOrder preset) (within : y.state.RegistryWithinLimit) {i : ℕ}
-    (inside : i < x.state.validators.data.size)
-    (unwithdrawn : ∀ w, y.state.validators.data[i]? = some w →
-      getCurrentEpoch y.state < w.withdrawableEpoch ∧
-        (w.slashed = true → getCurrentEpoch y.state < w.exitEpoch)) :
-    actualBalanceAt y i ≤ actualBalanceAt x i + stepGain i step + stepShared i step ∧
-      min (actualBalanceAt x i) (capAt x i) ≤
-        min (actualBalanceAt y i) (capAt x i) + stepLoss i step + stepDebit i step := by
+/-- Validator `i` is active at an epoch that `x` fixes, at most the delay before epoch `last`.
+
+So it can't withdraw in full by then. -/
+def Present (config : Config) (x : ForkedBeaconState preset) (i last : ℕ) : Prop :=
+  ∃ t : Epoch, t ≤ activityFixedEpoch x.state ∧ isActiveAt x.state t i = true ∧
+    last ≤ t.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
+
+/-- A present validator is active at the same epoch in each later state. -/
+theorem Present.active {x : ForkedBeaconState preset} {i last : ℕ}
+    (present : Present config x i last) (pq : .pq ≤ x.fork) :
+    ∃ t : Epoch, last ≤ t.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
+      ∀ {m : ForkedBeaconState preset}, Run config checks x m →
+        ∃ w, m.state.validators.data[i]? = some w ∧ w.activationEpoch ≤ t ∧ t < w.exitEpoch := by
+  obtain ⟨t, fixed, active, late⟩ := present
+  refine ⟨t, late, fun {m} run => ?_⟩
+  have kept := activeKept_of_chainSteps_of_pq run.chainSteps (Nat.le_trans (by decide) pq)
+  rw [← kept t fixed i] at active
+  obtain ⟨w, found, live⟩ := isActiveAt_eq_true_iff.mp active
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at live
+  exact ⟨w, found, live⟩
+
+/-- A present validator can't withdraw in full by the last epoch. -/
+theorem Present.withdrawable {g x m : ForkedBeaconState preset} {i last : ℕ}
+    (present : Present config x i last) (genesis : Genesis config checks g)
+    (history : Run config checks g x) (run : Run config checks x m) (pq : .pq ≤ x.fork)
+    (delays : config.UpgradeDelayFits)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (within : (getCurrentEpoch m.state).toNat ≤ last) :
+    ∃ w, m.state.validators.data[i]? = some w ∧ getCurrentEpoch m.state < w.withdrawableEpoch := by
+  obtain ⟨t, late, always⟩ := present.active (checks := checks) pq
+  obtain ⟨w, found, -, before⟩ := always run
+  refine ⟨w, found, UInt64.lt_iff_toNat_lt.mpr ?_⟩
+  have beforeNat := UInt64.lt_iff_toNat_lt.mp before
+  by_cases far : w.exitEpoch = FAR_FUTURE_EPOCH
+  · have order := UInt64.le_iff_toNat_le.mp
+      (((history.append run).invariant genesis.invariant).exitsOrdered w
+        (Array.mem_of_getElem? found))
+    have small := getCurrentEpoch_succ_lt_farFuture twoSlots m.state
+    rw [far] at order
+    omega
+  · have delay := (history.append run).exit_withdrawable_delay_all genesis delays i w found far
+    omega
+
+/-- One step keeps the floor of a present validator, up to its charges. -/
+theorem step_floor {g x m n : ForkedBeaconState preset} {i last : ℕ}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (run : Run config checks x m) (step : Step config checks m n) (pq : .pq ≤ x.fork)
+    (delays : config.UpgradeDelayFits)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (present : Present config x i last)
+    (reach : (getCurrentEpoch n.state).toNat ≤ last)
+    (within : ¬ getCurrentEpoch m.state < getCurrentEpoch n.state →
+      n.state.RegistryWithinLimit)
+    {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
+    min (actualBalanceAt m i) (capAt m i) ≤
+      min (actualBalanceAt n i) (capAt n i) + charged i events := by
+  have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps run.chainSteps)
+  have toM : Run config checks g m := history.append run
+  have holds := toM.invariant genesis.invariant
+  have grows := UInt64.le_iff_toNat_le.mp
+    (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
+  obtain ⟨val, found, later⟩ := present.withdrawable genesis history run pq delays
+    twoSlots (by omega)
+  obtain ⟨wn, foundN, laterN⟩ := present.withdrawable genesis history (run.snoc step) pq delays twoSlots reach
+  obtain ⟨t, -, always⟩ := present.active (checks := checks) pq
+  obtain ⟨vt, foundT, started, -⟩ := always run
+  obtain rfl : val = vt := by rw [found, Option.some.injEq] at foundT; exact foundT
+  cases step with
+  | block engine signed due ok =>
+    rename_i f s t'
+    have fork : .pq ≤ f := forkM
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+    have processed := blockRun.processedOk
+    have blockReplay := Step.balanceEvents_block_gloas (Nat.le_trans (by decide) fork) replayed
+    have sameEpoch : getCurrentEpoch blockRun.result = getCurrentEpoch s := by
+      simp only [getCurrentEpoch, (stepKeeps_processBlock processed).2.1]
+    have small : (UInt64.ofNat i).toNat = i :=
+      UInt64.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1
+        holds.registryIndexable)
+    have foundV : s.validators.data[(UInt64.ofNat i).toNat]? = some val := by
+      rw [small]; exact found
+    have block := block_floor_of_later fork
+      (within (by rw [sameEpoch]; exact UInt64.lt_irrefl _)) holds.exitsOrdered processed
+      blockReplay foundV later (capAt ⟨f, s⟩ i) (by simp [capAt, found])
+      (fun w read unset assigned => by
+        rw [small] at read
+        -- It is active in this epoch or in a later one, and the block keeps that.
+        obtain ⟨wu, foundU, -, before⟩ := always (run.snoc (.block engine signed due ok))
+        obtain rfl : w = wu := by rw [read, Option.some.injEq] at foundU; exact foundU
+        by_cases early : getCurrentEpoch s ≤ t
+        · exact UInt64.lt_of_le_of_lt early before
+        · have fixed : getCurrentEpoch s ≤ activityFixedEpoch s := by
+            rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
+            have := (getCurrentEpoch s).toNat_lt
+            omega
+          have active : isActiveAt s (getCurrentEpoch s) i = true :=
+            isActiveAt_eq_true_iff.mpr ⟨val, found, by
+              simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
+              refine ⟨UInt64.le_trans started (UInt64.le_of_lt (UInt64.not_le.mp early)), ?_⟩
+              rw [unset]
+              have := getCurrentEpoch_succ_lt_farFuture twoSlots s
+              exact UInt64.lt_iff_toNat_lt.mpr (by omega)⟩
+          rw [← (stepKeeps_processBlock processed).2.2 _ fixed i] at active
+          obtain ⟨u, foundU, live⟩ := isActiveAt_eq_true_iff.mp active
+          obtain rfl : w = u := by
+            exact Option.some.inj (read.symm.trans foundU)
+          simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at live
+          exact live.2)
+    rw [small] at block
+    exact block
+  | slot ok =>
+    have capLe := slot_cap_le forkM ok i
+    obtain ⟨advanced, cached, crossings, advanceOk, upgraded, cachedOk, crossingOk, cases⟩ :=
+      Step.balanceEvents_slot_any_fork ok replayed
+    have lastIs := processUpgrades_eq_of_pq (forked := ⟨m.fork, advanced⟩) forkM upgraded
+    subst lastIs
+    rcases cases with ⟨same, crossed⟩ | ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, nextSlot, sum,
+        slotEq, boundary, _⟩
+    · -- A slot inside an epoch keeps the balances and records no charge.
+      rw [crossed]
+      have free : charged i crossings = 0 := charged_eq_zero fun e member => by
+        have crossed := upgradeBalanceReplay_crossing crossingOk e member
+        simp [crossed]
+      have balance : actualBalanceAt ⟨m.fork, advanced⟩ i = actualBalanceAt m i := by
+        obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+        simp only [actualBalanceAt, same]
+      rw [free, balance]
+      omega
+    · -- The slot that ends an epoch keeps the floor up to its charges.
+      have nextEpoch :
+          (getCurrentEpoch advanced).toNat = (getCurrentEpoch m.state).toNat + 1 := by
+        simp only [getCurrentEpoch_toNat, slotEq]
+        exact next_of_boundary sum boundary
+      have holdsN := (toM.snoc (.slot ok)).invariant genesis.invariant
+      have floor := boundary_floor_of_withdrawable ok forkM nextEpoch replayed
+        holdsN.exitsOrdered holdsN.balancesMatch found fun w read => by
+          rw [foundN, Option.some.injEq] at read
+          exact read ▸ laterN
+      omega
+
+/-- One step moves the balance of a present validator within its credits and its charges. -/
+theorem step_balance {g x m n : ForkedBeaconState preset} {i last : ℕ}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (run : Run config checks x m) (step : Step config checks m n) (pq : .pq ≤ x.fork)
+    (delays : config.UpgradeDelayFits)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (inside : i < x.state.validators.data.size)
+    (present : Present config x i last) (reach : (getCurrentEpoch n.state).toNat ≤ last)
+    (within : ¬ getCurrentEpoch m.state < getCurrentEpoch n.state →
+      n.state.RegistryWithinLimit) :
+    actualBalanceAt n i ≤ actualBalanceAt m i + stepGain i step + stepShared i step ∧
+      min (actualBalanceAt m i) (capAt x i) ≤
+        min (actualBalanceAt n i) (capAt x i) + stepLoss i step + stepDebit i step := by
   obtain ⟨events, eventsOk⟩ := step.balanceEvents_ok_any_fork
+  have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps run.chainSteps)
+  have izar : .izar ≤ x.fork := Nat.le_trans (by decide) pq
   have same : stepEvents step = events := by simp [stepEvents, eventsOk]
   have grows := UInt64.le_iff_toNat_le.mp
     (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
-  have replayed : (Run.nil.snoc step).balanceEvents (getCurrentEpoch y.state).toNat =
+  have replayed : (Run.nil.snoc step).balanceEvents (getCurrentEpoch n.state).toNat =
       .ok events := by
-    have early : (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch y.state).toNat + 1 := by omega
+    have early : (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch n.state).toNat + 1 := by omega
     simp [Run.balanceEvents, early, eventsOk, bind, Except.bind, pure, Except.pure]
-  have level := run_level (Run.nil.snoc step) pq (Nat.le_succ _) replayed i
-  have floor := run_floor_of_withdrawable genesis history (Run.nil.snoc step) .nil pq caps within
-    inside unwithdrawn (Nat.le_refl _) (Nat.le_succ _) replayed
-  have cap := (Run.nil.snoc step).capAt_eq_of_izar (Nat.le_trans (by decide) pq) inside
+  have level := run_level (Run.nil.snoc step) forkM (Nat.le_succ _) replayed i
+  have floor := step_floor genesis history run step pq delays twoSlots present reach
+    within eventsOk
   have gains := stepGain_add_stepShared i step
   have losses := charged_le_stepLoss_add_stepDebit i step
+  rw [run.capAt_eq_of_izar izar inside] at floor losses
+  rw [(run.snoc step).capAt_eq_of_izar izar inside] at floor
   rw [same] at gains losses
-  rw [cap] at floor
   constructor <;> omega
 
 /-- The path of a validator up to its last epoch end, and its moves since then. -/
@@ -165,97 +311,100 @@ def Followed {x y : ForkedBeaconState preset} (run : Run config checks x y) (i :
     s + s' = runSum (stepShared i) run ∧ q + q' = runSum (stepToll i) run ∧
     d + d' = runSum (stepDebit i) run ∧ t + t' = runSum (stepFine i) run
 
-/-- **From PQ, a run puts the moves of each validator on a path.**
+/-- One more step keeps a validator on its path. -/
+theorem Followed.step {g x m z : ForkedBeaconState preset} {i last : ℕ}
+    {pre : Run config checks x m} (prior : Followed pre i) (genesis : Genesis config checks g)
+    (history : Run config checks g x) (step : Step config checks m z) (pq : .pq ≤ x.fork)
+    (delays : config.UpgradeDelayFits)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (inside : i < x.state.validators.data.size)
+    (present : Present config x i last) (reach : (getCurrentEpoch z.state).toNat ≤ last)
+    (within : ¬ getCurrentEpoch m.state < getCurrentEpoch z.state →
+      z.state.RegistryWithinLimit) :
+    Followed (pre.snoc step) i := by
+  have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  have izar : .izar ≤ x.fork := Nat.le_trans (by decide) pq
+  have insideM := Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
+  have grows := currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps
+  have start := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+  have growsNat := UInt64.le_iff_toNat_le.mp grows
+  obtain ⟨n, b, g1, l1, s1, q1, d1, t1, g', l', s', q', d', t', path, up, low, tolls, fines,
+    count, gains, losses, shares, tollSum, debits, fineSum⟩ := prior
+  obtain ⟨high, floor⟩ := step_balance genesis history pre step pq delays twoSlots
+    inside present reach within
+  have tollOne : s' + stepShared i step = 0 ∨ preset.upwardBand ≤ q' + stepToll i step := by
+    unfold stepToll
+    split <;> omega
+  have fineOne : d' + stepDebit i step = 0 ∨
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.downwardBand ≤ t' + stepFine i step := by
+    unfold stepFine
+    split <;> omega
+  simp only [Followed, runSum]
+  by_cases crossing : ∃ ok : advanceSlotAcross config checks m = .ok z, step = .slot ok ∧
+      getCurrentEpoch m.state < getCurrentEpoch z.state
+  · -- The end of an epoch closes the moves since the last one.
+    obtain ⟨ok, rfl, cross⟩ := crossing
+    have crossNat := UInt64.lt_iff_toNat_lt.mp cross
+    have capZ := (pre.snoc (Step.slot ok)).capAt_eq_of_izar izar inside
+    have one : PinMoveBand.End preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.upwardBand
+        preset.downwardBand (capAt x i) b (effectiveAt m i) (actualBalanceAt z i)
+        (effectiveAt z i) (g' + stepGain i (Step.slot (checks := checks) ok))
+        (l' + stepLoss i (Step.slot (checks := checks) ok))
+        (s' + stepShared i (Step.slot (checks := checks) ok))
+        (q' + stepToll i (Step.slot (checks := checks) ok))
+        (d' + stepDebit i (Step.slot (checks := checks) ok))
+        (t' + stepFine i (Step.slot (checks := checks) ok)) := by
+      refine ⟨by omega, by omega, tollOne, fineOne, ?_⟩
+      rcases slot_update forkM ok insideM with same | ⟨bal, e, c, r, balEq, eEq, cEq, rEq, scalar⟩
+      · exact .inl same
+      rcases updatedEffectiveBalance_split scalar with ⟨kept, -, -⟩ | ⟨moved, crossed⟩
+      · exact .inl (by rw [rEq, eEq, kept])
+      · refine .inr ⟨by rw [balEq, eEq]; exact crossed, ?_⟩
+        rw [rEq, balEq, ← capZ, cEq, moved, UInt64.toNat_min, Base.Uint64.toNat_sub_mod]
+    have joined := path.next one
+    exact ⟨n + 1, actualBalanceAt z i, _, _, _, _, _, _, 0, 0, 0, 0, 0, 0,
+      by simpa only [Run.keyEndRise, Run.keyEndFall, Step.keyEndRise, Step.keyEndFall, cross,
+        ↓reduceIte] using joined,
+      by omega, by omega, .inl rfl, .inl rfl, by omega, by omega, by omega, by omega, by omega,
+      by omega, by omega⟩
+  · -- Any other step keeps the effective balance.
+    have kept : effectiveAt z i = effectiveAt m i ∧
+        step.keyEndRise i = 0 ∧ step.keyEndFall i = 0 := by
+      cases step with
+      | block engine signed due ok =>
+        obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+        exact ⟨effectiveKept_processBlock blockRun.processedOk i insideM, rfl, rfl⟩
+      | slot ok =>
+        have stays : ¬ getCurrentEpoch m.state < getCurrentEpoch z.state :=
+          fun cross => crossing ⟨ok, rfl, cross⟩
+        have same : getCurrentEpoch z.state = getCurrentEpoch m.state :=
+          UInt64.le_antisymm (UInt64.not_lt.mp stays) grows
+        exact ⟨(Run.nil.snoc (Step.slot (checks := checks) ok)).effectiveKept_of_same_epoch same i
+          insideM, by simp [Step.keyEndRise, stays], by simp [Step.keyEndFall, stays]⟩
+    obtain ⟨effective, noRise, noFall⟩ := kept
+    refine ⟨n, b, g1, l1, s1, q1, d1, t1, g' + stepGain i step, l' + stepLoss i step,
+      s' + stepShared i step, q' + stepToll i step, d' + stepDebit i step, t' + stepFine i step,
+      ?_, by omega, by omega, tollOne, fineOne, by omega, by omega, by omega, by omega, by omega,
+      by omega, by omega⟩
+    simpa only [Run.keyEndRise, Run.keyEndFall, noRise, noFall, effective, Nat.add_zero]
+      using path
 
-The validator is in the registry at the start, and it can't withdraw in full by the end. -/
-theorem followed {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (history : Run config checks g x) (run : Run config checks x y) (pq : .pq ≤ x.fork)
-    (caps : CapOrder preset) (within : y.state.RegistryWithinLimit) {i : ℕ}
-    (inside : i < x.state.validators.data.size)
-    (unwithdrawn : ∀ w, y.state.validators.data[i]? = some w →
-      getCurrentEpoch y.state < w.withdrawableEpoch ∧
-        (w.slashed = true → getCurrentEpoch y.state < w.exitEpoch)) :
-    Followed run i := by
+/-- **From PQ, a run puts the moves of a present validator on a path.** -/
+theorem followed {g x y : ForkedBeaconState preset} {i last : ℕ}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) (delays : config.UpgradeDelayFits)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (inside : i < x.state.validators.data.size)
+    (present : Present config x i last) (reach : (getCurrentEpoch y.state).toNat ≤ last)
+    (within : y.state.RegistryWithinLimit) : Followed run i := by
   induction run with
   | nil =>
     exact ⟨0, actualBalanceAt x i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
       by simpa only [Run.keyEndRise, Run.keyEndFall] using .start,
       by omega, by omega, .inl rfl, .inl rfl, Nat.zero_le _, rfl, rfl, rfl, rfl, rfl, rfl⟩
   | @snoc m z pre step ih =>
-    have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-    have izar : .izar ≤ x.fork := Nat.le_trans (by decide) pq
-    have insideM := Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
-    have insideZ := Nat.lt_of_lt_of_le insideM
-      (registryGrows_of_chainSteps (Run.nil.snoc step).chainSteps)
-    have reach := history.append pre
-    have grows := currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps
-    have start := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
-    have growsNat := UInt64.le_iff_toNat_le.mp grows
-    obtain ⟨n, b, g1, l1, s1, q1, d1, t1, g', l', s', q', d', t', path, up, low, tolls, fines,
-      count, gains, losses, shares, tollSum, debits, fineSum⟩ := ih
-        (Nat.le_trans (registryGrows_of_chainSteps (Run.nil.snoc step).chainSteps) within)
-        fun w read => by
-          obtain ⟨one, two⟩ := unwithdrawn_after (Run.nil.snoc step) forkM
-            (reach.invariant genesis.invariant).exitsOrdered unwithdrawn read
-          exact ⟨UInt64.lt_of_le_of_lt grows one, fun flag => UInt64.lt_of_le_of_lt grows (two flag)⟩
-    have capM := pre.capAt_eq_of_izar izar inside
-    obtain ⟨high, floor⟩ := step_balance genesis reach step forkM caps within insideM unwithdrawn
-    rw [capM] at floor
-    have tollOne : s' + stepShared i step = 0 ∨ preset.upwardBand ≤ q' + stepToll i step := by
-      unfold stepToll
-      split <;> omega
-    have fineOne : d' + stepDebit i step = 0 ∨
-        preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.downwardBand ≤ t' + stepFine i step := by
-      unfold stepFine
-      split <;> omega
-    simp only [Followed, runSum]
-    by_cases crossing : ∃ ok : advanceSlotAcross config checks m = .ok z, step = .slot ok ∧
-        getCurrentEpoch m.state < getCurrentEpoch z.state
-    · -- The end of an epoch closes the moves since the last one.
-      obtain ⟨ok, rfl, cross⟩ := crossing
-      have crossNat := UInt64.lt_iff_toNat_lt.mp cross
-      have capZ := (pre.snoc (Step.slot ok)).capAt_eq_of_izar izar inside
-      have one : PinMoveBand.End preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.upwardBand
-          preset.downwardBand (capAt x i) b (effectiveAt m i) (actualBalanceAt z i)
-          (effectiveAt z i) (g' + stepGain i (Step.slot (checks := checks) ok))
-          (l' + stepLoss i (Step.slot (checks := checks) ok))
-          (s' + stepShared i (Step.slot (checks := checks) ok))
-          (q' + stepToll i (Step.slot (checks := checks) ok))
-          (d' + stepDebit i (Step.slot (checks := checks) ok))
-          (t' + stepFine i (Step.slot (checks := checks) ok)) := by
-        refine ⟨by omega, by omega, tollOne, fineOne, ?_⟩
-        rcases slot_update forkM ok insideM with same | ⟨bal, e, c, r, balEq, eEq, cEq, rEq, scalar⟩
-        · exact .inl same
-        rcases updatedEffectiveBalance_split scalar with ⟨kept, -, -⟩ | ⟨moved, crossed⟩
-        · exact .inl (by rw [rEq, eEq, kept])
-        · refine .inr ⟨by rw [balEq, eEq]; exact crossed, ?_⟩
-          rw [rEq, balEq, ← capZ, cEq, moved, UInt64.toNat_min, Base.Uint64.toNat_sub_mod]
-      have joined := path.next one
-      exact ⟨n + 1, actualBalanceAt z i, _, _, _, _, _, _, 0, 0, 0, 0, 0, 0,
-        by simpa only [Run.keyEndRise, Run.keyEndFall, Step.keyEndRise, Step.keyEndFall, cross,
-          ↓reduceIte] using joined,
-        by omega, by omega, .inl rfl, .inl rfl, by omega, by omega, by omega, by omega, by omega,
-        by omega, by omega⟩
-    · -- Any other step keeps the effective balance.
-      have kept : effectiveAt z i = effectiveAt m i ∧
-          step.keyEndRise i = 0 ∧ step.keyEndFall i = 0 := by
-        cases step with
-        | block engine signed due ok =>
-          obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-          exact ⟨effectiveKept_processBlock blockRun.processedOk i insideM, rfl, rfl⟩
-        | slot ok =>
-          have stays : ¬ getCurrentEpoch m.state < getCurrentEpoch z.state :=
-            fun cross => crossing ⟨ok, rfl, cross⟩
-          have same : getCurrentEpoch z.state = getCurrentEpoch m.state :=
-            UInt64.le_antisymm (UInt64.not_lt.mp stays) grows
-          exact ⟨(Run.nil.snoc (Step.slot (checks := checks) ok)).effectiveKept_of_same_epoch same i
-            insideM, by simp [Step.keyEndRise, stays], by simp [Step.keyEndFall, stays]⟩
-      obtain ⟨effective, noRise, noFall⟩ := kept
-      refine ⟨n, b, g1, l1, s1, q1, d1, t1, g' + stepGain i step, l' + stepLoss i step,
-        s' + stepShared i step, q' + stepToll i step, d' + stepDebit i step, t' + stepFine i step,
-        ?_, by omega, by omega, tollOne, fineOne, by omega, by omega, by omega, by omega, by omega,
-        by omega, by omega⟩
-      simpa only [Run.keyEndRise, Run.keyEndFall, noRise, noFall, effective, Nat.add_zero]
-        using path
+    have grows := UInt64.le_iff_toNat_le.mp
+      (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
+    exact (ih (by omega)
+      (Nat.le_trans (registryGrows_of_chainSteps (Run.nil.snoc step).chainSteps) within)).step
+        genesis history step pq delays twoSlots inside present reach fun _ => within
 
 end EthLib.Consensus.PinMove
