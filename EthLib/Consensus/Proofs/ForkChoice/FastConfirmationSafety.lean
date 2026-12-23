@@ -219,7 +219,11 @@ Further alternatives are core stake slashed near a state that an honest store re
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
-The slashing must be in a state that an honest store reads by the limit.
+The slashing itself can be much older than the run.
+
+A slashed member stays in the core until its exit epoch, which a long exit queue can delay by weeks.
+
+It is enough that one state an honest store reads by the limit, the anchor included, still holds it.
 
 A single member with 32 ETH is enough, whatever the margin of the calls.
 
@@ -490,7 +494,11 @@ Further alternatives are core stake slashed near a state that an honest store re
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
-The slashing must be in a state that an honest store reads by the limit.
+The slashing itself can be much older than the run.
+
+A slashed member stays in the core until its exit epoch, which a long exit queue can delay by weeks.
+
+It is enough that one state an honest store reads by the limit, the anchor included, still holds it.
 
 A single member with 32 ETH is enough, whatever the margin of the calls.
 
@@ -702,7 +710,11 @@ The configuration gives the fit of the head weights.
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
-The slashing must be in a state that an honest store reads by the limit.
+The slashing itself can be much older than the run.
+
+A slashed member stays in the core until its exit epoch, which a long exit queue can delay by weeks.
+
+It is enough that one state an honest store reads by the limit, the anchor included, still holds it.
 
 A single member with 32 ETH is enough, whatever the margin of the calls.
 
@@ -860,7 +872,11 @@ Each near honest receiver reads its committee window, by the held-head advance.
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
-The slashing must be in a state that an honest store reads by the limit.
+The slashing itself can be much older than the run.
+
+A slashed member stays in the core until its exit epoch, which a long exit queue can delay by weeks.
+
+It is enough that one state an honest store reads by the limit, the anchor included, still holds it.
 
 A single member with 32 ETH is enough, whatever the margin of the calls.
 
@@ -1019,7 +1035,11 @@ The configuration gives the fit of the head weights.
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
-The slashing must be in a state that an honest store reads by the limit.
+The slashing itself can be much older than the run.
+
+A slashed member stays in the core until its exit epoch, which a long exit queue can delay by weeks.
+
+It is enough that one state an honest store reads by the limit, the anchor included, still holds it.
 
 A single member with 32 ETH is enough, whatever the margin of the calls.
 
@@ -1177,7 +1197,11 @@ Each near honest receiver reads its committee window, by the held-head advance.
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
-The slashing must be in a state that an honest store reads by the limit.
+The slashing itself can be much older than the run.
+
+A slashed member stays in the core until its exit epoch, which a long exit queue can delay by weeks.
+
+It is enough that one state an honest store reads by the limit, the anchor included, still holds it.
 
 A single member with 32 ETH is enough, whatever the margin of the calls.
 

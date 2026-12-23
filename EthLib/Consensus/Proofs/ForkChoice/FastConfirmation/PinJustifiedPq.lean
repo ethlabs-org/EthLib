@@ -1350,6 +1350,10 @@ A split state reached from genesis runs to it within three epochs.
 
 A member of a core of the split state or of the state is slashed in the state.
 
+The member can have been slashed long before the split, and even before the anchor.
+
+It stays in the core until its exit epoch, and every state that still holds it gives a witness.
+
 The slashing is accountable: the slashed validator signed two conflicting messages. -/
 def PinCoreSlashed (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∃ (pq : .pq ≤ fork) (split state : BeaconState preset fork) (v : ValidatorIndex),
