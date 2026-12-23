@@ -101,7 +101,15 @@ The second is its gap to `opening`, an earlier largest value read with the balan
 
 The largest value of the update must cover `opening`.
 
-Otherwise it must cover `low`, and both effective balances must be whole numbers of increments. -/
+Otherwise it must cover `low`, and both effective balances must be whole numbers of increments.
+
+Without whole increments the bound fails.
+
+Say an effective balance is 32 ETH and the balance is 31.8 ETH, within the downward band.
+
+A largest value of 31.9 ETH covers that balance. A credit then raises the balance to 33.3 ETH.
+
+The update sets the effective balance to 31.9 ETH, but both amounts are 0 for `opening` 32 ETH. -/
 private theorem updatedEffectiveBalance_drop {largest balance effective result : Gwei}
     (bands : preset.IncrementWithinUpwardBand)
     (computed : updatedEffectiveBalance preset largest balance effective = .ok result)
