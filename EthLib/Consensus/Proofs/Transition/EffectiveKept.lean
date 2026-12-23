@@ -804,7 +804,9 @@ theorem hysteresis_of_advanceSlot (bands : preset.IncrementWithinUpwardBand)
 
 The epoch transition of the step sets the bands.
 
-The upgrades of the slot keep them: PQ keeps Electra's caps, so no cap rises at the PQ upgrade.
+The upgrades of the slot keep them.
+
+The upgrade to Izar raises the caps, but its last update of the effective balances sets the bands.
 
 Every effective balance is at most its cap before the upgrades. -/
 theorem hysteresis_of_run_slot {g middle last : ForkedBeaconState preset}
@@ -821,7 +823,7 @@ theorem hysteresis_of_run_slot {g middle last : ForkedBeaconState preset}
       (caps.maxEffective_eq activation) caps.compounding
       (fun v member => capBoundAt_of_lt_pq early v ▸
         advanceSlot_capped advancedOk (run.effectiveBalance_le_capBoundAt genesis caps) v member)
-      upgraded
+      upgraded (fun _ => bands)
   · -- No upgrade follows a PQ start, so the slot's own update establishes the full bands.
     obtain rfl := processUpgrades_eq_of_pq (forked := ⟨middle.fork, advanced⟩)
       (Nat.le_of_not_gt early) upgraded
