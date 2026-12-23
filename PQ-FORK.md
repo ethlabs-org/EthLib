@@ -44,7 +44,7 @@ The [historical floor check](scripts/xmss-review/README.md) and [two-step bounda
 
 ## Fast confirmation charges for slashed core members
 
-**Status: statements approved, subject to a build and a source review.**
+**Status: approved, built and reviewed.**
 
 A slashed core member keeps its seat until its exit epoch, which a long exit queue can delay by weeks.
 The headlines used to say nothing about a run with one such member near an honest store's state.
@@ -94,7 +94,7 @@ Older entries below describe the earlier alternative `PinCoreSlashed`.
 
 ## The pin needs no charge for lowered maxima
 
-**Status: approved, subject to a build and a source review.**
+**Status: approved, built and reviewed.**
 
 From Izar no request changes a validator's stored maximum, and every effective balance on a run from genesis is within it (`Run.effectiveBalance_le_maxEffectiveBalance`).
 That fact needs `CapOrder`, the order of the largest effective balances.
