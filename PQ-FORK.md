@@ -1,5 +1,17 @@
 # Minimal PQ fork
 
+## One epoch controls the direct upgrade
+
+At [Izar 1880af939](https://github.com/ethlabs-org/consensus-specs/tree/1880af939139059909460d27ee8df15dc38fcb4a/specs/izar), `IZAR_FORK_EPOCH` schedules the direct transition from Heze to the `.pq` state. No intermediate `.izar` state occurs on a run from genesis. The Beacon API schedule ends with the Izar version. The payload floor, preference checks and fork digests use that same epoch.
+
+Let F be the first Izar epoch. `EnoughRegistered` covers F and F+1. A booked exit at F+2 can leave the next draw empty even when the upgrade succeeds. For `CandidatesFillAtEnds.of_upgradeToPq` and `ChainHolds.processSlotsAcross_upgradeToPq`, `RegisteredActiveAtUpgrade` requires one distinct registered, active, unslashed validator per slot in each of F+2, F+3 and F+4 on both presets. Different validators may qualify in each epoch. The condition applies only at a due Heze upgrade. It suffices with the other premises. Its necessity is unproved. The general `ChainHolds.processSlotsAcross_exists_ok_of_candidates` takes the candidate floor directly.
+
+The [historical floor check](scripts/xmss-review/README.md) and [two-step boundary control](review/pq-ring/README.md) do not cover this model. Their direct replacements are [pending](https://github.com/ethlabs-org/pq-orbit-swarm/issues/582).
+
+## Earlier specifications and proof statements
+
+The entries below record earlier pins. References to a separate `PQ_FORK_EPOCH`, a two-step upgrade or a registration that rules out a booked exit apply only to those versions.
+
 **Spec pin:** `pq-orbit` at [eda0e51e7](https://github.com/ethlabs-org/consensus-specs/tree/eda0e51e7ff0411b57e2947a285225c4f5ad059a/specs/_features/pq), which scales the orbit signature cap to the orbit size, after 160-bit leanXMSS at e956b70f8 (the migration upstream consensus-specs PR 6005 merged) and `CORE_SIZE` 7,168 / `ORBIT_SIZE` 1,024 at fb56b74f1; the PQ known answers are generated there (pq-orbit-swarm task 452).
 Before those three commits the pin was c9ff9d9a8, on the line of [ab9d310cc](https://github.com/ethlabs-org/consensus-specs/tree/ab9d310cc46eaeaf88d643bf84853e96185a856a/specs/_features/pq), which drops unfinalized validator and builder registrations at the upgrade, after the removal of the mass consolidation at `dcf80de99`; that line merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
 It carries the Electra cap of c49bb00df ([entry](#pq-keeps-electras-maximum-effective-balance-pq-orbit-c49bb00df-pq-orbit-swarm-task-392)), and the core update and the weak subjectivity churn follow [5f07d0fe8](https://github.com/ethlabs-org/consensus-specs/commit/5f07d0fe810852a439a70c73069e56220b63ff34) at head 8474b4377 ([entry](#the-drift-weighted-core-churn-raises-the-pins-core-charge-pq-orbit-5f07d0fe8-pq-orbit-swarm-task-396)).

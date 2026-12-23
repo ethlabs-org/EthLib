@@ -4104,7 +4104,7 @@ The execution layer must accept the block hash of the payload.
 The signature of an envelope adds no security for the node itself, so `verifyBackfilledExecutionPayloadEnvelopeSignature` checks it only when the key of the signer is known.
 The signer of a self-build is the proposer of the block, and any other signer is known only if its builder already held its index at the slot of the block (`isOriginalBuilder`); `..._of_unknown` states that no other envelope is checked.
 Before PQ the key is the BLS key of the state (`..._ok_iff_of_not_pq`).
-From PQ a block before `PQ_FORK_EPOCH` is not checked, since the state holds no BLS key for it (`..._of_before_pq`), and a later block is checked against the XMSS key of the state (`..._ok_iff_of_pq`).
+From PQ a block before `IZAR_FORK_EPOCH` is not checked, since the state holds no BLS key for it (`..._of_before_pq`), and a later block is checked against the XMSS key of the state (`..._ok_iff_of_pq`).
 The PQ branch reads the Heze registration lists for that key until the key model changes, so an original builder with no registration reads the zero key and its envelope fails.
 
 From Fulu, the status of a node gives its earliest available slot: the slot of its earliest block.
@@ -4874,7 +4874,7 @@ The headlines and `Execution.confirmedRoot_covers` derive it through `Execution.
 `QuorumDriftWithin` assumes that an honest voter set of a call keeps its stake in each counting state, up to the call's quorum reserve.
 Its alternative is a collision of two honest stores.
 `Execution.quorumDriftWithin` proves it for an honest fork choice with BLS checks, from Altair until PQ.
-From PQ `Execution.quorumDriftWithin_of_pq` proves it with the same premises, the ring window and the PQ fits, and two more: the anchor's epoch is after the PQ fork epoch (`config.PQ_FORK_EPOCH < getCurrentEpoch anchorState`, which excludes anchors in `PQ_FORK_EPOCH`), and `config.UpgradeDelayFits`.
+From PQ `Execution.quorumDriftWithin_of_pq` requires the same premises, the ring window and the PQ fits, and two more: the anchor's epoch is strictly after Izar starts (`config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState`), and `config.UpgradeDelayFits`.
 From Gloas it takes `room`: the anchor's registry leaves room for the pending deposits of each epoch up to the horizon.
 Its anchor store comes from a successful `getForkchoiceStore`, every honest participant starts at it, and `anchorBlock.slot = anchorState.slot`.
 `SLOT_DURATION_MS` is positive, and an epoch has at least one slot.

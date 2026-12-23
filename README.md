@@ -22,13 +22,9 @@
 >    The [separate verifier fix](https://github.com/ethlabs-org/EthLib/commit/8cd7a974083ceea02c6e1baa90176d786ae24b1f) passed the 32 Izar checks with real signature verification.
 >    That fix is not in this snapshot. The older known-answer cases still need a separate check.
 >
-> **Four fast-confirmation statements apply to no run.** In `FastConfirmationSafety.lean`, the mainnet and minimal forms of `confirmedWalk_end_on_honest_heads_pq`, including both `_of_windowsRead` variants, require `config.PQ_FORK_EPOCH < getCurrentEpoch anchorState`.
-> `ScheduledFrom` sets the fork epochs through Izar but leaves `PQ_FORK_EPOCH` at `FAR_FUTURE_EPOCH` on both presets.
-> No epoch exceeds that value, even when Izar has a finite start epoch.
+> **Fast confirmation requires an anchor after the Izar epoch.** Set `IZAR_FORK_EPOCH` to a finite epoch on the intended schedule. Both default presets leave it at `FAR_FUTURE_EPOCH`, so neither default admits such an anchor. There is no separate PQ activation date.
 >
-> **The slot proofs assume success of a different upgrade.** In `Totality/ChainHolds.lean`, `PqUpgradeOkAt` asks for `upgradeToIzar` at Heze and `upgradeToPq` at the intermediate `.izar` tag.
-> `upgradeNext` calls `upgradeToIzar1880` directly from Heze to `.pq`.
-> The `PqUpgradesOk` premise therefore does not supply success of the upgrade that runs.
+> **The direct upgrade does not guarantee later proposer draws.** For the crossing proof, each of the next three draws needs enough registered validators who remain active and unslashed. See [the upgrade assumptions](PQ-FORK.md#one-epoch-controls-the-direct-upgrade).
 >
 > **Earlier proof checks do not carry over.** Some proofs still refer to removed preregistration fields. In `Transition/OrbitScale.lean`, the statements of `scaleOrbitDeltas_ok`, `scaleOrbitDeltas_eq_of_ok` and `scaleOrbitDeltas_ok_iff` are false for mixed orbits. With five candidates and two seats they predict a penalty of 7 for a slashed member whose penalty stays at 3. This also affects `Transition/Totality/Rewards.lean`.
 >
