@@ -467,6 +467,12 @@ theorem blockStep_covers_mainnet (startEpoch : Nat) {last fork : Fork} (le : for
     (BlockStep.mainnetAt last).Covers Preset.mainnet BlockLimits.mainnet
       (RunStart.mainnet startEpoch) (2 ^ 57) 6500 fork := by
   have largest : Preset.mainnet.largestEffectiveBalance = 2048 * 10 ^ 9 := by decide
+  -- From Izar a slashing takes at most Izar's cap, and the upgrade raises the potential once.
+  have slashable (fork : Fork) : Preset.mainnet.largestCapAt fork =
+      if .izar ≤ fork then 8192 * 10 ^ 9 else 2048 * 10 ^ 9 := by
+    cases fork <;> decide
+  have band : izarPotentialRise Preset.mainnet (2 ^ 22 + 2 * 2 ^ 23) = 5242880000000000 := by
+    decide
   have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
   have root : Nat.sqrt (10 ^ 9) = 31622 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   have perIncrement : Preset.mainnet.largestPerIncrement = 2023907 := by
@@ -496,9 +502,9 @@ theorem blockStep_covers_mainnet (startEpoch : Nat) {last fork : Fork} (le : for
     rw [root57, perIncrement]
     cases fork <;> decide
   have departure : Preset.mainnet.departureReward fork =
-      (if .pq ≤ fork then 518120192 else 499615900) := by
+      (if .pq ≤ fork then 2072480768 else if .izar ≤ fork then 1998463598 else 499615900) := by
     unfold Preset.departureReward Preset.departureWeight
-    rw [largest, increment, perIncrement]
+    rw [largest, slashable, increment, perIncrement]
     cases fork <;> decide
   have blocks : Preset.mainnet.chainBlocks 6500 = 208032 := by decide
   unfold BlockStep.mainnetAt
@@ -508,9 +514,12 @@ theorem blockStep_covers_mainnet (startEpoch : Nat) {last fork : Fork} (le : for
     all_goals simp only [RunStart.potentialTop, BlockLimits.mainnet, BlockStep.mainnet,
       RunStart.chainTop, RunStart.spend, RunStart.afterChain, RunStart.afterBlocks,
       RunStart.mainnet,
-      ChainSpend.add_load, blocks, issuance, largest, cap, sync, attestation, departure, weight,
-      increment]; first | omega | (split <;> first | decide | exact False.elim (late (Nat.le_trans
-        ‹Fork.pq ≤ fork› le)))
+      ChainSpend.add_load, blocks, issuance, slashable, band, cap, sync, attestation, departure,
+      weight, increment]; first
+      | omega
+      | (split_ifs <;> first
+          | decide
+          | exact False.elim (late (Nat.le_trans ‹Fork.pq ≤ fork› le)))
 
 /-- On mainnet the conditions of a chain hold for 6500 epochs, from any epoch up to `2^40`.
 
@@ -693,13 +702,17 @@ Under `TotalActiveFloor`, the block orbit weight is at most 1393230062551040 Gwe
 
 The epoch orbit allowance at flag weight 56 is 10891518894144 Gwei.
 
-The whistle and slashed bounds cover the top of the potential over 1894 epochs. -/
+The whistle and slashed bounds cover the top of the potential over 1894 epochs.
+
+From Izar that top counts the hysteresis band of each validator, once, for the upgrade.
+
+It is then 400655168383876544 Gwei. -/
 def BlockStep.pqMainnet : BlockStep :=
   { supply := 10 ^ 9, effective := 16 * 32 * 10 ^ 9, ceiling := 2 ^ 32,
     rewards := 3116 * 10 ^ 9, epochOrbit := 10891518894144, departures := 43530983 * 10 ^ 9,
     cap := 76029 * 10 ^ 9,
     orbit := 1393230062551040,
-    whistle := 791 * 10 ^ 12, slashed := 41 * 10 ^ 16,
+    whistle := 801 * 10 ^ 12, slashed := 41 * 10 ^ 16,
     allowance := ⟨10 ^ 15, 2 ^ 23⟩,
     reserve := ⟨10 ^ 13, 2 ^ 14⟩ }
 
@@ -708,6 +721,12 @@ theorem blockStep_covers_pqMainnet (startEpoch : Nat) (fork : Fork) :
     BlockStep.pqMainnet.Covers Preset.mainnet BlockLimits.mainnet (RunStart.mainnet startEpoch)
       (2 ^ 57) 1894 fork := by
   have largest : Preset.mainnet.largestEffectiveBalance = 2048 * 10 ^ 9 := by decide
+  -- From Izar a slashing takes at most Izar's cap, and the upgrade raises the potential once.
+  have slashable (fork : Fork) : Preset.mainnet.largestCapAt fork =
+      if .izar ≤ fork then 8192 * 10 ^ 9 else 2048 * 10 ^ 9 := by
+    cases fork <;> decide
+  have band : izarPotentialRise Preset.mainnet (2 ^ 22 + 2 * 2 ^ 23) = 5242880000000000 := by
+    decide
   have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
   have root : Nat.sqrt (10 ^ 9) = 31622 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   have perIncrement : Preset.mainnet.largestPerIncrement = 2023907 := by
@@ -735,34 +754,34 @@ theorem blockStep_covers_pqMainnet (startEpoch : Nat) (fork : Fork) :
     rw [root57, perIncrement]
     cases fork <;> decide
   have departure (fork : Fork) : Preset.mainnet.departureReward fork =
-      (if .pq ≤ fork then 518120192 else 499615900) := by
+      (if .pq ≤ fork then 2072480768 else if .izar ≤ fork then 1998463598 else 499615900) := by
     unfold Preset.departureReward Preset.departureWeight
-    rw [largest, increment, perIncrement]
+    rw [largest, slashable, increment, perIncrement]
     cases fork <;> decide
   have blocks : Preset.mainnet.chainBlocks 1894 = 60640 := by decide
   refine ⟨by decide, by decide, fun fork => by cases fork <;> decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_⟩
   · simp only [RunStart.potentialTop, BlockLimits.mainnet, BlockStep.pqMainnet, RunStart.mainnet,
-      blocks, issuance, largest]
-    omega
+      blocks, issuance, slashable, band]
+    split_ifs <;> decide
   · simp only [RunStart.potentialTop, BlockLimits.mainnet, BlockStep.pqMainnet, RunStart.mainnet,
-      blocks, issuance, largest]
-    omega
+      blocks, issuance, slashable, band]
+    split_ifs <;> decide
   · simp only [BlockLimits.mainnet, BlockStep.pqMainnet, cap]
     omega
   · simp only [BlockStep.pqMainnet, sync]
     omega
   · simp only [BlockStep.pqMainnet, attestation]
-    split <;> decide
+    split_ifs <;> decide
   · simp only [BlockStep.pqMainnet, RunStart.chainTop, RunStart.spend, RunStart.afterChain,
       RunStart.afterBlocks, RunStart.mainnet, ChainSpend.add_load, departure]
-    split <;> decide
+    split_ifs <;> decide
   · simp only [BlockStep.pqMainnet, weight]
-    split <;> decide
+    split_ifs <;> decide
   · simp only [BlockLimits.mainnet, BlockStep.pqMainnet, RunStart.chainTop, RunStart.spend,
       RunStart.afterChain, RunStart.afterBlocks, RunStart.mainnet, ChainSpend.add_load,
-      increment, largest]
-    omega
+      increment, slashable]
+    split_ifs <;> omega
 
 /-- On mainnet the conditions of a PQ chain hold for 1894 epochs, from any epoch up to `2^40`. -/
 theorem chainConditions_pqMainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40) :
@@ -784,7 +803,7 @@ theorem chainConditions_pqMainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^
         supply := 36 * 10 ^ 15 + 60640 * 10 ^ 9 +
           (1894 + 1 + 1) * (3116 * 10 ^ 9 + 10891518894144) +
           43530983 * 10 ^ 9 + 76029 * 10 ^ 9 +
-          791 * 10 ^ 12 + (10 ^ 15 + 10 ^ 13)
+          801 * 10 ^ 12 + (10 ^ 15 + 10 ^ 13)
         effective := 36 * 10 ^ 15 + 60640 * (16 * 32 * 10 ^ 9)
         load := 2 ^ 22 + 2 * (2 ^ 23 + 2 ^ 14)
         ceiling := startEpoch + 2 ^ 20 + 60640 * 2 ^ 32
@@ -954,14 +973,14 @@ theorem orbitRoom_pqChainMainnet (startEpoch : Nat) {spent : ChainSpend}
       (BlockStep.pqMainnet.spend spent).epochOrbit < 2 ^ 63 := by
   rw [RunStart.chainTop_spend _ _ _ _ spentLe]
   have top : ((RunStart.mainnet startEpoch).chainTop Preset.mainnet BlockStep.pqMainnet
-      1894).supply = 108026907823297024 := by
+      1894).supply = 108036907823297024 := by
     have blocks : Preset.mainnet.chainBlocks 1894 = 60640 := by decide
     simp only [RunStart.chainTop, RunStart.spend, RunStart.afterChain, RunStart.afterBlocks,
       RunStart.mainnet, BlockStep.pqMainnet, ChainSpend.add_deposits, blocks]
     decide
   have root : (2 ^ 57 : Nat).sqrt = 379625062 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   rw [top, Preset.epochIssuanceBeforeAltair, root]
-  change 108026907823297024 + 1894 * 24296004096 + 24296004096 + 10891518894144 < 2 ^ 63
+  change 108036907823297024 + 1894 * 24296004096 + 24296004096 + 10891518894144 < 2 ^ 63
   decide
 
 /-- PQ `get_base_reward_per_increment` reads all active stake.
