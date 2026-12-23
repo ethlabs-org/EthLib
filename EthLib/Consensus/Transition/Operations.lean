@@ -519,17 +519,23 @@ From Heze a deposit to a new key with BLS withdrawal credentials changes nothing
 
 It is not refunded, as [EIP-8365] specifies.
 
-From PQ a deposit follows `apply_pending_deposit` at 9b46ad6ce (beacon-chain.md:2052–2085).
+From Izar a deposit follows `apply_pending_deposit` (izar/beacon-chain.md:2508–2540, 1880af939).
 
-It reaches a validator by `compute_validator_deposit_pubkey` (`depositTargetPosition`).
+It reaches a validator by the key of `compute_deposit_pubkey` (:1547–1558).
 
-A new validator holds that XMSS key and the VRF root of `compute_deposit_vrf_root`.
+`depositTargetPosition` makes that comparison.
 
-A legacy deposit exits its new validator at once, without exit churn.
+A new validator holds that XMSS key and the VRF root of `compute_deposit_vrf_root` (:1578–1584).
 
-That validator is a refund record with the deposit's own withdrawal credentials.
+A deposit that names a legacy key exits its new validator at once, without exit churn (:2532–2536).
 
-An actual withdrawal of its balance needs credentials that the withdrawal sweep accepts.
+That validator is the refund record of the deposit.
+
+Its execution address is bytes 12..31 of the credentials, whatever their prefix (:3669).
+
+The withdrawal sweep pays only a nonzero address (`is_fully_withdrawable_validator`, :1685–1692).
+
+So a refund record with the zero address is never withdrawable, and its balance is not refunded.
 
 [EIP-8365]: https://eips.ethereum.org/EIPS/eip-8365#deposit-processing
 -/

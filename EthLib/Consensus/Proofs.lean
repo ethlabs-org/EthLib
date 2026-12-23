@@ -357,6 +357,7 @@ public import EthLib.Consensus.Proofs.Transition.BoundKeySteps
 public import EthLib.Consensus.Proofs.Transition.DepositBinding
 public import EthLib.Consensus.Proofs.Transition.DepositCarry
 public import EthLib.Consensus.Proofs.Transition.DepositLedger
+public import EthLib.Consensus.Proofs.Transition.DepositTargetKeys
 public import EthLib.Consensus.Proofs.Transition.RefundInactive
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.Transition.PartialsActivated
