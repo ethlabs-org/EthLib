@@ -999,6 +999,9 @@ The alt_bn128 theorems check the constants and the group law of `G_1`, which the
 `instField` (`Proofs/AltBn128/Fp2.lean`) proves that `Fp2` is a field, and `toPoint_add` (`Proofs/AltBn128/Twist.lean`) proves the group law of the twist that holds `G_2`.
 `mulNat_order_eq_infinity_iff` proves that the `G_2` subgroup check of ECPAIRING accepts exactly the points `Q` on the twist with `q Q = O`.
 `addOrderOf_generator` (`Proofs/AltBn128/G2Order.lean`) proves that the generator `P2` of EIP-197 lies on the twist and has order `q`.
+`card_twist_point` and `isAddCyclic_twist_point` (`Proofs/AltBn128/G2Subgroup.lean`) prove that the twist is cyclic with exactly `q (2 p - q)` points.
+`frobenius_charpoly` proves that the Frobenius map `pi` of the twist satisfies `pi^2 - (6 u^2 + 1) pi + p = 0` on every point.
+`mulNat_order_eq_infinity_iff_frobenius`, `mulNat_order_eq_infinity_iff_ate` and `mulNat_order_eq_infinity_iff_seed` prove that three fast `G_2` subgroup checks (ePrint 2022/352 and 2022/348) accept exactly the points with `q Q = O`.
 `instField` (`Proofs/AltBn128/Fp12.lean`) proves that `Fp12`, where the pairing lands, is a field with the product of the specification.
 `card_eq` proves that it has `p^12` elements, and `irreducible_poly` that `X^12 - 18 X^6 + 82` is irreducible over `ZMod p`.
 `finalExponentiation_eq_pow` (`Proofs/AltBn128/FinalExponentiation.lean`) proves that the final exponentiation of the pairing check raises its argument to `(p^12 - 1) / q`.
@@ -1017,7 +1020,7 @@ The pairing law is stated as a structure, `AltBn128.PairingLaws` (`Proofs/AltBn1
 It states the check of EIP-197: the pairs `(a_i P1, b_i P2)` pass exactly when `sum_i a_i b_i = 0`.
 `PairingLaws.of_bilinear` (`Proofs/AltBn128/PairingBilinear.lean`) derives it from one smaller hypothesis, `PairingBilinear`: `e(a P1, b P2) = e(P1, P2)^(a b)` for all `a` and `b` in `Fr`.
 `AltBn128.pairingLaws` (`Proofs/AltBn128/PairingAte.lean`) proves `AltBn128.PairingLaws` from it.
-`Ate.frobenius_generator` (`Proofs/AltBn128/PairingAte.lean`) proves, by a kernel computation on the twist, that the Frobenius map of the specification sends `P2` to `p P2`.
+`Point2.frobenius_generator` (`Proofs/AltBn128/G2Order.lean`) proves, by a kernel computation on the twist, that the Frobenius map of the specification sends `P2` to `p P2`.
 `Ate.frobenius_of_mem` proves that `pi` acts as `p` on the untwist of `G_2`.
 `Ate.eq_zero_of_frobenius_eq` proves that `pi` fixes only `O` there, because `q` does not divide `p - 1`.
 `Ate.ratioDivisor_ateLines` proves that the three values of the pairing, with the verticals through the two sums, have the divisor `s ((Q') - (O)) + ((pi Q') - (O)) + ((pi^8 Q') - (O)) - ((pi^9 Q') - (O))`, with `s = 6 u + 2`.
@@ -1247,6 +1250,19 @@ The theorems hold for every input, with no evaluation of test vectors in the ker
 Like the theorems above, they are about what the definitions compute, not about their security or their timing.
 The Python tests compare the bindings with the RFC 7748 and RFC 8439 vectors.
 The million-iteration X25519 vector requires `ETHLIB_SLOW_VECTORS=1`.
+
+Poly1305 has security theorems too (`Proofs/ChaCha20Poly1305/Poly1305Security.lean`).
+They count one-time keys among all `2^256`, so they bound probabilities only for a uniform one-time key.
+RFC 8439 §2.5 requires that key to be unpredictable, and the AEAD derives it with ChaCha20, whose pseudorandomness no theorem proves.
+`prime_poly1305Modulus` proves that `2^130 - 5` is prime.
+`card_range_clampR` and `card_clampR_fiber_eq` prove that the clamp of `r` takes `2^106` values, each from `2^150` keys.
+`card_poly1305_eq` proves that each tag of a message comes from `2^128` keys, and `card_poly1305_eq_of_clampR` gives `2^22` keys for each clamped `r`.
+`card_poly1305_pair_le` proves Theorem 3.3 of [Poly1305-AES](https://cr.yp.to/mac/poly1305-20050329.pdf): two distinct messages of at most `L` blocks get two chosen tags under at most `8 * L * 2^22` keys.
+`exists_poly1305_pair_sharp` proves that two one-block messages reach that bound.
+`macData_injective` proves that, within the limits of RFC 8439 §2.8, the MAC input determines the AAD and the ciphertext.
+`exists_nonceReuse_keyRecovery` proves that two encryptions under one key and nonce fit at most `8 * L` pairs of a clamped `r` and an `s`, with `L` the blocks of the longer MAC input.
+The real pair of the one-time key forges a tag for any other AAD and ciphertext within the limits.
+RFC 8439 §4 forbids that reuse; the theorem bounds how many pairs fit, not the cost of finding them.
 
 ### libp2p TLS certificates
 
@@ -3281,7 +3297,12 @@ So the sum is taken in the full group of points of each curve.
 Each scalar `m_i` is the integer of its 32 bytes, not reduced modulo the subgroup order, as EIP-2537 allows.
 `inSubgroup_of_mem_g1Msm` and `inSubgroup_of_mem_g2Msm` prove that every decoded point lies in the subgroup.
 `toPoint_g1Msm_generator` and `toPoint_g2Msm_generator` apply this to the generator with any scalar.
+
 `G1.lean` and `G2.lean` also bound the MSM discounts, so an MSM never costs more than its separate multiplications.
+`bls12G1MsmGas_add_le` and `bls12G2MsmGas_add_le` prove that one MSM call on two batches of pairs never costs more precompile gas than one call on each batch.
+`bls12G1MsmGas_add_eq_iff` and `bls12G2MsmGas_add_eq_iff` prove when the two costs are equal for two nonempty batches.
+On G1 they are equal exactly when both batches have at least 128 pairs.
+On G2 they are equal exactly when both have at least 127 pairs, or when each has 1 pair.
 
 `bls12Pairing_eq_ok_iff` (`Pairing.lean` in the same directory) proves that the pairing check succeeds exactly when every padding is zero and every point decodes with the subgroup check.
 It then returns the word of `pairingCheck` on the decoded pairs.
@@ -3641,6 +3662,10 @@ From Glamsterdam, it also assumes that every charge within the gas left succeeds
 
 `chargesWithin_nat` proves this last condition for the meter up to BPO5.
 `chargesWithin_stateGasMeter` proves it for the meter of EIP-8037.
+
+`authorityAccepts_applyAuthorization_eq_false` proves that an authority refuses every authorization at the nonce of one it has just accepted, since its nonce has grown by one.
+`applyAuthorization_repeat` proves that an authorization applied again, right after it applies without error, changes nothing, at every fork and under every gas meter.
+`foldlM_applyAuthorization_append_cons_cons_self` proves that two equal authorizations next to each other, anywhere in a list, give the result of one.
 
 ### Merkle Patricia Trie
 

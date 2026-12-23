@@ -18,6 +18,28 @@ Not yet released.
   `processAttesterSlashing_eq_noneSlashed_iff_of_branches` and `processAttesterSlashing_eq_noneSlashed_iff_of_attestationChecks` (new, `Consensus/Proofs/DirectSafety/Includable.lean`) prove when such a slashing fails at its last check.
   `AttestationCheck.validatorKeys_eq`, `AttestationCheck.validatorKeys_prefix` (new, `Consensus/Proofs/DirectSafety/Attestations.lean`) and `SlashingTurn.validatorKeys_eq` (new, `Consensus/Proofs/DirectSafety/Includable.lean`) show that a check or a slashing inside a block reads the keys of the state before the block.
 
+- In Lean, one EIP-2537 BLS12-381 MSM call on two batches of pairs never costs more precompile gas than one call on each batch ([#7168](https://github.com/ethereum/EthLib/pull/7168)).
+  For two nonempty batches on G1, the costs are equal exactly when both batches have at least 128 pairs.
+  On G2, they are equal exactly when both have at least 127 pairs, or when each has 1 pair.
+  `bls12G1MsmGas_add_le`, `bls12G1MsmGas_add_eq_iff`, `discountG1_le_of_le` and `discountG1_of_le` (new, `Execution/Proofs/Evm/Precompiles/Bls12381/G1.lean`), the same for G2 (new, `G2.lean`), and `msmDiscount_le_of_le` (new, `Gas.lean`) prove it.
+
+- In Lean, the Poly1305 modulus `2^130 - 5` is prime, and each tag of a message comes from `2^128` of the 256-bit one-time keys ([#7170](https://github.com/ethereum/EthLib/pull/7170)).
+  Two distinct messages of at most `L` blocks get two chosen tags under at most `8 * L * 2^22` keys, Theorem 3.3 of Poly1305-AES, and two one-block messages reach it.
+  Within the limits of RFC 8439 §2.8, the MAC input determines the AAD and the ciphertext.
+  Two encryptions under one key and nonce fit at most `8 * L` pairs of a clamped `r` and an `s`, with `L` the blocks of the longer MAC input.
+  The real pair forges a tag for any other input within the limits.
+  `prime_poly1305Modulus`, `card_range_clampR`, `card_clampR_fiber_eq`, `card_poly1305_eq`, `card_poly1305_eq_of_clampR`, `card_poly1305_pair_le`, `exists_poly1305_pair_sharp`, `macData_injective` and `exists_nonceReuse_keyRecovery` (new, `Cryptography/Proofs/ChaCha20Poly1305/Poly1305Security.lean`) prove it.
+
+- In Lean, an EIP-7702 authorization applied again, right after it applies without error, changes nothing, at every fork and under every gas meter ([#7167](https://github.com/ethereum/EthLib/pull/7167)).
+  Once an authority accepts an authorization, its nonce has grown by one, so it refuses every authorization at the nonce that it used.
+  Two equal authorizations next to each other in a list give the result of one.
+  `authorityAccepts_applyAuthorization_eq_false`, `applyAuthorization_repeat` and `foldlM_applyAuthorization_append_cons_cons_self` (new, `Execution/Proofs/Transactions/Authorization.lean`) prove it.
+
+- In Lean, the alt_bn128 twist over `Fp2` is cyclic with exactly `q (2 p - q)` points, and its Frobenius map `pi` satisfies `pi^2 - (6 u^2 + 1) pi + p = 0` ([#7169](https://github.com/ethereum/EthLib/pull/7169)).
+  Three fast `G_2` subgroup checks accept exactly the points `Q` of the twist with `q Q = O`, the check of ECPAIRING.
+  They come from El Housni, Guillevic and Piellard (ePrint 2022/352) and from Dai, Lin, Zhao and Zhou (ePrint 2022/348).
+  `card_twist_point`, `isAddCyclic_twist_point`, `frobenius_charpoly`, `mulNat_order_eq_infinity_iff_frobenius`, `mulNat_order_eq_infinity_iff_ate` and `mulNat_order_eq_infinity_iff_seed` (new, `Cryptography/Proofs/AltBn128/G2Subgroup.lean`) prove it.
+
 - In Lean, joining accepted consensus era files decodes to their groups, with positions moved by the bytes before them ([#7164](https://github.com/ethereum/EthLib/pull/7164)).
   Two joined e2store files fail with the error code of the first file that fails.
   A partition of an accepted file decodes piece by piece exactly when every piece is nonempty and starts at the Version record of a group.
@@ -6588,6 +6610,9 @@ Not yet released.
   `traceOn` (new, `Execution/Exports/Transactions.lean`) is the run step of the EIP-3155 export, and `logsHashOf` (new, same file) is the logs step of `runOf`; the state test runner shares both.
 
 ### Changes that break callers
+
+- In Lean, `Ate.frobenius_generator` is renamed `Point2.frobenius_generator` and moves to `Cryptography/Proofs/AltBn128/G2Order.lean` ([#7169](https://github.com/ethereum/EthLib/pull/7169)).
+  Replace the old name with the new one; the statement is unchanged.
 
 - In Lean, `ProposalAt.extendsPayload_of_timely` and `ProposalAt.paymentRelease_of_timely` no longer take proofs of a positive slot duration and of the verification of the parent payload ([#7131](https://github.com/ethereum/EthLib/pull/7131)).
   `VoteAt.head_full_of_timely` no longer takes the proof of verification.
