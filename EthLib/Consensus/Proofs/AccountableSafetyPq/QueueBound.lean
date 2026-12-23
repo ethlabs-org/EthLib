@@ -143,8 +143,10 @@ theorem upgradeToIzar1880_heldCores_unexited {pre : BeaconState preset .hegota}
     ∃ w, post.validators.data[v.toNat]? = some w ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
   have held : CoresUnexited post := by
     -- The upgrade then sets only the two lookaheads, which no set read sees.
-    obtain ⟨p, q, setsOk, empty, rfl⟩ := upgradeToIzar1880_attestingSets ok
-    exact upgradeAttestingSets_coresUnexited setsOk empty
+    obtain ⟨p, q, setsOk, empty, eq⟩ := upgradeToIzar1880_attestingSets ok
+    have kept := upgradeAttestingSets_coresUnexited setsOk empty
+    rw [eq]
+    exact fun read attestingSet readOk => kept read attestingSet readOk
   -- Each of the three cores that the state holds is one that it reads.
   have of_core : ∀ e, v ∈ heldCore (Nat.le_refl _) post e →
       ∃ w, post.validators.data[v.toNat]? = some w ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
