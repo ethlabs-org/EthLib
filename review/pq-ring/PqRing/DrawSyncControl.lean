@@ -9,7 +9,9 @@ It is written for pq-orbit-swarm task 358.
 
 Its states are on the mainnet preset, at Heze or at PQ, with draws queried for epoch 5.
 
-Their one validator is active, unslashed and at the Electra cap.
+Their one validator is active and unslashed.
+
+It is at the Electra cap, or at the Izar cap for the PQ witness `pqV`.
 
 Every stored attesting set of theirs is the empty set of epoch 5.
 
@@ -56,9 +58,17 @@ noncomputable def anyState (preset : Preset) (fork : Fork) (late : .glamsterdam 
     | exact fun h => absurd (Nat.lt_of_lt_of_le h.2 late) (Nat.lt_irrefl _)
 
 /-- An active, unslashed validator with an effective balance `balance`. -/
-def activeAt (balance : Gwei) : Validator :=
-  ⟨⟨Vector.replicate 48 7⟩, Vector.replicate 32 2, balance, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+def activeAt (balance : Gwei) : Validator where
+  pubkey := ⟨Vector.replicate 48 7⟩
+  withdrawalCredentials := Vector.replicate 32 2
+  effectiveBalance := balance
+  slashed := false
+  activationEligibilityEpoch := 0
+  activationEpoch := 0
+  exitEpoch := FAR_FUTURE_EPOCH
+  withdrawableEpoch := FAR_FUTURE_EPOCH
+  xmssPubkey := Validator.zeroKey
+  vrfRoot := Validator.zeroKey
 
 /-- A mainnet state with the registry `registry`, whose stored attesting sets are all empty at 5. -/
 noncomputable def drawState (fork : Fork) (late : .glamsterdam ≤ fork)
@@ -71,8 +81,14 @@ noncomputable def drawState (fork : Fork) (late : .glamsterdam ≤ fork)
 /-- The validator at the Electra cap. -/
 def electraV : Validator := activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA
 
-/-- The validator at the PQ cap, which is the Electra cap since spec c49bb00df. -/
-def pqV : Validator := activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA
+/-- The validator at the PQ cap of the draws, `MAX_EFFECTIVE_BALANCE_IZAR`.
+
+From spec c49bb00df to the two-step model the PQ cap was the Electra cap, 2,048 ETH.
+
+At spec 1880af939 the weighted draw compares against `MAX_EFFECTIVE_BALANCE_IZAR`, 8,192 ETH.
+
+That is izar/beacon-chain.md:1407 (EIP8561), with the value at izar/beacon-chain.md:488. -/
+def pqV : Validator := activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR
 
 /-- The PQ state with `electraV`. -/
 noncomputable abbrev pqState := drawState .pq (by decide) #[electraV]
