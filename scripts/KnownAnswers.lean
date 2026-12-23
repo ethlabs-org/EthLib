@@ -228,7 +228,7 @@ def pqTestConfig : Consensus.Config :=
   { Consensus.Config.minimal with
     ALTAIR_FORK_EPOCH := 0, BELLATRIX_FORK_EPOCH := 0, CAPELLA_FORK_EPOCH := 0,
     DENEB_FORK_EPOCH := 0, ELECTRA_FORK_EPOCH := 0, FULU_FORK_EPOCH := 0, GLOAS_FORK_EPOCH := 0,
-    HEZE_FORK_EPOCH := 0, IZAR_FORK_EPOCH := 0, PQ_FORK_EPOCH := 0 }
+    HEZE_FORK_EPOCH := 0, IZAR_FORK_EPOCH := 0 }
 
 /-- The configuration of the Izar cases: the fork is at epoch 2, and every earlier fork at 0. -/
 def izarTestConfig : Consensus.Config :=

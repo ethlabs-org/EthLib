@@ -1,4 +1,8 @@
-# Reproduce the PQ attestation checks
+# Historical PQ attestation checks
+
+**This harness does not test the direct Izar upgrade.** [EthLib 2c2ae7a4](https://github.com/ethlabs-org/EthLib/commit/2c2ae7a4ea565e675cc25ebef3e5da1537f0a6d9) added `Floor.lean` for the [01c5c89433 specification](https://github.com/ethlabs-org/consensus-specs/tree/01c5c89433cd1c4602b5d08104ece6adb996987a).
+It checks the old sum of active and reserve balances. Its overflow examples do not test the current core and orbit rule.
+Use the historical checkout and specification below to reproduce that comparison.
 
 Run the harness against an EthLib checkout with the production PQ attestation operation enabled. It builds and installs that checkout. All fixture bytes are generated in a new output directory. The parity gate compares the entire serialized post-state, including balances.
 
