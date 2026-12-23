@@ -28,19 +28,17 @@ open Base Uint64 Models
 
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
 
-private theorem cap_eq_of_credentials {a b : Validator}
-    (same : a.withdrawalCredentials = b.withdrawalCredentials) :
+/-- From Izar the bound on an effective balance is the same for every validator. -/
+private theorem capBoundAt_eq_of_izar (izar : .izar ≤ fork) (a b : Validator) :
     capBoundAt preset fork a = capBoundAt preset fork b := by
-  cases a
-  cases b
-  cases same
-  rfl
+  simp only [capBoundAt, izar, ↓reduceIte]
 
-/-- At PQ a validator with a scheduled exit keeps its effective-balance cap.
+/-- At PQ a validator with a scheduled exit keeps its effective-balance bound.
 
-Electra `is_valid_switch_to_compounding_request` excludes an assigned exit.
+From Izar the bound is the same for every validator, so the validator only has to stay at its index.
 
-The only other write of the stored maximum is at the upgrade, before this run.
+Electra `is_valid_switch_to_compounding_request` excludes an assigned exit, so a conversion
+cannot move the validator off its index either.
 -/
 theorem Run.scheduledCap_kept {g : ForkedBeaconState preset} {s : BeaconState preset fork}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, s⟩)
@@ -51,13 +49,14 @@ theorem Run.scheduledCap_kept {g : ForkedBeaconState preset} {s : BeaconState pr
     (run : Run config checks ⟨fork, s⟩ y) :
     ∃ w, y.state.validators.data[i.toNat]? = some w ∧
       capBoundAt preset y.fork w = capBoundAt preset fork v := by
+  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
   induction run with
   | nil => exact ⟨v, found, rfl⟩
   | @snoc x y path step ih =>
     obtain ⟨f, state⟩ := x
     have same : f = fork := Run.fork_eq_of_pq path pq
     subst f
-    obtain ⟨m, read, bound⟩ := ih
+    obtain ⟨m, read, -⟩ := ih
     cases step with
     | block engine signed due ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
@@ -77,10 +76,8 @@ theorem Run.scheduledCap_kept {g : ForkedBeaconState preset} {s : BeaconState pr
         have frozen := (Internal.CapStep.block caps blockRun.processedOk).1.frozen
           _ _ _ read written (fun far => assigned ((life.exitEpoch assigned).symm.trans far))
         exact Bool.noConfusion ((ledger.fresh i member m read).symm.trans (frozen.2 compound))
-      obtain ⟨w, written, comp, cap⟩ := ledger.kept i m outside read
-      refine ⟨w, written, ?_⟩
-      change capBoundAt preset fork w = _
-      simpa only [capBoundAt, comp, cap] using bound
+      obtain ⟨w, written, -, -⟩ := ledger.kept i m outside read
+      exact ⟨w, written, capBoundAt_eq_of_izar izar _ _⟩
     | slot ok =>
       obtain ⟨advanced, advancedOk, upgrades⟩ := bind_ok_iff.mp ok
       obtain rfl := processUpgrades_eq_of_pq (forked := ⟨fork, advanced⟩) pq upgrades
@@ -90,9 +87,10 @@ theorem Run.scheduledCap_kept {g : ForkedBeaconState preset} {s : BeaconState pr
       obtain ⟨_, epoch⟩ | ⟨_, unchanged⟩ := epochIfLast_cases slot.epochedOk
       · have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
         simp only [processEpoch, altair, ↓reduceDIte] at epoch
-        obtain ⟨w, written, creds⟩ := processEpochAltair_credentials epoch cached
-        exact ⟨w, written, (cap_eq_of_credentials creds).trans bound⟩
-      · exact ⟨m, by change slot.epoched.validators.data[i.toNat]? = _; rwa [unchanged], bound⟩
+        obtain ⟨w, written, -⟩ := processEpochAltair_credentials epoch cached
+        exact ⟨w, written, capBoundAt_eq_of_izar izar _ _⟩
+      · exact ⟨m, by change slot.epoched.validators.data[i.toNat]? = _; rwa [unchanged],
+          capBoundAt_eq_of_izar izar _ _⟩
 
 /-- The members of the split core with an exit in the next `d` epochs. -/
 def nearExitCore (source : BeaconState preset fork) (core : AttestingSet preset) (d : ℕ) :
@@ -107,7 +105,11 @@ The credential cap covers growth from chained consolidations between the split a
 -/
 theorem Run.splitCore_exitWeights_le {g : ForkedBeaconState preset}
     {source : BeaconState preset fork} (genesis : Genesis config checks g)
-    (pre : Run config checks g ⟨fork, source⟩) (caps : CapOrder preset) (pq : .pq ≤ fork)
+    (pre : Run config checks g ⟨fork, source⟩) (caps : CapOrder preset)
+    -- From Izar the cap of Izar is at least that of Electra.
+    (izarCap : .izar ≤ fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (pq : .pq ≤ fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {core : AttestingSet preset}
     (held : getAttestingSet source pq (getCurrentEpoch source) = .ok core)
@@ -155,7 +157,7 @@ theorem Run.splitCore_exitWeights_le {g : ForkedBeaconState preset}
     simp only [read, Option.any_some, Bool.and_eq_true, bne_iff_ne] at near
     obtain ⟨w, written, stable⟩ := Run.scheduledCap_kept genesis pre caps pq lookahead read
       near.1.1 run
-    have top := (pre.append run).effectiveBalance_le_capBoundAt genesis caps w
+    have top := (pre.append run).effectiveBalance_le_capBoundAt genesis caps izarCap w
       (Array.mem_of_getElem? written)
     rw [stable] at top
     simpa only [balanceAt, read, written, Option.map_some, Option.getD_some] using
@@ -229,7 +231,7 @@ Activity at that epoch and inactivity at the exit are already fixed at the split
 The assigned exit then persists on the pulled branch.
 -/
 theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤
+    (_caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤
       preset.MAX_SEED_LOOKAHEAD.toNat) (seed : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (slots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) :
     PinExitEnvelopeLaw (fork := fork) config checks g := by
