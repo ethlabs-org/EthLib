@@ -56,7 +56,8 @@ private theorem stored_setValidatorAt {pos i : Nat} {old new : Validator}
     (after.validators.data[i]?).map Validator.maxEffectiveBalance =
       (state.validators.data[i]?).map Validator.maxEffectiveBalance := by
   obtain ⟨_, rfl⟩ := setValidatorAt_ok set
-  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set]
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+    Array.getElem?_set]
   split
   · subst i
     rw [getValidatorAt_eq_ok_iff.mp read]
@@ -94,7 +95,7 @@ theorem stored_registryUpdates (electra : .pectra ≤ fork)
   · cases step; rfl
 
 /-- Threshold requests run in blocks. An epoch retains each existing stored maximum. -/
-private theorem stored_epoch {altair : .altair ≤ fork}
+theorem stored_epoch {altair : .altair ≤ fork}
     (ok : processEpochAltair config checks state altair = .ok after)
     {i : Nat} {v w : Validator} (found : state.validators.data[i]? = some v)
     (later : after.validators.data[i]? = some w) (izar : .izar ≤ fork) :
