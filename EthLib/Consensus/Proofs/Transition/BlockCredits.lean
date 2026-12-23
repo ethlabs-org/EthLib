@@ -1352,7 +1352,7 @@ theorem _root_.EthLib.Consensus.processOperations_floor {fork : Fork}
     (unslashed : ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false) :
     min (actualBalanceAt ⟨fork, s⟩ v.toNat) val.effectiveBalance.toNat ≤
       actualBalanceAt ⟨fork, t⟩ v.toNat := by
-  obtain ⟨_, _, _, conv, _, slash, _, _, ops, -, -⟩ :=
+  obtain ⟨_, _, _, conv, _, slash, _, _, ops, converts, -⟩ :=
     credited_processOperations matched computed
   -- The validator stays unslashed, so the operations charge it no slashing penalty.
   have noSlash : slash v = 0 := by
@@ -1371,10 +1371,16 @@ theorem _root_.EthLib.Consensus.processOperations_floor {fork : Fork}
     -- A converted validator did not compound.
     --
     -- So its effective balance is within the activation balance, where its balance is left.
+    --
+    -- From Gloas the operations convert no validator, so the fork here is before Izar.
+    have notGloas : ¬ .glamsterdam ≤ fork := fun gloas => by
+      simp only [gloas, ↓reduceIte, Nat.le_zero, Finset.card_eq_zero] at converts
+      simp [converts] at converted
+    have notIzar : ¬ .izar ≤ fork := fun izar => notGloas (Nat.le_trans (by decide) izar)
     have lowered := ops.ledger.lowered v converted (Finset.notMem_empty v)
     have fresh := ops.ledger.fresh v converted val found
     have cap := UInt64.le_iff_toNat_le.mp capped
-    simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte, getMaxEffectiveBalance,
+    simp only [withdrawalMaxEffectiveBalance, notIzar, electra, ↓reduceIte, getMaxEffectiveBalance,
       fresh, Bool.false_eq_true] at cap
     simp only [Pi.zero_apply, noSlash] at lowered
     omega
@@ -1528,7 +1534,7 @@ theorem block_balances {engine : ExecutionEngine preset fork}
           (fun frame validators =>
             ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
           activeStep_processWithdrawalRequest activeStep_processConsolidationRequest
-          activeStep_processVoluntaryExitRequest paidOk
+          activeStep_processVoluntaryExitRequest activeStep_processSetSweepThresholdRequest paidOk
       · exact (livesLifecycle_processParentExecutionPayload paidOk).2
     · rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
       exact ⟨∅, Ledger.refl s, Nat.zero_le _, steady_of_validators rfl rfl, Lives.refl s,
@@ -1768,7 +1774,8 @@ theorem steady_operationsInput {fork : Fork} {engine : ExecutionEngine preset fo
           (fun frame validators =>
             ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
           activeStep_processWithdrawalRequest activeStep_processConsolidationRequest
-          activeStep_processVoluntaryExitRequest paidOk⟩, effective.1⟩
+          activeStep_processVoluntaryExitRequest activeStep_processSetSweepThresholdRequest paidOk⟩,
+        effective.1⟩
     · rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
       exact steady_of_validators rfl rfl
   have steadyExecuted : Steady run.headed run.executed := by

@@ -494,11 +494,11 @@ private theorem effective_atCap (before : fork < .pectra)
     (high : preset.MAX_EFFECTIVE_BALANCE.toNat ≤ balance.toNat) :
     t.validators.data[i]? = some validator := by
   have notElectra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
-  have notPq : ¬ Fork.pq ≤ fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
+  have notIzar : ¬ Fork.izar ≤ fork := fun izar => notElectra (Nat.le_trans (by decide) izar)
   obtain ⟨effectiveBalance, updated, scalar⟩ :=
     processEffectiveBalanceUpdates_effectiveBalance_eq computed
       found held
-  simp only [withdrawalMaxEffectiveBalance, notElectra,
+  simp only [withdrawalMaxEffectiveBalance, notIzar, notElectra,
     ↓reduceIte, updatedEffectiveBalance, bind_ok_iff, pure, Except.pure,
     Except.ok.injEq] at scalar
   obtain ⟨_, _, _, _, leaves, _, rfl⟩ := scalar

@@ -412,21 +412,23 @@ private theorem Kept.processVoluntaryExitRequest {pq : .izar ≤ fork}
     | (have kept := keptLaws.initiateValidatorExit (liftAccessor_ok.mp computed)
        exact .of_frame ⟨kept.1.toFrame, kept.2⟩)
 
-/-- From Izar, a preregistration that a payload requests writes only the preregistrations. -/
-private theorem Kept.processValidatorPreregistrationRequest {izar : .izar ≤ fork}
-    {request : ValidatorPreregistrationRequest} {state after : BeaconState preset fork}
-    (computed : Consensus.processValidatorPreregistrationRequest state izar request = .ok after) :
+/-- From Izar, a sweep threshold request keeps the keys and the queue.
+
+It writes at most the stored maximum effective balance of one validator. -/
+private theorem Kept.processSetSweepThresholdRequest {pq : .izar ≤ fork}
+    {request : SetSweepThresholdRequest} {state after : BeaconState preset fork}
+    (computed : Consensus.processSetSweepThresholdRequest state pq request = .ok after) :
     Kept config checks inputs state after := by
-  unfold Consensus.processValidatorPreregistrationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact .of_validators)
+  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
+  · exact .refl _
+  · refine .of_same (validatorKeys_setValidatorAt (state := state) (position := position.val)
+      (old := state.validators.data[position]) (validator := { state.validators.data[position] with
+        maxEffectiveBalance := request.threshold })
+      (by simp [BeaconState.setValidatorAt]) (by simp [getValidatorAt]) rfl) rfl
 
 /-- From Gloas, the payload of the parent block, whose deposit requests are among the inputs.
 
-From Izar its preregistrations and exit requests keep the keys, as Heze's registrations do. -/
+From Izar its voluntary exits and sweep thresholds keep the keys, as Heze's registrations do. -/
 private theorem Kept.processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork} {state after : BeaconState preset fork}
     (computed : Consensus.processParentExecutionPayload config checks state gloas body = .ok after)
@@ -451,24 +453,21 @@ private theorem Kept.processParentExecutionPayload {gloas : .glamsterdam ≤ for
     (fun _ _ _ _ ok => .processConsolidationRequest ok) consolidationsOk
   have four := Kept.foldlM (inputs := inputs) (config := config) (checks := checks)
     (fun _ _ _ _ ok => by
-      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
       exact .of_validators) buildersOk
   have five := Kept.foldlM (inputs := inputs) (config := config) (checks := checks)
     (fun _ _ _ _ ok => by
-      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       exact .of_validators) exitsOk
   -- The last requests, then the marks of the payload, keep the keys and the queue.
   have six : Kept config checks inputs exited requested := by
     split at rest
     · simp only [bind_ok_iff] at rest
-      obtain ⟨_, preregisteredOk, _, builderPre, exitedOk⟩ := rest
-      exact (Kept.foldlM (fun _ _ _ _ ok => .processValidatorPreregistrationRequest ok)
-        (by simpa only [← Array.foldlM_toList] using preregisteredOk)).trans <|
-        (Kept.foldlM (fun _ _ _ _ ok => by
-          obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-          exact .of_validators) (by simpa only [← Array.foldlM_toList] using builderPre)).trans
-        (Kept.foldlM (fun _ _ _ _ ok => .processVoluntaryExitRequest ok)
-          (by simpa only [← Array.foldlM_toList] using exitedOk))
+      obtain ⟨_, exitedOk, thresholdsOk⟩ := rest
+      exact (Kept.foldlM (fun _ _ _ _ ok => .processVoluntaryExitRequest ok)
+        (by simpa only [← Array.foldlM_toList] using exitedOk)).trans
+        (Kept.foldlM (fun _ _ _ _ ok => .processSetSweepThresholdRequest ok)
+          (by simpa only [← Array.foldlM_toList] using thresholdsOk))
     · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq rest
       exact .of_validators
   exact zero.trans (one.trans (two.trans (three.trans (four.trans (five.trans
@@ -706,7 +705,7 @@ private theorem onboardBuildersFromPendingDeposits_kept
 
 /-- Each upgrade before Izar keeps the relation.
 
-The upgrade to PQ rewrites every key field, so no key after it is the key of a deposit. -/
+The upgrade to Izar rewrites every key field, so no key after it is the key of a deposit. -/
 private theorem Kept.upgradeNext {forked : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // forked.fork < post.fork}}
     (computed : upgradeNext config checks forked = .ok next) (early : next.val.fork < .izar) :
@@ -748,8 +747,6 @@ private theorem Kept.upgradeNext {forked : ForkedBeaconState preset}
     obtain ⟨validators, -, -, -, -, queue, -⟩ := upgradeHezeFields_lists (config := config) state
     exact .of_carried forward validators fun _ =>
       ⟨(by decide : Fork.pectra ≤ .glamsterdam), queue⟩
-  · obtain ⟨_, -, rfl⟩ := computed
-    exact absurd early (Nat.lt_irrefl _)
   · obtain ⟨_, -, rfl⟩ := computed
     exact absurd early (by dsimp only; decide)
 

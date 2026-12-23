@@ -55,7 +55,7 @@ def e87 : BeaconState Preset.minimal .pq := { c87 with
   justificationBits := ⟨#v[true, true, false, false]⟩
   currentJustifiedCheckpoint := ⟨10, Vector.replicate 32 4⟩
   inactivityScores := fun _ => ⟨#[0, 0, 0, 0, 4, 4, 4, 4], fun h => absurd h (by decide)⟩
-  proposerLookahead := fun _ => #v[0, 0, 0, 0, 0, 0, 0, 0, 4, 7, 2, 7, 6, 1, 3, 0]
+  proposerLookahead := fun _ => #v[0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 3, 0, 6, 0, 3, 3]
   ptcWindow := fun _ => .ofVector #v[#v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0,
       0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0,
       0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0,
@@ -328,7 +328,7 @@ def e95 : BeaconState Preset.minimal .pq := { c95 with
   justificationBits := ⟨#v[false, true, true, false]⟩
   previousJustifiedCheckpoint := ⟨10, Vector.replicate 32 4⟩
   inactivityScores := fun _ => ⟨#[0, 0, 0, 0, 8, 8, 8, 8], fun h => absurd h (by decide)⟩
-  proposerLookahead := fun _ => #v[4, 7, 2, 7, 6, 1, 3, 0, 1, 4, 5, 1, 1, 0, 0, 3]
+  proposerLookahead := fun _ => #v[0, 5, 3, 0, 6, 0, 3, 3, 0, 3, 5, 2, 1, 1, 0, 2]
   ptcWindow := fun _ => .ofVector #v[#v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0,
       0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0,
       0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[2, 2, 2, 2, 2, 2, 2,
@@ -434,7 +434,7 @@ def bodyRootOf : Root :=
 
 /-- The state at slot 98 after the header of its block (`processBlockHeader`). -/
 def h98 : BeaconState Preset.minimal .pq := { s98 with
-  latestBlockHeader := ⟨98, 2, #v[59, 89, 236, 40, 55, 216, 145, 45, 124, 196, 118, 141, 228, 35,
+  latestBlockHeader := ⟨98, 3, #v[59, 89, 236, 40, 55, 216, 145, 45, 124, 196, 118, 141, 228, 35,
       115, 79, 103, 40, 56, 142, 88, 101, 79, 162, 173, 106, 187, 116, 6, 109, 249, 249],
     Vector.replicate 32 0, bodyRootOf⟩ }
 
@@ -468,7 +468,7 @@ def r98 : BeaconState Preset.minimal .pq := { x98 with
 
 /-- The state after the block of slot 98 (`processOperations`): the last state of the run. -/
 def sF : BeaconState Preset.minimal .pq := { r98 with
-  balances := ⟨#[2048000000000, 2048000000000, 2048008679896, 2048000000000, 1023975863711,
+  balances := ⟨#[2048000000000, 2048000000000, 2048000000000, 2048008679896, 1023975863711,
       1023975863711, 1023975863711, 1023975863711], fun h => absurd h (by decide)⟩
   previousEpochParticipation := fun _ => ⟨#[2, 2, 2, 2, 0, 0, 0, 0],
       fun h => absurd h (by decide)⟩ }

@@ -997,7 +997,7 @@ theorem FlagsActive.of_processUpgrades {forked after : ForkedBeaconState preset}
       (fun _ => ⟨holds, wellFormed⟩) computed (Nat.lt_of_not_le late)).1
   by_cases early : forked.fork < .izar
   swap
-  · -- From Izar the only upgrade is the one to PQ, which carries the flags.
+  · -- No upgrade starts at Izar or later, so the flags stay as they are.
     exact (processUpgrades_induction
       (property := fun f => .izar ≤ f.fork ∧ FlagsActive f.state)
       (fun {pre post} held stepOk =>
@@ -1012,7 +1012,7 @@ theorem FlagsActive.of_processUpgrades {forked after : ForkedBeaconState preset}
   have slot := processUpgrades_slot computed
   -- Before Izar each upgrade keeps the flags active.
   --
-  -- The upgrade to Izar keeps the previous ones, and the upgrade to PQ carries them.
+  -- The upgrade to Izar, which ends at PQ, keeps the previous ones.
   have previous := (processUpgrades_induction
     (property := fun f => (f.fork < .izar → FlagsActive f.state ∧ PendingWellFormed f.state) ∧
       ∀ (altair : .altair ≤ f.fork) (j : Nat) (flags : ParticipationFlags) (validator : Validator),
@@ -1144,7 +1144,7 @@ private theorem ChainStep.attestingSetsWellFormed
         (chain.activeKept_of_pq (Nat.le_trans (by decide : Fork.izar ≤ .pq) early))
   · cases step with
     | slot computed =>
-      -- The upgrades of the slot cross into PQ through `upgradeToIzar` and `upgradeToPq`.
+      -- The upgrades of the slot cross into PQ through `upgradeToIzar1880`.
       obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp computed
       have reached := processUpgrades_induction
         (property := fun u : ForkedBeaconState preset =>

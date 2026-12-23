@@ -158,8 +158,7 @@ private theorem setValidatorAt {position : Nat} {v old : Validator}
     (found : getValidatorAt state position = .ok old)
     (key : v.keyFields = old.keyFields) (flag : v.slashed = old.slashed)
     (le : ExitsOrdered state → v.exitEpoch ≤ v.withdrawableEpoch)
-    (whole : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
-      v.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) : SlashedKept state after :=
+    (whole : WriteAligned state v) : SlashedKept state after :=
   SlashedKept.of_flags
     (frame_setValidatorAt_of_whole set found key (fun marked => flag.trans marked) le
       whole).pubkeysPrefix
@@ -276,7 +275,7 @@ private theorem upgradeNext {pre : ForkedBeaconState preset}
   rcases within with early | late
   · have frame := upgradeFrame_upgradeNext ok
     exact SlashedKept.of_flags (frame.pubkeysPrefix early) frame.slashed
-  -- From Izar the upgrade to PQ carries the registry.
+  -- From Izar the registry stays.
   · exact SlashedKept.of_validators (upgradeNext_validators_of_izar_le ok late)
 
 private theorem advanceSlotAcross {pre post : ForkedBeaconState preset}
@@ -304,7 +303,8 @@ private theorem slashedKept_operationsInput {fork : Fork}
     (fun _ ok => processParentExecutionPayload_step_of SlashedKept .refl (·.trans ·)
       SlashedKept.keep (laws.processWithdrawalRequest SlashedKept.keep)
       (laws.processConsolidationRequest SlashedKept.keep)
-      (fun ok => SlashedKept.voluntaryExitRequest ok) ok)
+      (fun ok => SlashedKept.voluntaryExitRequest ok)
+      (fun ok => laws.toEpochCoreLaws.processSetSweepThresholdRequest ok) ok)
     (fun ok => ?_)
     (fun _ ok => processBlockExecution_step_of SlashedKept .refl (·.trans ·) SlashedKept.keep
       (laws.processWithdrawals SlashedKept.keep) ok)

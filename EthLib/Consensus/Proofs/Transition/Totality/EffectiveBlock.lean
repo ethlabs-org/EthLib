@@ -94,9 +94,10 @@ private theorem getValidatorFromDeposit_effectiveBalance_le_max
   unfold getValidatorFromDeposit
   rcases early with early | rfl
   · -- Before Electra the cap of every validator is `MAX_EFFECTIVE_BALANCE`.
-    have notPq : ¬ Fork.pq ≤ fork := fun pq => absurd (Nat.lt_of_le_of_lt pq early) (by decide)
+    have notIzar : ¬ Fork.izar ≤ fork := fun izar =>
+      absurd (Nat.lt_of_le_of_lt izar early) (by decide)
     have notElectra : ¬ Fork.pectra ≤ fork := Nat.not_le.mpr early
-    simp only [withdrawalMaxEffectiveBalance, notElectra,
+    simp only [withdrawalMaxEffectiveBalance, notIzar, notElectra,
       ↓reduceIte, UInt64.toNat_min]
     exact Nat.min_le_right _ _
   · -- No Gwei gives an effective balance of zero.

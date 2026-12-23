@@ -179,7 +179,7 @@ theorem computeSlotProposer_error_of_empty (gloas : .glamsterdam ≤ fork)
 /-- The schedule of an epoch, cut before and after the proposer lookahead. -/
 theorem epochStages_eq_around_lookahead :
     EpochStage.epochStages = (readyStages ++ [.syncCommittees]) ++
-      (.proposerLookahead :: [.attestingSetUpdate, .ptcWindow, .preregistrationExpiry]) := by
+      (.proposerLookahead :: [.attestingSetUpdate, .ptcWindow]) := by
   simp only [EpochStage.epochStages, readyStages, EpochStage.tailStages, List.append_assoc,
     List.cons_append, List.nil_append]
 

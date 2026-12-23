@@ -265,11 +265,9 @@ def parentBalanceReplay {fork : Fork} (gloas : .glamsterdam ≤ fork)
     let s ← (requests.builderExits gloas).data.toList.foldlM
       (processBuilderExitRequest config · gloas ·) s
     let s ← if izar : .izar ≤ fork then do
-        let s ← (requests.validatorPreregistrations izar).data.foldlM
-          (processValidatorPreregistrationRequest · izar ·) s
-        let s ← (requests.builderPreregistrations izar).data.foldlM
-          (processBuilderPreregistrationRequest · izar ·) s
-        (requests.voluntaryExits izar).data.foldlM (processVoluntaryExitRequest config · izar ·) s
+        let s ← (requests.voluntaryExits izar).data.foldlM
+          (processVoluntaryExitRequest config · izar ·) s
+        (requests.sweepThresholds izar).data.foldlM (processSetSweepThresholdRequest · izar ·) s
       else processParentPqRegistrations s requests
     let bits ← liftAccessor
       (writeCircular (s.executionPayloadAvailability gloas).bits parentSlot true)
@@ -636,7 +634,7 @@ private theorem record_fold_state {α : Type} {fork : Fork} (source : BalanceSou
 
 /-- From Gloas, a full parent settles the payment, runs its requests in order, then records it.
 
-From Izar the preregistrations and voluntary exits follow the requests of builders.
+From Izar the voluntary exits and the sweep thresholds follow the requests of builders.
 
 Before Izar the PQ registrations follow them. -/
 private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glamsterdam ≤ fork}
@@ -659,13 +657,11 @@ private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glams
         .ok builderDeposited ∧
       ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
         (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited ∧
-      (∀ izar : .izar ≤ fork, ∃ preregistered builderPreregistered,
-        ((body.parentExecutionRequests gloas).validatorPreregistrations izar).data.foldlM
-          (processValidatorPreregistrationRequest · izar ·) exited = .ok preregistered ∧
-        ((body.parentExecutionRequests gloas).builderPreregistrations izar).data.foldlM
-          (processBuilderPreregistrationRequest · izar ·) preregistered = .ok builderPreregistered ∧
+      (∀ izar : .izar ≤ fork, ∃ voluntarilyExited,
         ((body.parentExecutionRequests gloas).voluntaryExits izar).data.foldlM
-          (processVoluntaryExitRequest config · izar ·) builderPreregistered = .ok dispatched) ∧
+          (processVoluntaryExitRequest config · izar ·) exited = .ok voluntarilyExited ∧
+        ((body.parentExecutionRequests gloas).sweepThresholds izar).data.foldlM
+          (processSetSweepThresholdRequest · izar ·) voluntarilyExited = .ok dispatched) ∧
       (¬.izar ≤ fork →
         processParentPqRegistrations exited (body.parentExecutionRequests gloas) =
           .ok dispatched) ∧
@@ -690,8 +686,7 @@ private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glams
     paid, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, fun izar => ?_,
     fun before => ?_, written, rfl⟩
   · simp only [izar, ↓reduceDIte, bind_ok_iff] at tail
-    obtain ⟨preregistered, preregisteredOk, builderPreregistered, builderPre, exitedOk⟩ := tail
-    exact ⟨preregistered, builderPreregistered, preregisteredOk, builderPre, exitedOk⟩
+    exact tail
   · simpa only [before, ↓reduceDIte] using tail
 
 /-- From Gloas, the replay of a parent payload ends at the state after the real step. -/
@@ -720,9 +715,9 @@ theorem parentBalanceReplay_parent {fork : Fork} {gloas : .glamsterdam ≤ fork}
   rw [consolidationsOk, Except.ok.injEq] at folded
   have bitsLift := liftAccessor_ok.mpr bitsOk
   by_cases izar : .izar ≤ fork
-  · obtain ⟨_, _, preregisteredOk, builderPre, exitedOk⟩ := pqOk izar
-    simp only [carryBalance, ← folded, buildersOk, exitsOk, izar, ↓reduceDIte, preregisteredOk,
-      builderPre, exitedOk, bitsLift, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
+  · obtain ⟨_, exitedOk, thresholdsOk⟩ := pqOk izar
+    simp only [carryBalance, ← folded, buildersOk, exitsOk, izar, ↓reduceDIte, exitedOk,
+      thresholdsOk, bitsLift, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at last
     subst last
     rfl
   · simp only [carryBalance, ← folded, buildersOk, exitsOk, izar, ↓reduceDIte, hezeOk izar,
@@ -769,10 +764,10 @@ theorem parentBalanceReplay_result {fork : Fork} {gloas : .glamsterdam ≤ fork}
   simp only [pure, Except.pure] at recordedOk
   have bitsLift := liftAccessor_ok.mpr bitsOk
   by_cases izar : .izar ≤ fork
-  · obtain ⟨_, _, preregisteredOk, builderPre, exitedOk⟩ := pqOk izar
+  · obtain ⟨_, exitedOk, thresholdsOk⟩ := pqOk izar
     simp only [parentBalanceReplay, ok, full, ↓reduceIte, carryBalance,
       settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, izar, ↓reduceDIte,
-      preregisteredOk, builderPre, exitedOk, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
+      exitedOk, thresholdsOk, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
   · simp only [parentBalanceReplay, ok, full, ↓reduceIte, carryBalance,
       settledOk, depositsOk, withdrawalsOk, recordedOk, buildersOk, exitsOk, izar, ↓reduceDIte,
       hezeOk izar, bitsLift, tEq, bind, Except.bind, pure, Except.pure]
@@ -1213,11 +1208,13 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
       bind, Except.bind, pure, Except.pure]
     repeat' (split at requestsReplay <;> simp_all)
 
-/-- The upgrade to Electra queues pending deposits, and the upgrade to PQ records a crossing.
+/-- The upgrade to Electra queues pending deposits, and records them in a crossing.
 
-From pq-orbit dcf80de99 the upgrade to PQ moves no balance, so its crossing has limit 0.
+The upgrade from Heze to Izar moves balances through its consolidations, and records nothing.
 
-The other upgrades keep the balances. -/
+So the events cover the balance changes only of steps that do not cross into Izar.
+
+The other upgrades keep the balances, and no upgrade starts at the tag `.izar`. -/
 def upgradeBalanceReplay (s : ForkedBeaconState preset) :
     Except TransitionError (List (BalanceEvent preset)) := do
   if upgradeDue config s then
@@ -1886,7 +1883,7 @@ private theorem getValidator_slashValidator_of_ne {fork : Fork} {s t : BeaconSta
   obtain ⟨_, _, ⟨_, exited⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok run.exitedOk
   · rw [exited]
   · rw [getValidator_setValidator_of_ne set distinct,
-      getValidator_of_validators_eq (exitQueue_validators_removed queue).1]
+      getValidator_of_validators_eq (exitQueue_validators queue).1]
 
 /-- The limits of a slashing read only the records of its indices and the current epoch. -/
 private theorem slashingLimits_congr {fork : Fork} {s t : BeaconState preset fork}
@@ -2485,17 +2482,6 @@ theorem gloasBlockBalanceReplay_bounded {fork : Fork} {s : BeaconState preset fo
   · cases ok
     exact rewardedBound.2
 
-/-- The upgrade to PQ keeps every balance, so its crossing moves nothing either way. -/
-private theorem upgradeToPq_crossing_bounds {pre : BeaconState preset .izar}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    let event : BalanceEvent preset := ⟨.crossing, ⟨.izar, pre⟩, ⟨.pq, post⟩, 0, 0⟩
-    event.credits ≤ event.creditLimit ∧ event.debits ≤ event.debitLimit := by
-  have same := (upgradeToPq_carry ok).2.1
-  have read : ∀ i, actualBalanceAt ⟨.pq, post⟩ i = actualBalanceAt ⟨.izar, pre⟩ i := by
-    intro i
-    simp [actualBalanceAt, same]
-  simp [BalanceEvent.credits, BalanceEvent.debits, read]
-
 /-- The fork upgrades of a slot have a replay, and its events are bounded. -/
 theorem upgradeBalanceReplay_bounded {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) :
@@ -2524,14 +2510,9 @@ theorem upgradeBalanceReplay_bounded {s t : ForkedBeaconState preset}
     · obtain ⟨fork, state⟩ := s
       dsimp only at merge
       subst fork
-      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
-      obtain ⟨after, upgraded, rfl⟩ := nextOk
-      simp only [reduceCtorEq, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
-        exists_eq_left']
-      intro event member
-      rcases List.mem_cons.mp member with rfl | member
-      · exact upgradeToPq_crossing_bounds upgraded
-      · exact bounded event member
+      -- No upgrade starts at the tag `.izar`.
+      simp only [upgradeNext] at nextOk
+      cases nextOk
     · simpa only [crossing, merge, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
         exists_eq_left'] using bounded
   | case2 s due =>
@@ -3018,7 +2999,7 @@ theorem coverage_exit {fork : Fork} {s t : BeaconState preset fork}
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok ok
   · rfl
   · obtain ⟨_, rfl⟩ := setValidator_ok set
-    exact (exitQueue_validators_removed queue).2
+    exact (exitQueue_validators queue).2
 
 private theorem coverage_fold_keeps {fork : Fork} {α ε : Type}
     {action : BeaconState preset fork → α → Except ε (BeaconState preset fork)}
@@ -3177,7 +3158,8 @@ private theorem coverage_block {fork : Fork} {s : BeaconState preset fork}
 private theorem coverage_upgrade_kept {s : ForkedBeaconState preset}
     {next : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (ok : upgradeNext config checks s = .ok next)
-    (notElectra : s.fork ≠ .dencun) (notPq : s.fork ≠ .izar) : BalanceChain s next.val [] := by
+    (notElectra : s.fork ≠ .dencun) (early : next.val.fork < .izar) :
+    BalanceChain s next.val [] := by
   have same (s t : ForkedBeaconState preset) (h : t.state.balances.data = s.state.balances.data) :
       BalanceChain s t [] := by
     intro i
@@ -3199,14 +3181,11 @@ private theorem coverage_upgrade_kept {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact same _ _ rfl
-  · obtain ⟨_, upgraded, rfl⟩ := ok
-    have kept := upgradeToIzar_balances upgraded
-      (merged := removeUnfinalizedPqRegistrations state) rfl
-    exact same _ _ kept
-  · exact False.elim (notPq rfl)
+  · obtain ⟨_, -, rfl⟩ := ok
+    exact absurd early (by dsimp only; decide)
 
 private theorem coverage_upgrades {s t : ForkedBeaconState preset}
-    (ok : processUpgrades config checks s = .ok t)
+    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .izar)
     {events : List (BalanceEvent preset)}
     (replayed : upgradeBalanceReplay (config := config) (checks := checks) s = .ok events) :
     BalanceChain s t events := by
@@ -3230,7 +3209,7 @@ private theorem coverage_upgrades {s t : ForkedBeaconState preset}
       else pure tail) = .ok events at replayed
     simp only [bind_ok_iff] at replayed
     obtain ⟨tail, tailOk, last⟩ := replayed
-    have covered := ih next rest tailOk
+    have covered := ih next rest early tailOk
     by_cases crossing : s.fork = .dencun
     · obtain ⟨fork, state⟩ := s
       dsimp only at crossing
@@ -3252,7 +3231,8 @@ private theorem coverage_upgrades {s t : ForkedBeaconState preset}
     · simp only [crossing, merge, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
       subst events
       simpa only [List.nil_append] using balanceChain_append
-        (coverage_upgrade_kept nextOk crossing merge) covered
+        (coverage_upgrade_kept nextOk crossing
+          (Nat.lt_of_le_of_lt (processUpgrades_fork_le rest) early)) covered
   | case2 s due =>
     cases ok
     rw [upgradeBalanceReplay] at replayed
@@ -3310,7 +3290,7 @@ private theorem step_balanceChain {x y : ForkedBeaconState preset}
     obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
     have path : (Step.slot ok).balancePath = [x, ⟨x.fork, advanced⟩, y] := by
       simp [Step.balancePath, advanceOk, Except.toOption]
-    have crossed := coverage_upgrades upgrades crossingOk
+    have crossed := coverage_upgrades upgrades (Nat.lt_trans early (by decide)) crossingOk
     rcases split with ⟨kept, rfl⟩ | ⟨middle, -, recorded, recordOk, -, -, balances, rfl, _⟩
     · exact ⟨_, [], _, .inr path, rfl, balanceChain_same (by rw [kept, cachedEq]),
         crossed, fun _ => upgradeBalanceReplay_crossing crossingOk⟩
