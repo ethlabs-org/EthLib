@@ -7,6 +7,10 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Izar blocks, slashings and digests
+
+- Fixed: `Store.onBlock` takes a block of the fork `pq`, Izar in the specification. `recordBlockPtcVotes` records one empty vote per seat of the payload committee, where it failed with `forkNotYetSpecified`. New known-answers family `izar-on-block`.
+
 ### New validators at Izar
 
 Legacy deposits and the upgrade now use the same Keccak-256 derivations, with eight zero bytes after each digest.

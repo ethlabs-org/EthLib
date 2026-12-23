@@ -627,6 +627,78 @@ def pqProposerPreferencesSignature (root : System.FilePath) : IO Tally :=
     (Consensus.isValidProposerPreferencesSignature pqTestConfig Consensus.SignatureChecks.bls
       state signed).toOption
 
+/-! ## Izar at 1880af939 -/
+
+/-- The configuration of the Izar cases: the fork is at epoch 2, and every earlier fork at 0. -/
+def izarTestConfig : Consensus.Config :=
+  { pqTestConfig with IZAR_FORK_EPOCH := 2 }
+
+/-- Signature checks that give the verdicts of the specification on the Izar cases.
+
+Each signature of the cases is valid, except one that is all zero bytes.
+
+py-lean-pq 0.26.0 wrote them, and EthLib's verifier follows 0.24.0b1, which rejects them. -/
+def izarTestChecks : Consensus.SignatureChecks :=
+  { Consensus.SignatureChecks.acceptAll with
+    xmssVerify := fun _ _ signature => signature.toArray.any (· != 0) }
+
+/-- An SSZ object of an Izar case, or an error when its file is missing or does not decode. -/
+def izarObject (α : Type) [Serialization.Ssz.SszType α] (case : System.FilePath) (name : String) :
+    IO α := do
+  let some bytes ← snappyFile (case / s!"{name}.ssz_snappy")
+    | throw (IO.userError s!"{case}/{name} does not decompress")
+  let some object := (Serialization.Ssz.SszType.deserialize α bytes).toOption
+    | throw (IO.userError s!"{case}/{name} does not decode")
+  return object
+
+/-- The store at the anchor of an Izar case. -/
+def izarStore (case : System.FilePath) : IO (Consensus.Store .minimal .pq) := do
+  let state ← izarObject (Consensus.BeaconState .minimal .pq) case "anchor_state"
+  let anchor ← izarObject (Consensus.BeaconBlock .minimal .pq) case "anchor_block"
+  let .ok store := Consensus.getForkchoiceStore izarTestConfig state anchor
+    | throw (IO.userError s!"{case}: the anchor gives no store")
+  return store
+
+/-- A store takes an Izar block, through `on_tick` and `on_block`.
+
+The case gives the block root, the head, the state root and the count of empty committee votes. -/
+def izarOnBlock (root : System.FilePath) : IO Tally := do
+  let case := root / "tests/consensus/pq/minimal/izar/fork_choice/on_block/izar_block"
+  let yaml ← IO.FS.readFile (case / "data.yaml")
+  let store ← izarStore case
+  let block ← izarObject (Consensus.SignedBeaconBlock .minimal .pq) case "block"
+  let some time := (field yaml "time_ms").bind String.toNat?
+    | throw (IO.userError s!"{case} has no time")
+  let some blockRoot := (field yaml "block_root").bind hexBytes |>.bind (Base.exactBytes? 32)
+    | throw (IO.userError s!"{case} has no block root")
+  let .ok setup := Cryptography.Kzg.TrustedSetup.ofHex
+    | throw (IO.userError "the trusted setup does not load")
+  -- The payload is that of a self-build with no blob, so the node asks for nothing else.
+  let sources : Consensus.BlockSources .minimal .pq :=
+    { engine := .constant true, powBlock := fun _ => none, blobsAndProofs := fun _ => none
+      columns := fun _ => none, setup }
+  let result := do
+    let store ← store.onTick izarTestConfig time.toUInt64 izarTestChecks
+    let store ← store.onBlock izarTestConfig izarTestChecks sources block
+    return (store, (← store.getHead izarTestConfig).root)
+  let .ok (store, head) := result
+    | return ({} : Tally).add s!"{case}: the store rejects the block" false
+  let stateRoot := store.blockStates[blockRoot]?.bind fun state =>
+    (Serialization.Ssz.SszType.hashTreeRoot state).toOption
+  let emptyVotes (key : String) : Option (Array (Option Bool)) :=
+    ((field yaml key).bind String.toNat?).map (Array.replicate · none)
+  let timeliness := (store.payloadTimelinessVote (by decide))[blockRoot]?
+  let availability := (store.payloadDataAvailabilityVote (by decide))[blockRoot]?
+  return ({} : Tally)
+    |>.add s!"{case}: block" (store.blocks.contains blockRoot)
+    |>.add s!"{case}: head" (some (Base.packBytes head) == (field yaml "head_root").bind hexBytes)
+    |>.add s!"{case}: state"
+      (stateRoot.map Base.packBytes == (field yaml "state_root").bind hexBytes)
+    |>.add s!"{case}: timeliness votes"
+      (timeliness.isSome && timeliness == emptyVotes "empty_timeliness_votes")
+    |>.add s!"{case}: availability votes"
+      (availability.isSome && availability == emptyVotes "empty_availability_votes")
+
 /-- The leaves of the key that a signing case names, from `key_first_leaf` to `key_last_leaf`. -/
 def keyLeaves (yaml : String) : Option Cryptography.Xmss.SingleTree.KeyLeaves := do
   let first ← (← field yaml "key_first_leaf").toNat?
@@ -830,6 +902,8 @@ public def main (args : List String) : IO UInt32 := do
   let a ← KnownAnswers.report "shuffling" (KnownAnswers.shuffling root)
   let b ← KnownAnswers.report "sha256" (KnownAnswers.sha256 root)
   let c ← KnownAnswers.report "kzg-trusted-setup" KnownAnswers.kzgTrustedSetup
+  -- The Izar families run first, since an old PQ state that does not decode stops the run.
+  let s ← KnownAnswers.report "izar-on-block" (KnownAnswers.izarOnBlock root)
   let d ← KnownAnswers.report "pq-xmss-verify" (KnownAnswers.pqXmssVerify root)
   let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
   let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
@@ -844,5 +918,5 @@ public def main (args : List String) : IO UInt32 := do
   let p ← KnownAnswers.report "pq-signing" (KnownAnswers.pqSigning root)
   let q ← KnownAnswers.report "pq-orbit-cap" (KnownAnswers.pqOrbitCap root)
   let r ← KnownAnswers.report "pq-ws-period" (KnownAnswers.pqWsPeriod root)
-  return if a && b && c && d && f && g && h && i && j && l && m && n && o && p && q && r
+  return if a && b && c && d && f && g && h && i && j && l && m && n && o && p && q && r && s
     then 0 else 1
