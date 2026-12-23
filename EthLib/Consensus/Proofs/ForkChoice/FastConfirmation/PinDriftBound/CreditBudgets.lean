@@ -936,7 +936,7 @@ theorem proposer_rewards_le (h : Setting config checks g split fin pulled anc co
         (fun a _ b _ same => UInt64.toNat_inj.mp same) (fun a member => ?_)
         (fun a _ => Nat.le_trans (Nat.le_add_right _ _) (le_max_left _ _)) fun j =>
           Nat.dvd_of_mod_eq_zero (((toFin.append (fromFin.append toPulled)).invariant
-            h.genesis.invariant).effective_aligned h.aligned j)
+            h.genesis.invariant).effective_aligned h.aligned h.izarAlignment j)
       obtain ⟨w, found, active⟩ := (mem_getActiveValidatorIndices
         (pulled.validators.bound h.early) (AttestingSetsInRange.of_lt h.beforePq _)).mp
             (List.mem_toFinset.mp member)

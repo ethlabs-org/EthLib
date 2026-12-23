@@ -1466,7 +1466,7 @@ private theorem key_close (h : Setting config checks g split fin pulled anc coun
   -- the closing: R's rise, the flows, and the bands that pay the rounding
   have alignedC : balanceAt ending v.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 :=
     ((toFin.append (fromFin.append tailC)).invariant h.genesis.invariant).effective_aligned
-        h.aligned v.toNat
+        h.aligned h.izarAlignment v.toNat
   have atMax : balanceAt ending v.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
     Internal.effectiveAt_le_electra (toFin.append (fromFin.append tailC)) h.genesis h.caps
       h.beforeIzar v.toNat
@@ -2023,7 +2023,8 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
               preset.EFFECTIVE_BALANCE_INCREMENT.toNat) := by
     intro S ceiling
     exact start_le_round
-      (((toFin.append toC).invariant h.genesis.invariant).effective_aligned h.aligned v.toNat)
+      (((toFin.append toC).invariant h.genesis.invariant).effective_aligned h.aligned
+        h.izarAlignment v.toNat)
       (Internal.effective_le_cap_at (toFin.append toC) h.genesis h.caps h.beforeIzar v.toNat) (by
           omega)
       (start.imp_left And.right)
@@ -2233,7 +2234,8 @@ theorem registry_frozen (h : Setting config checks g split fin pulled anc counte
         have forOf := Internal.capAt_le_capFor config pulled anc fin v.toNat
           (Internal.capAt_le_electra (z := ⟨fork, pulled⟩) h.caps h.beforeIzar v.toNat)
         exact ⟨by omega, Internal.short_start_floor h.bands.1
-          (((toFin.append toC).invariant h.genesis.invariant).effective_aligned h.aligned v.toNat)
+          (((toFin.append toC).invariant h.genesis.invariant).effective_aligned h.aligned
+            h.izarAlignment v.toNat)
               capped
           ceiling floorC slack⟩)
     kept
