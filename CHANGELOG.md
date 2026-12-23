@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Pooled slashing quotients against per-victim quotients
+
+pq-orbit-swarm task 504. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/PooledSlashingRounding.lean`:
+  - `sum_div_le_div_sum` and `div_sum_le_sum_div_add`: for `n` values `a_i` and any divisor `d`, `∑ (a_i / d) ≤ (∑ a_i) / d ≤ ∑ (a_i / d) + (n − 1)`;
+  - `div_sum_eq_sum_div_of_card_le_one`: the two sides are equal for `n ≤ 1`;
+  - `pooledSlashing_twoVictims`: two 36 ETH victims at `d = 4096` give 17,578,125 Gwei pooled against 17,578,124 per victim, so the slack `n − 1` is reached.
+
 ### Form B's rows at 256 and 1,575 epochs
 
 pq-orbit-swarm task 479, item 5. No existing statement changes.
