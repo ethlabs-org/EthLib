@@ -149,6 +149,8 @@ theorem Run.chainReaches {limits : BlockLimits} {budget : Nat} {x : ForkedBeacon
 
 A run that reaches Izar needs the delays of the upgrade to Izar to fit.
 
+It also needs Izar's largest effective balance to be a whole number of increments.
+
 The run starts from a chain state at a consensus fork, at the slot of its latest block header.
 
 It ends within the epochs of the chain. -/
@@ -166,6 +168,8 @@ theorem Run.effectiveBalanceSum_le_of_depositBudget {start : RunStart} {step : B
     (run : Run config checks x y) (early : y.fork < .pq)
     -- A run that reaches Izar makes the upgrade to Izar, which needs the delays to fit.
     (delays : .izar ≤ y.fork → config.UpgradeDelayFits)
+    -- A run that reaches Izar needs Izar's largest effective balance in whole increments.
+    (izarAligned : IzarAlignment preset y.fork)
     (within : y.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     (budgeted : run.DepositBudget limits step.allowance)
     (signers : run.SignersAtEnds) :
@@ -176,7 +180,8 @@ theorem Run.effectiveBalanceSum_le_of_depositBudget {start : RunStart} {step : B
   have slotY := advanceSlotsAcross_slot k adv
   have holdsU := ChainHolds.of_chainReaches conditions fits
     (fun f le => covers f (Nat.le_trans le uLe)) inclusion conditions.run.withdrawable
-    activationIncrement (fun izar => delays (Nat.le_trans izar uLe)) holds reach budgeted.2
+    activationIncrement (fun izar => delays (Nat.le_trans izar uLe))
+    (fun izar => izarAligned (Nat.le_trans izar uLe)) holds reach budgeted.2
     ((Nat.div_le_div_right (by omega)).trans within)
     (Nat.zero_le _) (Nat.zero_le _)
   have spent := conditions.spend budgeted.2
@@ -184,7 +189,7 @@ theorem Run.effectiveBalanceSum_le_of_depositBudget {start : RunStart} {step : B
     (by rw [← slotY]; exact within) sig
     (fun steps below r rOk _ _ _ pq => absurd pq (Nat.not_le_of_lt
       (fork_lt_pq_of_prefix below.le rOk adv early)))
-    delays adv
+    delays izarAligned adv
   have counted : (getCurrentEpoch y.state).toNat ≤ startEpoch + epochs := by
     rw [getCurrentEpoch_toNat]
     exact within
@@ -193,6 +198,8 @@ theorem Run.effectiveBalanceSum_le_of_depositBudget {start : RunStart} {step : B
 /-- A state before PQ that a run within its deposit budget reaches.
 
 From Izar on, the delays of the upgrade to Izar fit.
+
+From Izar on, Izar's largest effective balance is also a whole number of increments.
 
 The run starts from a chain state at a consensus fork, at the slot of its latest block header.
 
@@ -207,7 +214,7 @@ def ReachedWithinDepositBudget (config : Config) (budget : Nat) {fork : Fork}
     (∀ f, f ≤ fork → step.Covers preset limits start budget epochs f) ∧
     x.fork.consensus = x.fork ∧ x.state.latestBlockHeader.slot = x.state.slot ∧
     ChainHolds config start step budget startEpoch 0 x.state ∧
-    fork < .pq ∧ (.izar ≤ fork → config.UpgradeDelayFits) ∧
+    fork < .pq ∧ (.izar ≤ fork → config.UpgradeDelayFits) ∧ IzarAlignment preset fork ∧
     state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs ∧
     run.DepositBudget limits step.allowance ∧ run.SignersAtEnds
 
@@ -219,8 +226,9 @@ theorem ReachedWithinDepositBudget.effective_le {budget : Nat} {fork : Fork}
     (reached : ReachedWithinDepositBudget config budget state) :
     effectiveBalanceSum state ≤ budget := by
   obtain ⟨checks, start, step, limits, epochs, lastEpoch, startEpoch, x, run, conditions, fits,
-    covers, consensus, fresh, holds, early, delays, within, budgeted, signers⟩ := reached
+    covers, consensus, fresh, holds, early, delays, izarAligned, within, budgeted, signers⟩ :=
+    reached
   exact run.effectiveBalanceSum_le_of_depositBudget conditions fits covers inclusion
-    activationIncrement consensus fresh holds early delays within budgeted signers
+    activationIncrement consensus fresh holds early delays izarAligned within budgeted signers
 
 end EthLib.Consensus
