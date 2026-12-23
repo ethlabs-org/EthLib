@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingSplit
 public import EthLib.Consensus.Proofs.StakeChurn
 public import EthLib.Consensus.Proofs.StakeFall.Ledger
+public import EthLib.Consensus.Proofs.Transition.EffectiveKept
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 
 /-!
@@ -17,6 +18,8 @@ The window has `W` epochs from its first state `x`.
 `Moved` bounds what one booked consolidation takes from its source.
 
 **This module states the three facts. It does not prove them.**
+
+It proves only that `rising` is 0 at the first state of an epoch.
 -/
 
 @[expose] public section
@@ -55,23 +58,27 @@ A booking exits at least `1 + MAX_SEED_LOOKAHEAD` epochs later.
 It moves `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after its exit.
 
 It is also the number of epochs in which such a booking can be made. -/
-def landingEpochs (config : Config) (preset : Preset) (W : Nat) : Nat :=
+def movingEpochs (config : Config) (preset : Preset) (W : Nat) : Nat :=
   W - (config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat + preset.MAX_SEED_LOOKAHEAD.toNat)
 
-/-- The booked price of the consolidations that are booked in the window and move in it. -/
-def landedWithin (config : Config) (x : ForkedBeaconState preset) (pq : .pq ≤ x.fork) (W : Nat)
+/-- The booked price of the consolidations that are booked in the window and move in it.
+
+It is not the price of those that exit in the window: a source exits long before it moves. -/
+def movedWithin (config : Config) (x : ForkedBeaconState preset) (pq : .pq ≤ x.fork) (W : Nat)
     (A : Gwei) : Nat :=
   (x.state.consolidationBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
-    landingEpochs config preset W * consolidationChurnAt config preset A
+    movingEpochs config preset W * consolidationChurnAt config preset A
 
 /-- The number of those consolidations, with one payload in each slot. -/
-def landedSources (config : Config) (preset : Preset) (W : Nat) : Nat :=
-  landingEpochs config preset W * preset.SLOTS_PER_EPOCH.toNat *
+def movedSources (config : Config) (preset : Preset) (W : Nat) : Nat :=
+  movingEpochs config preset W * preset.SLOTS_PER_EPOCH.toNat *
     preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat
 
 /-- What a key can still rise at the next update, beyond the upward band.
 
-It is 0 right after an update. Credits in the blocks of the current epoch before `x` can raise it.
+It is 0 at the first state of an epoch (`rising_eq_zero_of_boundary`).
+
+Credits in the blocks of the current epoch before `x` can raise it.
 
 A balance above the key's maximum does not count, since the key cannot rise to it. -/
 def risingAt (x : ForkedBeaconState preset) (i : Nat) : Nat :=
@@ -81,13 +88,42 @@ def risingAt (x : ForkedBeaconState preset) (i : Nat) : Nat :=
 def rising (x : ForkedBeaconState preset) : Nat :=
   ∑ i ∈ Finset.range x.state.validators.data.size, risingAt x i
 
+/-- Within the bands of the update, no key can rise beyond the upward band. -/
+theorem rising_eq_zero {x : ForkedBeaconState preset} (held : Hysteresis x.state) :
+    rising x = 0 := by
+  refine Finset.sum_eq_zero fun i _ => ?_
+  unfold risingAt
+  cases found : x.state.validators.data[i]? with
+  | none => simp [capAt, found]
+  | some v =>
+    cases owned : x.state.balances.data[i]? with
+    | none => simp [actualBalanceAt, owned]
+    | some b =>
+      simp only [actualBalanceAt, effectiveAt, capAt, found, owned, Option.map_some,
+        Option.getD_some]
+      by_cases below : v.effectiveBalance < withdrawalMaxEffectiveBalance preset x.fork v
+      · have := held.up i v b found owned below
+        omega
+      · have := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp below)
+        omega
+
+/-- **`rising` is 0 at the first state of an epoch, before any block of its first slot.**
+
+`x` is the state that the slot step into the epoch gives, also at the upgrade to PQ. -/
+theorem rising_eq_zero_of_boundary {g m x : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (activation : ActivationWithinMaxEffective preset) (bands : preset.IncrementWithinUpwardBand)
+    (run : Run config checks g m) (entry : advanceSlotAcross config checks m = .ok x)
+    (first : x.state.slot % preset.SLOTS_PER_EPOCH = 0) : rising x = 0 :=
+  rising_eq_zero (hysteresis_of_run_slot genesis bands caps activation run entry first)
+
 /-- What deposits and consolidations add to a later attesting set, at most.
 
 What a source earned after `x` is not here. `Funded` charges it to the rewards and slashings. -/
 def fundedWithin (config : Config) (x : ForkedBeaconState preset) (pq : .pq ≤ x.fork) (W : Nat)
     (A : Gwei) : Nat :=
-  depositsWithin config x pq W + queuedReserve x pq W + landedWithin config x pq W A +
-    landedSources config preset W * preset.upwardBand + rising x
+  depositsWithin config x pq W + queuedReserve x pq W + movedWithin config x pq W A +
+    movedSources config preset W * preset.upwardBand + rising x
 
 /-- The credits of the events of one source, over all keys. -/
 def creditsOf (source : BalanceSource) (events : List (BalanceEvent preset)) : Nat :=
@@ -180,5 +216,19 @@ def Uplifted (config : Config) (checks : SignatureChecks) (preset : Preset) : Pr
         getAttestingSet y.state py epoch = .ok set →
         set.orbitCandidateCount.toNat ≤
           upliftWithin config x px (windowEpochs x high) * set.orbit.data.size
+
+/-! ## The premises hold for both presets -/
+
+example : CapOrder Preset.mainnet ∧ RingWindow Preset.mainnet ∧
+    Preset.mainnet.IncrementWithinUpwardBand ∧ 0 < Config.mainnet.ORBIT_SIZE.toNat ∧
+    0 < Preset.mainnet.MIN_ACTIVATION_BALANCE.toNat ∧
+    1 ≤ Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat :=
+  ⟨.mainnet, .mainnet, by decide, by decide, by decide, by decide⟩
+
+example : CapOrder Preset.minimal ∧ RingWindow Preset.minimal ∧
+    Preset.minimal.IncrementWithinUpwardBand ∧ 0 < Config.minimal.ORBIT_SIZE.toNat ∧
+    0 < Preset.minimal.MIN_ACTIVATION_BALANCE.toNat ∧
+    1 ≤ Config.minimal.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat :=
+  ⟨.minimal, .minimal, by decide, by decide, by decide, by decide⟩
 
 end EthLib.Consensus.DirectSafety
