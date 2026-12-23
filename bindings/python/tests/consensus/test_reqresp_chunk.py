@@ -6,7 +6,7 @@ from ethlib import consensus
 from ethlib.errors import ConsensusError
 from ethlib.networking import enr, reqresp, uvarint
 from ethlib.networking.reqresp import ResponseChunk
-from raising import raises
+from raising import raises, raises_shape
 
 from .test_fork_digest import SEPOLIA, SEPOLIA_RECORD, SEPOLIA_ROOT
 
@@ -177,7 +177,12 @@ def test_unscheduled_digest(exchange: str) -> None:
     assert info.value.code == 306
 
 
-LAST_FORKS_CONFIG = {"GLOAS_FORK_EPOCH": 500000, "HEZE_FORK_EPOCH": 600000, "PQ_FORK_EPOCH": 700000}
+# The fork `pq` starts at `IZAR_FORK_EPOCH`.
+LAST_FORKS_CONFIG = {
+    "GLOAS_FORK_EPOCH": 500000,
+    "HEZE_FORK_EPOCH": 600000,
+    "IZAR_FORK_EPOCH": 700000,
+}
 
 
 def test_digest_of_the_last_scheduled_fork() -> None:
@@ -189,15 +194,26 @@ def test_digest_of_the_last_scheduled_fork() -> None:
     assert consensus.fork_of_digest("mainnet", ROOT, digest, config) == (700000, "pq")
 
 
-def test_scheduled_pq_digest_is_not_a_beacon_block_type() -> None:
+# Izar p2p-interface.md:1612-1771 lists an Izar block and an Izar envelope under the Izar digest.
+@pytest.mark.parametrize(
+    ("name", "version"),
+    [
+        ("beacon_blocks_by_range", 2),
+        ("beacon_blocks_by_root", 2),
+        ("beacon_blocks_by_head", 1),
+        ("execution_payload_envelopes_by_range", 1),
+        ("execution_payload_envelopes_by_root", 1),
+    ],
+)
+def test_scheduled_pq_digest_selects_the_pq_type(name: str, version: int) -> None:
     config = LAST_FORKS_CONFIG
-    digest = consensus.compute_fork_digest("mainnet", ROOT, config["PQ_FORK_EPOCH"], config)
-    protocol = _id("beacon_blocks_by_root", 2)
-    low, _ = consensus.reqresp_response_bounds("hegota", protocol)
-    data = _success(digest, bytes(low))
-    with raises(ConsensusError, "message types are not specified for pq") as info:
+    digest = consensus.compute_fork_digest("mainnet", ROOT, config["IZAR_FORK_EPOCH"], config)
+    protocol = _id(name, version)
+    # A chunk of one byte is below the least length of either type.
+    data = _success(digest, bytes(1))
+    with raises_shape(ConsensusError, "declared length 1 is below {n}") as info:
         consensus.reqresp_decode_chunk("hegota", protocol, ROOT, data, config=config)
-    assert info.value.code == 307
+    assert info.value.code == 9
 
 
 # Fulu p2p-interface.md:775–779 lists fulu.DataColumnSidecar for by-root responses from Fulu on.

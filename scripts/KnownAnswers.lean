@@ -7,11 +7,13 @@ import EthLib.Cryptography.Kzg.Polynomials
 import EthLib.Cryptography.Kzg.TrustedSetup
 import EthLib.Consensus.ForkChoice.Handlers
 import EthLib.Consensus.Gossip.Block
+import EthLib.Consensus.Gossip.Decode
 import EthLib.Consensus.Gossip.Operations
 import EthLib.Consensus.Gossip.ProposerPreferences
 import EthLib.Consensus.HonestBuilder
 import EthLib.Consensus.HonestProposer
 import EthLib.Consensus.HonestValidator
+import EthLib.Consensus.ReqResp.Chunk
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
@@ -746,6 +748,39 @@ def izarSlashingGossip (root : System.FilePath) : IO Tally := do
       (got.isSome && got.map (·.1) == field yaml "outcome" && got.map (·.2) == reason)
   return tally
 
+/-- A block under the Izar fork digest decodes on its topic and in the three block protocols.
+
+The digest and the block are those of the `on_block` case. -/
+def izarDigest (root : System.FilePath) : IO Tally := do
+  let case := root / "tests/consensus/pq/minimal/izar/fork_choice/on_block/izar_block"
+  let yaml ← IO.FS.readFile (case / "data.yaml")
+  let state ← izarObject (Consensus.BeaconState .minimal .pq) case "anchor_state"
+  let some digest := (field yaml "fork_digest").bind hexBytes |>.bind (Base.exactBytes? 4)
+    | throw (IO.userError s!"{case} has no fork digest")
+  let some block ← snappyFile (case / "block.ssz_snappy")
+    | throw (IO.userError s!"{case} has no block")
+  let gossip (name : String) := Consensus.decodeGossipAtTopic .minimal izarTestConfig
+    state.genesisValidatorsRoot (Networking.Gossip.topicString digest name)
+    (Networking.Snappy.compress block)
+  let mut tally := ({} : Tally)
+    |>.add "beacon_block" (match gossip "beacon_block" with
+      | .ok (.pq, .beaconBlock, payload) => payload == block
+      | _ => false)
+    -- Izar removes this topic, so its name is refused at the fork of the digest.
+    |>.add "beacon_aggregate_and_proof" (match gossip "beacon_aggregate_and_proof" with
+      | .error (.bounds (.topicNotAtFork _ .pq)) => true
+      | _ => false)
+  let protocols : List (Consensus.ReqRespProtocol × Nat) :=
+    [(.beaconBlocksByRange, 2), (.beaconBlocksByRoot, 2), (.beaconBlocksByHead, 1)]
+  for (protocol, version) in protocols do
+    let chunk := Networking.ReqResp.encodeResponseChunk ⟨.success, Base.packBytes digest, block⟩
+    let decoded := Consensus.decodeChunkAtFork .minimal izarTestConfig state.genesisValidatorsRoot
+      .pq ⟨protocol, version⟩ chunk
+    tally := tally.add s!"{protocol.name}/{version}" <| match decoded with
+      | .ok (.pq, chunk) => chunk.payload == block
+      | _ => false
+  return tally
+
 /-- The leaves of the key that a signing case names, from `key_first_leaf` to `key_last_leaf`. -/
 def keyLeaves (yaml : String) : Option Cryptography.Xmss.SingleTree.KeyLeaves := do
   let first ← (← field yaml "key_first_leaf").toNat?
@@ -953,6 +988,7 @@ public def main (args : List String) : IO UInt32 := do
   let s ← KnownAnswers.report "izar-on-block" (KnownAnswers.izarOnBlock root)
   let t ← KnownAnswers.report "izar-attester-slashing" (KnownAnswers.izarAttesterSlashing root)
   let u ← KnownAnswers.report "izar-slashing-gossip" (KnownAnswers.izarSlashingGossip root)
+  let v ← KnownAnswers.report "izar-digest" (KnownAnswers.izarDigest root)
   let d ← KnownAnswers.report "pq-xmss-verify" (KnownAnswers.pqXmssVerify root)
   let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
   let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
@@ -968,4 +1004,4 @@ public def main (args : List String) : IO UInt32 := do
   let q ← KnownAnswers.report "pq-orbit-cap" (KnownAnswers.pqOrbitCap root)
   let r ← KnownAnswers.report "pq-ws-period" (KnownAnswers.pqWsPeriod root)
   return if a && b && c && d && f && g && h && i && j && l && m && n && o && p && q && r && s &&
-    t && u then 0 else 1
+    t && u && v then 0 else 1
