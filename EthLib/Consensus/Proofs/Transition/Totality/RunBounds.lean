@@ -969,6 +969,10 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     --
     -- The largest effective balances of the preset must be whole numbers of increments.
     (invariant : Invariant state) (aligned : MaxEffectiveBalancesAligned preset)
+    -- From Izar, Izar's largest effective balance must be a whole number of increments too.
+    --
+    -- The increment must be below `2^48`.
+    (params : IzarAlignment preset fork)
     (within : state.RegistryWithinLimit)
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     (perIncrement :
@@ -1020,7 +1024,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     (computed : processEpoch config checks state = .ok after) :
     RunBounded config { start with supply := start.supply + extra } budget (elapsed + 1) after := by
   have loadLe := processEpoch_registryLoad_le computed
-  have effectiveLe := processEpoch_effectiveBalanceSum_le invariant aligned computed
+  have effectiveLe := processEpoch_effectiveBalanceSum_le invariant aligned params computed
   have supplyLe : balanceSum after + pendingDepositSum after ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
         extra := by

@@ -684,6 +684,10 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
     {budget epochs lastEpoch elapsed extra : Nat} {state after : BeaconState preset fork}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed state) (invariant : Invariant state)
+    -- From Izar, Izar's largest effective balance must be a whole number of increments too.
+    --
+    -- The increment must be below `2^48`.
+    (params : IzarAlignment preset fork)
     (shaped : Shaped state) (resolved : PendingResolved state)
     (counted : elapsed < epochs)
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
@@ -704,7 +708,7 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
   have budgetLt := conditions.budget_lt
   have stepLe := start.ceilingAt_succ_le (preset := preset) (budget := budget) counted
   have exitRoom := conditions.exitRoom
-  exact holds.of_processEpoch invariant conditions.aligned
+  exact holds.of_processEpoch invariant conditions.aligned params
     (holds.size_le.trans conditions.load.1) (increment_pos conditions.positive)
     (conditions.fit .phase0 (by decide)).perIncrement (by omega)
     (max_le ((le_max_left _ _).trans conditions.effectiveStart) summedLe)
