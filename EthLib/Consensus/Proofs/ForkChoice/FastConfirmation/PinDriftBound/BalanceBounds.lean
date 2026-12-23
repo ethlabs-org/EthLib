@@ -1102,7 +1102,8 @@ theorem effective_le_max_pre {g z : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (before : z.fork < .pectra) (i : ℕ) :
     effectiveAt z i ≤ preset.MAX_EFFECTIVE_BALANCE.toNat := by
-  have capped := Internal.effective_le_cap_at shared genesis caps (Nat.lt_trans before (by decide)) i
+  have capped :=
+    Internal.effective_le_cap_at shared genesis caps (Nat.lt_trans before (by decide)) i
   have notElectra : ¬ Fork.pectra ≤ z.fork := Nat.not_le_of_lt before
   have notPq : ¬ Fork.pq ≤ z.fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
   cases found : z.state.validators.data[i]? with
