@@ -203,7 +203,7 @@ variable (config : Config) (store : Store preset fork)
   · split
     · rfl
     · cases store.computeCheckpointState config SignatureChecks.bls
-        ⟨config.PQ_FORK_EPOCH, checkpoint.root⟩ <;> rfl
+        ⟨config.IZAR_FORK_EPOCH, checkpoint.root⟩ <;> rfl
   · rfl
 
 @[simp] theorem getPulledUpHeadState_withVotes (head : Root) :
