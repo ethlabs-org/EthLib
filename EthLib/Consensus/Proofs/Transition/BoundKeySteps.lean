@@ -263,14 +263,6 @@ theorem recordKept_processConsolidationRequest {state after : BeaconState preset
     exact recordKept_switchToCompoundingValidator accepted.found valid.1.1.2 switched
   · exact recordKept_queueConsolidation accepted.sourceAt queued
 
-theorem recordKept_processVoluntaryExitRequest {state after : BeaconState preset fork}
-    {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    RecordKept state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-  · exact .refl _
-  · exact recordKept_initiateValidatorExit exited
-
 /-! ## The queue of pending deposits through the writes of a block -/
 
 /-- A step keeps each record, and only appends to the queue of pending deposits.
@@ -410,25 +402,6 @@ theorem depositsKept_initiateValidatorExit {state after : BeaconState preset for
     DepositsKept state after :=
   .of_load (recordKept_initiateValidatorExit computed) (loadKeptLaws.initiateValidatorExit computed)
 
-theorem depositsKept_processVoluntaryExitRequest {state after : BeaconState preset fork}
-    {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    DepositsKept state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-  · exact .refl _
-  · exact depositsKept_initiateValidatorExit exited
-
-/-- From Izar, a sweep threshold request keeps each record and the queue of pending deposits.
-
-It writes at most the stored maximum effective balance of one validator. -/
-theorem depositsKept_processSetSweepThresholdRequest {state after : BeaconState preset fork}
-    {pq : .izar ≤ fork} {request : SetSweepThresholdRequest}
-    (computed : processSetSweepThresholdRequest state pq request = .ok after) :
-    DepositsKept state after := by
-  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
-  · exact .refl _
-  · exact .of_queue (.putValidator position.isLt rfl rfl) rfl
-
 /-- From Izar, the payload of the parent block keeps each record and only appends to the queue.
 -/
 theorem depositsKept_processParentExecutionPayload (izar : .izar ≤ fork)
@@ -459,12 +432,8 @@ theorem depositsKept_processParentExecutionPayload (izar : .izar ≤ fork)
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       exact .of_validators) exitsOk
   have six : DepositsKept exited requested := by
-    simp only [izar, ↓reduceDIte, bind_ok_iff] at rest
-    obtain ⟨_, exitedOk, thresholdsOk⟩ := rest
-    exact (DepositsKept.foldlM (fun _ _ _ _ ok => depositsKept_processVoluntaryExitRequest ok)
-        (by simpa only [← Array.foldlM_toList] using exitedOk)).trans
-      (DepositsKept.foldlM (fun _ _ _ _ ok => depositsKept_processSetSweepThresholdRequest ok)
-        (by simpa only [← Array.foldlM_toList] using thresholdsOk))
+    obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq rest
+    exact .of_validators
   exact zero.trans (one.trans (two.trans (three.trans (four.trans (five.trans
     (six.trans .of_validators))))))
 

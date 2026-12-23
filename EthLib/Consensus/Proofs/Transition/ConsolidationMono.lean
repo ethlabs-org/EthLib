@@ -190,23 +190,6 @@ private theorem cursorKept_processWithdrawalRequest {electra electra' : .pectra 
     | exact cursorKept_requestPartialWithdrawal ok
     | exact cursorKept_liftInitiateValidatorExit ok
 
-private theorem cursorKept_processVoluntaryExitRequest {electra : .pectra ≤ fork}
-    {pq : .izar ≤ fork} {s t : BeaconState preset fork} {request : VoluntaryExitRequest}
-    (ok : processVoluntaryExitRequest config s pq request = .ok t) : CursorKept electra s t := by
-  unfold processVoluntaryExitRequest at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  repeat' split at ok
-  all_goals first
-    | (cases ok; done)
-    | (cases ok; rfl)
-    | exact cursorKept_liftInitiateValidatorExit ok
-
-/-- From Izar, a sweep threshold request keeps the end of the consolidation queue. -/
-private theorem cursorKept_processSetSweepThresholdRequest {electra : .pectra ≤ fork}
-    {pq : .izar ≤ fork} {s t : BeaconState preset fork} {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest s pq request = .ok t) : CursorKept electra s t := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩ <;> rfl
-
 private theorem cursorKept_processBuilderDepositRequest {electra : .pectra ≤ fork}
     {gloas : .glamsterdam ≤ fork} {s t : BeaconState preset fork}
     {request : BuilderDepositRequest}
@@ -413,29 +396,22 @@ private theorem consolidationCharged_applyParentExecutionPayload {gloas : .glams
     refine (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processBuilderDepositRequest ok)
       buildersOk).trans ((CursorKept.foldlM
         (fun _ _ _ ok => cursorKept_processBuilderExitRequest ok) exitsOk).trans ?_)
+    unfold processParentPqRegistrations at ran
     split at ran
-    · simp only [bind_ok_iff] at ran
-      obtain ⟨_, exitedOk, thresholdsOk⟩ := ran
-      exact (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok)
-        exitedOk).trans
-        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processSetSweepThresholdRequest ok)
-          thresholdsOk)
-    · unfold processParentPqRegistrations at ran
-      split at ran
-      · simp only [bind_ok_iff, ← Array.foldlM_toList] at ran
-        obtain ⟨_, validatorsOk, buildersOk⟩ := ran
-        refine CursorKept.trans (CursorKept.foldlM (fun _ _ _ ok => ?_) validatorsOk)
-          (CursorKept.foldlM (fun _ _ _ ok => ?_) buildersOk)
-        · unfold processValidatorPqRegistrationRequest at ok
-          simp only [bind, Except.bind, pure, Except.pure] at ok
-          repeat' split at ok
-          all_goals first | (cases ok; done) | (cases ok; rfl)
-        · unfold processBuilderPqRegistrationRequest at ok
-          simp only [bind, Except.bind, pure, Except.pure] at ok
-          repeat' split at ok
-          all_goals first | (cases ok; done) | (cases ok; rfl)
-      · cases ran
-        rfl
+    · simp only [bind_ok_iff, ← Array.foldlM_toList] at ran
+      obtain ⟨_, validatorsOk, buildersOk⟩ := ran
+      refine CursorKept.trans (CursorKept.foldlM (fun _ _ _ ok => ?_) validatorsOk)
+        (CursorKept.foldlM (fun _ _ _ ok => ?_) buildersOk)
+      · unfold processValidatorPqRegistrationRequest at ok
+        simp only [bind, Except.bind, pure, Except.pure] at ok
+        repeat' split at ok
+        all_goals first | (cases ok; done) | (cases ok; rfl)
+      · unfold processBuilderPqRegistrationRequest at ok
+        simp only [bind, Except.bind, pure, Except.pure] at ok
+        repeat' split at ok
+        all_goals first | (cases ok; done) | (cases ok; rfl)
+    · cases ran
+      rfl
   have front : ConsolidationCharged electra
       ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) 0 s withdrawn :=
     .of_kept (settledKept.trans depositsKept)
@@ -1279,29 +1255,22 @@ private theorem consolidationCharged_applyParentExecutionPayload_capped
     refine (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processBuilderDepositRequest ok)
       buildersOk).trans ((CursorKept.foldlM
         (fun _ _ _ ok => cursorKept_processBuilderExitRequest ok) exitsOk).trans ?_)
+    unfold processParentPqRegistrations at ran
     split at ran
-    · simp only [bind_ok_iff] at ran
-      obtain ⟨_, exitedOk, thresholdsOk⟩ := ran
-      exact (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processVoluntaryExitRequest ok)
-        exitedOk).trans
-        (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processSetSweepThresholdRequest ok)
-          thresholdsOk)
-    · unfold processParentPqRegistrations at ran
-      split at ran
-      · simp only [bind_ok_iff, ← Array.foldlM_toList] at ran
-        obtain ⟨_, validatorsOk, buildersOk⟩ := ran
-        refine CursorKept.trans (CursorKept.foldlM (fun _ _ _ ok => ?_) validatorsOk)
-          (CursorKept.foldlM (fun _ _ _ ok => ?_) buildersOk)
-        · unfold processValidatorPqRegistrationRequest at ok
-          simp only [bind, Except.bind, pure, Except.pure] at ok
-          repeat' split at ok
-          all_goals first | (cases ok; done) | (cases ok; rfl)
-        · unfold processBuilderPqRegistrationRequest at ok
-          simp only [bind, Except.bind, pure, Except.pure] at ok
-          repeat' split at ok
-          all_goals first | (cases ok; done) | (cases ok; rfl)
-      · cases ran
-        rfl
+    · simp only [bind_ok_iff, ← Array.foldlM_toList] at ran
+      obtain ⟨_, validatorsOk, buildersOk⟩ := ran
+      refine CursorKept.trans (CursorKept.foldlM (fun _ _ _ ok => ?_) validatorsOk)
+        (CursorKept.foldlM (fun _ _ _ ok => ?_) buildersOk)
+      · unfold processValidatorPqRegistrationRequest at ok
+        simp only [bind, Except.bind, pure, Except.pure] at ok
+        repeat' split at ok
+        all_goals first | (cases ok; done) | (cases ok; rfl)
+      · unfold processBuilderPqRegistrationRequest at ok
+        simp only [bind, Except.bind, pure, Except.pure] at ok
+        repeat' split at ok
+        all_goals first | (cases ok; done) | (cases ok; rfl)
+    · cases ran
+      rfl
   have front : ConsolidationCharged electra
       ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) 0 s withdrawn :=
     .of_kept (settledKept.trans depositsKept)

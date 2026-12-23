@@ -347,21 +347,7 @@ private theorem validatorKeysKept_processParentExecutionPayload (pq : .izar ≤ 
   processParentExecutionPayload_step_of ValidatorKeysKept .refl (fun one two => one.trans two)
     (fun _ same => .of_validators same)
     (fun ok => validatorKeysKept_processWithdrawalRequest ok)
-    (fun ok => validatorKeysKept_processConsolidationRequest pq ok)
-    (fun ok => by
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-      · exact .refl _
-      · exact validatorKeysKept_initiateValidatorExit exited)
-    (fun {state _ _ _} ok => by
-      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-      · exact .refl _
-      · intro held
-        have old : state.validators.data[position].KeysAt fork :=
-          held _ (Array.getElem_mem position.isLt)
-        exact held.putValidator (by
-          simp only [Validator.KeysAt, pq, ↓reduceIte] at old ⊢
-          exact old))
-    computed
+    (fun ok => validatorKeysKept_processConsolidationRequest pq ok) computed
 
 /-- An attestation writes no validator. -/
 private theorem validatorKeysKept_processAttestation (altair : .altair ≤ fork)
@@ -597,31 +583,19 @@ private theorem builderKeysKept_processParentExecutionPayload (pq : .izar ≤ fo
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     BuilderKeysKept state after := by
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ | ⟨-, early, -⟩ |
-    ⟨-, -, applied⟩
+  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
+    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
   · exact .refl _
-  · exact absurd pq (Nat.not_le_of_lt early)
-  obtain ⟨_, _, _, consolidated, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
-    consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
-    applyParentExecutionPayload_ok_of_pq pq applied
   -- The requests of validators keep the builders.
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   have deposited := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
     (fun _ _ _ ok => builderKeysKept_processBuilderDepositRequest pq ok) buildersOk
   have exited := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
     (fun _ _ _ ok => builderKeysKept_processBuilderExitRequest ok) exitsOk
-  have voluntary := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
-    (fun _ _ _ ok => .of_builders
-      ((writesRegistry_processVoluntaryExitRequest ok).keeps
-        (R := fun s t => t.builders = s.builders) fun _ _ => rfl)) voluntaryOk
-  have thresholds := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
-    (fun _ _ _ ok => by
-      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩
-      · exact .refl _
-      · exact .of_builders rfl) thresholdsOk
   exact (BuilderKeysKept.of_builders (settleParentPayment_builders settledOk)).trans <|
-    (BuilderKeysKept.of_builders frame.builders).trans <| deposited.trans <| exited.trans <|
-    voluntary.trans <| thresholds.trans (.of_builders rfl)
+    (BuilderKeysKept.of_builders frame.builders).trans <| deposited.trans <| exited.trans
+      (.of_builders rfl)
 
 /-- From Izar, a slot keeps each builder in request form. -/
 private theorem builderKeysKept_advanceSlot {state after : BeaconState preset fork}

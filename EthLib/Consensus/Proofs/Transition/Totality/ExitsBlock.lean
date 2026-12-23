@@ -575,18 +575,6 @@ private theorem Plain.compounding {a b : BeaconState preset fork} {electra : .pe
   exact (Plain.of_setValidator run.validatorOk run.switchedOk rfl rfl).trans
     (Plain.excess run.queuedOk)
 
-/-- From Izar, a sweep threshold request writes at most the stored maximum of one validator. -/
-private theorem Plain.thresholdRequest {a b : BeaconState preset fork} {pq : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest a pq request = .ok b) : Plain a b := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-  · exact Plain.refl _
-  · obtain ⟨_, at_⟩ := List.getElem?_eq_some_iff.mp
-      (keys_getElem? (Array.getElem?_eq_getElem position.isLt))
-    refine ⟨rfl, ⟨[], ?_, by simp⟩, rfl, rfl, rfl, rfl⟩
-    rw [keys_putValidator, List.append_nil]
-    exact (congrArg _ at_.symm).trans (List.set_getElem_self _)
-
 end Plain
 
 /-! ## The steps that start an exit or move a queue -/
@@ -695,15 +683,6 @@ private theorem moves_partialWithdrawal (rates : Rates preset config)
       omega
   · cases computed
     exact (Moves.refl a).mono (Nat.zero_le _)
-
-/-- From Izar, an exit request keeps the state or starts an exit. -/
-private theorem moves_voluntaryExitRequest (rates : Rates preset config)
-    {a b : BeaconState preset fork} {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config a pq request = .ok b) :
-    Moves config start ceiling 0 a b := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-  · exact Moves.refl _
-  · exact moves_exit rates exited
 
 /-- A withdrawal request spends at most its amount in increments, plus one.
 
@@ -999,69 +978,33 @@ private theorem moves_parentPayload (rates : Rates preset config)
         min request.amount.toNat cap / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1).sum := by
     simp only [partialExitCost, blockWithdrawalRequests, gloas, ↓reduceDIte]
   rw [cost]
-  -- The requests from the payment of the builder to the builder exits, common to both forms.
-  have common {settled deposited withdrawn consolidated builderDeposited exited :
-      BeaconState preset fork}
-      (settledOk : settleParentPayment a gloas = .ok settled)
-      (depositsOk : (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
-        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
-      (withdrawalsOk : (body.parentExecutionRequests gloas).withdrawals.data.toList.foldlM
-        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
-        .ok withdrawn)
-      (consolidationsOk : (body.parentExecutionRequests gloas).consolidations.data.toList.foldlM
-        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
-        .ok consolidated)
-      (buildersOk : ((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.foldlM
-        (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
-      (exitsOk : ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
-        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
-      Moves config start ceiling
-        ((body.parentExecutionRequests gloas).withdrawals.data.toList.map fun request =>
-          min request.amount.toNat cap / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1).sum
-        a exited := by
-    have settledPlain : Plain a settled := by
-      rw [settleParentPayment_eq settledOk]
-      exact Plain.of_validators
-    have settledCapped : balanceSum settled ≤ cap := by
-      rw [settleParentPayment_eq settledOk]
-      exact capped
-    have builders := foldlM_ok_rel Plain Plain.refl Plain.trans (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-        exact Plain.of_validators) buildersOk
-    have exits := foldlM_ok_rel Plain Plain.refl Plain.trans (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
-        exact Plain.of_validators) exitsOk
-    have whole := (settledPlain.moves (config := config) (start := start)
-      (ceiling := ceiling)).trans <|
-      (Moves.foldlM (fun _ _ _ ok => (Plain.depositRequest ok).moves) depositsOk).trans <|
-      (moves_withdrawalRequests rates
-        ((depositRequests_balanceSum depositsOk).trans_le settledCapped) withdrawalsOk).trans <|
-      (Moves.foldlM (fun _ _ _ ok => moves_consolidationRequest rates ok) consolidationsOk).trans <|
-      builders.moves.trans exits.moves
-    exact whole.mono (by omega)
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, -, _, _, _, _, _, exited, _, _, _,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, recorded⟩ | ⟨-, pq, applied⟩
+    ⟨-, settled, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, -, -, recorded⟩
   · exact (Moves.refl _).mono (Nat.zero_le _)
-  · have last : Plain exited b := by
-      rw [recorded]
-      exact Plain.of_validators
-    exact ((common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk).trans
-      last.moves).mono (by omega)
-  · obtain ⟨_, _, _, _, _, exited, _, requested, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, recorded⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq applied
-    -- From Izar an exit request spends nothing, and a sweep threshold request exits no validator.
-    have voluntaryMoves := Moves.foldlM (start := start) (ceiling := ceiling)
-      (fun _ _ _ ok => (moves_voluntaryExitRequest rates ok)) voluntaryOk
-    have thresholdsPlain := foldlM_ok_rel Plain Plain.refl Plain.trans
-      (fun _ _ _ ok => Plain.thresholdRequest ok) thresholdsOk
-    have last : Plain requested b := by
-      rw [recorded]
-      exact Plain.of_validators
-    exact ((common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk).trans
-      (voluntaryMoves.trans (thresholdsPlain.moves.trans last.moves))).mono (by simp)
+  have last : Plain exited b := by
+    rw [recorded]
+    exact Plain.of_validators
+  have settledPlain : Plain a settled := by
+    rw [settleParentPayment_eq settledOk]
+    exact Plain.of_validators
+  have settledCapped : balanceSum settled ≤ cap := by
+    rw [settleParentPayment_eq settledOk]
+    exact capped
+  have builders := foldlM_ok_rel Plain Plain.refl Plain.trans (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      exact Plain.of_validators) buildersOk
+  have exits := foldlM_ok_rel Plain Plain.refl Plain.trans (fun _ _ _ ok => by
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+      exact Plain.of_validators) exitsOk
+  have whole := (settledPlain.moves (config := config) (start := start)
+    (ceiling := ceiling)).trans <|
+    (Moves.foldlM (fun _ _ _ ok => (Plain.depositRequest ok).moves) depositsOk).trans <|
+    (moves_withdrawalRequests rates
+      ((depositRequests_balanceSum depositsOk).trans_le settledCapped) withdrawalsOk).trans <|
+    (Moves.foldlM (fun _ _ _ ok => moves_consolidationRequest rates ok) consolidationsOk).trans <|
+    builders.moves.trans (exits.trans last).moves
+  exact whole.mono (by omega)
 
 /-- The proposer slashings of a body, then attester slashings, keep the bounds and spend nothing. -/
 private theorem moves_slashings (rates : Rates preset config) {body : BeaconBlockBody preset fork}

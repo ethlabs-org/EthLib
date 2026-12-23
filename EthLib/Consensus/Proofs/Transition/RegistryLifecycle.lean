@@ -773,9 +773,7 @@ This holds at every fork.
 
 It also preserves any assigned activation and exit epochs of each existing validator.
 
-Only withdrawal and consolidation requests can change validator records.
-
-An exit request only assigns an exit to a validator without one. -/
+Only withdrawal and consolidation requests can change validator records. -/
 theorem registryLifecycle_processParentExecutionPayload_atFork
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :

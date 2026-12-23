@@ -6779,9 +6779,7 @@ theorem CapStep.processBlock {f : Fork} {s t : BeaconState preset f}
 
 A conversion moves a validator from the activation balance to at least that.
 
-From Izar a sweep threshold request can lower the stored maximum.
-
-`maxEffectiveBalance_le_izar_processParentExecutionPayload` bounds it instead. -/
+From Izar, `maxEffectiveBalance_eq_processBlock` keeps the stored maximum. -/
 theorem withdrawalMaxEffectiveBalance_processBlock {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f} (caps : CapOrder preset)
     (early : f < .izar)

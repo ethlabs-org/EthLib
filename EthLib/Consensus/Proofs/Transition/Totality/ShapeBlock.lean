@@ -353,9 +353,7 @@ private theorem listed_executionRequests {body : BeaconBlockBody preset fork}
 
 /-- From Gloas, the payload of the parent keeps a relation that each of its steps keeps.
 
-Each step other than a consolidation request keeps the registry size and the lists.
-
-From Izar the voluntary exits and the sweep thresholds of the payload run last. -/
+Each step other than a consolidation request keeps the registry size and the lists. -/
 private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ a, R a a) (trans : ∀ {a b c}, R a b → R b c → R a c)
     (kept : ∀ {a b}, Kept a b → R a b)
@@ -367,57 +365,24 @@ private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState p
       (each : ∀ a x b, step a x = .ok b → R a b) {items : List α} {a b : BeaconState preset fork}
       (computed : items.foldlM step a = .ok b) : R a b :=
     foldlM_ok_rel R refl trans each computed
-  -- The requests from the payment of the builder to the builder exits, common to both forms.
-  have common {settled deposited withdrawn consolidated builderDeposited exited :
-      BeaconState preset fork} {requests : ExecutionRequests preset fork}
-      (settledOk : settleParentPayment s gloas = .ok settled)
-      (depositsOk : requests.deposits.data.toList.foldlM
-        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
-      (withdrawalsOk : requests.withdrawals.data.toList.foldlM
-        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
-        .ok withdrawn)
-      (consolidationsOk : requests.consolidations.data.toList.foldlM
-        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
-        .ok consolidated)
-      (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
-        (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
-      (exitsOk : (requests.builderExits gloas).data.toList.foldlM
-        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
-      R s exited := by
-    have first : Kept s settled := by
-      rw [settleParentPayment_eq settledOk]
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    exact trans (kept first) <|
-      trans (fold (fun _ _ _ ok => kept (Kept.depositRequest ok)) depositsOk) <|
-      trans (fold (fun _ _ _ ok => kept (Kept.withdrawalRequest ok)) withdrawalsOk) <|
-      trans (fold (fun _ _ _ ok => consolidation ok) consolidationsOk) <|
-      trans (fold (fun _ _ _ ok => kept (by
-        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) buildersOk) <|
-      fold (fun _ _ _ ok => kept (by
-        obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
-        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) exitsOk
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, -, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
+    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
   · exact refl _
-  · exact trans (common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk)
+  have first : Kept s settled := by
+    rw [settleParentPayment_eq settledOk]
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact trans (kept first) <|
+    trans (fold (fun _ _ _ ok => kept (Kept.depositRequest ok)) depositsOk) <|
+    trans (fold (fun _ _ _ ok => kept (Kept.withdrawalRequest ok)) withdrawalsOk) <|
+    trans (fold (fun _ _ _ ok => consolidation ok) consolidationsOk) <|
+    trans (fold (fun _ _ _ ok => kept (by
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) buildersOk) <|
+    trans (fold (fun _ _ _ ok => kept (by
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) exitsOk)
       (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-  · obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq applied
-    refine trans (common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk) <|
-      trans (fold (fun _ _ _ ok => kept ?_) voluntaryOk) <|
-      trans (fold (fun _ _ _ ok => kept ?_) thresholdsOk)
-        (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-    · -- An exit request keeps the state or starts an exit.
-      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
-      · exact Kept.refl _
-      · exact Kept.exit exit
-    · -- A sweep threshold request replaces at most one validator.
-      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩
-      · exact Kept.refl _
-      · exact ⟨by simp [BeaconState.putValidator], rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- From Gloas, the payload of the parent keeps the facts. -/
 private theorem listed_parentPayload {gloas : .glamsterdam ≤ fork}

@@ -189,11 +189,9 @@ private theorem owners_parent {checks : SignatureChecks} {gloas : .glamsterdam �
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
   have before : fork < .izar := heze.2
   rcases processParentExecutionPayload_ok ok with ⟨_, _, rfl⟩ |
-    ⟨_, -, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
-      builders, exits, registrations, _, rfl⟩ | ⟨-, pq, -⟩
+    ⟨_, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
+      builders, exits, registrations, _, rfl⟩
   · exact held
-  rotate_left
-  · exact absurd before (Nat.not_lt_of_ge pq)
   have zero : OwnersDistinct settled heze := by
     rw [settleParentPayment_eq pay]
     exact held

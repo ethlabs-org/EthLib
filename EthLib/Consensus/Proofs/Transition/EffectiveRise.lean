@@ -1003,7 +1003,7 @@ private theorem rise_one {EB effY band bal aZ aR aP flag extra blocksSync slotsS
 
 /-- The rise of one effective balance over the end of an epoch from Izar.
 
-There a sweep threshold request can raise or lower the stored maximum.
+The statement lets the stored maximum differ between `R` and the update.
 
 A raised validator can rise although its maximum at `P` is at most its effective balance.
 
