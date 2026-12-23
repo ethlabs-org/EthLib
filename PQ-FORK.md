@@ -25,9 +25,16 @@ For an effective balance `e` between zero and `M`, `drawAccepts` accepts `floor(
 With a uniform draw, the acceptance probability for 32 ETH falls from 1/64 to 1/256, and for 2,048 ETH from 1 to 1/4.
 These are probabilities for one draw, not for the final selection.
 
+On the minimal preset, take a seed of 32 zero bytes, draw index 3 and a balance of 2,048 ETH.
+The draw accepts at `.pectra` and rejects at `.izar`.
+So `proposerDraw_of_pectra` and `proposerDraw_eq_of_electra_iff` also require both forks to lie on the same side of Izar.
+The search comparison in `ProposerLookahead` cannot use this equality across Izar.
+The example distinguishes one draw; it does not establish that the final lookaheads differ.
+
 `coreRank` subtracts the effective balance from `MAX_EFFECTIVE_BALANCE_IZAR`.
 On the minimal preset a validator with 256 ETH effective has a deficit of 7,936 ETH.
 The Electra maximum in `rank_deficit` would give 1,792 ETH, so the conclusion needs the Izar maximum.
+This applies to both `CoreRank` and the private copy in `CoreChain`.
 
 The entries below describe earlier pins.
 
