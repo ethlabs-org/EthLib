@@ -379,7 +379,7 @@ theorem exitedKey_cases (window : RingWindow preset) (twoSlots : 2 ≤ preset.SL
   have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   have room := getCurrentEpoch_succ_lt_farFuture twoSlots x
   have pqEpoch := UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
-  change config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at pqEpoch
+  change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at pqEpoch
   have izarEpoch := UInt64.le_iff_toNat_le.mp
     (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
   change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at izarEpoch

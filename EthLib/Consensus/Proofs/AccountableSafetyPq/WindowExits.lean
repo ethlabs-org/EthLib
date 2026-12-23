@@ -1552,6 +1552,8 @@ private theorem Run.windowExitsPartials_le_open_carry {g : ForkedBeaconState pre
   -- Each queue takes its churn per epoch, one overshoot and its carry at `x` above the PQ churn.
   set M := preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+  have pqLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
+    UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
   have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp
       (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
@@ -2083,7 +2085,9 @@ theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
       obtain ⟨old, w, found, unset, after, finite, landed, due⟩ := fresh v member
       obtain ⟨charge, charged, index, epoch⟩ :=
         departure_charge_of_assigned_lowered tail v.toNat old w found after unset finite
-      -- A charge at the Izar fork epoch lands no later than `x`, before the window.
+      -- A charge at the PQ fork epoch lands no later than `x`, before the window.
+      have pqLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
+        UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
       have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
         UInt64.le_iff_toNat_le.mp
           (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
@@ -3190,6 +3194,8 @@ theorem bookedHeld_charged (window : RingWindow preset)
       booked_lands_late window twoSlots genesis pq shared tail (inCore k inB) (found k inB)
         (unset k inB) (read k inB) (assigned k inB), landed k inB⟩
   -- Each booking is a charge of the tail in the window.
+  have pqLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
+    UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
   have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp
       (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
@@ -3890,6 +3896,8 @@ theorem admitted_booked_or_popped (window : RingWindow preset)
     departure_charge_of_assigned_lowered postN v.toNat old w found read unset assigned
   have late := booked_lands_late window twoSlots genesis pq toN postN start found unset read
     assigned
+  have pqLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch n).toNat :=
+    UInt64.le_iff_toNat_le.mp (toN.pqForkEpoch_le genesis pq)
   have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch n).toNat :=
     UInt64.le_iff_toNat_le.mp
       (toN.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))

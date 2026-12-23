@@ -335,7 +335,7 @@ private theorem Execution.justifiedState_or_evidence {Δ : ℕ} (sync : e.Synchr
   have sound : Invariant anchorState := (DirectSafety.run_justified_separated pre genesis).1
   -- From PQ the anchor, reached from genesis, is in the upgrade epoch or later.
   have upgraded : .pq ≤ fork →
-      config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot := by
+      config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot := by
     intro pq
     rw [anchorSlot]
     exact pre.pqForkEpoch_le genesis pq

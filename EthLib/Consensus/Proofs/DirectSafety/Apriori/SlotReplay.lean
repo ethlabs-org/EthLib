@@ -529,9 +529,9 @@ private theorem reservedReplay_slot_last {g x : ForkedBeaconState preset} {fork 
     refine ⟨w, found, fun far' => ?_⟩
     rw [far'] at activated
     exact absurd (UInt64.lt_of_le_of_lt activated finite) (UInt64.lt_irrefl _)
-  -- The run gives the start fact: slashed keys are activated, and registered keys are eligible.
+  -- The run gives the start fact: slashed keys are activated.
   have slashedSpan := epochPrefix_slashedSpan pre caps
-    ⟨shared.slashedActivated genesis caps delay, shared.registeredEligible genesis⟩
+    (shared.slashedActivated genesis caps delay)
     cachedOk epoch.toEpochPrefix depositsOk
   have horizon : next.toNat ≤ horizonEnd x high := by
     have epochs : (getCurrentEpoch cached).toNat = (getCurrentEpoch s).toNat := by

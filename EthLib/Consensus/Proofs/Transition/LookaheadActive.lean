@@ -216,7 +216,7 @@ A split of a run from genesis to the last state at its first PQ state has a run 
 The ceiling is read from the last state before PQ. -/
 def PqRunCeiling (config : Config) (checks : SignatureChecks)
     (g y : ForkedBeaconState preset) : Prop :=
-  config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH ∧
+  config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH ∧
     ∃ epochCharge, EpochCharged preset config checks epochCharge ∧
       ∃ (x p : ForkedBeaconState preset) (_ : Run config checks g x)
         (_ : Step config checks x p) (suffix : Run config checks p y),

@@ -145,7 +145,9 @@ And no PQ step writes the key fields of an existing validator.
 
 Its stake is excluded from accountable safety for a class of conflicts.
 
-They are the conflicts whose last shared finalized checkpoint is before `PQ_FORK_EPOCH`.
+In this model their last shared finalized checkpoint precedes the historical PQ upgrade epoch.
+
+The direct upgrade uses `IZAR_FORK_EPOCH` instead.
 
 Nothing else ends that exclusion.
 
