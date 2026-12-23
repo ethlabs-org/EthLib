@@ -1,6 +1,0 @@
-preset: minimal
-fork: pq
-runner: epoch_processing
-handler: attesting_set_update
-suite: pyspec_tests
-case: slashed_core_validator_stays_until_exit_epoch
