@@ -487,7 +487,9 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset)
     exact dropped _ (by omega) v (by rw [readSucc _ (by omega)]; exact member) gone
   · -- The bank at the split and the limits, each within the churn cap, pay for the seats.
     have more := Nat.mul_le_mul_right (coreEntryChurnCap config preset) lengthLe
-    have opening := (pre.coreEntryWithin caps genesis raised).le pq
+    have opening : (split.coreEntryBalance pq).toNat ≤
+        3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat :=
+      (pre.coreEntryWithin caps genesis raised).le pq
     have limits := ledger.limits
     have popped := ledger.popped
     omega
