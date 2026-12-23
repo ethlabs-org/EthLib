@@ -149,28 +149,9 @@ theorem upgradeNext_forkVersions {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToIzar_merged upgraded
-    subst midPost mergedOk
-    show mid.forkVersions = _
-    -- The filter keeps the versions and the slot.
-    rw [show state.forkVersions = (removeUnfinalizedPqRegistrations state).forkVersions from rfl,
-      show getCurrentEpoch state =
-        getCurrentEpoch (removeUnfinalizedPqRegistrations state) from rfl]
-    replace midOk := upgradeToIzarMerged_redraw midOk
-    obtain ⟨_, _, midOk, -, rfl⟩ := midOk
-    unfold upgradeToIzarMergedLookahead at midOk
-    simp only [bind_ok_iff] at midOk
-    obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
-    split at midOk
-    · -- The lookahead is written after the versions, and keeps them.
-      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
-      obtain ⟨_, -, _, -, rfl⟩ := midOk
-      rfl
-    · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
-  case izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    exact (upgradeToPq_carry upgraded).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    -- The direct upgrade goes from Heze straight to the complete Izar state, tagged PQ
+    -- (`upgradeToIzar1880_forkVersions`, in ForkBoundary).
+    exact upgradeToIzar1880_forkVersions upgraded
   all_goals
     simp only [upgradeNext] at computed
     cases computed
