@@ -71,7 +71,7 @@ theorem upgradeToFulu_ok {pre : BeaconState preset .pectra}
     (fun offset le => by
       rw [epoch]
       exact ProposersDrawable.of_eq (state := pre) rfl rfl (by decide) (by decide) (by decide)
-        (drawable offset le))
+        (by decide) (drawable offset le))
   refine ⟨{ carryFields config .fusaka pre (by decide) (by decide) with
     proposerLookahead := fun _ => proposers }, ?_⟩
   simp only [upgradeToFulu, liftAccessor, drawn, Except.mapError, bind, Except.bind, pure,
@@ -356,7 +356,7 @@ theorem upgradeToAltair_exists_ok {pre : BeaconState preset .phase0}
   obtain ⟨committee, drawn⟩ := getNextSyncCommittee_ok
     (state := { carried with previousEpochParticipation := fun _ => participation })
     epochRoom lookahead keys few
-    (SyncDrawEnds.of_eq (state := pre) rfl rfl (by decide) (by decide) ends) members
+    (SyncDrawEnds.of_eq (state := pre) rfl rfl (by decide) (by decide) (by decide) ends) members
   have start : (pre.previousEpochAttestations (by decide)).data.toList.foldlM
       (fun state attestation => translateAttestation state (by decide) attestation)
         (carryFields config .altair pre (by decide) (by decide)) =

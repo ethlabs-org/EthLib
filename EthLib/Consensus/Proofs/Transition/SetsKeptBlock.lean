@@ -110,7 +110,7 @@ private theorem setsSame_processDepositRequest {electra : .pectra ≤ fork}
     {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     SetsSame state after := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields computed
   rfl
 
 private theorem setsSame_requestPartialWithdrawal {electra : .pectra ≤ fork}
@@ -221,20 +221,17 @@ private theorem setsSame_processParentExecutionPayload {gloas : .glamsterdam ≤
   · have kept := upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk
     exact kept
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-    buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+    buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   have builders := upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
     exitsOk
-  have preregistered := setsSame_foldlM (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
-    rfl) preregisteredOk
-  have builderPreregistered := setsSame_foldlM (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-    rfl) builderPreregisteredOk
-  have requested := setsSame_foldlM
-    (fun _ _ _ ok => setsSame_processVoluntaryExitRequest ok) requestedOk
-  exact requested.trans (builderPreregistered.trans (preregistered.trans builders))
+  have voluntary := setsSame_foldlM
+    (fun _ _ _ ok => setsSame_processVoluntaryExitRequest ok) voluntaryOk
+  -- A threshold change keeps the state or rewrites one validator.
+  have thresholds := setsSame_foldlM (fun _ _ _ ok => by
+    rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩ <;> rfl) thresholdsOk
+  exact thresholds.trans (voluntary.trans builders)
 
 private theorem setsSame_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}

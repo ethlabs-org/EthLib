@@ -310,7 +310,7 @@ private theorem CountCohortStep.exit {f : Fork} {s t : BeaconState preset f}
   obtain ⟨v, found, unchanged | ⟨_, queued, epoch, withdrawal, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok ok
   · rw [unchanged.2]; exact .refl _ bound
-  · have queuedSame : queued = removeValidatorPqRegistration s index := by
+  · have queuedSame : queued = s := by
       have notElectra : ¬ .pectra ≤ f := Nat.not_le_of_lt early
       simp only [exitQueue, notElectra, ↓reduceDIte, bind_ok_iff, pure, Except.pure,
         Except.ok.injEq, Prod.mk.injEq] at queue
@@ -319,17 +319,10 @@ private theorem CountCohortStep.exit {f : Fork} {s t : BeaconState preset f}
     subst queued
     rw [getValidator_eq_getValidatorAt] at found
     rw [setValidator_eq_setValidatorAt] at set
-    have removed : CountCohortStep config bound s (removeValidatorPqRegistration s index) :=
-      ⟨Nat.le_refl _, fun _ => id, Nat.le_refl _, fun _ _ _ before after =>
-        .inl (congrArg Validator.exitEpoch (Option.some.inj (after.symm.trans before)))⟩
-    have found' : getValidatorAt (removeValidatorPqRegistration s index) index.toNat = .ok v :=
-      found
-    refine removed.trans ?_
-    apply CountCohortStep.setValidatorAt (s := removeValidatorPqRegistration s index) bound
-      found' _ set
+    apply CountCohortStep.setValidatorAt bound found _ set
     · exact .inr (by
-        have later := exitQueue_lt_removed queue
-        simp only [getCurrentEpoch_removeValidatorPqRegistration]
+        have later := exitQueue_lt queue
+        change (getCurrentEpoch s).toNat ≤ epoch.toNat
         omega)
     · intro finite _
       simpa only [List.countP_eq_length_filter] using
@@ -706,9 +699,8 @@ private theorem pre_electra_charge_step_bounds {g x y : ForkedBeaconState preset
       have capped := shared.effectiveBalance_capped_of_lt_pq genesis caps
         (Nat.lt_trans early (by decide)) old (Array.mem_of_getElem? found)
       have notElectra : ¬ .pectra ≤ x.fork := Nat.not_le_of_lt early
-      have notPq : ¬ .pq ≤ x.fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
-      simp only [withdrawalMaxEffectiveBalance,
-        notElectra, ↓reduceIte] at capped
+      have notIzar : ¬ .izar ≤ x.fork := fun izar => notElectra (Nat.le_trans (by decide) izar)
+      simp only [withdrawalMaxEffectiveBalance, notIzar, notElectra, ↓reduceIte] at capped
       exact ⟨lower, UInt64.le_iff_toNat_le.mp capped⟩
     · cases added
 

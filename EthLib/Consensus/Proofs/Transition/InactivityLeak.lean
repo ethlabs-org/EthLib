@@ -117,12 +117,15 @@ theorem getCurrentEpoch_ne_genesis_of_leak (leak : isInInactivityLeak state = .o
 
 Each occurrence of `j` in the orbit maps `x` to `x * C / K`, rounded down.
 
+A slashed validator keeps `x`.
+
 `C` is the orbit's candidate count and `K` its size, as in `scaleOrbitDeltas`.
 
 Before PQ, or when the attesting set of the previous epoch cannot be read, `x` stays. -/
 def orbitScaleAt (state : BeaconState preset fork) (j x : Nat) : Nat :=
   if pq : .pq ≤ fork then
-    match getAttestingSet state pq (getPreviousEpoch state) with
+    if (state.validators.data[j]?).any (·.slashed) then x
+    else match getAttestingSet state pq (getPreviousEpoch state) with
     | .ok set =>
       Nat.repeat (fun y => y * set.orbitCandidateCount.toNat / set.orbit.data.size)
         (set.orbit.data.toList.countP (·.toNat == j)) x
@@ -137,11 +140,20 @@ theorem orbitScaleAt_of_lt (before : fork < .pq) (j x : Nat) : orbitScaleAt stat
     exact absurd pq (Nat.not_le_of_lt before)
   · rfl
 
+/-- The orbit scales nothing at a slashed validator. -/
+theorem orbitScaleAt_of_slashed {j : Nat}
+    (slashed : (state.validators.data[j]?).any (·.slashed) = true) (x : Nat) :
+    orbitScaleAt state j x = x := by
+  unfold orbitScaleAt
+  simp only [slashed, ↓reduceIte, dite_eq_ite, ite_self]
+
 /-- The orbit scaling keeps zero. -/
 theorem orbitScaleAt_zero (j : Nat) : orbitScaleAt state j 0 = 0 := by
+  by_cases slashed : (state.validators.data[j]?).any (·.slashed) = true
+  · exact orbitScaleAt_of_slashed slashed 0
   unfold orbitScaleAt
   by_cases pq : .pq ≤ fork
-  · rw [dite_eq_left_of_eq_true (eq_true pq)]
+  · rw [dite_eq_left_of_eq_true (eq_true pq), ite_eq_right slashed]
     cases getAttestingSet state pq (getPreviousEpoch state) with
     | error => rfl
     | ok set =>
@@ -160,8 +172,10 @@ theorem orbitScaleAt_of_not_mem {pq : .pq ≤ fork} {set : AttestingSet preset} 
   have none : set.orbit.data.toList.countP (·.toNat == j) = 0 :=
     List.countP_eq_zero.mpr fun index member => by
       simpa using absent index (Array.mem_toList_iff.mp member)
+  by_cases slashed : (state.validators.data[j]?).any (·.slashed) = true
+  · exact orbitScaleAt_of_slashed slashed x
   unfold orbitScaleAt
-  rw [dite_eq_left_of_eq_true (eq_true pq), read]
+  rw [dite_eq_left_of_eq_true (eq_true pq), ite_eq_right slashed, read]
   dsimp only
   rw [none]
   rfl
@@ -171,8 +185,10 @@ theorem le_orbitScaleAt {pq : .pq ≤ fork} {set : AttestingSet preset}
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
     (fits : set.orbit.data.size ≤ set.orbitCandidateCount.toNat) (j x : Nat) :
     x ≤ orbitScaleAt state j x := by
+  by_cases slashed : (state.validators.data[j]?).any (·.slashed) = true
+  · exact Nat.le_of_eq (orbitScaleAt_of_slashed slashed x).symm
   unfold orbitScaleAt
-  rw [dite_eq_left_of_eq_true (eq_true pq), read]
+  rw [dite_eq_left_of_eq_true (eq_true pq), ite_eq_right slashed, read]
   dsimp only
   by_cases empty : set.orbit.data.size = 0
   · -- An empty orbit names no position.
@@ -231,9 +247,9 @@ private theorem scaleOrbit_one {values out : Array Gwei} {index : ValidatorIndex
     · simp [Array.getD_eq_getD_getElem?, same]
   · cases ok
 
-/-- `scaleOrbitDeltas` applies `y ↦ y * C / K` to the rewards and to the penalties.
+/-- `scaleOrbitDeltas` applies `orbitScaleAt` to the rewards and to the penalties.
 
-It applies it to each position once for each of its occurrences in the orbit. -/
+So it applies `y ↦ y * C / K` once for each occurrence of an unslashed position in the orbit. -/
 theorem scaleOrbitDeltas_getD {pq : .pq ≤ fork} {deltas scaled : Array Gwei × Array Gwei}
     (ok : scaleOrbitDeltas state pq deltas = .ok scaled) (j : Nat) :
     (scaled.1.getD j 0).toNat = orbitScaleAt state j (deltas.1.getD j 0).toNat ∧
@@ -243,6 +259,12 @@ theorem scaleOrbitDeltas_getD {pq : .pq ≤ fork} {deltas scaled : Array Gwei ×
   clear ok
   have readOk : getAttestingSet state pq (getPreviousEpoch state) = .ok set := by
     simpa [liftAccessor, mapError_ok_iff] using read
+  -- The registry is that of the state at every step of the pass.
+  have entry : ∀ {index : ValidatorIndex} {validator : Validator},
+      liftAccessor (getValidator state index) = .ok validator → index.toNat = j →
+        (state.validators.data[j]?).any (·.slashed) = validator.slashed := by
+    intro index validator found same
+    rw [← same, getValidator_eq_ok_iff.mp (liftAccessor_ok.mp found), Option.any_some]
   simp only [orbitScaleAt, pq, ↓reduceDIte, readOk]
   rw [← Array.foldlM_toList] at folded
   generalize set.orbitCandidateCount = C at folded ⊢
@@ -252,21 +274,31 @@ theorem scaleOrbitDeltas_getD {pq : .pq ≤ fork} {deltas scaled : Array Gwei ×
   | nil =>
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at folded
     subst folded
-    exact ⟨rfl, rfl⟩
+    simp only [List.countP_nil, Nat.repeat, ite_self, and_self]
   | cons index rest ih =>
-    simp only [List.foldlM_cons, bind_ok_iff] at folded
-    obtain ⟨middle, first, folded⟩ := folded
-    obtain ⟨rewards, rewardsOk, penalties, penaltiesOk, first⟩ := first
-    simp only [pure, Except.pure, Except.ok.injEq] at first
-    subst first
-    obtain ⟨-, -, -, rewardsAt⟩ := scaleOrbit_one rewardsOk
-    obtain ⟨-, -, -, penaltiesAt⟩ := scaleOrbit_one penaltiesOk
+    rw [List.foldlM_cons] at folded
+    obtain ⟨middle, first, folded⟩ := bind_ok_iff.mp folded
+    obtain ⟨validator, found, first⟩ := bind_ok_iff.mp first
     obtain ⟨one, two⟩ := ih folded
-    rw [one, two, rewardsAt j, penaltiesAt j, List.countP_cons]
-    by_cases same : index.toNat = j
-    · simp only [same, ↓reduceIte, beq_self_eq_true, Nat.add_comm, Base.repeat_apply_eq_repeat_succ,
-        and_self]
-    · simp [same]
+    rw [one, two, List.countP_cons]
+    split at first
+    · -- A slashed member keeps its delta, so it changes no position.
+      rename_i slashed
+      cases first
+      by_cases same : index.toNat = j
+      · simp only [entry found same, slashed, ↓reduceIte, and_self]
+      · simp [same]
+    · rename_i unslashed
+      obtain ⟨rewards, rewardsOk, first⟩ := bind_ok_iff.mp first
+      obtain ⟨penalties, penaltiesOk, first⟩ := bind_ok_iff.mp first
+      cases first
+      obtain ⟨-, -, -, rewardsAt⟩ := scaleOrbit_one rewardsOk
+      obtain ⟨-, -, -, penaltiesAt⟩ := scaleOrbit_one penaltiesOk
+      rw [rewardsAt j, penaltiesAt j]
+      by_cases same : index.toNat = j
+      · simp only [entry found same, unslashed, same, ↓reduceIte, beq_self_eq_true, Nat.add_comm,
+          Base.repeat_apply_eq_repeat_succ, Bool.false_eq_true, and_self]
+      · simp [same]
 
 /-- A successful scaling either retains the input component or divides a checked UInt64 product.
 
@@ -293,8 +325,16 @@ theorem scaleOrbitDeltas_le_of_cap {pq : .pq ≤ fork} {set : AttestingSet prese
   induction orbit generalizing raw with
   | nil => cases ok; exact ⟨r, p⟩
   | cons i rest ih =>
-    simp only [List.foldlM_cons, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, ⟨_, rok, _, pok, rfl⟩, tail⟩ := ok
+    rw [List.foldlM_cons] at ok
+    obtain ⟨_, first, tail⟩ := bind_ok_iff.mp ok
+    obtain ⟨_, -, first⟩ := bind_ok_iff.mp first
+    split at first
+    · -- A slashed member keeps its delta.
+      cases first
+      exact ih r p tail
+    obtain ⟨_, rok, first⟩ := bind_ok_iff.mp first
+    obtain ⟨_, pok, first⟩ := bind_ok_iff.mp first
+    cases first
     obtain ⟨-, rb, rs, re⟩ := scaleOrbit_one rok
     obtain ⟨-, pb, ps, pe⟩ := scaleOrbit_one pok
     apply ih <;> try exact tail

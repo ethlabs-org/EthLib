@@ -11,17 +11,23 @@ import EthLib.Consensus.Proofs.Transition.BuilderRequests
 import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.Invariants
+import EthLib.Consensus.Proofs.Transition.IzarCapAtUpgrade
+import EthLib.Consensus.Proofs.Transition.IzarConsolidations
+import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
 import EthLib.Consensus.Proofs.Transition.ParentPayload
+import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Withdrawals
 
 /-!
 # Proofs: from Izar, every validator and every builder holds its keys in request form
 
-At PQ the record of a validator stores the request form of its XMSS key (`Validator.KeysAt`).
+From Izar the record of a validator stores the request form of its XMSS key (`Validator.KeysAt`).
 
-So does the record of a builder (`Builder.KeysAt`).
+Its withdrawal credentials are zero.
 
-The upgrade to Izar writes that form for each validator and each builder.
+The record of a builder stores that form too (`Builder.KeysAt`).
+
+The upgrade to Izar writes both for each validator, and the key for each builder.
 
 Each later slot and block keeps it.
 
@@ -33,7 +39,11 @@ A block appends no validator.
 
 It appends a builder only for a builder deposit request, which names the key in the same way.
 
-Every other write keeps the key fields of the record it changes.
+Every other write keeps the key fields and the credentials of the record it changes.
+
+Two steps write credentials: a change of BLS credentials and a switch to compounding.
+
+From Izar a block holds no change, and no request is a valid switch.
 -/
 
 @[expose] public section
@@ -56,23 +66,13 @@ def BuildersKeysAt (state : BeaconState preset fork) : Prop :=
 
 /-- Each validator and each builder holds its keys as its fork requires.
 
-From Izar that is the request form of its XMSS key. -/
+From Izar that is the request form of its XMSS key, and zero credentials for a validator. -/
 def RegistryKeysAt (state : BeaconState preset fork) : Prop :=
   ValidatorsKeysAt state ∧ BuildersKeysAt state
 
 /-- A state at PQ or later holds the keys of its registries as they are from Izar. -/
 def ForkedKeysAt (forked : ForkedBeaconState preset) : Prop :=
   .izar ≤ forked.fork → RegistryKeysAt forked.state
-
-/-- A validator with the key fields of another validator that holds its keys holds its keys. -/
-private theorem Validator.KeysAt.of_keyFields {old validator : Validator}
-    (same : validator.keyFields = old.keyFields) (held : old.KeysAt fork) :
-    validator.KeysAt fork := by
-  simp only [Validator.keyFields, Prod.mk.injEq] at same
-  obtain ⟨pubkey, xmss, vrf⟩ := same
-  unfold Validator.KeysAt at held ⊢
-  rw [pubkey, xmss, vrf]
-  exact held
 
 /-- A builder with the keys of another builder that holds its keys holds its keys. -/
 private theorem Builder.KeysAt.of_keyFields {old builder : Builder}
@@ -95,19 +95,6 @@ private theorem of_validators (held : ValidatorsKeysAt state)
   intro validator member
   rw [same] at member
   exact held validator member
-
-/-- A registry that keeps the key fields of its validators and adds none holds its keys. -/
-private theorem of_keyFields_prefix (held : ValidatorsKeysAt state)
-    (kept : validatorKeyFields state <+: validatorKeyFields after)
-    (size : after.validators.data.size ≤ state.validators.data.size) : ValidatorsKeysAt after := by
-  intro validator member
-  obtain ⟨i, inside, rfl⟩ := Array.mem_iff_getElem.mp member
-  have before : i < state.validators.data.size := Nat.lt_of_lt_of_le inside size
-  obtain ⟨current, found, same⟩ := validators_getElem?_of_validatorKeyFields_prefix kept
-    (Array.getElem?_eq_getElem before)
-  rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at found
-  subst found
-  exact Validator.KeysAt.of_keyFields same (held _ (Array.getElem_mem before))
 
 /-- Replacing a validator by one that holds its keys keeps the keys. -/
 private theorem putValidator {index : Nat} {inside : index < state.validators.data.size}
@@ -151,13 +138,55 @@ private theorem of_validators (same : after.validators = state.validators) :
     ValidatorKeysKept state after :=
   fun held => held.of_validators same
 
+/-- Rewriting a validator keeps the keys when the new record holds its keys if the old one does. -/
+private theorem setValidatorAt {position : Nat} {old new : Validator}
+    (found : getValidatorAt state position = .ok old)
+    (set : state.setValidatorAt position new = .ok after)
+    (keeps : old.KeysAt fork → new.KeysAt fork) : ValidatorKeysKept state after := by
+  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+  exact fun held => held.putValidator (keeps (held _ (mem_of_getValidatorAt found)))
+
+/-- The same for a write at a 64-bit index. -/
+private theorem setValidator {index : ValidatorIndex} {old new : Validator}
+    (found : getValidator state index = .ok old) (set : state.setValidator index new = .ok after)
+    (keeps : old.KeysAt fork → new.KeysAt fork) : ValidatorKeysKept state after :=
+  setValidatorAt (by rwa [← getValidator_eq_getValidatorAt])
+    (by rwa [← setValidator_eq_setValidatorAt]) keeps
+
 end ValidatorKeysKept
 
-/-- A pending deposit to a new key at PQ gives a validator in request form.
+/-! ## The mutators -/
+
+private theorem validatorKeysKept_initiateValidatorExit {state after : BeaconState preset fork}
+    {index : ValidatorIndex} (computed : initiateValidatorExit config state index = .ok after) :
+    ValidatorKeysKept state after := by
+  obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨-, queued, _, _, queue, -, set⟩⟩ :=
+    initiateValidatorExit_ok computed
+  · exact .refl _
+  · have same := (exitQueue_validators queue).1
+    exact (ValidatorKeysKept.of_validators same).trans <|
+      .setValidator ((getValidator_of_validators_eq same index).trans found) set id
+
+private theorem validatorKeysKept_slashValidator {state after : BeaconState preset fork}
+    {slashedIndex : ValidatorIndex} {whistleblowerIndex : Option ValidatorIndex}
+    (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
+    ValidatorKeysKept state after := by
+  obtain ⟨run, rfl⟩ := slashValidator_ok computed
+  have marked : ValidatorKeysKept run.exited run.marked :=
+    .setValidator run.validatorOk run.markedOk id
+  have balances : run.result.validators = run.marked.validators := by
+    rw [run.validators_result, increaseBalance_validators run.lastOk,
+      increaseBalance_validators run.raisedOk, decreaseBalance_validators run.loweredOk]
+  exact (validatorKeysKept_initiateValidatorExit run.exitedOk).trans
+    (marked.trans (.of_validators balances))
+
+/-! ## The epoch -/
+
+/-- From Izar, a pending deposit to a new key gives a validator in request form.
 
 Its XMSS key is `compute_validator_deposit_pubkey` of the deposit.
 
-Its 48-byte key is the request form of that XMSS key. -/
+Its 48-byte key is the request form of that XMSS key, and its credentials are zero. -/
 private theorem keysAt_getValidatorFromDeposit (pq : .izar ≤ fork) (deposit : PendingDeposit)
     (credentials : Bytes32) (amount : Gwei) :
     (getValidatorFromDeposit preset fork
@@ -165,6 +194,7 @@ private theorem keysAt_getValidatorFromDeposit (pq : .izar ≤ fork) (deposit : 
       amount (depositRecordKeys fork deposit).1
       (depositRecordKeys fork deposit).2).KeysAt fork := by
   simp only [Validator.KeysAt, pq, ↓reduceIte]
+  refine ⟨?_, by simp only [getValidatorFromDeposit, pq, ↓reduceIte]⟩
   show validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials =
     requestPubkey (depositRecordKeys fork deposit).1
   simp only [validatorDepositRecordPubkey, depositRecordKeys, pq, ↓reduceIte]
@@ -188,63 +218,72 @@ private theorem validatorKeysKept_applyPendingDeposit (pq : .izar ≤ fork)
       (keysAt_getValidatorFromDeposit (preset := preset) pq deposit
         deposit.withdrawalCredentials deposit.amount)
 
-/-- The steps of an epoch other than a new validator keep each validator in request form. -/
-private theorem keysKeptLaws :
-    EpochStepLaws (preset := preset) (fork := fork) ValidatorKeysKept where
-  refl := .refl
-  trans one two := one.trans two
-  setValidatorAt set found key _ _ _ := by
-    obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
-    exact fun held => held.putValidator
-      (Validator.KeysAt.of_keyFields key (held _ (mem_of_getValidatorAt found)))
-  increaseBalance ok := .of_validators (increaseBalance_validators ok)
-  decreaseBalance ok := .of_validators (decreaseBalance_validators ok)
-  initiateValidatorExit ok := fun held => held.of_keyFields_prefix
-    (frame_initiateValidatorExit ok).keyFieldsPrefix
-    (Nat.le_of_eq (sameSizes_initiateValidatorExit ok).1)
-  bookConsolidation _ _ _ _ _ _ _ _ _ := .of_validators rfl
-  coreEntryBalance _ _ := .of_validators rfl
-  attestingSets _ _ := .of_validators rfl
-  eth1DataVotes _ _ := .of_validators rfl
-  inactivityScores _ _ := .of_validators rfl
-  slashings _ _ := .of_validators rfl
-  historicalRoots _ _ := .of_validators rfl
-  historicalSummaries _ _ := .of_validators rfl
-  participationRecords _ := .of_validators rfl
-  pendingConsolidations _ _ := .of_validators rfl
-  syncCommittees _ _ _ := .of_validators rfl
-  ptcWindow _ _ := .of_validators rfl
-  randaoMixes _ _ := .of_validators rfl
-  proposerLookahead _ _ := .of_validators rfl
-  preregistrationExpiry _ _ := .of_validators rfl
+/-- From Izar, the registry updates keep each validator in request form.
+
+They write only the epochs of a validator. -/
+private theorem validatorKeysKept_processRegistryUpdates (electra : .pectra ≤ fork)
+    {state after : BeaconState preset fork}
+    (computed : processRegistryUpdates config state = .ok after) :
+    ValidatorKeysKept state after := by
+  simp only [processRegistryUpdates, electra, ↓reduceIte, bind_ok_iff] at computed
+  obtain ⟨_, _, folded⟩ := computed
+  refine foldlM_ok_rel ValidatorKeysKept .refl (fun one two => one.trans two)
+    (fun _ _ _ step => ?_) folded
+  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at step
+  obtain ⟨validator, found, step⟩ := step
+  split at step
+  · simp only [bind_ok_iff, liftAccessor_ok] at step
+    obtain ⟨_, _, set⟩ := step
+    exact .setValidatorAt found set id
+  split at step
+  · simp only [bind_ok_iff, liftAccessor_ok] at step
+    obtain ⟨_, _, exited⟩ := step
+    exact validatorKeysKept_initiateValidatorExit exited
+  split at step
+  · rw [liftAccessor_ok] at step
+    exact .setValidatorAt found step id
+  · cases step
+    exact .refl _
+
+/-- The pending consolidations keep each field of a validator but its effective balance. -/
+private theorem validatorKeysKept_processPendingConsolidations {electra : .pectra ≤ fork}
+    {state after : BeaconState preset fork}
+    (computed : processPendingConsolidations state electra = .ok after) :
+    ValidatorKeysKept state after := by
+  have kept := (processPendingConsolidations_kept computed).1
+  intro held validator member
+  obtain ⟨i, inside, rfl⟩ := Array.mem_iff_getElem.mp member
+  have before : i < state.validators.data.size := kept.size_eq ▸ inside
+  obtain ⟨later, read, same⟩ := kept.lookup (Array.getElem?_eq_getElem before)
+  rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at read
+  subst read
+  have old : state.validators.data[i].KeysAt fork := held _ (Array.getElem_mem before)
+  change (withoutEffective state.validators.data[i]).KeysAt fork at old
+  rw [← same] at old
+  exact old
 
 /-- From Izar, each stage of an epoch keeps each validator in request form. -/
 private theorem validatorKeysKept_stage (pq : .izar ≤ fork) {k : EpochStage}
     {state after : BeaconState preset fork}
     (action : EpochStage.action config checks k state = .ok after) :
     ValidatorKeysKept state after := by
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
-  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   have edge := EpochStage.action_cases.mp action
-  by_cases deposits : k = .pendingDeposits
-  · subst deposits
-    simp only [EpochStage.Edge, electra, ↓reduceDIte, processPendingDepositsAtFork] at edge
+  by_cases other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
+      (.pq ≤ fork → k ≠ .pendingConsolidations)
+  · exact .of_validators (edge.validators_eq other)
+  cases k <;> simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
+  case registry => exact validatorKeysKept_processRegistryUpdates electra edge
+  case pendingDeposits =>
+    rw [processPendingDepositsAtFork] at edge
     exact processPendingDeposits_of ValidatorKeysKept .refl (fun one two => one.trans two)
       (fun ok => validatorKeysKept_applyPendingDeposit pq ok)
       (fun _ _ _ => .of_validators rfl) edge
-  by_cases ordinary : k ≠ .justification ∧ k ≠ .payments ∧ k ≠ .participation
-  · exact keysKeptLaws.epochEdge ⟨ordinary.1, ordinary.2.1, ordinary.2.2, deposits⟩ action
-  cases k <;> simp only [EpochStage.Edge, gloas, altair, ↓reduceDIte] at edge
-  case justification =>
-    exact .of_validators (processJustificationAndFinalization_keeps edge).2.2.2.2.2.1
-  case payments =>
-    rw [processBuilderPendingPayments_eq edge]
-    exact .of_validators rfl
-  case participation =>
-    subst edge
-    exact .of_validators rfl
-  all_goals exact absurd ⟨nofun, nofun, nofun⟩ ordinary
+  case effectiveBalances =>
+    exact fun held => processEffectiveBalanceUpdates_keeps pq (·.KeysAt fork)
+      (fun _ _ _ keys => keys) held edge
+  case pendingConsolidations => exact validatorKeysKept_processPendingConsolidations edge
+  all_goals exact absurd ⟨nofun, nofun, nofun, fun _ => nofun⟩ other
 
 /-- From Izar, an epoch keeps each validator in request form. -/
 private theorem validatorKeysKept_processEpoch (pq : .izar ≤ fork)
@@ -267,16 +306,132 @@ private theorem validatorKeysKept_advanceSlot (pq : .izar ≤ fork)
   · rw [same]
     exact .refl _
 
-/-- From Izar, a block keeps each validator in request form.
+/-! ## The block -/
 
-It keeps the key fields of the validators it has, and appends none. -/
+/-- A withdrawal request writes at most the exit of a validator. -/
+private theorem validatorKeysKept_processWithdrawalRequest {state after : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {request : WithdrawalRequest}
+    (computed : processWithdrawalRequest config state electra request = .ok after) :
+    ValidatorKeysKept state after := by
+  rcases withdrawalRequest_cases computed with
+    rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, withdrawn⟩
+  · exact .refl _
+  · exact validatorKeysKept_initiateValidatorExit exited
+  · exact .of_validators (requestPartialWithdrawal_kept withdrawn).1
+
+/-- From Izar, a consolidation request writes at most the exit of its source.
+
+No request is then a valid switch to compounding, which would write credentials. -/
+private theorem validatorKeysKept_processConsolidationRequest (pq : .izar ≤ fork)
+    {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
+    {request : ConsolidationRequest}
+    (computed : processConsolidationRequest config state electra request = .ok after) :
+    ValidatorKeysKept state after := by
+  rcases consolidationRequest_cases computed with rfl | ⟨_, _, accepted, -⟩ |
+    ⟨_, _, _, _, accepted, queued⟩
+  · exact .refl _
+  · have valid := accepted.valid
+    simp [isValidSwitchToCompoundingRequest, pq] at valid
+  · obtain ⟨run, rfl⟩ := queueConsolidation_steps queued
+    have written : ValidatorKeysKept state run.written :=
+      (ValidatorKeysKept.of_validators (after := run.churn.result.1) rfl).trans <|
+        .setValidator (getValidator_eq_ok_iff.mpr accepted.sourceAt) run.writtenOk id
+    exact written.trans (.of_validators rfl)
+
+/-- From Izar, the payload of the parent keeps each validator in request form. -/
+private theorem validatorKeysKept_processParentExecutionPayload (pq : .izar ≤ fork)
+    {state after : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    ValidatorKeysKept state after :=
+  processParentExecutionPayload_step_of ValidatorKeysKept .refl (fun one two => one.trans two)
+    (fun _ same => .of_validators same)
+    (fun ok => validatorKeysKept_processWithdrawalRequest ok)
+    (fun ok => validatorKeysKept_processConsolidationRequest pq ok)
+    (fun ok => by
+      rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
+      · exact .refl _
+      · exact validatorKeysKept_initiateValidatorExit exited)
+    (fun {state _ _ _} ok => by
+      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
+      · exact .refl _
+      · intro held
+        have old : state.validators.data[position].KeysAt fork :=
+          held _ (Array.getElem_mem position.isLt)
+        exact held.putValidator (by
+          simp only [Validator.KeysAt, pq, ↓reduceIte] at old ⊢
+          exact old))
+    computed
+
+/-- An attestation writes no validator. -/
+private theorem validatorKeysKept_processAttestation (altair : .altair ≤ fork)
+    {state after : BeaconState preset fork} {attestation : Attestation preset fork}
+    {parentSlot : Slot}
+    (computed : processAttestation config checks state parentSlot attestation = .ok after) :
+    ValidatorKeysKept state after := by
+  rw [processAttestation_of_altair altair] at computed
+  obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes computed
+  have flagged : ∀ (current : Bool) (participation : EpochParticipation preset fork),
+      (setEpochParticipation state current participation).validators = state.validators := by
+    intro current participation
+    unfold setEpochParticipation
+    split <;> rfl
+  have last : after.validators = raised.validators := by rw [written]
+  exact .of_validators (last.trans ((increaseBalance_validators raisedOk).trans (flagged _ _)))
+
+/-- From Izar, the operations of a block keep each validator in request form.
+
+They are slashings and attestations: the body holds no change of BLS credentials. -/
+private theorem validatorKeysKept_processOperations (pq : .izar ≤ fork)
+    {state after : BeaconState preset fork} {body : BeaconBlockBody preset fork}
+    {parentSlot : Slot}
+    (computed : processOperations config checks state body parentSlot = .ok after) :
+    ValidatorKeysKept state after := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  rw [processOperations, dite_eq_left gloas] at computed
+  obtain ⟨run, rfl⟩ := processOperationsGloas_steps computed
+  have late : ¬ fork < .izar := Nat.not_lt.mpr pq
+  have exits := run.exitedOk
+  have changes := run.changedOk
+  simp only [BeaconBlockBody.exits, BeaconBlockBody.credentialChanges, late, and_false,
+    ↓reduceDIte, List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at exits changes
+  rw [run.result_eq_changed, ← changes, ← exits]
+  have proposed := foldlM_ok_rel ValidatorKeysKept .refl (fun one two => one.trans two)
+    (fun _ _ _ ok => validatorKeysKept_slashValidator
+      (slashValidator_of_processProposerSlashing ok)) run.proposerSlashedOk
+  have slashed := foldlM_ok_rel ValidatorKeysKept .refl (fun one two => one.trans two)
+    (fun _ _ _ ok => foldlM_slashIfSlashable_rel ValidatorKeysKept .refl
+      (fun one two => one.trans two) (fun _ _ ok => validatorKeysKept_slashValidator ok)
+      (foldlM_slashIfSlashable_of_processAttesterSlashing ok)) run.attesterSlashedOk
+  have attested := foldlM_ok_rel ValidatorKeysKept .refl (fun one two => one.trans two)
+    (fun _ _ _ ok => validatorKeysKept_processAttestation altair ok) run.attestedOk
+  exact proposed.trans (slashed.trans attested)
+
+/-- From Izar, a block keeps each validator in request form, and appends none. -/
 private theorem validatorKeysKept_processBlock (pq : .izar ≤ fork)
     {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {state after : BeaconState preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
-    ValidatorKeysKept state after :=
-  fun held => held.of_keyFields_prefix (frame_processBlock computed).keyFieldsPrefix
-    (Nat.le_of_eq (processBlock_validators_size_of_izar pq computed))
+    ValidatorKeysKept state after := by
+  obtain ⟨_, _, -, -, -, first, middle, last⟩ :=
+    processBlock_parts_of ValidatorKeysKept ValidatorKeysKept ValidatorKeysKept
+      (fun started => BlockInputLaws.walk
+        { refl := .refl
+          trans := fun one two => one.trans two
+          parentPayload := validatorKeysKept_processParentExecutionPayload pq
+          header := fun ok => by
+            obtain ⟨_, _, rfl⟩ := processBlockHeader_eq ok
+            exact .of_validators rfl
+          execution := fun ok => .of_validators (processBlockExecution_validators ok)
+          randao := fun ok => by
+            obtain ⟨_, rfl⟩ := processRandao_eq ok
+            exact .of_validators rfl
+          eth1 := fun {_ _ before _} _ => absurd (Nat.lt_trans before (by decide))
+            (Nat.not_lt.mpr pq) } started)
+      (fun ok => validatorKeysKept_processOperations pq ok) .refl
+      (fun {_ _ during _} _ => absurd during.2 (Nat.not_lt.mpr pq)) computed
+  exact first.trans (middle.trans last)
 
 /-! ## The builders -/
 
@@ -406,40 +561,26 @@ private theorem builderKeysKept_processBuilderDepositRequest (pq : .izar ≤ for
   split at computed
   · cases computed
     exact .refl _
+  unfold applyBuilderDepositRequest at computed
+  dsimp only at computed
   split at computed
-  · rename_i checked matched
-    -- Using a preregistration changes only the preregistrations.
-    have kept : BuilderKeysKept state checked := by
-      unfold useBuilderPreregistration at matched
-      simp only [pq, ↓reduceDIte] at matched
-      split at matched
-      · split at matched
-        · cases matched
-        · cases matched
-          exact .of_builders rfl
-      · cases matched
-        exact .refl _
-    refine kept.trans ?_
-    unfold applyBuilderDepositRequest at computed
-    split at computed
-    · split at computed
-      · obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
-        obtain ⟨added, addedOk, computed⟩ := bind_ok_iff.mp computed
-        have grown := builderKeysKept_addBuilderToRegistry pq
-          (by simp only [depositRecordPubkey, pq, ↓reduceIte]) addedOk
-        split at computed
-        · exact grown.trans (builderKeysKept_initiateBuilderExit (liftAccessor_ok.mp computed))
-        · cases computed
-          exact grown
-      · rename_i notPq
-        exact absurd pq notPq
-    · simp only [bind, Except.bind, pure, Except.pure] at computed
-      repeat' split at computed
-      all_goals first
-        | (cases computed; exact fun held => held.update rfl rfl)
-        | cases computed
-  · cases computed
-    exact .refl _
+  · split at computed
+    · obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
+      obtain ⟨added, addedOk, computed⟩ := bind_ok_iff.mp computed
+      have grown := builderKeysKept_addBuilderToRegistry pq
+        rfl addedOk
+      split at computed
+      · exact grown.trans (builderKeysKept_initiateBuilderExit (liftAccessor_ok.mp computed))
+      · cases computed
+        exact grown
+    · rename_i notPq
+      exact absurd pq notPq
+  · simp only [bind, Except.bind, pure, Except.pure] at computed
+    repeat' split at computed
+    all_goals first
+      | (cases computed; exact .refl _)
+      | (cases computed; exact fun held => held.update rfl rfl)
+      | cases computed
 
 /-- From Izar, a builder exit request keeps each builder in request form. -/
 private theorem builderKeysKept_processBuilderExitRequest {state after : BeaconState preset fork}
@@ -460,30 +601,27 @@ private theorem builderKeysKept_processParentExecutionPayload (pq : .izar ≤ fo
     ⟨-, -, applied⟩
   · exact .refl _
   · exact absurd pq (Nat.not_le_of_lt early)
-  obtain ⟨_, _, _, consolidated, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
-    consolidationsOk, buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk,
-    -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+  obtain ⟨_, _, _, consolidated, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+    consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
+    applyParentExecutionPayload_ok_of_pq pq applied
   -- The requests of validators keep the builders.
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   have deposited := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
     (fun _ _ _ ok => builderKeysKept_processBuilderDepositRequest pq ok) buildersOk
   have exited := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
     (fun _ _ _ ok => builderKeysKept_processBuilderExitRequest ok) exitsOk
-  have preregistered := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
-    (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
-      exact .of_builders rfl) preregisteredOk
-  have builderPreregistered := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
-    (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-      exact .of_builders rfl) builderPreregisteredOk
-  have requested := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
+  have voluntary := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
     (fun _ _ _ ok => .of_builders
       ((writesRegistry_processVoluntaryExitRequest ok).keeps
-        (R := fun s t => t.builders = s.builders) fun _ _ => rfl)) requestedOk
+        (R := fun s t => t.builders = s.builders) fun _ _ => rfl)) voluntaryOk
+  have thresholds := foldlM_ok_rel BuilderKeysKept .refl (fun one two => one.trans two)
+    (fun _ _ _ ok => by
+      rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩
+      · exact .refl _
+      · exact .of_builders rfl) thresholdsOk
   exact (BuilderKeysKept.of_builders (settleParentPayment_builders settledOk)).trans <|
     (BuilderKeysKept.of_builders frame.builders).trans <| deposited.trans <| exited.trans <|
-    preregistered.trans <| builderPreregistered.trans <| requested.trans (.of_builders rfl)
+    voluntary.trans <| thresholds.trans (.of_builders rfl)
 
 /-- From Izar, a slot keeps each builder in request form. -/
 private theorem builderKeysKept_advanceSlot {state after : BeaconState preset fork}
@@ -532,37 +670,81 @@ theorem processBlock_registryKeysAt (pq : .izar ≤ fork) {engine : ExecutionEng
 
 /-! ## The upgrade to Izar -/
 
-/-- The upgrade of a filtered Heze state to PQ gives each record the request form of its key. -/
-theorem upgradeToIzarMerged_registryKeysAt {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzarMerged config pre = .ok post) :
+/-- **The direct upgrade to Izar gives each validator and each builder its keys in request form.**
+
+The withdrawal credentials of each validator are zero. -/
+theorem upgradeToIzar1880_registryKeysAt {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
     RegistryKeysAt post := by
-  refine ⟨fun validator member => ?_, fun gloas builder member => ?_⟩
-  · obtain ⟨i, inside, rfl⟩ := Array.mem_iff_getElem.mp member
-    unfold Validator.KeysAt
-    rw [ite_eq_left (show Fork.izar ≤ Fork.izar from Nat.le_refl _)]
-    exact upgradeToIzarMerged_pubkey ok inside
-  · rw [(upgradeToIzarMerged_builderFields ok).2.2.1] at member
-    simp only [computeBuilders, Array.mem_map] at member
+  have izar : Fork.izar ≤ Fork.pq := by decide
+  refine ⟨?_, fun gloas builder member => ?_⟩
+  · simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+      Except.ok.injEq] at ok
+    obtain ⟨_, -, vs, -, ⟨builders, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, exited,
+      exitedOk, updated, updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
+    -- The registry starts as the converted records, which hold their keys.
+    have converted : ValidatorsKeysAt first := by
+      unfold IzarUpgrade.initial at firstOk
+      dsimp only at firstOk
+      split at firstOk
+      · cases firstOk
+        intro v member
+        obtain ⟨w, -, rfl⟩ := Array.mem_map.mp (show v ∈ vs.map IzarUpgrade.record from member)
+        simp only [Validator.KeysAt, izar, ↓reduceIte]
+        exact ⟨rfl, rfl⟩
+      · cases firstOk
+    -- The consolidations of the upgrade move only balances.
+    have held : ValidatorsKeysAt moved := by
+      simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
+      obtain ⟨_, -, folded⟩ := movedOk
+      refine foldlM_ok_invariant ValidatorsKeysAt ?_ converted folded
+      rintro s ⟨source, target⟩ t held step
+      simp only [bind_ok_iff] at step
+      obtain ⟨_, -, _, -, step⟩ := step
+      split at step
+      · exact held.of_validators (applyConsolidation_validators step)
+      · cases step
+        exact held
+    -- The exits of the validators with no registration write only their epochs.
+    have exits : ∀ v ∈ exited, v.KeysAt .pq := by
+      simp only [initiateLegacyValidatorExits, bind_ok_iff] at exitedOk
+      obtain ⟨_, -, exitedOk⟩ := exitedOk
+      obtain ⟨size, each⟩ := legacyValidatorExitsWith_ok_iff.mp exitedOk
+      intro v member
+      obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
+      have before : i < moved.validators.data.size := size ▸ inside
+      have old := held _ (Array.getElem_mem before)
+      obtain ⟨heze, -, kept, changed⟩ := each i before
+      cases legacy : IzarUpgrade.legacy heze moved.validators.data[i] with
+      | false => rwa [kept legacy]
+      | true =>
+        rw [changed legacy]
+        unfold legacyValidatorExit
+        repeat' split
+        all_goals exact old
+    have settled : ValidatorsKeysAt updated :=
+      processEffectiveBalanceUpdates_keeps izar (·.KeysAt .pq) (fun _ _ _ keys => keys) exits
+        updatedOk
+    exact settled.of_validators (by rw [upgradeAttestingSets_frame setsOk])
+  · have paid := (upgradeToIzar1880_builderFields ok).2.2.1
+    simp only [IzarUpgrade.buildersAndPayments, bind_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at paid
+    obtain ⟨_, -, _, -, written⟩ := paid
+    have same := congrArg Prod.fst written
+    dsimp only at same
+    rw [← same] at member
+    simp only [Array.mem_map] at member
     obtain ⟨old, -, rfl⟩ := member
-    unfold Builder.KeysAt
-    rw [ite_eq_left (show Fork.izar ≤ Fork.izar from Nat.le_refl _)]
-    split <;> rfl
-
-/-- The upgrade to Izar gives each validator and each builder the request form of its XMSS key.
-
-The registration filter before it changes neither key. -/
-theorem upgradeToIzar_registryKeysAt {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
-    RegistryKeysAt post := by
-  obtain ⟨_, _, _, upgraded, rfl⟩ := upgradeToIzar_merged ok
-  exact upgradeToIzarMerged_registryKeysAt upgraded
+    simp only [Builder.KeysAt, izar, ↓reduceIte]
 
 /-- An upgrade that reaches Izar gives each record the request form of its XMSS key.
 
-The upgrade to Izar writes that form, and the upgrade to PQ carries the registries. -/
+Only the direct upgrade from Heze reaches it, and no upgrade starts there.
+
+The proof does not use `_held`, which stays so that the uses along a run keep their form. -/
 theorem upgradeNext_registryKeysAt_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (ok : upgradeNext config checks pre = .ok post) (held : ForkedKeysAt pre)
+    (ok : upgradeNext config checks pre = .ok post) (_held : ForkedKeysAt pre)
     (late : .izar ≤ post.val.fork) :
     RegistryKeysAt post.val.state := by
   obtain ⟨fork, state⟩ := pre
@@ -571,18 +753,7 @@ theorem upgradeNext_registryKeysAt_of_pq {pre : ForkedBeaconState preset}
       throwThe, MonadExceptOf.throw, reduceCtorEq] at ok <;>
     obtain ⟨_, upgraded, rfl⟩ := ok
   case hegota =>
-    exact upgradeToIzar_registryKeysAt upgraded
-  case izar =>
-    obtain ⟨validators, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, builders, -⟩ :=
-      upgradeToPq_carry upgraded
-    obtain ⟨vHeld, bHeld⟩ := held (Nat.le_refl _)
-    refine ⟨fun v member => ?_, fun _ b member => ?_⟩
-    · have := vHeld v (validators ▸ member)
-      simpa only [Validator.KeysAt, show Fork.izar ≤ Fork.izar by decide,
-        show Fork.izar ≤ Fork.pq by decide, ↓reduceIte] using this
-    · have := bHeld (show Fork.glamsterdam ≤ Fork.izar by decide) b (builders ▸ member)
-      simpa only [Builder.KeysAt, show Fork.izar ≤ Fork.izar by decide,
-        show Fork.izar ≤ Fork.pq by decide, ↓reduceIte] using this
+    exact upgradeToIzar1880_registryKeysAt upgraded
   all_goals exact absurd late (by dsimp; decide)
 
 end EthLib.Consensus

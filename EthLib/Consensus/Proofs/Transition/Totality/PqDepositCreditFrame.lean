@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Churn
+import EthLib.Consensus.Proofs.Transition.IzarCapAtDeposit
 
 /-!
 # Fields preserved by a successful pending deposit
@@ -66,9 +67,15 @@ private theorem Credit.of_fields {u : BeaconState preset fork} {amount : Gwei}
     have member : record v ∈ t.validators.data.map record := regs ▸ Array.mem_map_of_mem mem
     obtain ⟨w, hw, same⟩ := Array.mem_map.mp member
     have bound := cap w hw
-    cases w; cases v
     simp only [record, Prod.mk.injEq] at same
-    obtain ⟨rfl, rfl⟩ := same
+    -- From Izar the bound reads only the preset, and before Izar it reads the credentials.
+    have law : capBoundAt preset fork v = capBoundAt preset fork w := by
+      by_cases izar : .izar ≤ fork
+      · simp only [capBoundAt, izar, ↓reduceIte]
+      · simp only [capBoundAt, withdrawalMaxEffectiveBalance, izar, ↓reduceIte]
+        unfold getMaxEffectiveBalance hasCompoundingWithdrawalCredential
+        rw [same.2]
+    rw [law, ← same.1]
     exact bound
 
 /-- What a credit leaves of the history and of the effective balances.
@@ -159,7 +166,9 @@ private theorem credit_add {d : PendingDeposit} (altair : .altair ≤ fork)
   · intro v mem; rw [vs] at mem
     rcases Array.mem_push.mp mem with old | rfl
     · exact c v old
-    · exact UInt64.le_trans Std.min_le_right (withdrawalMaxEffectiveBalance_le_capBoundAt _)
+    · exact UInt64.le_trans Std.min_le_right (withdrawalMaxEffectiveBalance_le_capBoundAt
+        fun izar => getValidatorFromDeposit_maxEffectiveBalance_le_izar izar (pubkey := pubkey)
+          (amount := d.amount) (xmssPubkey := xmssPubkey) (vrfRoot := vrfRoot))
   · simp only [effectiveBalanceSum, vs, Array.toList_push, List.map_append, List.sum_append,
       List.map_singleton, List.sum_singleton]
     exact Nat.add_le_add_left (UInt64.le_iff_toNat_le.mp small) _

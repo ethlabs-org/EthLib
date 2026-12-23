@@ -682,7 +682,7 @@ From PQ the anchor state must be at the upgrade epoch or later.
 A state reached from genesis is, by `Run.pqForkEpoch_le`. -/
 theorem Store.Reachable.getCheckpointState_justified
     (reachable : Store.Reachable config anchorState anchorBlock store)
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch anchorState) :
     store.getCheckpointState config store.justifiedCheckpoint =
       store.checkpointState store.justifiedCheckpoint := by
   by_cases pq : Fork.pq ≤ fork

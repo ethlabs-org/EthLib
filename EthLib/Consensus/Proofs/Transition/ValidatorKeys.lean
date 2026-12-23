@@ -66,6 +66,24 @@ theorem getValidatorXmssPubkey_eq_of_keyFields_prefix {state after : BeaconState
   rw [found, Array.getElem?_eq_getElem inside]
   exact congrArg (fun fields => fields.2.1) same
 
+/-- A list that passes a check passes a second one, if each item that passes the first does. -/
+private theorem allM_ok_true_mono {ε α : Type} {first second : α → Except ε Bool} :
+    ∀ items : List α,
+      (∀ item ∈ items, first item = .ok true → second item = .ok true) →
+      items.allM first = .ok true → items.allM second = .ok true
+  | [], _, _ => List.allM_nil
+  | item :: rest, each, passed => by
+    rw [List.allM_cons] at passed ⊢
+    cases checked : first item with
+    | error e => simp [checked, bind, Except.bind] at passed
+    | ok result =>
+      cases result
+      · simp [checked, bind, Except.bind, pure, Except.pure] at passed
+      · rw [each item (List.mem_cons_self ..) checked]
+        rw [checked] at passed
+        exact allM_ok_true_mono rest
+          (fun other member => each other (List.mem_cons_of_mem _ member)) passed
+
 /-- An indexed attestation valid in one state is valid in another state.
 
 The check reads only the keys of the signers, the fork versions and the genesis validators root.
@@ -101,11 +119,31 @@ theorem isValidIndexedAttestation_of_keys {post : Fork} {one other : BeaconState
       getDomain config one DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) := by
     simp only [getDomain, Option.getD_some, forkVersions, genesisValidatorsRoot]
   by_cases pq : .pq ≤ fork
-  · have key (i : Fin indexed.attestingIndices.data.toList.length) :
-        getValidatorXmssPubkey other (Nat.le_trans (by decide) pq) indexed.attestingIndices.data.toList[i] =
-        getValidatorXmssPubkey one (Nat.le_trans (by decide) pq) indexed.attestingIndices.data.toList[i] :=
-      registered pq _ (List.getElem_mem i.isLt)
-    simpa only [isValidIndexedAttestation, pq, ↓reduceDIte, domain, key] using valid
+  · simp only [isValidIndexedAttestation, pq, ↓reduceDIte, domain] at valid ⊢
+    split at valid
+    · simp [pure, Except.pure] at valid
+    rw [ite_eq_right ‹_›]
+    split at valid
+    · rename_i size
+      rw [dite_eq_left size]
+      simp only [bind_ok_iff] at valid ⊢
+      obtain ⟨domain, domained, root, rooted, passed⟩ := valid
+      refine ⟨domain, domained, root, rooted, allM_ok_true_mono _ (fun i _ checked => ?_) passed⟩
+      -- The signer is in both registries, with one registered key.
+      have member := List.getElem_mem i.isLt
+      have same := registered pq _ member
+      have inOther := inside _ member
+      simp only [Fin.getElem_fin] at checked ⊢
+      generalize indexed.attestingIndices.data.toList[i.val] = index at checked same inOther ⊢
+      have foundOther := Array.getElem?_eq_getElem inOther
+      cases foundOne : one.validators.data[index.toNat]? with
+      | none => simp [getValidator, foundOne, liftAccessor, Except.mapError, bind,
+          Except.bind] at checked
+      | some validator =>
+        simp only [getValidatorXmssPubkey, foundOne, foundOther] at same
+        simpa [getValidator, foundOne, foundOther, same, liftAccessor, Except.mapError, bind,
+          Except.bind, pure, Except.pure] using checked
+    · simp [pure, Except.pure] at valid
   -- At Izar the check reads only the size of the registry, which holds the signers.
   by_cases izar : .izar ≤ fork
   · unfold isValidIndexedAttestation at valid ⊢

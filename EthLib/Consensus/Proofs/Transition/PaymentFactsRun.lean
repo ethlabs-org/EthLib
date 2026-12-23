@@ -45,19 +45,11 @@ private theorem upgradeNext_builders_size {pre : ForkedBeaconState preset}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     dsimp only
-    -- The registration filter keeps the builders.
-    obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged upgraded
-    rw [(upgradeToIzar_builderFields upgraded mergeOk).2.2.1]
-    obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape mergeOk
-    simp [computeBuilders]
-  -- PQ follows Izar, and its upgrade carries the builders.
-  case izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    dsimp only
-    rw [(upgradeToPq_carry upgraded).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
-  -- PQ has no next fork, so its upgrade fails.
-  case pq =>
+    obtain ⟨-, -, paid, -⟩ := upgradeToIzar1880_builderFields upgraded
+    obtain ⟨_, -, builders, -, -⟩ := buildersAndPayments_ok paid
+    rw [builders, Array.size_map]
+  -- No upgrade starts at Izar's own tag or after the complete Izar state.
+  case izar | pq =>
     simp only [upgradeNext] at computed
     cases computed
   all_goals
@@ -107,8 +99,7 @@ theorem ForkedPaymentFacts.processUpgrades (positive : preset.PaymentQuorumPosit
     ForkedPaymentFacts after :=
   processUpgrades_fromGloas (property := fun _ state gloas => PaymentFacts state gloas)
     paymentFacts_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded)
-    (fun held upgraded => held.upgradeToIzar positive upgraded)
-    (fun held upgraded => held.upgradeToPq upgraded) holds computed
+    (fun held upgraded => held.upgradeToIzar1880 positive upgraded) holds computed
 
 /-- With a positive quorum, one slot keeps the facts on the payments, with its upgrades. -/
 theorem ForkedPaymentFacts.advanceSlotAcross (positive : preset.PaymentQuorumPositive)

@@ -298,6 +298,17 @@ theorem upgradeAttestingSets_sized {p q : BeaconState preset .pq}
   obtain ⟨core, orbit⟩ := computeUpgradeAttestingSet_sizes setOk
   exact sized.of_writeCircular ringOk setEpoch core orbit
 
+/-- The direct upgrade from Heze to Izar gives sets within the sizes.
+
+It starts from a ring of empty sets, and only the two lookaheads change after it writes them. -/
+theorem upgradeToIzar1880_sized {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok after) :
+    AttestingSetsSized config after := by
+  obtain ⟨p, q, upgraded, empty, eq⟩ := upgradeToIzar1880_attestingSets ok
+  have sized := upgradeAttestingSets_sized upgraded (fun _ => empty)
+  rw [eq]
+  exact fun pq epoch attestingSet readOk => sized pq epoch attestingSet readOk
+
 /-- The upgrade to PQ gives sets within the sizes. -/
 theorem upgradeToPq_sized {pre : BeaconState preset .izar}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
@@ -419,7 +430,7 @@ theorem Step.attestingSetsSized {x y : ForkedBeaconState preset}
           by_cases crossed : Fork.pq ≤ post.val.fork
           · obtain ⟨_, upgraded, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
             rw [reached]
-            exact .inr (upgradeToPq_sized ok)
+            exact .inr (upgradeToIzar1880_sized ok)
           · exact .inl (Nat.lt_of_not_le crossed))
         (forked := ⟨x.fork, advanced⟩) (.inl (Nat.lt_of_not_le early)) upgraded
       rcases reached with before | held
@@ -534,7 +545,7 @@ theorem Step.attestingSetsNodup {x y : ForkedBeaconState preset}
           by_cases crossed : Fork.pq ≤ post.val.fork
           · obtain ⟨_, upgraded, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
             rw [reached]
-            exact .inr (upgradeToPq_attestingSetsWellFormed ok).nodup
+            exact .inr (upgradeToIzar1880_attestingSetsWellFormed ok).nodup
           · exact .inl (Nat.lt_of_not_le crossed))
         (forked := ⟨x.fork, advanced⟩) (.inl (Nat.lt_of_not_le early)) upgraded
       rcases reached with before | held

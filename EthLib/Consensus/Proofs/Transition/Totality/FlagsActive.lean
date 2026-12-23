@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PendingBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.Quiet
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
 public import EthLib.Consensus.Proofs.Transition.RunAttestingSets
+import all EthLib.Consensus.Proofs.Transition.ActiveKept
 
 /-!
 # Proofs: participation flags are set only at active validators, along a chain
@@ -28,11 +29,11 @@ That bounds the weight of the flags by the active balances of the two epochs.
 
 ## The upgrade to PQ
 
-The upgrade to PQ keeps both flag arrays, and `upgradePqValidator` can still cap an exit.
+The direct upgrade to Izar ends at PQ, keeps both flag arrays, and can still cap an exit.
 
 It caps the exit at the upgrade epoch.
 
-It caps every unregistered validator.
+It caps only legacy validators, through `legacyValidatorExit`.
 
 So the upgrade keeps the flags only at active validators from a fresh start.
 
@@ -65,7 +66,7 @@ Each uses an unregistered validator with BLS credentials, active from genesis wi
 - With upgrade epoch 0 and a previous flag at the validator, the upgrade sets its exit to 0.
   The previous epoch is also 0, so the flag sits at an inactive validator.
 
-Examples after `FlagsActive.of_upgradeToPq` check both on the validator in Lean.
+Examples after `FlagsActive.of_upgradeToIzar1880` check both on the validator in Lean.
 
 The two whole states are source-level counterexamples, not checked in Lean.
 
@@ -208,8 +209,6 @@ private theorem flagsFrameLaws : EpochFrameLaws (@FlagsFrame preset fork) where
   syncCommittees _ _ _ := .refl _
   proposerLookahead _ _ := .refl _
   ptcWindow _ _ := .refl _
-  -- From PQ these steps write neither the registry nor the flags.
-  preregistrationExpiry _ _ := .refl _
   bookConsolidation _ _ _ _ _ _ _ _ _ := .refl _
   -- From PQ, the attester record writes touch only the attester records.
   coreEntryBalance _ _ := .refl _
@@ -490,7 +489,8 @@ private theorem flagsFrame_operationsInput {block : BeaconBlock preset fork}
     (fun _ ok => processParentExecutionPayload_step_of FlagsFrame FlagsFrame.refl
       FlagsFrame.trans FlagsFrame.keep (flagsFrameLaws.processWithdrawalRequest FlagsFrame.keep)
       (flagsFrameLaws.processConsolidationRequest FlagsFrame.keep)
-      flagsFrame_processVoluntaryExitRequest ok)
+      flagsFrame_processVoluntaryExitRequest
+      (fun ok => flagsFrameLaws.toEpochCoreLaws.processSetSweepThresholdRequest ok) ok)
     (fun ok => .of_sizes (frame_processBlockHeader ok).flags (sameSizes_processBlockHeader ok))
     (fun _ ok => processBlockExecution_step_of FlagsFrame FlagsFrame.refl FlagsFrame.trans
       FlagsFrame.keep (flagsFrameLaws.processWithdrawals FlagsFrame.keep) ok)
@@ -505,7 +505,8 @@ theorem activeStep_operationsInput {block : BeaconBlock preset fork}
   started.step_of ActiveStep ActiveStep.refl ActiveStep.trans
     (fun _ ok => processParentExecutionPayload_step_of ActiveStep ActiveStep.refl
       ActiveStep.trans activeStep_keep activeStep_processWithdrawalRequest
-      activeStep_processConsolidationRequest activeStep_processVoluntaryExitRequest ok)
+      activeStep_processConsolidationRequest activeStep_processVoluntaryExitRequest
+      activeStep_processSetSweepThresholdRequest ok)
     activeStep_processBlockHeader (fun _ ok => activeStep_processBlockExecution ok)
     activeStep_processRandao (fun _ ok => activeStep_processEth1Data ok)
 
@@ -787,142 +788,72 @@ private theorem flagsActive_upgradeToAltair {pre : BeaconState preset .phase0}
     · exact absurd (Option.some.inj found).symm nonzero
     · cases found
 
-/-- The upgrade to Izar carries both lists of flags. -/
-private theorem upgradeToIzar_participation {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
-    (post.previousEpochParticipation (by decide)).data =
-        (pre.previousEpochParticipation (by decide)).data ∧
-      (post.currentEpochParticipation (by decide)).data =
-        (pre.currentEpochParticipation (by decide)).data := by
-  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToIzar_merged ok
-  -- The filter writes neither list.
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
-  subst midPost
-  replace upgraded := upgradeToIzarMerged_redraw upgraded
-  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-  unfold upgradeToIzarMergedLookahead at upgraded
-  obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  dsimp only at upgraded
-  split at upgraded
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-  simp only [pure, Except.pure, bind, Except.bind] at upgraded
-  split at upgraded
-  · cases upgraded
-  simp only [Except.ok.injEq] at upgraded
-  subst upgraded
-  exact ⟨rfl, rfl⟩
-
 /-! ## The upgrade to Izar -/
-
-/-- The upgrade to Izar keeps a validator active at each epoch before the upgrade epoch.
-
-It only lowers an activation epoch to the upgrade epoch, or caps an exit epoch at it. -/
-private theorem isActiveValidator_upgradePqValidator {v w : Validator}
-    {epoch delay e : Epoch} {registered : Bool}
-    (ok : upgradePqValidator epoch delay registered v = .ok w) (before : e < epoch)
-    (active : isActiveValidator v e = true) : isActiveValidator w e = true := by
-  rw [upgradePqValidator_eq ok]
-  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
-  split
-  · simp [isActiveValidator, active.1, active.2]
-  · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
-    refine ⟨active.1, ?_⟩
-    rw [UInt64.min_def]
-    split
-    · exact active.2
-    · exact before
 
 /-- At the upgrade to Izar, each set previous flag sits at a validator active at the previous epoch.
 
 The upgrade epoch must be after genesis, so that the previous epoch comes before it. -/
-theorem FlagsActive.previous_of_upgradeToIzar {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (holds : FlagsActive pre)
+theorem FlagsActive.previous_of_upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : FlagsActive pre)
     (started : 0 < (getCurrentEpoch pre).toNat)
-    (computed : upgradeToIzar config pre = .ok post) (j : Nat) (flags : ParticipationFlags)
+    (computed : upgradeToIzar1880 config pre = .ok post) (j : Nat) (flags : ParticipationFlags)
     (validator : Validator) (present : post.validators.data[j]? = some validator)
     (nonzero : flags ≠ 0)
     (found : (post.previousEpochParticipation (by decide)).data[j]? = some flags) :
     isActiveValidator validator (getPreviousEpoch post) = true := by
-  have lists := upgradeToIzar_participation computed
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged computed
-  obtain ⟨-, -, keeps⟩ := removeUnfinalizedPqRegistrations_positions merge
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToIzar_validators computed merge)
-  have slot := (upgradeToIzar_builderFields computed merge).1
+  have slot := (upgradeFrame_upgradeToIzar1880 computed).slot
   have previousEq : getPreviousEpoch post = getPreviousEpoch pre := by
     simp only [getPreviousEpoch, getCurrentEpoch, slot]
-  have insideNew := (Array.getElem?_eq_some_iff.mp present).1
-  have insideMerged : j < merged.validators.data.size := by rw [← size]; exact insideNew
-  have inside : j < pre.validators.data.size := by
-    rw [← (removeUnfinalizedPqRegistrations_positions merge).1]; exact insideMerged
+  obtain ⟨-, size, each⟩ := upgradeToIzar1880_validators computed
+  have inside : j < pre.validators.data.size :=
+    size ▸ (Array.getElem?_eq_some_iff.mp present).1
   have old := Array.getElem?_eq_getElem inside
-  rw [show (post.previousEpochParticipation (by decide)).data = _ from lists.1] at found
+  rw [(upgradeToIzar1880_participation computed).1] at found
   have active := (holds (by decide) j flags _ old nonzero).1 found
   -- The epoch before the upgrade is below it.
   have below : getPreviousEpoch pre < getCurrentEpoch pre := by
     apply UInt64.lt_iff_toNat_lt.mpr
     rw [getPreviousEpoch_toNat]
     omega
-  -- The filter keeps the activation and the exit.
-  obtain ⟨m, mRead, keep⟩ := keeps j _ old
-  have mActive : isActiveValidator m (getPreviousEpoch pre) = true := by
-    obtain ⟨-, -, activation, -, -, exits, -⟩ := keep
-    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active ⊢
-    rw [activation]
-    rcases exits with ⟨exit, -⟩ | ⟨exit, -⟩
-    · exact ⟨active.1, exit ▸ active.2⟩
-    · exact ⟨active.1, exit ▸ below⟩
-  obtain ⟨u, stepped, keys⟩ := spec j insideMerged insideNew
-  rw [show merged.validators.data[j] = m from
-    Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans mRead),
-    removeUnfinalizedPqRegistrations_epoch merge] at stepped
-  obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp present
-  rw [previousEq, keys]
-  -- The keys are fields that activity does not read.
-  exact (isActiveValidator_upgradePqValidator stepped below mActive :)
+  -- The upgrade keeps the activation, and moves an exit at most down to the upgrade epoch.
+  obtain ⟨-, -, activation, exit, -⟩ := each j _ _ old present
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active ⊢
+  rw [previousEq, activation, exit]
+  refine ⟨active.1, ?_⟩
+  split
+  · unfold legacyValidatorExit
+    repeat' split
+    · exact active.2
+    · exact active.2
+    · exact below
+    · dsimp only
+      rw [UInt64.min_def]
+      split
+      · exact active.2
+      · exact below
+  · exact active.2
 
 /-- The upgrade to Izar keeps the flags set only at active validators.
 
 The epoch transition before it must have cleared the current flags.
 
 The upgrade epoch must be after genesis. -/
-theorem FlagsActive.of_upgradeToIzar {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (holds : FlagsActive pre)
+theorem FlagsActive.of_upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (holds : FlagsActive pre)
     (fresh : ∀ flags ∈ (pre.currentEpochParticipation (by decide)).data, flags = 0)
     (started : 0 < (getCurrentEpoch pre).toNat)
-    (computed : upgradeToIzar config pre = .ok post) : FlagsActive post := by
-  have lists := upgradeToIzar_participation computed
+    (computed : upgradeToIzar1880 config pre = .ok post) : FlagsActive post := by
   intro altair j flags validator present nonzero
-  refine ⟨fun found => holds.previous_of_upgradeToIzar started computed j flags validator present
-    nonzero found, fun found => ?_⟩
-  rw [show (post.currentEpochParticipation altair).data = _ from lists.2] at found
+  refine ⟨fun found => holds.previous_of_upgradeToIzar1880 started computed j flags validator
+    present nonzero found, fun found => ?_⟩
+  rw [show (post.currentEpochParticipation altair).data = _ from
+    (upgradeToIzar1880_participation computed).2] at found
   exact absurd (fresh _ (Array.mem_of_getElem? found)) nonzero
-
-/-! ## The upgrade to PQ -/
-
-/-- The upgrade to PQ keeps each set flag at an active validator.
-
-It carries the registry, both lists of flags and the slot of the Izar state. -/
-theorem FlagsActive.of_upgradeToPq {pre : BeaconState preset .izar}
-    {post : BeaconState preset .pq} (holds : FlagsActive pre)
-    (computed : upgradeToPq config pre = .ok post) : FlagsActive post := by
-  obtain ⟨validators, -, previous, current, -, -, -, -, slot, -⟩ := upgradeToPq_carry computed
-  have previousEq : getPreviousEpoch post = getPreviousEpoch pre := by
-    simp only [getPreviousEpoch, getCurrentEpoch, slot]
-  have currentEq : getCurrentEpoch post = getCurrentEpoch pre := by
-    simp only [getCurrentEpoch, slot]
-  intro _ j flags validator present nonzero
-  rw [validators] at present
-  have old := holds (by decide) j flags validator present nonzero
-  rw [previousEq, currentEq]
-  exact ⟨fun found => old.1 (by rw [← previous]; exact found),
-    fun found => old.2 (by rw [← current]; exact found)⟩
 
 /-- An unregistered validator with the given credentials, active from genesis with no exit. -/
 private abbrev controlValidator (credentials : Bytes32) : Validator :=
   ⟨⟨Vector.replicate 48 0⟩, credentials, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, Vector.replicate 20 0, 32000000000, 0⟩
 
 -- Before the upgrade, the validator with BLS credentials is active at epochs 0 and 10.
 example : isActiveValidator (controlValidator (Vector.replicate 32 0)) 0 = true := by decide
@@ -930,20 +861,12 @@ example : isActiveValidator (controlValidator (Vector.replicate 32 0)) 0 = true 
 example : isActiveValidator (controlValidator (Vector.replicate 32 0)) 10 = true := by decide
 
 -- Control for unset current flags: an upgrade at epoch 10 makes it inactive at epoch 10.
-example : (match upgradePqValidator 10 256 false (controlValidator (Vector.replicate 32 0)) with
-    | .ok w => isActiveValidator w 10
-    | .error _ => true) = false := by decide
+example : isActiveValidator (legacyValidatorExit 10 256 (controlValidator (Vector.replicate 32 0))
+    (controlValidator (Vector.replicate 32 0))) 10 = false := by decide
 
 -- Control for an epoch after genesis: an upgrade at epoch 0 makes it inactive at epoch 0.
-example : (match upgradePqValidator 0 256 false (controlValidator (Vector.replicate 32 0)) with
-    | .ok w => isActiveValidator w 0
-    | .error _ => true) = false := by decide
-
--- A registered validator stays active at epoch 10, so it separates neither part.
-example : (match upgradePqValidator 10 256 true
-      (controlValidator ((Vector.replicate 32 0).set 0 1)) with
-    | .ok w => isActiveValidator w 10
-    | .error _ => false) = true := by decide
+example : isActiveValidator (legacyValidatorExit 0 256 (controlValidator (Vector.replicate 32 0))
+    (controlValidator (Vector.replicate 32 0))) 0 = false := by decide
 
 /-- An upgrade keeps the flags set only at active validators.
 
@@ -1040,11 +963,7 @@ theorem FlagsActive.of_upgradeNext {pre : ForkedBeaconState preset}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨quiet, started⟩ := fresh rfl
-    exact holds.of_upgradeToIzar (quiet.2 (by dsimp only; decide)) started upgraded
-  | izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    exact holds.of_upgradeToPq upgraded
+    exact holds.of_upgradeToIzar1880 (quiet.2 (by dsimp only; decide)) started upgraded
   | _ => cases computed
 
 /-- An upgrade from Heze reaches Izar, so an upgrade that stays before Izar is not from Heze. -/
@@ -1078,7 +997,7 @@ theorem FlagsActive.of_processUpgrades {forked after : ForkedBeaconState preset}
       (fun _ => ⟨holds, wellFormed⟩) computed (Nat.lt_of_not_le late)).1
   by_cases early : forked.fork < .izar
   swap
-  · -- From Izar the only upgrade is the one to PQ, which carries the flags.
+  · -- No upgrade starts at Izar or later, so the flags stay as they are.
     exact (processUpgrades_induction
       (property := fun f => .izar ≤ f.fork ∧ FlagsActive f.state)
       (fun {pre post} held stepOk =>
@@ -1093,7 +1012,7 @@ theorem FlagsActive.of_processUpgrades {forked after : ForkedBeaconState preset}
   have slot := processUpgrades_slot computed
   -- Before Izar each upgrade keeps the flags active.
   --
-  -- The upgrade to Izar keeps the previous ones, and the upgrade to PQ carries them.
+  -- The upgrade to Izar, which ends at PQ, keeps the previous ones.
   have previous := (processUpgrades_induction
     (property := fun f => (f.fork < .izar → FlagsActive f.state ∧ PendingWellFormed f.state) ∧
       ∀ (altair : .altair ≤ f.fork) (j : Nat) (flags : ParticipationFlags) (validator : Validator),
@@ -1120,21 +1039,9 @@ theorem FlagsActive.of_processUpgrades {forked after : ForkedBeaconState preset}
         have epochs : getCurrentEpoch state = getCurrentEpoch forked.state := by
           simp only [getCurrentEpoch, ← sameSlot]
           exact congrArg _ frameSlot.symm
-        exact (held.1 (by dsimp only; decide)).1.previous_of_upgradeToIzar
+        exact (held.1 (by dsimp only; decide)).1.previous_of_upgradeToIzar1880
           (by change 0 < (getCurrentEpoch state).toNat; rw [epochs]; exact started)
           upgradedOk j flags validator present nonzero found
-      case izar =>
-        simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
-        obtain ⟨upgraded, upgradedOk, rfl⟩ := stepOk
-        obtain ⟨validators, -, previousList, -, -, -, -, -, slotEq, -⟩ :=
-          upgradeToPq_carry upgradedOk
-        have previousEq : getPreviousEpoch upgraded = getPreviousEpoch state := by
-          simp only [getPreviousEpoch, getCurrentEpoch, slotEq]
-        dsimp only at present found sameSlot ⊢
-        rw [previousEq]
-        rw [validators] at present
-        exact held.2 (show Fork.altair ≤ Fork.izar by decide) j flags validator present nonzero
-          (by rw [← previousList]; exact found) (by rw [← slotEq]; exact sameSlot)
       all_goals first
         | exact absurd postEarly (by
             simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
@@ -1237,7 +1144,7 @@ private theorem ChainStep.attestingSetsWellFormed
         (chain.activeKept_of_pq (Nat.le_trans (by decide : Fork.izar ≤ .pq) early))
   · cases step with
     | slot computed =>
-      -- The upgrades of the slot cross into PQ through `upgradeToIzar` and `upgradeToPq`.
+      -- The upgrades of the slot cross into PQ through `upgradeToIzar1880`.
       obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp computed
       have reached := processUpgrades_induction
         (property := fun u : ForkedBeaconState preset =>
@@ -1246,7 +1153,7 @@ private theorem ChainStep.attestingSetsWellFormed
           by_cases crossed : Fork.pq ≤ post.val.fork
           · obtain ⟨_, upgraded, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
             rw [reached]
-            exact .inr (upgradeToPq_attestingSetsWellFormed ok)
+            exact .inr (upgradeToIzar1880_attestingSetsWellFormed ok)
           · exact .inl (Nat.lt_of_not_le crossed))
         (forked := ⟨x.fork, advanced⟩) (.inl (Nat.lt_of_not_le early)) upgraded
       rcases reached with before | wellFormed

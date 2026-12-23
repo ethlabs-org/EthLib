@@ -94,8 +94,6 @@ private theorem slashFlags_epochLaws :
   -- From PQ, the attesting set writes touch only the entry balance and the attesting sets.
   coreEntryBalance _ _ := slashFlags_of_validators
   attestingSets _ _ := slashFlags_of_validators
-  -- From PQ, the expiry writes only the preregistrations.
-  preregistrationExpiry _ _ := slashFlags_of_validators
 
 /-- Every trace of epoch stages keeps the slashed flag at each registry position.
 

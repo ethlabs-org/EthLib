@@ -32,6 +32,18 @@ open Base
 
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
 
+/-- The direct upgrade from Heze to Izar gives well formed attesting sets.
+
+It writes them into a ring of empty sets, and only the two lookaheads change after that. -/
+theorem upgradeToIzar1880_attestingSetsWellFormed
+    {pre : BeaconState preset .hegota} {after : BeaconState preset .pq}
+    (ok : upgradeToIzar1880 config pre = .ok after) : AttestingSetsWellFormed after := by
+  obtain ⟨p, q, upgraded, empty, eq⟩ := upgradeToIzar1880_attestingSets ok
+  have wellFormed : AttestingSetsWellFormed q :=
+    upgradeAttestingSets_attestingSetsWellFormed upgraded (fun _ => empty)
+  rw [eq]
+  exact ⟨wellFormed.nodup, wellFormed.inRange, wellFormed.active, wellFormed.tagged⟩
+
 /-- A step that keeps every set read keeps the sets well formed, given three facts.
 
 It grows the registry and does not lower the current epoch.
@@ -179,7 +191,7 @@ theorem Step.attestingSetsWellFormed
           by_cases crossed : Fork.pq ≤ post.val.fork
           · obtain ⟨_, upgraded, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
             rw [reached]
-            exact .inr (upgradeToPq_attestingSetsWellFormed ok)
+            exact .inr (upgradeToIzar1880_attestingSetsWellFormed ok)
           · exact .inl (Nat.lt_of_not_le crossed))
         (forked := ⟨x.fork, advanced⟩) (.inl (Nat.lt_of_not_le early)) upgraded
       rcases reached with before | wellFormed
@@ -277,7 +289,7 @@ theorem Step.attestingSetsInRange {x y : ForkedBeaconState preset}
           by_cases crossed : Fork.pq ≤ post.val.fork
           · obtain ⟨_, upgraded, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
             rw [reached]
-            exact .inr (upgradeToPq_attestingSetsWellFormed ok)
+            exact .inr (upgradeToIzar1880_attestingSetsWellFormed ok)
           · exact .inl (Nat.lt_of_not_le crossed))
         (forked := ⟨x.fork, advanced⟩) (.inl (Nat.lt_of_not_le early)) upgraded
       rcases reached with before | wellFormed

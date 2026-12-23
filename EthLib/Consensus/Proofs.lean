@@ -312,6 +312,8 @@ public import EthLib.Consensus.Proofs.SlotCommitteeStake
 public import EthLib.Consensus.Proofs.StakeFall.Attribution
 public import EthLib.Consensus.Proofs.StakeFall.Floor
 public import EthLib.Consensus.Proofs.StakeFall.Ledger
+public import EthLib.Consensus.Proofs.StakeFall.Rise
+public import EthLib.Consensus.Proofs.StakeFall.SlotCap
 public import EthLib.Consensus.Proofs.StakeFall.Window
 public import EthLib.Consensus.Proofs.StakeMovement
 public import EthLib.Consensus.Proofs.Time
@@ -403,6 +405,10 @@ public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoter
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoterRun
 public import EthLib.Consensus.Proofs.Transition.IncludedTargetVotes
 public import EthLib.Consensus.Proofs.Transition.Invariants
+public import EthLib.Consensus.Proofs.Transition.IzarCapAtDeposit
+public import EthLib.Consensus.Proofs.Transition.IzarCapAtSweep
+public import EthLib.Consensus.Proofs.Transition.IzarCapAtUpgrade
+public import EthLib.Consensus.Proofs.Transition.IzarCapChange
 public import EthLib.Consensus.Proofs.Transition.IzarConsolidations
 public import EthLib.Consensus.Proofs.Transition.IzarEffectiveBalance
 public import EthLib.Consensus.Proofs.Transition.IzarPause
@@ -468,6 +474,7 @@ public import EthLib.Consensus.Proofs.Transition.SlashingRetention
 public import EthLib.Consensus.Proofs.Transition.SlashingsHistory
 public import EthLib.Consensus.Proofs.Transition.Slot
 public import EthLib.Consensus.Proofs.Transition.StateTransition
+public import EthLib.Consensus.Proofs.Transition.StoredBound
 public import EthLib.Consensus.Proofs.Transition.SyncAggregate
 public import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 public import EthLib.Consensus.Proofs.Transition.TargetFlags
@@ -500,6 +507,8 @@ public import EthLib.Consensus.Proofs.Transition.Totality.FlagsAttesting
 public import EthLib.Consensus.Proofs.Transition.Totality.Genesis
 public import EthLib.Consensus.Proofs.Transition.Totality.Horizon
 public import EthLib.Consensus.Proofs.Transition.Totality.Inactivity
+public import EthLib.Consensus.Proofs.Transition.Totality.IzarChurnRoom
+public import EthLib.Consensus.Proofs.Transition.Totality.IzarScoreRoom
 public import EthLib.Consensus.Proofs.Transition.Totality.Justification
 public import EthLib.Consensus.Proofs.Transition.Totality.OrbitRewards
 public import EthLib.Consensus.Proofs.Transition.Totality.OrbitScaleRun
@@ -543,6 +552,8 @@ public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBeforeAltair
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeContinuity
+public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeIzar1880Run
+public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeIzar1880Total
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
 public import EthLib.Consensus.Proofs.Transition.Totality.Upgrades
 public import EthLib.Consensus.Proofs.Transition.Upgrade
@@ -558,6 +569,7 @@ public import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 public import EthLib.Consensus.Proofs.Transition.ValidatorStep
+public import EthLib.Consensus.Proofs.Transition.ValidatorVrfKeys
 public import EthLib.Consensus.Proofs.Transition.WeakSubjectivityCheckpoint
 public import EthLib.Consensus.Proofs.Transition.WeakSubjectivitySafety
 public import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts

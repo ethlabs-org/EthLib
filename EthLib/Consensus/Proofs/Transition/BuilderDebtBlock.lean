@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.TargetSlots
 import EthLib.Consensus.Proofs.Frames
 import EthLib.Consensus.Proofs.Transition.PqExitRequests
+import Std.Data.TreeMap.Lemmas
 
 /-!
 # Proofs: blocks and slots keep each builder's debt covered
@@ -95,25 +96,6 @@ theorem BuilderDebtCovered.upgradeToHeze {pre : BeaconState preset .glamsterdam}
   · exact holds.parentFresh p (position ▸ found)
   · exact holds.laterEmpty k fun parent found => later parent (position ▸ found)
 
-/-- The upgrade to PQ keeps each builder's debt covered.
-
-It carries the builders, their payments, their withdrawals, the latest bid and the slots. -/
-theorem BuilderDebtCovered.upgradeToPq {pre : BeaconState preset .izar}
-    {post : BeaconState preset .pq} (holds : BuilderDebtCovered pre (by decide))
-    (computed : upgradeToPq config pre = .ok post) : BuilderDebtCovered post (by decide) := by
-  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw computed
-  unfold upgradeToPqLookahead at midOk
-  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
-  obtain ⟨lookahead, -, midOk⟩ := bind_ok_iff.mp midOk
-  simp only [pure, Except.pure, Except.ok.injEq] at midOk
-  subst midOk
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  rw [upgradeAttestingSets_frame setsOk]
-  -- The upgrade copies every field that the invariant reads, and the bid keeps its value.
-  refine ⟨fun index => holds.covered index, fun index builder found exited =>
-    holds.exitedClear index builder found exited, fun p found => holds.parentFresh p found,
-    fun k later => holds.laterEmpty k later, fun early => absurd early (by decide)⟩
-
 /-- Take a list of payments, read against another list of withdrawals position by position.
 
 Count what it owes each builder in the withdrawals and the payments that a step adds.
@@ -164,15 +146,210 @@ private theorem owedBy_eq_zero_of_forall {index : BuilderIndex} :
       simp [each w (by simp) named]
     · rfl
 
+/-- A loop over positions keeps an invariant that each body step moves on by one position. -/
+private theorem loop_invariant {σ : Type} (I : Nat → σ → Prop) :
+    ∀ {len start : Nat} {init out : σ}
+      {f : (i : Nat) → i ∈ List.range' start len → σ → Except TransitionError (ForInStep σ)},
+      I start init →
+      (∀ i h b step, I i b → f i h b = .ok step → ∃ c, step = .yield c ∧ I (i + 1) c) →
+      forIn' (List.range' start len) init f = .ok out → I (start + len) out
+  | 0, _, _, _, _, held, _, ok => by
+    cases ok
+    exact held
+  | len + 1, start, init, out, f, held, each, ok => by
+    simp only [List.range'_succ, List.forIn'_cons, bind_ok_iff] at ok
+    obtain ⟨step, stepOk, rest⟩ := ok
+    obtain ⟨c, rfl, next⟩ := each _ _ _ _ held stepOk
+    have done := loop_invariant I next (fun i h => each i (List.mem_cons_of_mem _ h)) rest
+    rwa [Nat.add_right_comm] at done
+
+/-- The upgrade to Izar clears a pending payment with an amount whose builder did not register. -/
+def clearedAtIzar (pre : BeaconState preset .hegota) (payment : BuilderPendingPayment) : Bool :=
+  payment.withdrawal.amount != 0 &&
+    match (pre.builders (by decide)).data[payment.withdrawal.builderIndex.toNat]? with
+    | some builder => !(IzarUpgrade.builderKeys pre).contains builder.pubkey
+    | none => false
+
+/-- The builders, the payments and the withdrawal queue that the upgrade to Izar computes.
+
+A registered builder takes its key and keeps its withdrawable epoch.
+
+Any other builder takes its legacy key, and becomes withdrawable at the upgrade epoch.
+
+Its payments with an amount are cleared, and those that reached the quorum join the queue. -/
+theorem buildersAndPayments_ok {pre : BeaconState preset .hegota} {builders : Builders .pq}
+    {payments : BuilderPendingPayments preset} {withdrawals : BuilderPendingWithdrawals}
+    (ok : IzarUpgrade.buildersAndPayments pre = .ok (builders, payments, withdrawals)) :
+    ∃ quorum, getBuilderPaymentQuorumThreshold pre = .ok quorum ∧
+      builders.data = (pre.builders (by decide)).data.map (fun builder =>
+        let data := (IzarUpgrade.builderKeys pre)[builder.pubkey]?
+        let key := data.getD (LegacyKeccak.computeLegacyXmssPubkey builder.pubkey.bytes)
+        { builder with
+          pubkey := requestPubkey key
+          xmssPubkey := key
+          withdrawableEpoch := if data.isSome then builder.withdrawableEpoch
+            else min builder.withdrawableEpoch (getCurrentEpoch pre) }) ∧
+      payments.elements.toList = (pre.builderPendingPayments (by decide)).elements.toList.map
+        (fun payment => if clearedAtIzar pre payment then .empty else payment) ∧
+      withdrawals.data.toList = (pre.builderPendingWithdrawals (by decide)).data.toList ++
+        (pre.builderPendingPayments (by decide)).elements.toList.filterMap (fun payment =>
+          if clearedAtIzar pre payment && decide (quorum ≤ payment.weight) then
+            some payment.withdrawal else none) := by
+  unfold IzarUpgrade.buildersAndPayments at ok
+  obtain ⟨quorum, quorumOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨⟨queue, kept⟩, looped, result⟩ := bind_ok_iff.mp ok
+  cases result
+  refine ⟨quorum, liftAccessor_ok.mp quorumOk, rfl, ?_⟩
+  obtain ⟨old, oldDef⟩ : ∃ old, old = (pre.builderPendingPayments (by decide)).elements := ⟨_, rfl⟩
+  let cancel (payment : BuilderPendingPayment) : BuilderPendingPayment :=
+    if clearedAtIzar pre payment then .empty else payment
+  let add (payment : BuilderPendingPayment) : Option BuilderPendingWithdrawal :=
+    if clearedAtIzar pre payment && decide (quorum ≤ payment.weight) then
+      some payment.withdrawal else none
+  -- Before position `k` the loop has cleared and queued the payments below `k`.
+  let I (k : Nat) (at' : Array BuilderPendingWithdrawal ×
+      Vector BuilderPendingPayment (2 * preset.SLOTS_PER_EPOCH.toNat)) : Prop :=
+    at'.1.toList = (pre.builderPendingWithdrawals (by decide)).data.toList ++
+        (old.toList.take k).filterMap add ∧
+      ∀ j (inside : j < 2 * preset.SLOTS_PER_EPOCH.toNat),
+        at'.2[j] = if j < k then cancel old[j] else old[j]
+  simp only [Std.Legacy.Range.forIn'_eq_forIn'_range'] at looped
+  have done : I (0 + Std.Legacy.Range.size [:2 * preset.SLOTS_PER_EPOCH.toNat])
+      (queue, kept) := by
+    refine loop_invariant I (by simp [I, oldDef]) ?_ looped
+    rintro i member ⟨ws, ps⟩ step ⟨queued, same⟩ stepOk
+    have inside : i < 2 * preset.SLOTS_PER_EPOCH.toNat := by
+      simpa [Std.Legacy.Range.size] using member
+    have here : ps[i] = old[i] := by rw [same i inside]; simp
+    have taken : old.toList.take (i + 1) = old.toList.take i ++ [old[i]] := by
+      rw [List.take_add_one, List.getElem?_eq_getElem (by simpa using inside)]
+      simp
+    -- What a step must reach, from what it writes at its own position.
+    have reach : ∀ (ws' : Array BuilderPendingWithdrawal)
+        (ps' : Vector BuilderPendingPayment (2 * preset.SLOTS_PER_EPOCH.toNat)),
+        ws'.toList = ws.toList ++ (add old[i]).toList →
+        (∀ j (h : j < 2 * preset.SLOTS_PER_EPOCH.toNat), ps'[j] =
+          if j = i then cancel old[i] else ps[j]) → I (i + 1) (ws', ps') := by
+      intro ws' ps' grown written
+      refine ⟨?_, fun j h => ?_⟩
+      · rw [grown, queued, taken, List.filterMap_append, List.append_assoc]
+        congr 2
+      · rw [written j h]
+        by_cases eq : j = i
+        · subst eq
+          simp
+        · rw [ite_eq_right eq, same j h]
+          by_cases lt : j < i
+          · rw [ite_eq_left lt, ite_eq_left (by omega)]
+          · rw [ite_eq_right lt, ite_eq_right (by omega)]
+    have stay : cancel old[i] = old[i] → add old[i] = none → I (i + 1) (ws, ps) := by
+      intro unchanged nothing
+      refine reach ws ps (by simp [nothing]) fun j h => ?_
+      split
+      · subst j; rw [here, unchanged]
+      · rfl
+    dsimp only at stepOk
+    rw [here] at stepOk
+    split at stepOk
+    case isFalse zero =>
+      have cleared : clearedAtIzar pre old[i] = false := by
+        simp only [clearedAtIzar, Bool.not_eq_true _ ▸ zero, Bool.false_and]
+      simp only [pure, Except.pure, Except.ok.injEq] at stepOk
+      exact ⟨_, stepOk.symm, stay (by simp [cancel, cleared]) (by simp [add, cleared])⟩
+    case isTrue nonzero =>
+      obtain ⟨builder, builderOk, stepOk⟩ := bind_ok_iff.mp stepOk
+      have found : (pre.builders (by decide)).data[old[i].withdrawal.builderIndex.toNat]? =
+          some builder := by
+        unfold paymentBuilder at builderOk
+        dsimp only at builderOk
+        split at builderOk
+        · rename_i read
+          cases builderOk
+          exact read
+        · cases builderOk
+      have clears : clearedAtIzar pre old[i] =
+          !(IzarUpgrade.builderKeys pre).contains builder.pubkey := by
+        simp only [clearedAtIzar, found, nonzero, Bool.true_and]
+      have set : ∀ j (h : j < 2 * preset.SLOTS_PER_EPOCH.toNat),
+          (ps.set i BuilderPendingPayment.empty inside)[j] =
+            if j = i then .empty else ps[j] := by
+        intro j h
+        rw [Vector.getElem_set]
+        simp only [eq_comm]
+      split at stepOk
+      case isTrue unregistered =>
+        have cleared := clears.trans unregistered
+        have emptied : cancel old[i] = .empty := by simp [cancel, cleared]
+        split at stepOk <;> simp only [pure, Except.pure, Except.ok.injEq] at stepOk
+        · rename_i heavy
+          exact ⟨_, stepOk.symm, reach _ _ (by simp [add, cleared, heavy])
+            (fun j h => by rw [emptied]; exact set j h)⟩
+        · rename_i light
+          exact ⟨_, stepOk.symm, reach _ _ (by simp [add, cleared, light])
+            (fun j h => by rw [emptied]; exact set j h)⟩
+      case isFalse registered =>
+        have cleared : clearedAtIzar pre old[i] = false := by
+          rw [clears]
+          simpa using registered
+        simp only [pure, Except.pure, Except.ok.injEq] at stepOk
+        exact ⟨_, stepOk.symm, stay (by simp [cancel, cleared]) (by simp [add, cleared])⟩
+  obtain ⟨queued, each⟩ := done
+  have count : 0 + Std.Legacy.Range.size [:2 * preset.SLOTS_PER_EPOCH.toNat] =
+      2 * preset.SLOTS_PER_EPOCH.toNat := by simp [Std.Legacy.Range.size]
+  rw [count] at queued each
+  rw [← oldDef]
+  constructor
+  · rw [Serialization.Ssz.RootedVector.elements_ofVector, ← Vector.toList_map]
+    congr 1
+    apply Vector.ext
+    intro j h
+    rw [Vector.getElem_map]
+    exact (each j h).trans (ite_eq_left h)
+  · rw [List.take_of_length_le (by simp)] at queued
+    exact queued
+
+/-- The fields that the builder debt reads, after the direct upgrade to Izar. -/
+theorem upgradeToIzar1880_builderFields {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
+      IzarUpgrade.buildersAndPayments pre = .ok (post.builders (by decide),
+        post.builderPendingPayments (by decide), post.builderPendingWithdrawals (by decide)) ∧
+      post.latestExecutionPayloadBid (by decide) =
+        recastBid .pq (pre.latestExecutionPayloadBid (by decide)) := by
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at ok
+  obtain ⟨_, -, _, -, ⟨builders, payments, withdrawals⟩, paid, first, firstOk, moved, movedOk,
+    _, -, _, -, _, -, updated, updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
+  -- The consolidations of the upgrade move only balances.
+  have movedEq : moved = { first with balances := moved.balances } := by
+    simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
+    obtain ⟨_, -, folded⟩ := movedOk
+    refine foldlM_ok_invariant (fun s => s = { first with balances := s.balances }) ?_ rfl folded
+    rintro s ⟨source, target⟩ t held step
+    simp only [bind_ok_iff] at step
+    obtain ⟨_, -, _, -, step⟩ := step
+    split at step
+    · simp only [applyConsolidation, bind_ok_iff] at step
+      obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := step
+      obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+      obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+      have swap : ∀ balances, { s with balances } = { first with balances } := fun _ => by rw [held]
+      exact swap _
+    · cases step
+      exact held
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk, movedEq]
+  unfold IzarUpgrade.initial at firstOk
+  dsimp only at firstOk
+  split at firstOk
+  · cases firstOk
+    exact ⟨rfl, rfl, paid, rfl⟩
+  · cases firstOk
+
 /-- The upgrade to Izar keeps each builder's debt covered.
 
 A builder that did not register becomes withdrawable at the upgrade epoch.
 
-See spec 0272625d3, `compute_builders`.
-
 Its nonzero pending payments are cleared, and those that reached the quorum are queued.
-
-See `compute_builder_pending_payments` and `compute_builder_pending_withdrawals`.
 
 So it owes nothing in pending payments.
 
@@ -185,81 +362,25 @@ That payment had no weight, so with a positive quorum it is not queued.
 The reserve takes the place of the debt.
 
 The balances are unchanged. -/
-theorem BuilderDebtCovered.upgradeToIzar (positive : preset.PaymentQuorumPositive)
+theorem BuilderDebtCovered.upgradeToIzar1880 (positive : preset.PaymentQuorumPositive)
     {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (holds : BuilderDebtCovered pre (by decide))
-    (computed : upgradeToIzar config pre = .ok post) :
+    {post : BeaconState preset .pq} (holds : BuilderDebtCovered pre (by decide))
+    (computed : upgradeToIzar1880 config pre = .ok post) :
     BuilderDebtCovered post (by decide) := by
-  obtain ⟨m, mid, mok, -, -⟩ := upgradeToIzar_merged computed
-  obtain ⟨slot, header, builders, paymentsOk, withdrawalsOk, bid⟩ :=
-    upgradeToIzar_builderFields computed mok
-  obtain ⟨-, -, mBuilders, mPayments, mWithdrawals, -⟩ := removeUnfinalizedPqRegistrations_frame mok
-  -- The payments that the upgrade clears: those with an amount whose builder did not register.
-  let cleared (payment : BuilderPendingPayment) : Bool :=
-    payment.withdrawal.amount != 0 &&
-      match (pre.builders (by decide)).data[payment.withdrawal.builderIndex.toNat]? with
-      | some builder => !isRegisteredBuilder m builder
-      | none => false
+  obtain ⟨slot, header, paid, bid⟩ := upgradeToIzar1880_builderFields computed
+  obtain ⟨q, quorumOk, builders, paymentsAfter, queueAfter⟩ := buildersAndPayments_ok paid
+  have quorumPos : 0 < q := getBuilderPaymentQuorumThreshold_pos positive quorumOk
+  let cleared := clearedAtIzar pre
   let cancel (payment : BuilderPendingPayment) : BuilderPendingPayment :=
     if cleared payment then .empty else payment
-  obtain ⟨P, PDef⟩ : ∃ P, P = (pre.builderPendingPayments (by decide)).elements.toList := ⟨_, rfl⟩
-  -- The pending payments after the upgrade.
-  have paymentsAfter : (post.builderPendingPayments (by decide)).elements.toList = P.map cancel := by
-    unfold computeBuilderPendingPayments at paymentsOk
-    obtain ⟨ys, ysOk, done⟩ := bind_ok_iff.mp paymentsOk
-    simp only [pure, Except.pure, Except.ok.injEq] at done
-    rw [← done, Serialization.Ssz.RootedVector.elements_ofVector, PDef, ← Vector.toList_map]
-    congr 1
-    apply Vector.ext
-    intro i hi
-    have step := vector_mapM_ok_getElem ysOk i hi
-    rw [Vector.getElem_map]
-    rw [show (m.builderPendingPayments (by decide)).elements[i] =
-      (pre.builderPendingPayments (by decide)).elements[i] by rw [mPayments]] at step
-    generalize (pre.builderPendingPayments (by decide)).elements[i] = payment at step ⊢
-    by_cases zero : payment.withdrawal.amount = 0
-    · simp [zero, pure, Except.pure] at step
-      rw [← step]
-      simp [cancel, cleared, zero]
-    · simp only [zero, beq_iff_eq, ↓reduceIte, paymentBuilder, bind, Except.bind] at step
-      rw [mBuilders] at step
-      cases found : (pre.builders (by decide)).data[payment.withdrawal.builderIndex.toNat]? with
-      | none => simp [found, throw, throwThe, MonadExceptOf.throw] at step
-      | some builder =>
-        cases reg : isRegisteredBuilder m builder <;>
-          simp [found, reg, pure, Except.pure] at step <;>
-          rw [← step] <;>
-          simp [cancel, cleared, zero, found, reg]
-  -- The queue after the upgrade: the old queue, then the cleared payments that reached the quorum.
-  unfold computeBuilderPendingWithdrawals at withdrawalsOk
-  obtain ⟨q, quorumOk, rest⟩ := bind_ok_iff.mp withdrawalsOk
-  obtain ⟨added, addedOk, done⟩ := bind_ok_iff.mp rest
-  simp only [pure, Except.pure, Except.ok.injEq] at done
-  have quorumPos : 0 < q :=
-    getBuilderPaymentQuorumThreshold_pos positive (mapError_ok_iff.mp quorumOk)
   let addf (payment : BuilderPendingPayment) : Option BuilderPendingWithdrawal :=
     if cleared payment && decide (q ≤ payment.weight) then some payment.withdrawal else none
-  have addedEq : added = P.filterMap addf := by
-    rw [mPayments] at addedOk
-    rw [← PDef] at addedOk
-    refine eq_filterMap_of_filterMapM_ok ?_ addedOk
-    intro payment _ y ok
-    by_cases zero : payment.withdrawal.amount = 0
-    · simp [zero, pure, Except.pure] at ok
-      simp [addf, cleared, zero, ok]
-    · simp only [zero, beq_iff_eq, ↓reduceIte, paymentBuilder, bind, Except.bind] at ok
-      rw [mBuilders] at ok
-      cases found : (pre.builders (by decide)).data[payment.withdrawal.builderIndex.toNat]? with
-      | none => simp [found, throw, throwThe, MonadExceptOf.throw] at ok
-      | some builder =>
-        simp [found, pure, Except.pure] at ok
-        rw [← ok]
-        simp [addf, cleared, zero, found]
-  have queueAfter : (post.builderPendingWithdrawals (by decide)).data.toList =
-      (pre.builderPendingWithdrawals (by decide)).data.toList ++ P.filterMap addf := by
-    rw [← done, ← addedEq, mWithdrawals]
-    simp
-  have cancelEmpty : cancel .empty = .empty := by simp [cancel, cleared, BuilderPendingPayment.empty]
+  obtain ⟨P, PDef⟩ : ∃ P, P = (pre.builderPendingPayments (by decide)).elements.toList := ⟨_, rfl⟩
+  rw [← PDef] at paymentsAfter queueAfter
+  change _ = P.map cancel at paymentsAfter
+  change _ = _ ++ P.filterMap addf at queueAfter
+  have cancelEmpty : cancel .empty = .empty := by simp [cancel, cleared, clearedAtIzar,
+    BuilderPendingPayment.empty]
   have paymentAtAfter : ∀ k, paymentAt post (by decide) k = cancel (paymentAt pre (by decide) k) := by
     intro k
     have lists : (post.builderPendingPayments (by decide)).elements.toList[k]? =
@@ -295,19 +416,15 @@ theorem BuilderDebtCovered.upgradeToIzar (positive : preset.PaymentQuorumPositiv
   have builderAt : ∀ index : BuilderIndex,
       (post.builders (by decide)).data[index.toNat]? =
         ((pre.builders (by decide)).data[index.toNat]?).map fun builder =>
-          let key := (upgradeBuilderPqData m builder.pubkey).getD
-            (computeLegacyXmssPubkey builder.pubkey.bytes)
+          let data := (IzarUpgrade.builderKeys pre)[builder.pubkey]?
+          let key := data.getD (LegacyKeccak.computeLegacyXmssPubkey builder.pubkey.bytes)
           { builder with
             pubkey := requestPubkey key
             xmssPubkey := key
-            withdrawableEpoch := if isRegisteredBuilder m builder then builder.withdrawableEpoch
-              else min builder.withdrawableEpoch (getCurrentEpoch m) } := by
+            withdrawableEpoch := if data.isSome then builder.withdrawableEpoch
+              else min builder.withdrawableEpoch (getCurrentEpoch pre) } := by
     intro index
-    rw [builders, ← mBuilders]
-    simp only [computeBuilders, Array.getElem?_map, isRegisteredBuilder_eq_isSome]
-    congr 1
-    funext builder
-    cases upgradeBuilderPqData m builder.pubkey <;> rfl
+    rw [builders, Array.getElem?_map]
   have balance : ∀ index, builderBalance post (by decide) index =
       builderBalance pre (by decide) index := fun index => by
     simp only [builderBalance, builderAt]
@@ -362,7 +479,7 @@ theorem BuilderDebtCovered.upgradeToIzar (positive : preset.PaymentQuorumPositiv
     by_cases c : cleared (paymentAt pre (by decide) parent.toNat) = true
     case neg => simp [cancel, c] at opened
     have amount : (paymentAt pre (by decide) parent.toNat).withdrawal.amount ≠ 0 := by
-      simp only [cleared, Bool.and_eq_true, bne_iff_ne, ne_eq] at c
+      simp only [cleared, clearedAtIzar, Bool.and_eq_true, bne_iff_ne, ne_eq] at c
       exact c.1
     have closed : lateBidValue pre (by decide) index = 0 := by
       simp [lateBidValue, latePaymentOpen, parentAt, amount]
@@ -419,7 +536,9 @@ theorem BuilderDebtCovered.upgradeToIzar (positive : preset.PaymentQuorumPositiv
     | none => simp [old] at found
     | some b =>
       rw [old, Option.map_some, Option.some.injEq] at found
-      cases reg : isRegisteredBuilder m b
+      have contained := (Std.TreeMap.contains_eq_isSome_getElem?
+        (t := IzarUpgrade.builderKeys pre) (a := b.pubkey)).symm
+      cases reg : (IzarUpgrade.builderKeys pre).contains b.pubkey
       · -- It did not register: each of its payments with an amount is cleared.
         unfold paymentsOwed
         rw [paymentsAfter]
@@ -435,10 +554,10 @@ theorem BuilderDebtCovered.upgradeToIzar (positive : preset.PaymentQuorumPositiv
             · rename_i notCleared
               exfalso
               apply notCleared
-              simp only [cleared, named, old, reg]
+              simp only [cleared, clearedAtIzar, named, old, reg]
               simp [zero]
           simp [cancel, c, BuilderPendingPayment.empty]
-      · simp only [reg, ↓reduceIte] at found
+      · simp only [contained, reg, ↓reduceIte] at found
         subst found
         have before := holds.exitedClear index b old exited
         have base := lists index
@@ -503,29 +622,22 @@ private theorem builders_size_processParentExecutionPayload {gloas : .glamsterda
   · have grows := builders_size_parentSteps settledOk depositsOk withdrawalsOk consolidationsOk
       buildersOk exitsOk
     exact grows
-  -- From PQ the preregistrations and the voluntary exits keep the builders.
-  obtain ⟨_, _, _, _, _, exited, preregistered, builderPreregistered, requested, _, settledOk,
-    depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk,
-    builderPreregisteredOk, requestedOk, -, rfl⟩ :=
+  -- From Izar the voluntary exits and the sweep thresholds keep the builders.
+  obtain ⟨_, _, _, _, _, exited, voluntarilyExited, requested, _, settledOk, depositsOk,
+    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
-  have preregisteredSame : preregistered.builders = exited.builders :=
-    foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
-      (fun one two => two.trans one) (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
-        rfl) preregisteredOk
-  have builderPreregisteredSame : builderPreregistered.builders = preregistered.builders :=
-    foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
-      (fun one two => two.trans one) (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-        rfl) builderPreregisteredOk
-  have requestedSame : requested.builders = builderPreregistered.builders :=
+  have voluntarySame : voluntarilyExited.builders = exited.builders :=
     foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
       (fun one two => two.trans one) (fun _ _ _ ok =>
         (writesRegistry_processVoluntaryExitRequest ok).keeps
-          (R := fun s t => t.builders = s.builders) fun _ _ => rfl) requestedOk
+          (R := fun s t => t.builders = s.builders) fun _ _ => rfl) voluntaryOk
+  have requestedSame : requested.builders = voluntarilyExited.builders :=
+    foldlM_ok_rel (fun (s t : BeaconState preset fork) => t.builders = s.builders) (fun _ => rfl)
+      (fun one two => two.trans one)
+      (fun _ _ _ ok => (builderFrame_processSetSweepThresholdRequest ok).builders) thresholdsOk
   have grows := builders_size_parentSteps settledOk depositsOk withdrawalsOk consolidationsOk
     buildersOk exitsOk
-  simpa only [requestedSame, builderPreregisteredSame, preregisteredSame] using grows
+  simpa only [requestedSame, voluntarySame] using grows
 
 /-- The sync aggregate keeps the builder fields, the slot and the slot of the latest block. -/
 private theorem builderFrame_processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar}
@@ -837,11 +949,8 @@ private theorem upgradeNext_fromGloas
     (toHeze : ∀ {pre : BeaconState preset .glamsterdam} {post : BeaconState preset .hegota},
       property _ pre (by decide) → upgradeToHeze config pre = .ok post →
         property _ post (by decide))
-    (toIzar : ∀ {pre : BeaconState preset .hegota} {post : BeaconState preset .izar},
-      property _ pre (by decide) → upgradeToIzar config pre = .ok post →
-        property _ post (by decide))
-    (toPq : ∀ {pre : BeaconState preset .izar} {post : BeaconState preset .pq},
-      property _ pre (by decide) → upgradeToPq config pre = .ok post →
+    (toIzar : ∀ {pre : BeaconState preset .hegota} {post : BeaconState preset .pq},
+      property _ pre (by decide) → upgradeToIzar1880 config pre = .ok post →
         property _ post (by decide))
     {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
@@ -852,7 +961,7 @@ private theorem upgradeNext_fromGloas
   cases fork <;>
     simp only [Consensus.upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
-  -- Only the upgrades to Gloas, Heze and PQ reach a fork that has builders.
+  -- Only the upgrades to Gloas, Heze and Izar reach a fork that has builders.
   all_goals first
     | (subst computed; intro gloas; dsimp only at gloas; exact absurd gloas (by decide))
     | (obtain ⟨_, upgraded, rfl⟩ := computed
@@ -860,12 +969,11 @@ private theorem upgradeNext_fromGloas
         | (intro gloas; dsimp only at gloas; exact absurd gloas (by decide))
         | exact fun _ => toGloas upgraded
         | exact fun _ => toHeze (holds (Nat.le_refl _)) upgraded
-        | exact fun _ => toIzar (holds (show Fork.glamsterdam ≤ Fork.hegota by decide)) upgraded
-        | exact fun _ => toPq (holds (show Fork.glamsterdam ≤ Fork.izar by decide)) upgraded)
+        | exact fun _ => toIzar (holds (show Fork.glamsterdam ≤ Fork.hegota by decide)) upgraded)
 
 /-- The upgrades due at a slot keep a property of the states from Gloas.
 
-The upgrade to Gloas must establish it, and the upgrades to Heze, Izar and PQ keep it. -/
+The upgrade to Gloas must establish it, and the upgrades to Heze and Izar keep it. -/
 theorem processUpgrades_fromGloas
     {property : (fork : Base.Fork) → BeaconState preset fork → .glamsterdam ≤ fork → Prop}
     (toGloas : ∀ {pre : BeaconState preset .fusaka} {post : BeaconState preset .glamsterdam},
@@ -873,11 +981,8 @@ theorem processUpgrades_fromGloas
     (toHeze : ∀ {pre : BeaconState preset .glamsterdam} {post : BeaconState preset .hegota},
       property _ pre (by decide) → upgradeToHeze config pre = .ok post →
         property _ post (by decide))
-    (toIzar : ∀ {pre : BeaconState preset .hegota} {post : BeaconState preset .izar},
-      property _ pre (by decide) → upgradeToIzar config pre = .ok post →
-        property _ post (by decide))
-    (toPq : ∀ {pre : BeaconState preset .izar} {post : BeaconState preset .pq},
-      property _ pre (by decide) → upgradeToPq config pre = .ok post →
+    (toIzar : ∀ {pre : BeaconState preset .hegota} {post : BeaconState preset .pq},
+      property _ pre (by decide) → upgradeToIzar1880 config pre = .ok post →
         property _ post (by decide))
     {forked after : ForkedBeaconState preset}
     (holds : ∀ gloas : .glamsterdam ≤ forked.fork, property _ forked.state gloas)
@@ -886,7 +991,7 @@ theorem processUpgrades_fromGloas
   processUpgrades_induction
     (property := fun upgraded => ∀ gloas : .glamsterdam ≤ upgraded.fork,
       property _ upgraded.state gloas)
-    (fun held stepOk => upgradeNext_fromGloas toGloas toHeze toIzar toPq held stepOk) holds
+    (fun held stepOk => upgradeNext_fromGloas toGloas toHeze toIzar held stepOk) holds
     computed
 
 /-- The upgrades due at a slot keep each builder's debt covered. -/
@@ -896,8 +1001,7 @@ theorem ForkedBuilderDebtCovered.processUpgrades (positive : preset.PaymentQuoru
     ForkedBuilderDebtCovered after :=
   processUpgrades_fromGloas (property := fun _ state gloas => BuilderDebtCovered state gloas)
     builderDebtCovered_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded)
-    (fun held upgraded => held.upgradeToIzar positive upgraded)
-    (fun held upgraded => held.upgradeToPq upgraded) holds computed
+    (fun held upgraded => held.upgradeToIzar1880 positive upgraded) holds computed
 
 /-- One upgrade keeps each builder's debt covered. -/
 theorem ForkedBuilderDebtCovered.upgradeNext (positive : preset.PaymentQuorumPositive)
@@ -908,8 +1012,7 @@ theorem ForkedBuilderDebtCovered.upgradeNext (positive : preset.PaymentQuorumPos
     ForkedBuilderDebtCovered next.val :=
   upgradeNext_fromGloas (property := fun _ state gloas => BuilderDebtCovered state gloas)
     builderDebtCovered_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded)
-    (fun held upgraded => held.upgradeToIzar positive upgraded)
-    (fun held upgraded => held.upgradeToPq upgraded) holds computed
+    (fun held upgraded => held.upgradeToIzar1880 positive upgraded) holds computed
 
 /-- With a positive quorum, one slot keeps each builder's debt covered, with its upgrades. -/
 theorem ForkedBuilderDebtCovered.advanceSlotAcross

@@ -616,11 +616,8 @@ private theorem moves_exit (rates : Rates preset config) {a b : BeaconState pres
     initiateValidatorExit_ok computed
   · exact Moves.refl _
   intro r u holds
-  have removed : Holds config start ceiling (removeValidatorPqRegistration a index) r u :=
-    ⟨holds.opens, holds.size, holds.exits, holds.exitQueue, holds.consolidationQueue, holds.churn,
-      holds.consolidationChurn, holds.potential⟩
   obtain ⟨epochLe, validators, slot, exitLe, consolidation, churnLe, consolidationChurn⟩ :=
-    exitQueue_bound rates removed queue
+    exitQueue_bound rates holds queue
   rw [getValidator_eq_getValidatorAt, getValidatorAt_eq_ok_iff] at found
   rw [setValidator_eq_setValidatorAt] at set
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
@@ -640,7 +637,7 @@ private theorem moves_exit (rates : Rates preset config) {a b : BeaconState pres
   · show (queued.consolidationBalanceToConsume electra).toNat ≤ _
     rw [consolidationChurn]
     exact holds.consolidationChurn electra
-  have := removed.consolidationQueue electra
+  have := holds.consolidationQueue electra
   show (queued.earliestConsolidationEpoch electra).toNat ≤ _
   rw [consolidation]
   omega
@@ -878,7 +875,7 @@ private theorem Plain.deposit {a b : BeaconState preset fork} {before : fork < .
 private theorem Plain.depositRequest {a b : BeaconState preset fork} {electra : .pectra ≤ fork}
     {request : DepositRequest} (ok : processDepositRequest a electra request = .ok b) :
     Plain a b := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields ok
   exact Plain.of_validators
 
 private theorem Plain.withdrawals {a b : BeaconState preset fork} {capella : .shapella ≤ fork}

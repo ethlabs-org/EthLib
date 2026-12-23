@@ -497,7 +497,7 @@ theorem validateSingleAttestationPq_of_old_target {pq : .pq ≤ fork}
       "attestation slot is from a future slot"
       "attestation epoch is not current or previous epoch" = .ok accept)
     (sameEpoch : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot)
-    (upgraded : config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch)
+    (upgraded : config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch)
     (headOf : gossipHeadState config store = .ok head)
     (nextOf : addChecked attestation.data.target.epoch 1 = .ok next)
     (old : next < getCurrentEpoch head) :
@@ -513,9 +513,9 @@ theorem validateSingleAttestationPq_of_old_target {pq : .pq ≤ fork}
     Except.bind, pure, Except.pure, Except.mapError, ignoreUnless, rejectUnless,
     ValidationResult.andThenM]
 
-/-- From PQ, a single attestation whose target is before `PQ_FORK_EPOCH` is ignored.
+/-- From PQ, a single attestation whose target is before `IZAR_FORK_EPOCH` is ignored.
 
-It is the guard of spec 476f6dc50.
+It is the guard of izar p2p-interface.md:1441–1443 at consensus-specs 1880af939.
 
 It needs only the checks before the guard to pass, and reads no head state. -/
 theorem validateSingleAttestationPq_of_pre_upgrade_target {pq : .pq ≤ fork}
@@ -529,7 +529,7 @@ theorem validateSingleAttestationPq_of_pre_upgrade_target {pq : .pq ≤ fork}
       "attestation slot is from a future slot"
       "attestation epoch is not current or previous epoch" = .ok accept)
     (sameEpoch : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot)
-    (early : attestation.data.target.epoch < config.PQ_FORK_EPOCH) :
+    (early : attestation.data.target.epoch < config.IZAR_FORK_EPOCH) :
     validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
         subnetId =
       .ok (.ignore "attestation epoch is before the PQ upgrade") := by
@@ -537,7 +537,7 @@ theorem validateSingleAttestationPq_of_pre_upgrade_target {pq : .pq ≤ fork}
     votedBlockOutcome_eq_accept.mpr ⟨known, validated⟩
   have same : (attestation.data.target.epoch ==
       computeEpochAtSlot preset attestation.data.slot) = true := by simp [sameEpoch]
-  have notUpgraded : ¬ config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch :=
+  have notUpgraded : ¬ config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch :=
     UInt64.not_le.mpr early
   unfold validateSingleAttestationPq
   simp [dataIndexOutcome, index, fresh, voted, clock, same, notUpgraded, bind, Except.bind, pure,
@@ -548,7 +548,7 @@ section SinglePq
 variable {pq : .pq ≤ fork} {attestation : SingleAttestationPq}
   {state : BeaconState preset fork} {time ancestry : ValidationResult}
   {committee : Array ValidatorIndex} {signingRoot : Root} {valid : Bool}
-  {head : BeaconState preset fork} {next : Epoch}
+  {head : BeaconState preset fork} {next : Epoch} {attester : Validator}
 
 /-- From PQ, the outcome of a single attestation is its chain of checks.
 
@@ -570,11 +570,11 @@ theorem validateSingleAttestationPq_eq
       "attestation epoch is not current or previous epoch" = .ok time)
     (committeeOf : getBeaconCommittee state attestation.data.slot attestation.committeeIndex =
       .ok committee)
+    (found : getValidator state attestation.attesterIndex = .ok attester)
     (rootOf : signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER attestation.data.target.epoch
       attestation.data = .ok signingRoot)
-    (signature : checks.xmssVerify
-      (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) attestation.attesterIndex)
-      (pqSigningMessage signingRoot) attestation.signature = valid)
+    (signature : checks.xmssVerify attester.xmssPubkey (pqSigningMessage signingRoot)
+      attestation.signature = valid)
     (ancestryOf : voteOutcome store statuses attestation.data = .ok ancestry) :
     validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
         subnetId =
@@ -588,7 +588,7 @@ theorem validateSingleAttestationPq_eq
         (rejectUnless (attestation.data.target.epoch ==
           computeEpochAtSlot preset attestation.data.slot)
           "attestation epoch does not match target epoch").andThen fun _ =>
-        (ignoreUnless (decide (config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch))
+        (ignoreUnless (decide (config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch))
           "attestation epoch is before the PQ upgrade").andThen fun _ =>
         (ignoreUnless (!decide (next < getCurrentEpoch head))
           "attestation epoch is older than the head state's previous epoch").andThen fun _ =>
@@ -609,7 +609,7 @@ theorem validateSingleAttestationPq_eq
       rw [same]; exact getCommitteeCountPerSlotChecked_of_getBeaconCommittee committeeOf
     unfold validateSingleAttestationPq
     simp only [dataIndexOutcome, headOf, nextOf, advanced, countOk, clock, committeeOf,
-      rootOf, signature, ancestryOf, bind, Except.bind, pure, Except.pure, Except.mapError,
+      found, rootOf, signature, ancestryOf, bind, Except.bind, pure, Except.pure, Except.mapError,
       ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
       apply_ite (Except.ok (ε := ForkChoiceError))]
     cases votedBlockOutcome store attestation.data.beaconBlockRoot <;> cases time <;>
@@ -638,11 +638,11 @@ theorem validateSingleAttestationPq_eq_accept
       "attestation epoch is not current or previous epoch" = .ok time)
     (committeeOf : getBeaconCommittee state attestation.data.slot attestation.committeeIndex =
       .ok committee)
+    (found : getValidator state attestation.attesterIndex = .ok attester)
     (rootOf : signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER attestation.data.target.epoch
       attestation.data = .ok signingRoot)
-    (signature : checks.xmssVerify
-      (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) attestation.attesterIndex)
-      (pqSigningMessage signingRoot) attestation.signature = valid)
+    (signature : checks.xmssVerify attester.xmssPubkey (pqSigningMessage signingRoot)
+      attestation.signature = valid)
     (ancestryOf : voteOutcome store statuses attestation.data = .ok ancestry) :
     validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
         subnetId =
@@ -655,10 +655,10 @@ theorem validateSingleAttestationPq_eq_accept
           getCommitteeCountPerSlot state attestation.data.target.epoch ∧
         0 = subnetId ∧ time = accept ∧
         attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot ∧
-        config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch ∧
+        config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch ∧
         ¬ next < getCurrentEpoch head ∧
         attestation.attesterIndex ∈ committee ∧ valid = true ∧ ancestry = accept := by
-  rw [validateSingleAttestationPq_eq headOf nextOf advanced clock committeeOf rootOf
+  rw [validateSingleAttestationPq_eq headOf nextOf advanced clock committeeOf found rootOf
     signature ancestryOf]
   simp only [Except.ok.injEq, andThen_eq_accept, ignoreUnless_eq_accept, rejectUnless_eq_accept,
     votedBlockOutcome_eq_accept]
@@ -669,7 +669,7 @@ theorem validateSingleAttestationPq_eq_accept
 
 Its attester has a valid one for its target epoch, or the block it votes for is unknown.
 
-Or the clock ignores it, or its target is before `PQ_FORK_EPOCH` (spec 476f6dc50).
+Or the clock ignores it, or its target is before `IZAR_FORK_EPOCH` (izar p2p:1441–1443).
 
 Or its target is at least two epochs before the head state's (spec 0272625d3).
 
@@ -693,11 +693,11 @@ theorem validateSingleAttestationPq_ignored
       "attestation epoch is not current or previous epoch" = .ok time)
     (committeeOf : getBeaconCommittee state attestation.data.slot attestation.committeeIndex =
       .ok committee)
+    (found : getValidator state attestation.attesterIndex = .ok attester)
     (rootOf : signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER attestation.data.target.epoch
       attestation.data = .ok signingRoot)
-    (signature : checks.xmssVerify
-      (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) attestation.attesterIndex)
-      (pqSigningMessage signingRoot) attestation.signature = valid)
+    (signature : checks.xmssVerify attester.xmssPubkey (pqSigningMessage signingRoot)
+      attestation.signature = valid)
     (ancestryOf : voteOutcome store statuses attestation.data = .ok ancestry) :
     (∃ reason, validateSingleAttestationPq config checks seen store statuses pq attestation
         currentTimeMs subnetId = .ok (.ignore reason)) ↔
@@ -709,15 +709,15 @@ theorem validateSingleAttestationPq_ignored
           attestation.data.beaconBlockRoot ∈ store.blockStates ∧
           ((∃ reason, time = .ignore reason) ∨ time = accept ∧
             attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot ∧
-            (attestation.data.target.epoch < config.PQ_FORK_EPOCH ∨
-              config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch ∧
+            (attestation.data.target.epoch < config.IZAR_FORK_EPOCH ∨
+              config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch ∧
             (next < getCurrentEpoch head ∨ ¬ next < getCurrentEpoch head ∧
               attestation.committeeIndex <
                 getCommitteeCountPerSlot state attestation.data.target.epoch ∧
               0 = subnetId ∧
               attestation.attesterIndex ∈ committee ∧ valid = true ∧
               ∃ reason, ancestry = .ignore reason)))) := by
-  rw [validateSingleAttestationPq_eq headOf nextOf advanced clock committeeOf rootOf
+  rw [validateSingleAttestationPq_eq headOf nextOf advanced clock committeeOf found rootOf
     signature ancestryOf]
   simp only [Except.ok.injEq, andThen_eq_ignore, ignoreUnless_eq_ignore, rejectUnless_ne_ignore,
     ignoreUnless_eq_accept, rejectUnless_eq_accept, votedBlockOutcome_eq_accept,
