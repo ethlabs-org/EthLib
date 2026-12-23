@@ -933,8 +933,7 @@ Every member of the start's previous-epoch core is online or offline.
 
 - The online members are distinct and there is at least one.
   Along the run each keeps its stake, as `effectiveBalance_ge_of_voterRun` requires.
-  This also assumes that no block in the run applies a parent payload with a sweep threshold request
-  that names the key of an online member.
+  No block in the run applies a parent payload with a sweep threshold request that names its key.
   In the final state each is in the previous epoch's core and among its unslashed target voters.
   Their stake at the start is at most their effective balances and rounded capped balances.
 - The offline members meet the trace bound's conditions above the threshold.
