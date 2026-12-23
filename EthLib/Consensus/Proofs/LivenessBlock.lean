@@ -984,6 +984,11 @@ Then a block of the proposer passes the step of a run, with the signature and st
 It is a step of an honest continuation, and it gathers the votes of the gap up to the caps.
 
 Or the honest vote data of two slots of the epoch before it differ but have one `hash_tree_root`.
+
+On mainnet, with 1,024 signatures, the room fails for an orbit scale above about 16,939 even
+at budget 0, and above 16,806 at budget `2^57` (`signerRoom_mainnet`). With the old ceiling it
+held up to 67,227 at budget `2^57`, which covered the scales up to 65,704 that
+`orbitIssuanceRoot_mainnet_epochs` allows.
 -/
 theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset .pq)]
     [LawfulSszProjection (BeaconState preset .pq)] [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
