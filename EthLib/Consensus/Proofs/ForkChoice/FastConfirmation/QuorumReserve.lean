@@ -1436,7 +1436,7 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
   let loss := falls + creditedP * (inc + 2 * preset.downwardBand + syncPMax) + maskBudget
   -- The kept rise without the deposit credit and the due stake.
   --
-  -- Keep it the last `let`: `pinBranchDriftWithin_of_run` extracts the `let`s above by position.
+  -- Keep it the last `let`: `pinEndFall_le_falls` reads the `let`s above by position.
   let rewardRise := min headroom (crossing + (recipients + debited) * preset.upwardBand +
     debited * creditMax + proposerCredit + whistleblower + depositGain)
   ⟨gain, loss, falls, keptRise, rewardRise⟩

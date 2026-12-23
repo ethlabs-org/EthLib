@@ -1105,11 +1105,11 @@ theorem effective_le_max_pre {g z : ForkedBeaconState preset}
   have capped :=
     Internal.effective_le_cap_at shared genesis caps (Nat.lt_trans before (by decide)) i
   have notElectra : ¬ Fork.pectra ≤ z.fork := Nat.not_le_of_lt before
-  have notPq : ¬ Fork.pq ≤ z.fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
+  have notIzar : ¬ Fork.izar ≤ z.fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
   cases found : z.state.validators.data[i]? with
   | none => simp [effectiveAt, found]
   | some w =>
-    simpa [PinTerms.capAt, found, withdrawalMaxEffectiveBalance, notElectra, notPq] using capped
+    simpa [PinTerms.capAt, found, withdrawalMaxEffectiveBalance, notElectra, notIzar] using capped
 
 /-- Before Electra, a bound on an effective balance holds with its deposits cut to the cap.
 

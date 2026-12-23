@@ -435,7 +435,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
         (by exact UInt64.lt_iff_toNat_lt.mp long))
       (PinJointRun.pinBalanceDriftWithin_of_transport pq genesis anchored initial upgraded
         room bounded long exitWindow ring band withdrawDelay caps activation ringWindow delays
-        transport)
+        (izarCap (Nat.le_trans (by decide) pq)) quarter maxAligned
+        (fun _ => params (Nat.le_trans (by decide) pq)) transport)
       (pinRunLedgerLaw_of_genesis caps izarCap ringWindow (by
         have := UInt64.lt_iff_toNat_lt.mp long
         simp only [UInt64.toNat_one] at this

@@ -9,6 +9,7 @@ import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.FfgSlotSteps
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 import EthLib.Consensus.Proofs.Transition.RunKept
+import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 
 /-!
 # Proofs: plausible liveness of the beacon chain from PQ
@@ -119,9 +120,9 @@ structure PqProposalConditions (config : Config) (honest : Finset ValidatorIndex
     OrbitScaleFitAt state (by decide) (getPreviousEpoch state) scale ∧
     OrbitScaleFitAt state (by decide) (getCurrentEpoch state) scale ∧
     budget + preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
-      (64 * (preset.baseRewardCeiling * max 1 scale)) / 448 +
+      (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) / 448 +
         preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
-          (64 * (preset.baseRewardCeiling * max 1 scale)) < 2 ^ 64 ∧
+          (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) < 2 ^ 64 ∧
     state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64 ∧
     (∃ (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32)
@@ -163,11 +164,14 @@ theorem exists_honestBlock_gathersCoreVotes [LawfulSszType (BeaconBlockBody pres
     (committeesPositive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
     (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (wide : preset.baseRewardCeiling * 2 ^ 26 < 2 ^ 64)
+    (wide : preset.baseRewardCeilingAt .pq * 2 ^ 26 < 2 ^ 64)
     {state : BeaconState preset .pq} {honest : Finset ValidatorIndex}
     {payloadVote : Slot → UInt64} {key : ValidatorIndex → Signatures.SecretKey}
     (fresh : state.latestBlockHeader.slot < state.slot)
     (conditions : PqProposalConditions config honest payloadVote key gap state)
+    -- Each stored maximum is at most the largest one that a request can set.
+    (storedBound : ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (distinct : ¬VoteDataCollide payloadVote state) :
     ∃ (after : BeaconState preset .pq) (engine : ExecutionEngine preset .pq)
       (signed : SignedBeaconBlock preset .pq) (due : upgradeDue config ⟨.pq, state⟩ = false)
@@ -179,8 +183,8 @@ theorem exists_honestBlock_gathersCoreVotes [LawfulSszType (BeaconBlockBody pres
     xmssVotes⟩ := conditions.propose
   rcases exists_honestBlock_gathersVotesPq apart periodFits roots gloasRoots increment scaled
       incrementLe inclusion committeesPositive signatureBudget proposed honestProposer fresh
-      (upgradeDue_pq state) proposal inTree room sets held previousHeld fitPrevious fitCurrent
-      wide signerRoom committeeRoom xmssSigns xmssVotes with
+      (upgradeDue_pq state) proposal inTree room storedBound sets held previousHeld fitPrevious
+      fitCurrent wide signerRoom committeeRoom xmssSigns xmssVotes with
     ⟨after, engine, signed, due, ok, honestStep, gathers⟩ | collide
   · exact ⟨after, engine, signed, due, ok, honestStep,
       gathersVotes_of_gathersVotesPq gathers conditions.coreFits⟩
@@ -212,7 +216,7 @@ theorem exists_epochStagePq [LawfulSszType (BeaconBlockBody preset .pq)]
     (committeesPositive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
     (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (wide : preset.baseRewardCeiling * 2 ^ 26 < 2 ^ 64)
+    (wide : preset.baseRewardCeilingAt .pq * 2 ^ 26 < 2 ^ 64)
     {s : BeaconState preset .pq} {honest : Finset ValidatorIndex} {payloadVote : Slot → UInt64}
     {key : ValidatorIndex → Signatures.SecretKey} {proposals : Set Slot} {gap : Nat}
     (first : s.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0)
@@ -231,7 +235,10 @@ theorem exists_epochStagePq [LawfulSszType (BeaconBlockBody preset .pq)]
       getCurrentEpoch t = getCurrentEpoch s → t.slot ∈ proposals →
       t.latestBlockHeader.slot < t.slot →
         PqProposalConditions config honest payloadVote key gap t ∧
-          ¬VoteDataCollide payloadVote t) :
+          ¬VoteDataCollide payloadVote t)
+    -- Each state that a run from `s` reaches stores each maximum at most the Izar cap.
+    (storedBound : ∀ (t : BeaconState preset .pq) (_run : Run config .bls ⟨.pq, s⟩ ⟨.pq, t⟩),
+      ∀ v ∈ t.validators.data, v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
     ∃ (z : ForkedBeaconState preset) (run : Run config .bls ⟨.pq, s⟩ z),
       run.Honest config honest payloadVote key ∧ run.BlocksAt proposals ∧ z.fork = .pq ∧
       getCurrentEpoch z.state = getCurrentEpoch s ∧
@@ -249,7 +256,8 @@ theorem exists_epochStagePq [LawfulSszType (BeaconBlockBody preset .pq)]
   obtain ⟨proposal, distinct⟩ := conditions t run honestRun blocksRun same proposed fresh'
   obtain ⟨after, engine, signed, due, ok, honestStep, gathers⟩ :=
     exists_honestBlock_gathersCoreVotes apart periodFits roots gloasRoots increment scaled
-      incrementLe inclusion committeesPositive signatureBudget wide fresh' proposal distinct
+      incrementLe inclusion committeesPositive signatureBudget wide fresh' proposal
+      (storedBound t run) distinct
   rw [coreVoters_of_runKept kept same] at gathers
   exact ⟨after, engine, signed, due, ok, honestStep, gathers⟩
 
@@ -421,6 +429,11 @@ Prefixes of that run reach the last slots of `e + 1` and `e + 2`.
 At each, the core's timely-target stake is two thirds of its stake (`CoreTargetQuorum`).
 
 Or an honest run from `x` reaches two slots whose honest vote data collide under `hash_tree_root`.
+
+On mainnet, with 1,024 signatures, the room inside `PqProposalConditions` holds for an orbit
+scale of at most 16,939 with no budget, or 16,806 at a budget of `2^57` (`signerRoom_mainnet`).
+This has no practical effect: the first pool that fails has about 17.2 million candidates outside
+the core, about 551M ETH at 32 ETH each, and the `2^57` budget already fails at that stake.
 -/
 theorem plausible_liveness_pq
     [∀ fork, LawfulSszProjection (BeaconState preset fork)]
@@ -438,8 +451,11 @@ theorem plausible_liveness_pq
     (committeesPositive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
     (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (wide : preset.baseRewardCeiling * 2 ^ 26 < 2 ^ 64)
+    (wide : preset.baseRewardCeilingAt .pq * 2 ^ 26 < 2 ^ 64)
     (seedLookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (caps : CapOrder preset)
+    -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
+    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
     (shared : Run config .bls g ⟨.pq, x⟩)
     (genesis : Genesis (config := config) (checks := .bls) g)
@@ -538,7 +554,7 @@ theorem plausible_liveness_pq
         VotesGathered (coreVoters honest t) z.state := by
     intro t pre honestPre blocksPre low high first' fresh'
     refine exists_epochStagePq (gap := gap) positive apart periodFits roots gloasRoots increment
-      scaled incrementLe inclusion committeesPositive signatureBudget wide first' fresh' ?_ ?_ ?_
+      scaled incrementLe inclusion committeesPositive signatureBudget wide first' fresh' ?_ ?_ ?_ ?_
     · intro w run honestRun blocksRun same
       obtain ⟨u, rfl, conditions⟩ := conditionsAt w (pre.append run)
         (honestPre.append honestRun) (blocksPre.append blocksRun)
@@ -554,6 +570,10 @@ theorem plausible_liveness_pq
         (blocksPre.append blocksRun) (by rw [same]; exact high)
       exact ⟨conditions.propose proposed fresh'', fun collision =>
         collide ⟨u, pre.append run, honestPre.append honestRun, collision⟩⟩
+    -- The run from genesis keeps every stored maximum at most the Izar cap.
+    · intro u run
+      exact (Run.shaped genesis caps (fun _ => order)
+        (shared.append (pre.append run))).storedBound (show Fork.izar ≤ Fork.pq by decide)
   -- The justification test at the end of a stage, from the honest core quorum.
   have counted : ∀ (t u : BeaconState preset .pq) (pre : Run config .bls ⟨.pq, x⟩ ⟨.pq, u⟩)
       (kept : RunKept t u),

@@ -1831,7 +1831,7 @@ theorem effectiveRise_le_pq_credits
         (capZ := capAt ⟨F, zs⟩ i) (raised := raised i = true)
         (debited := UInt64.ofNat i ∈ debitedKeys) (by rw [capZ]; exact upd)
         (by rw [capR]; exact debitedI) (by rw [creditEq]; omega) (by rw [creditEq]; omega)
-        (fun off => unraised i inside (by simpa using off))
+        (fun off => .inl (unraised i inside (by simpa using off)))
         (fun off => by
           have := offDebited (UInt64.ofNat i) off
           rw [idx] at this
@@ -1852,7 +1852,7 @@ theorem effectiveRise_le_pq_credits
     · have bound := (one noDep).2 present
       rw [← liftI] at bound
       rw [crossEq]
-      omega
+      simpa only [Nat.add_assoc] using bound
   -- The recipients of the proposer credits fit the proposers.
   have inKeys : ∀ i, 0 < pc (UInt64.ofNat i) → UInt64.ofNat i ∈ proposerKeys := by
     intro i positive

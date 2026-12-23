@@ -2773,7 +2773,8 @@ private theorem whistle_exited (h : Setting config checks g split fin pulled anc
     | none => simp [foundC] at flags
     | some w =>
       have marked : w.slashed = true := by simpa [foundC] using flags.2
-      have assigned := (Internal.CapStep.run tailC h.caps).1.appended
+      have assigned := (Internal.CapStep.run tailC h.caps
+        fun _ late => absurd late (Nat.not_le_of_lt h.beforeIzar)).1.appended
         (Internal.Setting.delay h) i w (Nat.le_of_not_lt created) foundC marked
       obtain ⟨c, inRun, index, -⟩ := Internal.Run.charge_of_exit tailC electra
         (Nat.lt_trans h.early (by decide)) i
@@ -3971,7 +3972,7 @@ private theorem inc_le_ebUp (h : Setting config checks g split fin pulled anc co
     unfold PinTerms.capAt
     simp only [Array.getElem?_eq_getElem inside, Option.map_some, Option.getD_some]
     exact Nat.le_trans incMeb (UInt64.le_iff_toNat_le.mp
-      (Internal.minimum_cap h.caps _))
+      (Internal.minimum_cap h.caps h.beforeIzar _))
   have floor : ∀ T : ℕ, preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ T →
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ T - T % preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     fun T le => by

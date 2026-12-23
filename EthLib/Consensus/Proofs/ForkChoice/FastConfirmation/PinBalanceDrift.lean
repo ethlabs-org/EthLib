@@ -17,9 +17,9 @@ The drift that each branch makes is bounded at its own epoch ends instead.
 
 `BridgeFits` assumes that the ledger bridge and these branch amounts fit in the call's allowance.
 
-Within depth 4 the run gives `PinBranchDriftWithin` (`pinBranchDriftWithin_of_run`).
+With `PinBranchDriftWithin` it is a sufficient certificate for `PinBalanceDriftWithin`.
 
-So `BridgeFits` is a sufficient certificate for `PinBalanceDriftWithin`; whether it holds is open.
+Nothing here proves either from a run; `PinJointInflow.lean` proves the drift without them.
 -/
 
 @[expose] public section
@@ -118,7 +118,7 @@ def _root_.EthLib.Consensus.Run.peakAbove {x : ForkedBeaconState preset} (i base
 
 /-- The due keys' largest rise above the split balance on either branch, summed per key.
 
-`pinBranchDriftWithin_of_run` does not read it: it charges the due keys' rises to the kept rises. -/
+No bound reads it: the branches' ends charge the due keys' rises to their kept rises. -/
 def pinDueRise (split pulled counted finalizedState : BeaconState preset fork)
     (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
     (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) : ℕ :=
@@ -286,7 +286,9 @@ def BridgeFitsJoint (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
         pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin : ℕ) : ℤ) ≤
     ((pinCallAllowance config pulled anc fin : ℕ) : ℤ)
 
-/-- The branches' drift from PQ; within depth 4 `pinBranchDriftWithin_of_run` proves it.
+/-- The branches' drift from PQ within depth 4, as a condition.
+
+It has no charge for a drop to a lowered maximum, so a run from Izar need not satisfy it.
 
 Take the calls and the branches of `BridgeFits`, without the ledgers.
 

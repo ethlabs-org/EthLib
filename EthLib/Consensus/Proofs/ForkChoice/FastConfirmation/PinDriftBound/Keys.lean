@@ -2036,14 +2036,14 @@ private def capBound (x : ForkedBeaconState preset) (high : ℕ) (c : PendingCon
 
 /-- A key that cannot switch to compounding credentials has a cap that does not rise. -/
 private theorem withdrawalMax_le {f g : Fork} (hf : .pectra ≤ f) (hg : .pectra ≤ g)
-    (ef : f < .pq) (eg : g < .pq)
+    (ef : f < .izar) (eg : g < .izar)
     (caps : CapOrder preset) {v w : Validator}
     (frozen : hasCompoundingWithdrawalCredential w = true →
       hasCompoundingWithdrawalCredential v = true) :
     withdrawalMaxEffectiveBalance preset f w ≤ withdrawalMaxEffectiveBalance preset g v := by
-  have nf : ¬ Fork.pq ≤ f := Nat.not_le_of_lt ef
-  have ng : ¬ Fork.pq ≤ g := Nat.not_le_of_lt eg
-  simp only [withdrawalMaxEffectiveBalance, hf, hg,
+  have nf : ¬ Fork.izar ≤ f := Nat.not_le_of_lt ef
+  have ng : ¬ Fork.izar ≤ g := Nat.not_le_of_lt eg
+  simp only [withdrawalMaxEffectiveBalance, hf, hg, nf, ng,
     ↓reduceIte, getMaxEffectiveBalance]
   by_cases hw : hasCompoundingWithdrawalCredential w = true
   · simp [hw, frozen hw]
@@ -2059,7 +2059,7 @@ private structure PassFacts (x : ForkedBeaconState preset) (high : ℕ) {f : For
   electraX : .pectra ≤ x.fork
   electraP : .pectra ≤ f
   earlyX : x.fork < .izar
-  early : f < .pq
+  earlyP : f < .izar
   caps : CapOrder preset
   delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
   within : high + 2 ≤ (getCurrentEpoch x.state).toNat +
@@ -2105,13 +2105,13 @@ private theorem old_entry_bound {x : ForkedBeaconState preset} {high : ℕ} {f :
       ⟨slashedX, by have := facts.next; omega⟩
     simp only [dueX, and_self, ↓reduceIte]
     have capped : w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset f w := by
-      have bound := facts.cap.capped (fun v member => by
-        rw [capBoundAt_of_lt_pq (Nat.lt_trans facts.earlyX (by decide))]
-        exact facts.cappedX v member) w
+      have bound := facts.cap.capped (fun late => absurd late (Nat.not_le_of_lt facts.earlyX))
+        (fun v member => by
+          rw [capBoundAt_of_lt_izar facts.earlyX]
+          exact facts.cappedX v member) w
         (Array.mem_of_getElem? foundP)
-      rwa [capBoundAt_of_lt_pq facts.early] at bound
-    have bounded := withdrawalMax_le facts.electraP facts.electraX facts.early
-      (Nat.lt_trans facts.earlyX (by decide))
+      rwa [capBoundAt_of_lt_izar facts.earlyP] at bound
+    have bounded := withdrawalMax_le facts.electraP facts.electraX facts.earlyP facts.earlyX
       facts.caps
       ((facts.cap.frozen _ v w foundX foundP assignedX).2)
     exact UInt64.le_iff_toNat_le.mp (UInt64.le_trans capped bounded)
@@ -2155,14 +2155,15 @@ private theorem pass_step_targets {x : ForkedBeaconState preset} {high : ℕ} {f
         (((((x.state.pendingConsolidations facts.electraX).data.toList.drop n).take r).filter
           fun c => c.targetIndex.toNat ∈ T).map (capBound x high)).sum := by
   obtain ⟨result, passed, balancesEq, queueEq⟩ := processPendingConsolidations_pass computed
-  have sameValidators := (processPendingConsolidations_kept computed).1.1 facts.early
+  have early : f < .pq := Nat.lt_trans facts.earlyP (by decide)
+  have sameValidators := (processPendingConsolidations_kept computed).1.1 early
   have life : RegistryLifecycle p t := .of_data (congrArg (·.data) sameValidators)
   have queue : fundingSources t = (fundingSources p).drop result.2 := by
     rw [fundingSources_eq facts.electraP, fundingSources_eq facts.electraP]
     exact queueEq
   refine ⟨result.2, shape.pass queue life, life, fun T => ?_⟩
   obtain ⟨-, -, credits⟩ :=
-    pass_credits_le_targets (getCurrentEpoch p + 1) T facts.early _ passed
+    pass_credits_le_targets (getCurrentEpoch p + 1) T early _ passed
   have creditsEq : creditedAt T p t = creditedAt T p result.1 := by
     simp [creditedAt, actualBalanceAt, balancesEq]
   rw [creditsEq]
@@ -2223,9 +2224,7 @@ private theorem upgrade_shape {L : List PendingConsolidation} {e0 : Epoch} {n : 
   · obtain ⟨_, _, rfl⟩ := ok
     exact False.elim (Nat.not_le_of_lt early (show Fork.glamsterdam ≤ .hegota from by decide))
   · obtain ⟨_, _, rfl⟩ := ok
-    exact False.elim (Nat.not_le_of_lt early (show Fork.glamsterdam ≤ .izar from by decide))
-  · exact False.elim (Nat.not_le_of_lt early (Nat.le_trans (show Fork.glamsterdam ≤ .izar
-      from by decide) (Nat.le_of_lt post.property)))
+    exact False.elim (Nat.not_le_of_lt early (show Fork.glamsterdam ≤ .pq from by decide))
 
 /-- All the upgrades of a step keep the shape of the queue, as each one does. -/
 private theorem upgrades_shape {L : List PendingConsolidation} {e0 : Epoch} {n : ℕ}
@@ -2343,7 +2342,8 @@ private theorem slot_step_targets {g x m last : ForkedBeaconState preset}
       Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) beforeFork
     have lifeXM : RegistryLifecycle x.state m.state :=
       pre.registryLifecycle (Nat.lt_trans beforeFork (by decide))
-    have capXM := (Internal.CapStep.run pre caps).1
+    have capXM := (Internal.CapStep.run pre caps fun _ late =>
+      absurd late (Nat.not_le_of_lt (Nat.lt_trans beforeFork (by decide)))).1
     have orderedM : OrderedAt config m.state :=
       (shared.append pre).pendingConsolidationsOrdered genesis delay
         fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans beforeFork (by decide)))
@@ -2392,7 +2392,7 @@ private theorem slot_step_targets {g x m last : ForkedBeaconState preset}
       { electraX := electra, electraP := mFork,
         earlyX := Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps)
           beforeFork) (by decide),
-        early := Nat.lt_trans beforeFork (by decide),
+        earlyP := Nat.lt_trans beforeFork (by decide),
         caps := caps, delay := delay, within := within,
         life := lifeXM.trans (lifeMC.trans lifeCD), cap := capXM.trans (capMC.trans capCD),
         orderedX := orderedX, invariantP := (orderedCD orderedC).1, cappedX := cappedX,
@@ -2928,7 +2928,8 @@ private theorem parentPayload_size {f : Fork} {s t : BeaconState preset f}
     (fun _ => rfl) (fun one two => two.trans one) (fun _ same => by rw [same])
     (fun ok => (sameSizes_processWithdrawalRequest ok).1)
     (fun ok => (sameSizes_processConsolidationRequest ok).1)
-    (fun ok => (sameSizes_processVoluntaryExitRequest ok).1) computed
+    (fun ok => (sameSizes_processVoluntaryExitRequest ok).1)
+    (fun ok => (sameSizes_processSetSweepThresholdRequest ok).1) computed
 
 /-- The steps of a block before its operations keep the size of the registry, at every fork. -/
 private theorem OperationsInput.size_eq {f : Fork} {engine : ExecutionEngine preset f}
@@ -3618,7 +3619,7 @@ private theorem Ctx.step_facts {g x m : ForkedBeaconState preset} {high : ℕ}
     have := c.quotientTwo
     omega
   refine ⟨positiveQ,
-    UInt64.le_iff_toNat_le.mp (Internal.minimum_cap c.caps val),
+    UInt64.le_iff_toNat_le.mp (Internal.minimum_cap c.caps (Nat.lt_trans mEarly (by decide)) val),
     ?_, le_smul_ceilDiv (β := Nat) positiveQ⟩
   have := Run.effectiveBalance_capped_of_lt_pq (c.shared.append hm) c.genesis c.caps
       (Nat.lt_trans mEarly (by decide)) val (Array.mem_of_getElem? found)
@@ -3921,7 +3922,7 @@ private theorem final_arith (K band Bq B S C φ0 φk J J' T : ℕ)
 It was unslashed at the start `z` of the climb, so its withdrawal waits a whole slashings vector. -/
 private theorem Ctx.slashed_window {g x z m : ForkedBeaconState preset} {high : ℕ}
     (c : Ctx config checks g x high) (hz : Run config checks x z) (rm : Run config checks z m)
-    (early : z.fork < .glamsterdam) (i : ℕ) (v0 val : Validator)
+    (i : ℕ) (v0 val : Validator)
     (found0 : z.state.validators.data[i]? = some v0)
     (found : m.state.validators.data[i]? = some val)
     (unslashed0 : v0.slashed = false) (epoch : ℕ) (inside : epoch ≤ high + 1) :
@@ -4089,11 +4090,7 @@ private theorem Ctx.inv_step {g x z y q p' m : ForkedBeaconState preset} {high :
   have activated : val.activationEpoch ≠ FAR_FUTURE_EPOCH := by
     rw [life.activationEpoch activated0]
     exact activated0
-  have mEarly : m.fork < .glamsterdam :=
-    Nat.lt_of_le_of_lt (Nat.le_trans (fork_le_of_chainSteps ins.chainSteps)
-      (Step.slot ok).chainStep.fork_le) pEarly
-  have slashedCond := c.slashed_window hz rm
-    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps rm.chainSteps) mEarly) i v0 val found0 found
+  have slashedCond := c.slashed_window hz rm i v0 val found0 found
     unslashed0 (getCurrentEpoch p'.state).toNat (by omega)
   have sameQ : getCurrentEpoch q.state = getCurrentEpoch m.state := cm.symm
   have stepP : (getCurrentEpoch p'.state).toNat = (getCurrentEpoch m.state).toNat + 1 := by
@@ -4111,7 +4108,7 @@ private theorem Ctx.inv_step {g x z y q p' m : ForkedBeaconState preset} {high :
   have eQ : .pectra ≤ q.fork :=
     Nat.le_trans c.electra (fork_le_of_chainSteps (hz.append (rm.append ins)).chainSteps)
   refine ⟨claim', Ctx.hyst_start c (hz.append (rm.append (ins.snoc (Step.slot ok)))) ?_ found'⟩
-  have qEarly : q.fork < .pq :=
+  have qEarly : q.fork < .izar :=
     Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le pEarly) (by decide)
   by_cases fixed : p'.fork ≤ q.fork
   · exact EthLib.Consensus.hysteresis_of_crossing_slot ok c.bands (.inl fixed)
@@ -4125,10 +4122,9 @@ private theorem Ctx.inv_step {g x z y q p' m : ForkedBeaconState preset} {high :
   obtain ⟨vr, br⟩ := mid_data (s := ⟨q.fork, next⟩) eQ upgraded (Nat.lt_trans pEarly (by decide))
   have eN : .pectra ≤ p'.fork := Nat.le_trans eQ (Step.slot ok).chainStep.fork_le
   exact (hysteresis_of_advanceSlot c.bands advanced first).of_data vr br (fun v => by
-    have nP : ¬ Fork.pq ≤ p'.fork := Nat.not_le_of_lt (Nat.lt_trans pEarly (by decide))
-    have nQ : ¬ Fork.pq ≤ q.fork := Nat.not_le_of_lt qEarly
-    simp only [withdrawalMaxEffectiveBalance, eN, eQ,
-      ite_true])
+    have nP : ¬ Fork.izar ≤ p'.fork := Nat.not_le_of_lt (Nat.lt_trans pEarly (by decide))
+    have nQ : ¬ Fork.izar ≤ q.fork := Nat.not_le_of_lt qEarly
+    simp only [withdrawalMaxEffectiveBalance, eN, eQ, nP, nQ, ↓reduceIte])
 
 /-- The potential claim holds at the start of the epoch of every state of the climb.
 
@@ -4266,8 +4262,7 @@ private theorem Ctx.claimAt {g x z y p : ForkedBeaconState preset} {high : ℕ}
       (getCurrentEpoch m.state).toNat + 1 < w.exitEpoch.toNat := fun w hw => by
     have := exitLate p rest w hw
     omega
-  have slashedCond := c.slashed_window hz rm
-    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps rm.chainSteps) mEarly) i v0 val found0 found
+  have slashedCond := c.slashed_window hz rm i v0 val found0 found
     unslashed0 (getCurrentEpoch p.state).toNat (by omega)
   have inside := Ctx.inside c hm ins pEarly cm.symm i val found activated exit' slashedCond hyst
     local_
@@ -4677,8 +4672,15 @@ theorem Run.new_key_effective_floor {g x y : ForkedBeaconState preset}
       omega)
     (fun p member => by
       obtain ⟨⟨val, found⟩, -⟩ := floors p member
-      have := UInt64.le_iff_toNat_le.mp
-        (Internal.minimum_cap caps (h := p.fork) val)
+      -- Every state of the climb is before Izar, where a cap reads the credentials.
+      have pEarly : p.fork < .izar := by
+        rcases Run.mem_balancePath_split (pre0.snoc (Step.slot ok)) member with
+          ⟨_, rest, -⟩ | ⟨_, _, _, stepOk, rest, _, -, -, rfl, -⟩
+        · exact Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps) nEarly)
+            (by decide)
+        · exact Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps
+            ((Run.nil.snoc (Step.slot stepOk)).append rest).chainSteps) nEarly) (by decide)
+      have := UInt64.le_iff_toNat_le.mp (Internal.minimum_cap caps pEarly val)
       simpa [PinTerms.capAt, found] using this)
   have sameEff : effectiveAt y i = effectiveAt n i := by
     have inside : i < n.state.validators.data.size := by

@@ -46,7 +46,9 @@ Some runs from the split to the call and to the counted state bound the drift an
 
 The bound is the call's turnover and the branches' kept rises and falls at the joint weights.
 
-The cohort's uplift adds `pinCohortCoeff` times itself. -/
+The cohort's uplift adds `pinCohortCoeff` times itself.
+
+Drops to lowered maxima add twelve times the finalized state's excess and the bridge's bound. -/
 def PinJointWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
     (pulled anc fin : BeaconState preset fork)
@@ -107,7 +109,8 @@ def PinJointWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
           PinBranchDrift.runEndPartWeighted config fin (getCurrentEpoch pulled + 1) (·.falls)
             (PinJointRun.jointFallB
               ((getCurrentEpoch counted).toNat - (getCurrentEpoch split).toNat)) runB +
-          pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin : ℕ) : ℤ)
+          pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin : ℕ) : ℤ) +
+        ((12 * StakeFall.registrySweepExcess ⟨fork, fin⟩ + pinBridgeBound pulled fin : ℕ) : ℤ)
 
 /-- **From PQ, the joint drift and bridge of each honest call within depth 4.**
 
@@ -127,9 +130,12 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (long : 1 < preset.SLOTS_PER_EPOCH) (exitWindow : preset.SeedLookaheadAtLeastThree)
     (bands : preset.IncrementWithinUpwardBand)
-    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
-    (ringWindow : RingWindow preset) (delays : config.UpgradeDelayFits) :
+    (ringWindow : RingWindow preset) (delays : config.UpgradeDelayFits)
+    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (quarter : 4 * preset.downwardBand ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset .pq) :
     PinJointWithin (e := e) g last := by
   obtain rfl : fork = .pq := PinBranchDrift.eq_pq_of_le pq
   intro pq' u caller n node pulled anc fin target time headOk pulledOk targetOk ancOk finHeld
@@ -189,15 +195,20 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
   have fixedS : (getCurrentEpoch pulled + 1) ≤ activityFixedEpoch split := by
     rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, WNat]
     omega
-  -- Each state of a branch up to the call's epoch has its registry within the limit.
-  have within : ∀ z : BeaconState preset .pq, Nonempty (Run config checks ⟨.pq, split⟩ ⟨.pq, z⟩) →
-      (getCurrentEpoch z).toNat ≤ (getCurrentEpoch pulled).toNat → z.RegistryWithinLimit :=
-    fun z ⟨run⟩ le => Run.registryWithinLimit_of_room ((anchorToFin.append fromFin).append run)
+  have fixedFin : (getCurrentEpoch pulled + 1) ≤ activityFixedEpoch fin := by
+    rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, WNat]
+    omega
+  -- Each state from the finalized one up to the call's epoch has its registry within the limit.
+  have within : ∀ z : ForkedBeaconState preset, Nonempty (Run config checks ⟨.pq, fin⟩ z) →
+      (getCurrentEpoch z.state).toNat ≤ (getCurrentEpoch pulled).toNat →
+        z.state.RegistryWithinLimit :=
+    fun z ⟨run⟩ le => Run.registryWithinLimit_of_room (anchorToFin.append run)
       (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr le) pulledInside) fun _ => room
-  exact PinJointRun.jointDrift_le_keptEnds genesis bands withdrawDelay caps activation ringWindow
-    delays twoSlots toB toSplit banded startSlot epochB.symm fixedB fixedS finSplit pulledCounted
-    near (by omega) within pq' voters (fun v member => (voting v member).2.1) cleanA cleanB
-    branchA branchB creditsA creditsB
+  exact PinJointRun.jointDrift_le_keptEnds genesis bands (by omega) caps activation ringWindow
+    delays order quarter aligned params twoSlots toB toSplit banded startSlot epochB.symm fixedB
+    fixedS fixedFin toFin fromFin (by unfold pinDepth; omega) finSplit pulledCounted near (by omega)
+    within pq' voters (fun v member => (voting v member).2.1) cleanA cleanB branchA branchB creditsA
+    creditsB
 
 end Execution
 

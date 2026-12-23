@@ -191,7 +191,8 @@ private theorem pending_key_claim (h : Setting config checks g split fin pulled 
     intro fork
     exact (Nat.not_le_of_lt before (Nat.le_trans (by decide) fork)).elim
   have finPartials : Internal.AssignedPartials fin :=
-    (Internal.CapStep.run toFin h.caps).2.1 h.early genesisPartials
+    (Internal.CapStep.run toFin h.caps
+      fun _ late => absurd late (Nat.not_le_of_lt h.beforeIzar)).2.1 h.early genesisPartials
   have noEntry : ((((fin.pendingPartialWithdrawals electra).data.toList.filter
       fun entry => decide (entry.validatorIndex = v)).filter
         (fun entry => entry.withdrawableEpoch.toNat ≤ (getCurrentEpoch pulled).toNat + 1)).map
@@ -2337,7 +2338,7 @@ theorem cap_floor_sum (h : Setting config checks g split fin pulled anc counted 
       simp only [List.mem_map]
       rintro _ ⟨v, -, rfl⟩
       exact UInt64.le_iff_toNat_le.mp
-        (Internal.minimum_cap h.caps v))
+        (Internal.minimum_cap h.caps h.beforeIzar v))
   simpa [smul_eq_mul, Nat.mul_comm] using this
 
 /-- A sum over a subset can be extended by zero to use the ambient set's pointwise bounds. -/
