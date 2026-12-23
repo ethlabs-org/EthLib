@@ -366,11 +366,13 @@ private theorem RaiseFunded.trans {index : Nat} {s m t : BeaconState preset fork
   obtain ⟨mid, midBalance, atMid, heldMid, sameMid, lowMid, fundMid⟩ := one old balance found held
   obtain ⟨new, newBalance, atNew, heldNew, sameNew, lowNew, fundNew⟩ :=
     two mid midBalance atMid heldMid
-  -- The largest effective balance reads the credentials, which stay.
+  -- The largest effective balance reads the credentials or the stored maximum, which stay.
   have credentials : mid.withdrawalCredentials = old.withdrawalCredentials :=
     (congrArg Validator.withdrawalCredentials sameMid :)
-  rw [withdrawalMaxEffectiveBalance_of_credentials (preset := preset) (fork := fork) credentials]
-    at lowNew
+  have stored : mid.maxEffectiveBalance = old.maxEffectiveBalance :=
+    (congrArg Validator.maxEffectiveBalance sameMid :)
+  rw [withdrawalMaxEffectiveBalance_of_credentials (preset := preset) (fork := fork) credentials
+    fun _ => stored] at lowNew
   exact ⟨new, newBalance, atNew, heldNew, sameNew.trans sameMid, by omega, by omega⟩
 
 /-- A move from a source other than the validator funds its raise. -/
@@ -757,18 +759,23 @@ theorem voterEpoch_processEpoch (altair : .altair ≤ fork)
     (congrArg Validator.withdrawalCredentials sameKept :).trans sameEntered.2.2.1
   have keptKey : kept.pubkey = validator.pubkey :=
     (congrArg Validator.pubkey sameKept :).trans sameEntered.1
-  have capSame := withdrawalMaxEffectiveBalance_of_credentials (preset := preset) (fork := fork)
-    keptCredentials
-  have enteredCap := withdrawalMaxEffectiveBalance_of_credentials (preset := preset)
-    (fork := fork) sameEntered.2.2.1
-  rw [sameEntered.2.1, enteredCap] at lowKept
-  rw [sameEntered.2.1] at funded
   -- The update caps the effective balance at the largest one, or from PQ at the frozen one.
   obtain ⟨cap, effective, capCases, capEarly, atUpdated, effectiveOk⟩ :=
     processEffectiveBalanceUpdates_effectiveBalance_eq_cap updatedEq atKept owned
-  rw [capSame] at capCases capEarly
   -- The steps after the effective balances keep the balances.
   have tail := sameBalancesRegistryScores_tail altair trace
+  -- The epoch keeps the stored maximum, which neither the consolidations nor the update write.
+  have keptStored : .izar ≤ fork → kept.maxEffectiveBalance = validator.maxEffectiveBalance :=
+    fun izar => stored_epoch ((processEpoch_of_altair altair).symm.trans computed) found
+      (w := { kept with effectiveBalance := effective }) (by rw [tail.2.1]; exact atUpdated) izar
+  have capSame := withdrawalMaxEffectiveBalance_of_credentials (preset := preset) (fork := fork)
+    keptCredentials keptStored
+  have enteredCap := withdrawalMaxEffectiveBalance_of_credentials (preset := preset)
+    (fork := fork) sameEntered.2.2.1 fun izar =>
+      (congrArg Validator.maxEffectiveBalance sameKept).symm.trans (keptStored izar)
+  rw [sameEntered.2.1, enteredCap] at lowKept
+  rw [sameEntered.2.1] at funded
+  rw [capSame] at capCases capEarly
   refine ⟨balance, settledBalance, kept.effectiveBalance, effective,
     { kept with effectiveBalance := effective }, atBalance, ?_, low, lowKept, ?_, ?_,
     ⟨cap, capCases, capEarly, effectiveOk⟩, ?_, rfl, keptKey, keptCredentials⟩
