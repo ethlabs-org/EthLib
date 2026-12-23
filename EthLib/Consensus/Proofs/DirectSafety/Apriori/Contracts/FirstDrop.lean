@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Ownership
+import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.Slot
 import Batteries.Data.UInt
@@ -273,8 +274,11 @@ private theorem effective_loss_le_of_routed_floor
   have value : reference.toNat = rounded := by
     dsimp [reference]
     rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
-  have xEarly : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
-  have capped := shared.effectiveBalance_capped_of_lt_pq genesis caps xEarly v
+  -- No state of a run from genesis has the tag `.izar`, so the run ends before Izar.
+  have yIzar : y.fork < .izar := Nat.lt_of_not_le fun late =>
+    Nat.not_le_of_lt early ((shared.append tail).pq_le_of_izar_le genesis late)
+  have xIzar : x.fork < .izar := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) yIzar
+  have capped := shared.effectiveBalance_capped_of_lt_pq genesis caps xIzar v
     (Array.mem_of_getElem? found)
   have bound := tail.effectiveAt_ge_of_balanceFloor_of_lt_pq caps i v found activated reference
     (by
@@ -294,7 +298,7 @@ private theorem effective_loss_le_of_routed_floor
     (UInt64.le_iff_toNat_le.mpr (by
       have cap := UInt64.le_iff_toNat_le.mp capped
       rw [value]
-      omega)) early
+      omega)) yIzar
   have remainder := Nat.mod_lt amount increment
   rw [value] at bound
   dsimp [rounded, amount] at *
@@ -321,15 +325,13 @@ theorem retained_local_replay
     (active : (getCurrentEpoch y.state).toNat < w.exitEpoch.toNat) :
     tail.balanceEvents ((getCurrentEpoch y.state).toNat - 1) = .ok events ∧
       ∀ {m : ForkedBeaconState preset} (_rest : Run config checks m y),
-        (∀ (heze : .hegota ≤ m.fork) (before : m.fork < .izar), RegisteredValidatorsEligible m.state
-          ⟨heze, before⟩) →
         ∀ v : Validator, m.state.validators.data[i]? = some v →
         (getCurrentEpoch y.state).toNat - 1 + 1 < v.exitEpoch.toNat := by
   constructor
   · rw [← balanceEvents_eq_of_endpoint_le tail endpoint (by omega)]
     exact replayed
-  · intro m rest eligible v found
-    have cutoff := prefix_exit_gt_of_endpoint rest eligible v w found final active
+  · intro m rest v found
+    have cutoff := prefix_exit_gt_of_endpoint rest v w found final active
     omega
 private theorem Stop.selected_local_replay
     {tail : Run config checks x y} (stop : Stop tail i)
@@ -339,24 +341,24 @@ private theorem Stop.selected_local_replay
     (replayed : stop.pre.balanceEvents high = .ok events) :
     stop.pre.balanceEvents (getCurrentEpoch stop.state.state).toNat = .ok events ∧
       ∀ {m : ForkedBeaconState preset} (_rest : Run config checks m stop.state),
-        (∀ (heze : .hegota ≤ m.fork) (before : m.fork < .izar), RegisteredValidatorsEligible m.state
-          ⟨heze, before⟩) →
         ∀ v : Validator, m.state.validators.data[i]? = some v →
         (getCurrentEpoch stop.state.state).toNat + 1 < v.exitEpoch.toNat := by
   constructor
   · rw [← balanceEvents_eq_of_endpoint_le stop.pre endpoint (by omega)]
     exact replayed
-  · intro m rest eligible v found
-    exact stop.selected_prefix_exit_gt chosen rest eligible v found
+  · intro m rest v found
+    exact stop.selected_prefix_exit_gt chosen rest v found
       (getCurrentEpoch_succ_lt_farFuture twoSlots stop.state.state)
-/-- The effective balance of a key reached from genesis is at most its largest, at every fork. -/
+/-- Before Izar, the effective balance of a key reached from genesis is at most its largest.
+
+From Izar a sweep threshold request can set the largest one below it, until the next epoch. -/
 theorem effectiveAt_le_withdrawalMax (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (early : x.fork < .izar)
     {i : Nat} {v : Validator} (initial : x.state.validators.data[i]? = some v) :
     effectiveAt x i ≤ (withdrawalMaxEffectiveBalance preset x.fork v).toNat := by
-  -- The bound of every run law is the cap itself, from PQ too.
-  have cap := shared.effectiveBalance_le_capBoundAt genesis caps v (Array.mem_of_getElem? initial)
-  rw [capBoundAt_eq_withdrawalMaxEffectiveBalance] at cap
+  have cap := shared.effectiveBalance_capped_of_lt_pq genesis caps early v
+    (Array.mem_of_getElem? initial)
   simpa [effectiveAt, initial] using UInt64.le_iff_toNat_le.mp cap
 
 /-- A step that crosses no epoch keeps the closed form and the bound on the effective balance. -/
@@ -893,16 +895,17 @@ private theorem FloorTrace.run_of_le_cap_with_potential
           (fun fixed => .inl (Nat.le_trans fixed (fork_le_of_chainSteps pre.chainSteps)))
       have room : i.toNat < m.state.validators.data.size :=
         (Array.getElem?_eq_some_iff.mp middle).1
+      have mIzar : m.fork < .izar := Nat.lt_trans middleEarly (by decide)
       have ebCap : effectiveAt m i.toNat ≤ (withdrawalMaxEffectiveBalance preset m.fork u).toNat :=
-        effectiveAt_le_withdrawalMax (shared.append pre) genesis caps middle
+        effectiveAt_le_withdrawalMax (shared.append pre) genesis caps mIzar middle
       have capMono : (withdrawalMaxEffectiveBalance preset x.fork v).toNat ≤
           (withdrawalMaxEffectiveBalance preset m.fork u).toNat := by
         obtain ⟨z, located', mono⟩ := pre.validatorCap_mono caps
-          i.toNat v initial
+          (fun _ late => (Nat.not_le_of_lt mIzar late).elim) i.toNat v initial
         obtain rfl := Option.some.inj (located'.symm.trans middle)
-        have mPq : m.fork < .pq := Nat.lt_trans middleEarly (by decide)
-        rw [capBoundAt_of_lt_pq (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) mPq),
-          capBoundAt_of_lt_pq mPq] at mono
+        rw [capBoundAt_of_lt_izar
+          (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) mIzar),
+          capBoundAt_of_lt_izar mIzar] at mono
         exact UInt64.le_iff_toNat_le.mp mono
       let fresh : FloorAccount := ⟨actualBalanceAt m i.toNat, 0, effectiveAt m i.toNat, none⟩
       obtain ⟨last2, done2, balance2, debt2, -, -, used2, -, -, marks2, none2⟩ :=
@@ -1439,7 +1442,9 @@ theorem FloorTrace.run
           (if c.slashedHigh.isSome then 1 else 0) ≤ (if w.slashed then 1 else 0) :=
   FloorTrace.run_of_le_cap shared tail genesis caps delay early high endEpoch i v initial unslashed
     activated low base quotient
-    (low_le.trans (effectiveAt_le_withdrawalMax shared genesis caps initial)) positive
+    (low_le.trans (effectiveAt_le_withdrawalMax shared genesis caps
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
+        (Nat.lt_trans early (by decide))) initial)) positive
     guards replayed
 
 theorem unslashed_floor_run
@@ -1753,6 +1758,7 @@ private theorem capped_epoch_replay_middle
     (ok : processEpoch config checks s = .ok t)
     (replayed : epochBalanceReplay (config := config) (checks := checks) s =
       .ok (middle, events))
+    (early : fork < .izar)
     (capped : ∀ v ∈ s.validators.data,
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v) :
     ∀ v ∈ middle.validators.data,
@@ -1762,13 +1768,11 @@ private theorem capped_epoch_replay_middle
   have same := Except.ok.inj (replay.symm.trans replayed)
   have stateEq : actual = middle := congrArg Prod.fst same
   subst actual
-  -- At every fork the bound of a validator is its own cap.
-  have bound := capped_epochBeforePayments processed (fun v member =>
-    (capBoundAt_eq_withdrawalMaxEffectiveBalance (preset := preset) (fork := fork) v).symm ▸
-      capped v member)
-  exact fun v member =>
-    capBoundAt_eq_withdrawalMaxEffectiveBalance (preset := preset) (fork := fork) v ▸
-      bound v member
+  -- Before Izar the bound of a validator is its own cap.
+  have bound := capped_epochBeforePayments processed
+    (fun izar => (Nat.not_le_of_lt early izar).elim)
+    (fun v member => capBoundAt_of_lt_izar early v ▸ capped v member)
+  exact fun v member => capBoundAt_of_lt_izar early v ▸ bound v member
 private theorem slot_replay_middle_effective
     {fork : Fork} {s cached epoched middle : BeaconState preset fork}
     (cachedOk : processSlot s = .ok cached)
@@ -1799,13 +1803,16 @@ private theorem reachable_replay_middle_bounds
   have same : cached.validators = outer.state.validators := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     rfl
-  have originalCaps := shared.effectiveBalance_capped_of_lt_pq genesis caps early
-  have middleCaps := capped_epoch_replay_middle epochOk replayed
+  -- No state of a run from genesis has the tag `.izar`, so the state is before Izar.
+  have before : outer.fork < .izar := Nat.lt_of_not_le fun late =>
+    Nat.not_le_of_lt early (shared.pq_le_of_izar_le genesis late)
+  have originalCaps := shared.effectiveBalance_capped_of_lt_pq genesis caps before
+  have middleCaps := capped_epoch_replay_middle epochOk replayed before
     (by simpa only [same] using originalCaps)
   refine ⟨?_, middleCaps v (Array.mem_of_getElem? found)⟩
   have kept := slot_replay_middle_effective cachedOk epochOk replayed i inside
   have original := reachable_effective_alignment shared genesis aligned
-    outer.state.validators.data[i] (by simp)
+    (izarAlignment_of_run_of_lt_pq shared genesis early) outer.state.validators.data[i] (by simp)
   have originalRead := Array.getElem?_eq_getElem inside
   simp only [effectiveAt, found, originalRead, Option.map_some, Option.getD_some] at kept
   rw [kept]
@@ -2043,9 +2050,7 @@ private theorem Stop.selected_effective_loss
         have same := Option.some.inj (located.symm.trans final)
         subst last
         simp [clean] at marked
-    exact ⟨unmarked, exits post
-      (((shared.append pre).snoc step).registeredEligible genesis) u found, short,
-      quotientBound, noCrossing⟩
+    exact ⟨unmarked, exits post u found, short, quotientBound, noCrossing⟩
   obtain ⟨last, _, _, debt, _, _, _, path⟩ := unslashed_floor_run shared stop.pre
     genesis caps delay early (getCurrentEpoch stop.state.state).toNat (by omega)
     i v initial unslashed activated (min (effectiveAt x i.toNat) (actualBalanceAt x i.toNat))
