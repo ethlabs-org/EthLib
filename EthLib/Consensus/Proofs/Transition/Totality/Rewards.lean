@@ -410,7 +410,7 @@ The budget is 2^57 Gwei, about 1.44 * 10^8 ETH, and the slack is at most 4 * 10^
 
 The scores are at most 2251799, the largest score whose product with the cap is below 2^64.
 
-From a score of zero, the bias of 4 reaches it after 562949 epochs. -/
+From a score of zero, 562949 epochs at the full bias of 4 fit, and the next one exceeds it. -/
 theorem rewardsFitRoot_mainnet_izar {scoreBound slack : Nat} (scored : scoreBound ≤ 2251799)
     (small : slack ≤ 4 * 10 ^ 16) :
     RewardsFitRoot Preset.mainnet Config.mainnet Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
@@ -488,7 +488,9 @@ private theorem rewardsFit_minimal_electra : RewardsFit Preset.minimal Config.mi
 
 The budget is 2^57 Gwei, and the scores are at most 2^23.
 
-At the cap of Izar the penalty at that score and the numerator of a flag pass 2^64. -/
+At the cap of Izar the penalty at that score and the numerator of a flag pass 2^64.
+
+No theorem about a run uses minimal from Izar, so it has no root bounds as mainnet does. -/
 theorem rewardsFit_minimal {fork : Base.Fork} (early : fork < .izar) :
     RewardsFit Preset.minimal Config.minimal (capMaxAt Preset.minimal fork).toNat (2 ^ 57)
       (2 ^ 23) :=
