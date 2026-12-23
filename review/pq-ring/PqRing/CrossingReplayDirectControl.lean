@@ -58,7 +58,7 @@ def consolidationsPath : System.FilePath :=
   "tests/consensus/pq/minimal/izar/fork/fork/pyspec_tests/consolidations"
 
 /-- Run the upgrades and the replay on the case, and check the crossing and the empty replay. -/
-def run : IO Unit := do
+def crossingRun : IO Unit := do
   -- The case's `config.yaml` sets these two sizes.
   let config := { izarConfig with CORE_SIZE := 40, ORBIT_SIZE := 16 }
   let pre ← readState .hegota (consolidationsPath / "pre.ssz_snappy")
@@ -77,6 +77,6 @@ def run : IO Unit := do
   IO.println s!"replayed events: {events.length}"
   check events.isEmpty "the replay of the direct upgrade lists no event"
 
-#eval run
+#eval crossingRun
 
 end EthLib.Consensus.CrossingReplayDirectControl

@@ -45,7 +45,7 @@ def buildersPath : System.FilePath :=
   "tests/consensus/pq/minimal/izar/fork/fork/pyspec_tests/builders"
 
 /-- Run the case and check the two builders against the rule and the spec's post-state. -/
-def run : IO Unit := do
+def buildersRun : IO Unit := do
   -- The case's `config.yaml` sets these two sizes.
   let config := { izarConfig with CORE_SIZE := 40, ORBIT_SIZE := 16 }
   let pre ← readState .hegota (buildersPath / "pre.ssz_snappy")
@@ -72,6 +72,6 @@ def run : IO Unit := do
     "builder 0 keeps its registration, and builder 1 exits at the upgrade epoch"
   check (epochs post == epochs spec) "the builders' withdrawable epochs equal the spec's"
 
-#eval run
+#eval buildersRun
 
 end EthLib.Consensus.BuilderFinalityDirectControl

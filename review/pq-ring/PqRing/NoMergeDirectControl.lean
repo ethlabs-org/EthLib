@@ -48,7 +48,7 @@ def withData (pre : BeaconState Preset.minimal .hegota) (data : PQData) :
         if r.validatorIndex == 1 then { r with pqData := data } else r⟩ }
 
 /-- Run the case, then the case with the prefix data, and check validator 1 in both. -/
-def run : IO Unit := do
+def noMergeRun : IO Unit := do
   let pre ← readState .hegota (casePath / "pre.ssz_snappy")
   let spec ← readState .pq (casePath / "post.ssz_snappy")
   -- The unchanged case keeps validator 1 as the spec's post-state has it.
@@ -78,6 +78,6 @@ def run : IO Unit := do
   check (after.balances.data[0]? == post.balances.data[0]?)
     "validator 0 gains nothing over the unchanged case"
 
-#eval run
+#eval noMergeRun
 
 end EthLib.Consensus.NoMergeDirectControl
