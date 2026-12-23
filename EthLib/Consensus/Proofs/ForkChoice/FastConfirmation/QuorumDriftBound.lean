@@ -733,7 +733,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
   have invR := Run.invariant invG history
   have invM := Run.invariant invG toMiddle
   -- The branch corrections from the boundary state, and from the middle state.
-  obtain ⟨debitedKeys, -, -, -, debitedCard, -, gainSide, -, -, -, -, -, -, -, capsKept, capsStored,
+  obtain ⟨debitedKeys, -, -, -, debitedCard, -, gainSide, -, -, -, -, -, -, -, capsKept, -,
     -⟩ := (edge.append tailP).balanceCorrections_of_same_epoch callEpoch invR.balancesMatch
       invR.exitsOrdered (fun _ => window.seedRoom) (wfOf history)
   obtain ⟨-, creditedKeys, pc, deposit, -, creditedCard, -, lossSide, zeroOff, electraZero, budget,
@@ -835,38 +835,18 @@ theorem quorumDrift_le_quorumReserve_of_pq
   have split : edge.append tailS = (toZ.snoc (Step.slot atEdge)).append fromZ' := by
     rw [splitS, Run.append_assoc]
     rfl
-  -- No request moves a maximum on the way to `z`, so no position is marked as raised.
-  obtain ⟨moved, noneMoved, unmoved⟩ : ∃ moved : Finset ℕ, moved = ∅ ∧
-      ∀ i < boundary.validators.data.size, i ∉ moved →
-        EthLib.Consensus.capAt z i =
-          EthLib.Consensus.capAt (⟨fork, boundary⟩ : ForkedBeaconState preset) i :=
-    ⟨∅, rfl, fun _ inside _ => toZ.capAt_eq_of_izar izar inside⟩
-  let raised (i : ℕ) : Bool := decide (i ∈ moved)
-  let marked := moved.filter (· < boundary.validators.data.size)
   have keptMP : EffectiveKept middle pulled := tailP.effectiveKept_of_same_epoch callM
-  let raises := ∑ i ∈ marked, ((actualBalanceAt (⟨fork, middle⟩ : ForkedBeaconState preset) i -
-    (balanceAt pulled i + preset.upwardBand)) + 2 * preset.upwardBand)
-  have raisesLe : 2 * raises ≤ 2 * StakeFall.registrySurplus ⟨fork, middle⟩ := by
-    have none : raises = 0 := by
-      simp only [raises, marked, noneMoved, Finset.filter_empty, Finset.sum_empty]
-    rw [none]
-    exact Nat.zero_le _
   -- Across one epoch transition the next core rises by at most the reserve's crossings.
   have rise : ∑ i ∈ positions with upcoming i = true ∧ i ∈ keys,
       (effectiveAt ⟨fork, state⟩ i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand + debited * creditMax +
-        transfers + depositGain) + raises := by
+        transfers + depositGain) := by
     have bound := effectiveRise_le_pq genesis history (edge.append tailP) (edge.append tailS) caps
       withdrawDelay bands maxLookahead hysteresis within altair (fun _ => window.seedRoom)
       (fun _ => delays) izarCap callEpoch next (.refl _) toZ atEdge fromZ' split zEpochN z'EpochN
       (n := nP) debitedKeys keys
       (scale := orbitScaleAt pulled) (attesterScale := attesterScaleAt pulled) orbitFit
       (fun _ _ _ which read _ member => le_attesterScaleAt pq which read member)
-      raised ⟨fork, middle⟩
-      (fun _ => by
-        rw [show toZ = edge.append middleToZ from rfl, Run.balancePath_append]
-        exact List.mem_append_left _ (List.mem_of_getLast? edge.balancePath_ends.2))
-      (fun _ i inside off => Nat.le_of_eq (unmoved i inside (of_decide_eq_false off)))
       (debitedCard.trans (Nat.mul_le_mul_left _ blocksLe))
       (fun v off => by
         -- From PQ no validator has a sync seat.
@@ -876,35 +856,19 @@ theorem quorumDrift_le_quorumReserve_of_pq
           Nat.mul_zero, Nat.zero_mul] at gain ⊢
         exact gain)
       capsKept
-      (fun _ => capsStored izar caps withdrawDelay)
     simp only [Nat.add_zero, pq, altair, electra, capella, notIzar, and_false,
       izar, ↓reduceIte, ↓reduceDIte, maxOrbit, maxAttester, capMaxAt, Nat.zero_mul, Nat.mul_zero]
       at bound
     simp (config := { zetaDelta := true }) only [pq, izar, altair, electra, capella, notIzar,
       and_false, ↓reduceIte, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero, Nat.add_zero]
-    have widen : ∀ {a h b s r : ℕ}, a ≤ min h (b + s) → s ≤ r → a ≤ min h b + r := by
-      intro a h b s r le small
-      omega
-    refine widen bound (Finset.sum_le_sum_of_subset fun i member => ?_)
-    obtain ⟨-, active, mark, -⟩ := Finset.mem_filter.mp member
-    -- A riser is active in the next epoch, which the boundary state fixes.
-    have fixedNext : getCurrentEpoch pulled + 1 ≤ activityFixedEpoch boundary := by
-      have := (getCurrentEpoch state).toNat_lt
-      rw [UInt64.le_iff_toNat_le, nextNat, activityFixedEpoch_toNat, callEpoch]
-      omega
-    have atBoundary := ((activeKept_of_chainSteps_of_pq (edge.append tailP).chainSteps
-      (Nat.le_trans (by decide) pq)) _ fixedNext i).symm.trans active
-    obtain ⟨_, found, -⟩ := isActiveAt_eq_true_iff.mp atBoundary
-    have inside := (Array.getElem?_eq_some_iff.mp found).1
-    exact Finset.mem_filter.mpr
-      ⟨of_decide_eq_true mark, inside⟩
+    exact bound
   -- Across one epoch transition the total rises by at most the reserve's gain.
   have sameSum : ∑ i ∈ positions with upcoming i = true ∧ i ∈ keys,
       (effectiveAt ⟨fork, state⟩ i - effective i) =
       ∑ i ∈ Finset.range pulled.validators.data.size with
         isActiveAt pulled (getCurrentEpoch pulled + 1) i = true ∧ i ∈ keys,
         (effectiveAt ⟨fork, state⟩ i - balanceAt pulled i) := rfl
-  have riseBound : total.toNat ≤ pulledTotal.toNat + gain + raises := by
+  have riseBound : total.toNat ≤ pulledTotal.toNat + gain := by
     rw [gainEq]
     omega
   -- The epoch end scales the previous orbit's deltas by `C / K`, rounded up here.
