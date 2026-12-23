@@ -654,7 +654,11 @@ structure ChainHolds (config : Config) (start : RunStart) (step : BlockStep)
   orbitSizes : OrbitSizes config state
   /-- From PQ the ring holds exactly the sets of the window around the current epoch. -/
   ring : RingHolds state (getCurrentEpoch state).toNat
-  /-- A run from genesis never visits the old intermediate Izar tag. -/
+  /-- The state does not have the tag `.izar`.
+
+  No upgrade returns that tag (`upgradeNext_fork_ne_izar`), and genesis has the tag of Phase 0.
+
+  So this holds at every state that a run from genesis reaches. -/
   scheduled : fork ≠ .izar
 
 /-- Each stored candidate count fits the registry. -/
@@ -1767,10 +1771,7 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.orbitSizes⟩ computed).2,
     RingHolds.of_processUpgrades run.ring.2 holds.ring computed,
     processUpgrades_induction (property := fun z => z.fork ≠ .izar)
-      (fun _ ok same => by
-        have scheduled := upgradeNext_consensus ok
-        rw [same] at scheduled
-        exact absurd scheduled (by decide)) holds.scheduled computed⟩
+      (fun _ ok => upgradeNext_fork_ne_izar ok) holds.scheduled computed⟩
   · rw [epochEq]
     exact holds.started
   · rw [epochEq]
