@@ -690,9 +690,7 @@ private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
       exact absurd nextEarly (by dsimp only; decide)
     have notIzar : fork ≠ .izar := by
       rintro rfl
-      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
-      obtain ⟨_, -, rfl⟩ := nextOk
-      exact absurd nextEarly (by dsimp only; decide)
+      simp [upgradeNext] at nextOk
     have forkCases : fork = .pectra ∨ fork = .fusaka ∨ fork = .glamsterdam := by
       change Fork.pectra ≤ fork at electra
       cases fork <;> simp_all (config := { decide := true })

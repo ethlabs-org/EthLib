@@ -699,9 +699,8 @@ private theorem pre_electra_charge_step_bounds {g x y : ForkedBeaconState preset
       have capped := shared.effectiveBalance_capped_of_lt_pq genesis caps
         (Nat.lt_trans early (by decide)) old (Array.mem_of_getElem? found)
       have notElectra : ¬ .pectra ≤ x.fork := Nat.not_le_of_lt early
-      have notPq : ¬ .pq ≤ x.fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
-      simp only [withdrawalMaxEffectiveBalance,
-        notElectra, ↓reduceIte] at capped
+      have notIzar : ¬ .izar ≤ x.fork := fun izar => notElectra (Nat.le_trans (by decide) izar)
+      simp only [withdrawalMaxEffectiveBalance, notIzar, notElectra, ↓reduceIte] at capped
       exact ⟨lower, UInt64.le_iff_toNat_le.mp capped⟩
     · cases added
 
