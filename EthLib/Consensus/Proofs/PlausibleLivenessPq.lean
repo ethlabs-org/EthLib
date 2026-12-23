@@ -573,7 +573,7 @@ theorem plausible_liveness_pq
     -- The run from genesis keeps every stored maximum at most the Izar cap.
     · intro u run
       exact (Run.shaped genesis caps (fun _ => order)
-        (shared.append (pre.append run))).storedBound (by decide)
+        (shared.append (pre.append run))).storedBound (show Fork.izar ≤ Fork.pq by decide)
   -- The justification test at the end of a stage, from the honest core quorum.
   have counted : ∀ (t u : BeaconState preset .pq) (pre : Run config .bls ⟨.pq, x⟩ ⟨.pq, u⟩)
       (kept : RunKept t u),
