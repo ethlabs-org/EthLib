@@ -371,7 +371,8 @@ theorem IzarUpgradeCarried.of_ok {pre : BeaconState preset .hegota} {post : Beac
     exact amounts
   -- After the last update, only the attesting sets, the payments and the two lookaheads change.
   refine {
-    balances := ?_, registry := ?_, queue := ?_, deposits := ?_, effective := ?_, exits := ?_, consolidations := ?_
+    balances := ?_, registry := ?_, queue := ?_, deposits := ?_
+    effective := ?_, exits := ?_, consolidations := ?_
     partials := ?_, builders := ?_, withdrawals := ?_, coreEntry := ?_, scores := ?_
     roots := ?_, summaries := ?_, slashings := ?_, header := ?_, depositChurn := ?_
     exitChurn := ?_, consolidationChurn := ?_, exitQueue := ?_, consolidationQueue := ?_ }
