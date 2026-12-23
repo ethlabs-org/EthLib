@@ -243,12 +243,19 @@ The state transition does not check this. Heze compares a new key only with othe
 and `upgrade_validators_to_izar` writes `pq_data[:40]` over the derived key without a comparison.
 The registration contract's proof of possession (EIP-8483) guarantees it, since nobody can sign
 for a derived key. Without it, validator A can register `compute_legacy_xmss_pubkey` of an
-unregistered validator B, and after the upgrade A and B hold one key. -/
+unregistered validator B, and after the upgrade A and B hold one key.
+
+It covers the registrations that the upgrade applies: self-registrations written by the start
+slot of the finalized epoch, the test of `upgradeValidatorsToIzar`. Unfinalized registrations are
+excluded, because the upgrade ignores them. -/
 def RegistrationsPossessed (state : BeaconState preset fork)
     (heze : .hegota ≤ fork ∧ fork < .izar) : Prop :=
-  ∀ r ∈ (state.validatorPqRegistrations heze).data.toList, r.targetIndex = r.validatorIndex →
-    ∀ (i : Nat) (v : Validator), state.validators.data[i]? = some v →
-      i ≠ r.validatorIndex.toNat → pqKey r.pqData ≠ computeLegacyXmssPubkey v.pubkey.bytes
+  ∀ finalizedSlot, computeStartSlotAtEpoch preset state.finalizedCheckpoint.epoch =
+      .ok finalizedSlot →
+    ∀ r ∈ (state.validatorPqRegistrations heze).data.toList,
+      isAppliedRegistration finalizedSlot r = true →
+      ∀ (i : Nat) (v : Validator), state.validators.data[i]? = some v →
+        i ≠ r.validatorIndex.toNat → pqKey r.pqData ≠ computeLegacyXmssPubkey v.pubkey.bytes
 
 /-- A validator with its effective balance cleared: what the update of effective balances keeps. -/
 private def stripEffective (v : Validator) : Validator := { v with effectiveBalance := 0 }
@@ -388,8 +395,8 @@ theorem upgradeToIzar1880_pubkeysDistinct {pre : BeaconState preset .hegota}
   -- The record key of each index: that of its applied registration, or the derived one.
   have recordKey : ∀ k (hk : k < pre.validators.data.size), ∃ w, vs[k]? = some w ∧
       ((∃ r ∈ (pre.validatorPqRegistrations (by decide)).data.toList,
-          r.targetIndex = r.validatorIndex ∧ r.validatorIndex.toNat = k ∧
-          w.pubkey = pqKey r.pqData) ∨
+          isAppliedRegistration s r = true ∧ r.targetIndex = r.validatorIndex ∧
+          r.validatorIndex.toNat = k ∧ w.pubkey = pqKey r.pqData) ∨
         w.pubkey = computeLegacyXmssPubkey pre.validators.data[k].pubkey.bytes) := by
     intro k hk
     have before := Array.getElem?_eq_getElem hk
@@ -405,7 +412,7 @@ theorem upgradeToIzar1880_pubkeysDistinct {pre : BeaconState preset .hegota}
       · have self : r.targetIndex = r.validatorIndex := by
           simp only [isAppliedRegistration, Bool.and_eq_true, beq_iff_eq] at applied
           exact applied.2.symm
-        exact ⟨w, found, .inl ⟨r, member, self, index, key⟩⟩
+        exact ⟨w, found, .inl ⟨r, member, applied, self, index, key⟩⟩
   unfold PubkeysDistinct validatorKeys
   rw [List.Nodup, List.pairwise_iff_getElem]
   intro p q hp hq lt equal
@@ -433,8 +440,8 @@ theorem upgradeToIzar1880_pubkeysDistinct {pre : BeaconState preset .hegota}
     have := List.pairwise_iff_getElem.mp distinct p q (by simpa [validatorKeys] using inP)
       (by simpa [validatorKeys] using inQ) lt
     simpa [validatorKeys] using this
-  rcases roleP with ⟨rp, memberP, selfP, indexP, keyP⟩ | derivedP <;>
-    rcases roleQ with ⟨rq, memberQ, selfQ, indexQ, keyQ⟩ | derivedQ
+  rcases roleP with ⟨rp, memberP, appliedP, selfP, indexP, keyP⟩ | derivedP <;>
+    rcases roleQ with ⟨rq, memberQ, appliedQ, selfQ, indexQ, keyQ⟩ | derivedQ
   · -- Two registered keys belong to two registrations, which name different owners.
     rw [keyP, keyQ] at inner
     have sameR := eq_of_nodup_map keys.1 (List.mem_filter.mpr ⟨memberP, by simp [selfP]⟩)
@@ -443,9 +450,11 @@ theorem upgradeToIzar1880_pubkeysDistinct {pre : BeaconState preset .hegota}
     omega
   · -- A registered key is the derived key of no other validator.
     rw [keyP, derivedQ] at inner
-    exact possessed rp memberP selfP q _ (Array.getElem?_eq_getElem inQ) (by omega) inner
+    exact possessed s slot rp memberP appliedP q _ (Array.getElem?_eq_getElem inQ) (by omega)
+      inner
   · rw [derivedP, keyQ] at inner
-    exact possessed rq memberQ selfQ p _ (Array.getElem?_eq_getElem inP) (by omega) inner.symm
+    exact possessed s slot rq memberQ appliedQ p _ (Array.getElem?_eq_getElem inP) (by omega)
+      inner.symm
   · -- Two derived keys meet only on a collision.
     rw [derivedP, derivedQ] at inner
     exact collision ⟨_, List.mem_map.mpr ⟨_, Array.getElem_mem_toList inP, rfl⟩, _,
@@ -529,7 +538,7 @@ private theorem upgradeToHeze_registrationsPossessed {pre : BeaconState preset .
     {post : BeaconState preset .hegota} (ok : upgradeToHeze config pre = .ok post) :
     RegistrationsPossessed post (by decide) := by
   obtain rfl := upgradeToHeze_ok_iff.mp ok
-  intro r member
+  intro _ _ r member
   simp [upgradeHezeFields] at member
 
 /-- An upgrade into Heze starts with no registration, so its registrations are held. -/
