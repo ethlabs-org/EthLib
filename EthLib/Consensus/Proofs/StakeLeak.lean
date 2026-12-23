@@ -81,6 +81,45 @@ theorem balance_keeps_of_rates {denominator base extra W : Nat}
   rw [Nat.mul_comm (∑ j ∈ range W, penalty j) denominator] at final
   omega
 
+/-- **The lesser of a balance and its cap keeps its opening value, less penalties and payments.**
+
+A sweep pays the balance above the cap, so it leaves this level alone.
+
+Epoch `j` pays `penalty j` and the partial withdrawals `withdrawn j`.
+
+The level falls by at most their sum.
+
+The penalty is at most the effective balance of the epoch times its rate over `denominator`.
+
+That effective balance is at most `base + extra` plus the rises of the level before it.
+
+A rise counts the payments that come out of it, so a credit that a payment cancels counts once.
+
+Then the level at `0` is at most the level at `W` plus the partial withdrawals.
+
+It also loses the penalties that the rates give, each over `denominator`. -/
+theorem level_keeps_of_rates {denominator base extra W : Nat}
+    (rate penalty withdrawn level effective : Nat → Nat)
+    (budget : ∑ j ∈ range W, rate j ≤ denominator)
+    (fall : ∀ j < W, level j ≤ level (j + 1) + penalty j + withdrawn j)
+    (scaled : ∀ j < W, denominator * penalty j ≤ effective j * rate j)
+    (raised : ∀ j < W, effective j ≤ base + extra +
+      ∑ i ∈ range j, (level (i + 1) + penalty i + withdrawn i - level i)) :
+    level 0 * denominator ≤
+      (level W + ∑ j ∈ range W, withdrawn j) * denominator +
+        (base + extra) * ∑ j ∈ range W, rate j := by
+  -- Add the payments back to the level, and the rises become credits.
+  have lifted := balance_keeps_of_rates (denominator := denominator) (base := base)
+    (extra := extra) (W := W) rate
+    (fun j => level (j + 1) + penalty j + withdrawn j - level j) penalty
+    (fun j => level j + ∑ i ∈ range j, withdrawn i) effective budget
+    (fun j lt => by
+      have := fall j lt
+      rw [sum_range_succ]
+      omega)
+    scaled raised
+  simpa using lifted
+
 /-- The scores of `W` epochs in a leak add up to `W * s + bias * (W * (W + 1) / 2)`, at most.
 
 A score is at most `s` at the opening and rises by at most `bias` each epoch.
