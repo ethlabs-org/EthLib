@@ -84,10 +84,6 @@ def pq_preset(name: str) -> dict[str, JsonValue]:
         # From presets/{name}/pq.yaml of pq-orbit at eda0e51e7.
         "MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "128", "minimal": "16"}[name],
         "MAX_ATTESTER_SLASHINGS_PQ": {"mainnet": "64", "minimal": "32"}[name],
-        "MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD": "64",
-        "MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD": "4",
-        "PREREGISTRATIONS_LIMIT": {"mainnet": "524288", "minimal": "64"}[name],
-        "PREREGISTRATION_EXPIRY_EPOCHS": {"mainnet": "8192", "minimal": "8"}[name],
         "MAX_EFFECTIVE_BALANCE_IZAR": "8192000000000",
     }
 
