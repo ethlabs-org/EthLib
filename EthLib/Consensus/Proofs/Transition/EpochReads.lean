@@ -326,8 +326,11 @@ private theorem orbitScaleAt_le_mul {fork : Fork} {state : BeaconState preset fo
   by_cases pq : .pq ≤ fork
   · simp only [pq, ↓reduceIte]
     have floor : x ≤ x * max 1 scale := Nat.le_mul_of_pos_right x (by omega)
+    -- A slashed validator keeps its delta.
+    by_cases slashed : (state.validators.data[j]?).any (·.slashed) = true
+    · exact (Nat.le_of_eq (orbitScaleAt_of_slashed slashed x)).trans floor
     unfold orbitScaleAt
-    rw [dite_eq_left_of_eq_true (eq_true pq)]
+    rw [dite_eq_left_of_eq_true (eq_true pq), ite_eq_right slashed]
     cases read : getAttestingSet state pq (getPreviousEpoch state) with
     | error => exact floor
     | ok set =>
