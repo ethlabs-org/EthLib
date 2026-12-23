@@ -1359,7 +1359,7 @@ private theorem processRewardsAndPenalties_total_core {config : Config}
           (bounds.2.trans weight).trans_lt room⟩
     -- So each flag's deltas scale, entry by entry.
     let scaled : Array Gwei × Array Gwei → Array Gwei × Array Gwei :=
-      fun d => (set.scaledAt d.1, set.scaledAt d.2)
+      fun d => (set.scaledAtUnslashed state d.1, set.scaledAtUnslashed state d.2)
     have scaledOk : flagDeltas.mapM (scaleOrbitDeltas state pq) = .ok (flagDeltas.map scaled) :=
       mapM_eq_ok_map fun d member => by
         obtain ⟨flagIndex, -, computed⟩ := mapM_ok_mem flagOk d member
@@ -1387,7 +1387,7 @@ private theorem processRewardsAndPenalties_total_core {config : Config}
               low baseTotalOk baseOk computed i inRegistry
             have denominator : WEIGHT_DENOMINATOR.toNat = 64 := by decide
             rw [denominator] at old ⊢
-            have entry := scaledAt_getD_le scaleFit read (sizes.1 ▸ inRegistry)
+            have entry := scaledAtUnslashed_getD_le scaleFit read (sizes.1 ▸ inRegistry)
               (bound i inRegistry).1 old (by have := (bound i inRegistry).2.1; omega)
             refine entry.trans (Nat.max_le.mpr ⟨?_, ?_⟩)
             · exact Nat.mul_le_mul_left _ (Nat.le_max_left _ _)
