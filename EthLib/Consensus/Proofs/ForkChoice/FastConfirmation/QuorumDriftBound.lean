@@ -733,7 +733,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
   have invR := Run.invariant invG history
   have invM := Run.invariant invG toMiddle
   -- The branch corrections from the boundary state, and from the middle state.
-  obtain ⟨debitedKeys, -, -, -, debitedCard, -, gainSide, -, -, -, -, -, -, -, capsKept, -,
+  obtain ⟨debitedKeys, -, -, -, debitedCard, -, gainSide, -, -, -, -, -, -, -, capsKept,
     -⟩ := (edge.append tailP).balanceCorrections_of_same_epoch callEpoch invR.balancesMatch
       invR.exitsOrdered (fun _ => window.seedRoom) (wfOf history)
   obtain ⟨-, creditedKeys, pc, deposit, -, creditedCard, -, lossSide, zeroOff, electraZero, budget,
