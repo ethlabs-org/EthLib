@@ -103,7 +103,7 @@ theorem Run.depositTargetPosition_eq_findIdx?_xmssPubkey {g : ForkedBeaconState 
     depositTargetPosition state pubkey withdrawalCredentials =
       state.validators.data.findIdx? (·.xmssPubkey ==
         computeValidatorDepositPubkey pubkey.bytes withdrawalCredentials) :=
-  depositTargetPosition_eq_findIdx?_xmssPubkey (Nat.le_trans (by decide) pq)
-    (run.validators_keysAt genesis pq) pubkey withdrawalCredentials
+  EthLib.Consensus.depositTargetPosition_eq_findIdx?_xmssPubkey (state := state)
+    (Nat.le_trans (by decide) pq) (run.validators_keysAt genesis pq) pubkey withdrawalCredentials
 
 end EthLib.Consensus
