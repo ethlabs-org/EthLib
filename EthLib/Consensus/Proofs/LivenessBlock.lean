@@ -989,7 +989,7 @@ On mainnet, with 1,024 signatures, the room holds for an orbit scale of at most 
 
 That is with no budget; at a budget of `2^57` it is 16,806 (`signerRoom_mainnet`).
 
-This has no practical effect:
+At 32 ETH per candidate and a budget of `2^57` Gwei, funding binds before signer room does.
 
 The first pool that fails has about 17.2 million candidates outside the core.
 
