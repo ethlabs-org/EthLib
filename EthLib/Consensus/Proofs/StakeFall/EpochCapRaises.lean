@@ -96,7 +96,9 @@ theorem _root_.EthLib.Consensus.Run.exists_capsMoved {x y : ForkedBeaconState pr
 
 /-- **Inside one epoch at most `SLOTS_PER_EPOCH` payloads of requests move a stored maximum.**
 
-On mainnet that is `32 * 16 = 512` validators. -/
+On mainnet that is `32 * 16 = 512` validators.
+
+It covers the positions of the registry at the start, which is what the rise bound asks for. -/
 theorem _root_.EthLib.Consensus.Run.exists_capsMoved_epoch {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (izar : .izar ≤ x.fork)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state)

@@ -835,6 +835,10 @@ theorem quorumDrift_le_quorumReserve_of_pq
     (UInt64.toNat_inj.mp zEpochN) (by omega)
   --
   -- The rise bound charges only positions in `moved`, so the count bounds the charge.
+  --
+  -- It asks that a maximum outside `moved` does not rise only for positions at the boundary state.
+  --
+  -- A validator that joins the registry later is no riser: none is active in the next epoch yet.
   let raised (i : ℕ) : Bool := decide (i ∈ moved)
   let marked := moved.filter (· < boundary.validators.data.size)
   have growsM : boundary.validators.data.size ≤ middle.validators.data.size :=
