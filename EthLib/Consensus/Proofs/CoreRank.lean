@@ -198,7 +198,7 @@ So a smaller deficit is a larger effective balance.
 theorem rank_deficit {state : BeaconState preset fork} {index : ValidatorIndex}
     {rank : Gwei × Nat × ValidatorIndex} (read : getCoreRank state epoch index = .ok rank) :
     rank.1.toNat + effectiveBalanceNat state index =
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   unfold getCoreRank at read
   obtain ⟨balance, balanceOk, read⟩ := bind_ok_iff.mp read
   unfold coreRank at read
@@ -207,6 +207,9 @@ theorem rank_deficit {state : BeaconState preset fork} {index : ValidatorIndex}
   cases read
   simp only [liftArith, mapError_ok_iff, subChecked_ok_iff] at diff
   simp only [effectiveBalanceNat, balanceOk]
+  -- The deficit is the Izar maximum less the effective balance, as in izar/beacon-chain.md:2159.
+  --
+  -- The checked subtraction succeeded, so the effective balance is at most that maximum.
   omega
 
 /-- A validator that ranks before another, by the ranks both read, weighs at least as much. -/

@@ -16,6 +16,8 @@ public import EthLib.Consensus.Proofs.Transition.SyncAggregate
 public import EthLib.Consensus.Proofs.Transition.MarksKept
 import EthLib.Base.Proofs.FilterM
 import EthLib.Consensus.Proofs.AttestingSetUpdate
+import EthLib.Consensus.Proofs.Transition.IzarCapAtDeposit
+import EthLib.Consensus.Proofs.Transition.IzarCapAtSweep
 
 /-!
 # Proofs: invariants of the state transition
@@ -26,7 +28,7 @@ A valid block keeps nine properties of a state, at every fork.
 * Each validator may withdraw no earlier than it exits.
 * The finalized, previous justified and current justified epochs stay in increasing order.
 * The current justified epoch is at most the previous epoch.
-* Each effective balance of the registry is a whole number of increments.
+* Effective balances and, from Izar, stored maxima are whole numbers of increments.
 * From Capella, the next sweep of withdrawals starts inside the registry, or at zero.
 * From Gloas, the next sweep of builders starts inside the registry of builders, or at zero.
 * From Electra, each queued partial withdrawal names a validator of the registry.
@@ -36,7 +38,7 @@ The fourth one means the next epoch transition cannot lower the finalized epoch.
 
 The finalized epoch then never decreases.
 
-The fifth one needs the largest effective balances of the preset to be whole numbers of increments.
+The fifth needs aligned preset caps and, from Izar, an increment below 2^48 Gwei.
 
 Most steps form a frame.
 
@@ -127,6 +129,17 @@ theorem PartialWithdrawalsInside.of_kept
   rw [queue] at member
   exact Nat.lt_of_lt_of_le (holds electra entry member) grows
 
+/-- From Izar a deposit can use the preset maximum instead of its requested threshold. -/
+def IzarAlignment (preset : Preset) (fork : Base.Fork) : Prop :=
+  .izar ≤ fork → preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 48 ∧
+    preset.MAX_EFFECTIVE_BALANCE_IZAR % preset.EFFECTIVE_BALANCE_INCREMENT = 0
+
+/-- A replacement preserves alignment if both values it writes are aligned. -/
+def WriteAligned (state : BeaconState preset fork) (validator : Validator) : Prop :=
+  MaxEffectiveBalancesAligned preset → RegistryAligned state →
+    validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
+      (.izar ≤ fork → validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+
 /-- A step that keeps the slot, the three checkpoints and the justification bits.
 
 It also keeps the genesis time, the fork versions and the genesis validators root.
@@ -158,11 +171,9 @@ structure Frame (state after : BeaconState preset fork) : Prop where
   balancesMatch : BalancesMatch state → BalancesMatch after
   -- It also keeps each exit no later than its withdrawal.
   exitsOrdered : ExitsOrdered state → ExitsOrdered after
-  -- Let the largest effective balances of the preset be whole numbers of increments.
-  --
-  -- When each effective balance is a whole number of increments before it, the same holds after it.
-  aligned : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
-    EffectiveBalancesAligned after
+  -- From Izar the next update can read the stored maximum, so keep its alignment too.
+  aligned : MaxEffectiveBalancesAligned preset → IzarAlignment preset fork →
+    RegistryAligned state → RegistryAligned after
   -- When the next sweep of withdrawals starts inside the registry before it, it does after it.
   sweepStartInside : SweepStartInside state → SweepStartInside after
   -- So does the next sweep of builders, inside the registry of builders.
@@ -179,7 +190,7 @@ structure Frame (state after : BeaconState preset fork) : Prop where
 theorem Frame.refl (state : BeaconState preset fork) : Frame state state :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _, List.prefix_refl _, id,
     fun _ _ _ old found => by cases old.symm.trans found; exact id, id, id,
-    fun _ => id, id, id, id, id, List.prefix_refl _⟩
+    fun _ _ => id, id, id, id, id, List.prefix_refl _⟩
 
 theorem Frame.trans {first second third : BeaconState preset fork} (one : Frame first second)
     (two : Frame second third) : Frame first third := by
@@ -192,7 +203,7 @@ theorem Frame.trans {first second third : BeaconState preset fork} (one : Frame 
     Nat.le_trans one.registryGrows two.registryGrows,
     one.pubkeysPrefix.trans two.pubkeysPrefix, two.pubkeysDistinct ∘ one.pubkeysDistinct, ?_,
     two.balancesMatch ∘ one.balancesMatch, two.exitsOrdered ∘ one.exitsOrdered,
-    fun maxAligned => two.aligned maxAligned ∘ one.aligned maxAligned,
+    fun caps izar => two.aligned caps izar ∘ one.aligned caps izar,
     two.sweepStartInside ∘ one.sweepStartInside,
     two.builderSweepStartInside ∘ one.builderSweepStartInside,
     two.partialWithdrawalsInside ∘ one.partialWithdrawalsInside,
@@ -237,7 +248,10 @@ theorem Frame.of_registry (sizes : SameSizes state after)
     fun _ _ _ old found => by rw [validators, old] at found; cases found; exact id,
     balancesMatch_of_sameSizes sizes,
     fun ordered => by rw [ExitsOrdered, validators]; exact ordered,
-    fun _ holds => by rw [EffectiveBalancesAligned, validators]; exact holds, sweepStartInside,
+    fun _ _ holds => by
+      unfold RegistryAligned EffectiveBalancesAligned StoredCapsAligned
+      rw [validators]
+      exact holds, sweepStartInside,
     builderSweepStartInside, partialWithdrawalsInside,
     fun indexable => by unfold BeaconState.RegistryIndexable; rw [validators]; exact indexable,
     by rw [validatorKeyFields, validatorKeyFields, validators]; exact List.prefix_refl _⟩
@@ -532,11 +546,8 @@ theorem frame_setValidatorAt_of_whole {position : Nat} {validator old : Validato
     (slashed : old.slashed = true → validator.slashed = true)
     -- It must exit no later than it withdraws.
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
-    -- Let the largest values of the preset and the effective balances before be aligned.
-    --
-    -- Then the new one must have an aligned effective balance.
-    (whole : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
-      validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
+    -- The write must preserve alignment of the effective balance and, from Izar, the cap.
+    (whole : WriteAligned state validator) :
     MutatorFrame state after := by
   have keys := validatorKeys_setValidatorAt set found (congrArg Prod.fst key)
   have fields := validatorKeyFields_setValidatorAt set found key
@@ -548,8 +559,7 @@ theorem frame_setValidatorAt_of_whole {position : Nat} {validator old : Validato
     by rw [keys]; exact List.prefix_refl _, by unfold PubkeysDistinct; rw [keys]; exact id, ?_,
     balancesMatch_of_sameSizes sizes,
     fun ordered => ordered.putValidator inside (le ordered),
-    fun maxAligned holds =>
-      effectiveBalancesAligned_setValidatorAt holds (whole maxAligned holds) set,
+    fun caps _ holds => holds.setValidatorAt set (whole caps holds).1 (whole caps holds).2,
     .of_kept (Nat.le_of_eq sizes.1.symm) rfl, .of_kept (fun _ => Nat.le_refl _) rfl,
     .of_kept (Nat.le_of_eq sizes.1.symm) rfl, Nat.le_trans (Nat.le_of_eq sizes.1),
     by rw [fields]; exact List.prefix_refl _⟩,
@@ -576,16 +586,23 @@ theorem frame_setValidator_of_whole {index : ValidatorIndex} {validator old : Va
     -- It must be slashed when the old one is.
     (slashed : old.slashed = true → validator.slashed = true)
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
-    -- Let the largest values of the preset and the effective balances before be aligned.
-    --
-    -- Then the new one must have an aligned effective balance.
-    (whole : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
-      validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
+    -- The write must preserve alignment of the effective balance and, from Izar, the cap.
+    (whole : WriteAligned state validator) :
     MutatorFrame state after :=
   frame_setValidatorAt_of_whole (by rwa [← setValidator_eq_setValidatorAt])
     (by rwa [← getValidator_eq_getValidatorAt]) key slashed le whole
 
-/-- Replacing a validator by one with the same effective balance forms a mutator frame.
+/-- Keeping both balances of an existing validator preserves their alignment. -/
+private theorem writeAligned_of_same {validator old : Validator}
+    (member : old ∈ state.validators.data)
+    (balance : validator.effectiveBalance = old.effectiveBalance)
+    (cap : validator.maxEffectiveBalance = old.maxEffectiveBalance) :
+    WriteAligned state validator := by
+  intro _ holds
+  rw [balance, cap]
+  exact ⟨holds.1 old member, fun izar => holds.2 izar old member⟩
+
+/-- Replacing a validator with the same effective balance and cap forms a mutator frame.
 
 The new one must keep the key fields of the old one.
 
@@ -598,11 +615,11 @@ theorem frame_setValidator {index : ValidatorIndex} {validator old : Validator}
     (key : validator.keyFields = old.keyFields)
     (slashed : old.slashed = true → validator.slashed = true)
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
-    (balance : validator.effectiveBalance = old.effectiveBalance := by rfl) :
+    (balance : validator.effectiveBalance = old.effectiveBalance := by rfl)
+    (cap : validator.maxEffectiveBalance = old.maxEffectiveBalance := by rfl) :
     MutatorFrame state after :=
-  frame_setValidator_of_whole set found key slashed le fun _ holds => by
-    rw [balance]
-    exact holds old (mem_of_getValidator found)
+  frame_setValidator_of_whole set found key slashed le
+    (writeAligned_of_same (mem_of_getValidator found) balance cap)
 
 theorem frame_increaseBalance {index : ValidatorIndex} {delta : Gwei}
     (computed : increaseBalance state index delta = .ok after) : MutatorFrame state after := by
@@ -788,11 +805,14 @@ private theorem size_lt_of_addValidatorToRegistry {pubkey : BLSPubkey}
 /-- A validator from a deposit has a whole number of increments as effective balance. -/
 private theorem getValidatorFromDeposit_aligned (maxAligned : MaxEffectiveBalancesAligned preset)
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
-    (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) (amount : Gwei) :
+    (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) (amount : Gwei)
+    (cap : .izar ≤ fork → (getValidatorFromDeposit preset fork pubkey withdrawalCredentials
+      amount xmssPubkey vrfRoot).maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     (getValidatorFromDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey
       vrfRoot).effectiveBalance %
       preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
-  exact min_sub_mod_mod_self _ (withdrawalMaxEffectiveBalance_aligned maxAligned _)
+  refine min_sub_mod_mod_self _ (withdrawalMaxEffectiveBalance_aligned maxAligned _ ?_)
+  exact cap
 
 /-- Adding a validator with a key that no validator has forms a mutator frame.
 
@@ -842,12 +862,24 @@ theorem frame_addValidatorToRegistry {pubkey : BLSPubkey}
     rcases addValidatorToRegistry_validator computed found with old | rfl
     · exact ordered validator (Array.mem_of_getElem? old)
     · exact UInt64.le_refl _
-  have aligned : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
-      EffectiveBalancesAligned after := fun maxAligned holds validator member => by
-    obtain ⟨_, found⟩ := Array.getElem?_of_mem member
-    rcases addValidatorToRegistry_validator computed found with old | rfl
-    · exact holds validator (Array.mem_of_getElem? old)
-    · exact getValidatorFromDeposit_aligned maxAligned _ _ _
+  have aligned : MaxEffectiveBalancesAligned preset → IzarAlignment preset fork →
+      RegistryAligned state → RegistryAligned after := by
+    intro maxAligned params holds
+    have cap (izar : .izar ≤ fork) : (getValidatorFromDeposit preset fork pubkey
+        withdrawalCredentials amount xmssPubkey vrfRoot).maxEffectiveBalance %
+        preset.EFFECTIVE_BALANCE_INCREMENT = 0 :=
+      getValidatorFromDeposit_maxEffectiveBalance_aligned izar (params izar).2
+    constructor
+    · intro validator member
+      obtain ⟨_, found⟩ := Array.getElem?_of_mem member
+      rcases addValidatorToRegistry_validator computed found with old | rfl
+      · exact holds.1 validator (Array.mem_of_getElem? old)
+      · exact getValidatorFromDeposit_aligned maxAligned _ _ _ cap
+    · intro izar validator member
+      obtain ⟨_, found⟩ := Array.getElem?_of_mem member
+      rcases addValidatorToRegistry_validator computed found with old | rfl
+      · exact holds.2 izar validator (Array.mem_of_getElem? old)
+      · exact cap izar
   have grows := registryGrows_addValidatorToRegistry computed
   have indexable : state.RegistryIndexable → after.RegistryIndexable := fun _ => by
     unfold BeaconState.RegistryIndexable
@@ -905,9 +937,8 @@ structure EpochCoreLaws (R : BeaconState preset fork → BeaconState preset fork
     validator.slashed = old.slashed →
     -- Its exit comes no later than its withdrawal, when the exits of the state are ordered.
     (ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch) →
-    -- Its effective balance is a whole number of increments, when the preset and state are aligned.
-    (MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
-      validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) → R state after
+    -- The write preserves alignment of the effective balance and, from Izar, the cap.
+    WriteAligned state validator → R state after
   -- The other laws cover balance changes, exits and record updates.
   increaseBalance : ∀ {state after index delta},
     increaseBalance state index delta = .ok after → R state after
@@ -951,9 +982,6 @@ structure EpochStepLaws (R : BeaconState preset fork → BeaconState preset fork
     extends EpochBaseLaws R where
   randaoMixes : ∀ state randaoMixes, R state { state with randaoMixes }
   proposerLookahead : ∀ state lookahead, R state { state with proposerLookahead := lookahead }
-  -- PQ expiry only removes registrations due at the parent bid epoch.
-  preregistrationExpiry :
-    ∀ state (pq : .izar ≤ fork), R state (processPreregistrationExpiry state pq)
 
 /-- The base laws of the epoch steps, with new validators and the queue of pending deposits.
 
@@ -1007,7 +1035,6 @@ theorem mutatorEpochFrameLaws : EpochFrameLaws (@MutatorFrame preset fork) where
   syncCommittees _ _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   proposerLookahead _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   ptcWindow _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
-  preregistrationExpiry _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
   bookConsolidation _ _ _ _ _ _ _ _ _ := ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
 
 /-- The block frame satisfies the frame laws of the epoch steps, since each mutator frame is one. -/
@@ -1041,8 +1068,6 @@ theorem blockEpochFrameLaws : EpochFrameLaws (@BlockFrame preset fork) where
   proposerLookahead state lookahead :=
     (mutatorEpochFrameLaws.proposerLookahead state lookahead).toBlockFrame
   ptcWindow state window := (mutatorEpochFrameLaws.ptcWindow state window).toBlockFrame
-  preregistrationExpiry state pq :=
-    (mutatorEpochFrameLaws.preregistrationExpiry state pq).toBlockFrame
   bookConsolidation s pq _ _ _ _ _ first booked :=
     (mutatorEpochFrameLaws.bookConsolidation s pq first booked).toBlockFrame
 
@@ -1079,8 +1104,6 @@ theorem EpochStepLaws.and {R S : BeaconState preset fork → BeaconState preset 
   randaoMixes state mixes := ⟨one.randaoMixes state mixes, two.randaoMixes state mixes⟩
   proposerLookahead state lookahead :=
     ⟨one.proposerLookahead state lookahead, two.proposerLookahead state lookahead⟩
-  preregistrationExpiry state pq :=
-    ⟨one.preregistrationExpiry state pq, two.preregistrationExpiry state pq⟩
   bookConsolidation s pq _ _ _ _ _ first booked :=
     ⟨one.bookConsolidation s pq first booked, two.bookConsolidation s pq first booked⟩
 
@@ -1108,13 +1131,12 @@ theorem setValidator {index : ValidatorIndex} {validator old : Validator}
     (key : validator.keyFields = old.keyFields) (flag : validator.slashed = old.slashed)
     -- Its exit comes no later than its withdrawal, when the exits of the state are ordered.
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
-    -- Its effective balance is a whole number of increments, when the preset and state are aligned.
-    (whole : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
-      validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) : R state after :=
+    -- The write preserves alignment of the effective balance and, from Izar, the cap.
+    (whole : WriteAligned state validator) : R state after :=
   laws.setValidatorAt (by rwa [← setValidator_eq_setValidatorAt])
     (by rwa [← getValidator_eq_getValidatorAt]) key flag le whole
 
-/-- A validator write that keeps the effective balance follows the relation.
+/-- A validator write that keeps the effective balance and cap follows the relation.
 
 It must also keep the key fields and the slashed flag.
 
@@ -1124,12 +1146,12 @@ theorem setValidator_of_sameBalance {index : ValidatorIndex} {validator old : Va
     (found : getValidator state index = .ok old)
     (key : validator.keyFields = old.keyFields) (flag : validator.slashed = old.slashed)
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
-    (balance : validator.effectiveBalance = old.effectiveBalance := by rfl) : R state after :=
-  laws.setValidator set found key flag le fun _ holds => by
-    rw [balance]
-    exact holds old (mem_of_getValidator found)
+    (balance : validator.effectiveBalance = old.effectiveBalance := by rfl)
+    (cap : validator.maxEffectiveBalance = old.maxEffectiveBalance := by rfl) : R state after :=
+  laws.setValidator set found key flag le
+    (writeAligned_of_same (mem_of_getValidator found) balance cap)
 
-/-- A validator write at a plain position follows the relation when it keeps the balance.
+/-- A validator write at a plain position follows the relation when it keeps the balance and cap.
 
 It must keep the key fields and the slashed flag of the old validator.
 
@@ -1139,10 +1161,10 @@ theorem setValidatorAt_of_sameBalance {position : Nat} {validator old : Validato
     (found : getValidatorAt state position = .ok old)
     (key : validator.keyFields = old.keyFields) (flag : validator.slashed = old.slashed)
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
-    (balance : validator.effectiveBalance = old.effectiveBalance := by rfl) : R state after :=
-  laws.setValidatorAt set found key flag le fun _ holds => by
-    rw [balance]
-    exact holds old (mem_of_getValidatorAt found)
+    (balance : validator.effectiveBalance = old.effectiveBalance := by rfl)
+    (cap : validator.maxEffectiveBalance = old.maxEffectiveBalance := by rfl) : R state after :=
+  laws.setValidatorAt set found key flag le
+    (writeAligned_of_same (mem_of_getValidatorAt found) balance cap)
 
 theorem processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : Consensus.processVoluntaryExit config checks state signed = .ok after) :
@@ -1306,7 +1328,7 @@ theorem frame_processVoluntaryExit {signed : SignedVoluntaryExit}
 theorem frame_processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     BlockFrame state after := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields computed
   exact BlockFrame.of_validators ⟨rfl, rfl⟩
 
 theorem frame_computeExitEpochAndUpdateChurn {electra : .pectra ≤ fork} {exitBalance : Gwei}
@@ -1475,10 +1497,10 @@ theorem queueConsolidation {electra : .pectra ≤ fork} {sourceIndex : Validator
     UInt64.le_iff_toNat_le.mpr (by omega)
   have validators := (computeConsolidationEpochAndUpdateChurn_earliest run.churned).2.1
   refine laws.trans (keep (frame_computeConsolidationEpochAndUpdateChurn run.churned) validators) <|
-    laws.trans (laws.setValidator (old := state.validators.data[sourceIndex.toNat]) run.writtenOk
+    laws.trans (laws.setValidator_of_sameBalance (old := state.validators.data[sourceIndex.toNat])
+      run.writtenOk
       (by simp [getValidator_eq_getValidatorAt, getValidatorAt, inside]) rfl rfl
-      (fun _ => le) fun _ holds => holds state.validators.data[sourceIndex.toNat]
-        (Array.getElem_mem inside))
+      (fun _ => le))
       (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
 
 theorem processConsolidationRequest {electra : .pectra ≤ fork} {request : ConsolidationRequest}
@@ -1870,16 +1892,16 @@ theorem frame_processBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     BlockFrame state after := by
   have grows := processBuilderDepositRequest_buildersGrow computed
-  obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders computed
-  exact (frame_setBuilders state _ fun _ => grows).trans (BlockFrame.of_validators ⟨rfl, rfl⟩)
+  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders computed
+  exact frame_setBuilders state _ fun _ => grows
 
 theorem frame_processBuilderExitRequest {gloas : .glamsterdam ≤ fork}
     {request : BuilderExitRequest}
     (computed : processBuilderExitRequest config state gloas request = .ok after) :
     BlockFrame state after := by
   have grows := processBuilderExitRequest_buildersGrow computed
-  obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders computed
-  exact (frame_setBuilders state _ fun _ => grows).trans (BlockFrame.of_validators ⟨rfl, rfl⟩)
+  obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders computed
+  exact frame_setBuilders state _ fun _ => grows
 
 theorem frame_settleParentPayment {gloas : .glamsterdam ≤ fork}
     (computed : settleParentPayment state gloas = .ok after) : BlockFrame state after := by
@@ -1904,11 +1926,45 @@ theorem sameSizes_processVoluntaryExitRequest {pq : .izar ≤ fork} {request : V
   · exact SameSizes.refl _
   · exact sameSizes_initiateValidatorExit exited
 
+/-- A sweep threshold request changes at most one stored maximum. -/
+theorem EpochCoreLaws.processSetSweepThresholdRequest
+    {R : BeaconState preset fork → BeaconState preset fork → Prop} (laws : EpochCoreLaws R)
+    {izar : .izar ≤ fork} {request : SetSweepThresholdRequest}
+    (computed : Consensus.processSetSweepThresholdRequest state izar request = .ok after) :
+    R state after := by
+  rcases IzarCapAtSweep.eq_or_accepted_of_request computed with
+    rfl | ⟨position, -, -, aligned, -, -, rfl⟩
+  · exact laws.refl _
+  · exact laws.setValidatorAt (position := position.val)
+      (old := state.validators.data[position])
+      (validator := { state.validators.data[position] with
+        maxEffectiveBalance := request.threshold })
+      (by simp [BeaconState.setValidatorAt]) (by simp [getValidatorAt]) rfl rfl
+      (fun ordered => ordered state.validators.data[position] (Array.getElem_mem position.isLt))
+      (fun _ holds => ⟨holds.1 state.validators.data[position] (Array.getElem_mem position.isLt),
+        fun _ => aligned⟩)
+
+/-- From Izar, a sweep threshold request forms a block frame. -/
+theorem frame_processSetSweepThresholdRequest {izar : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
+    BlockFrame state after :=
+  blockEpochFrameLaws.processSetSweepThresholdRequest computed
+
+/-- A sweep threshold request keeps the sizes of the registry and the balances. -/
+theorem sameSizes_processSetSweepThresholdRequest {izar : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
+    SameSizes state after := by
+  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
+  · exact SameSizes.refl _
+  · exact sameSizes_putValidator state position.isLt _
+
 /-- A relation holds across the payload of the parent when it holds across each validator request.
 
 The validator requests are the withdrawal requests and the consolidation requests.
 
-From Izar they also include the voluntary exit requests. -/
+From Izar they also include voluntary exits followed by sweep threshold requests. -/
 theorem processParentExecutionPayload_step_of
     (step : BeaconState preset fork → BeaconState preset fork → Prop)
     -- The relation must hold of each state to itself, and chain.
@@ -1920,7 +1976,7 @@ theorem processParentExecutionPayload_step_of
     --
     -- They pay the builder, queue the deposits and serve the builders.
     --
-    -- They also take the preregistrations and record the payload.
+    -- They also process Heze registrations and record the payload.
     (keep : ∀ {state after}, BlockFrame state after → after.validators = state.validators →
       step state after)
     (withdrawal : ∀ {state after} {electra : .pectra ≤ fork} {request : WithdrawalRequest},
@@ -1929,6 +1985,8 @@ theorem processParentExecutionPayload_step_of
       processConsolidationRequest config state electra request = .ok after → step state after)
     (exit : ∀ {state after} {pq : .izar ≤ fork} {request : VoluntaryExitRequest},
       processVoluntaryExitRequest config state pq request = .ok after → step state after)
+    (sweep : ∀ {state after} {izar : .izar ≤ fork} {request : SetSweepThresholdRequest},
+      processSetSweepThresholdRequest state izar request = .ok after → step state after)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     step state after := by
@@ -1961,10 +2019,10 @@ theorem processParentExecutionPayload_step_of
         consolidationsOk) <|
       trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
         (frame_processBuilderDepositRequest ok)
-        (by obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok; rfl)) buildersOk) <|
+        (by obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok; rfl)) buildersOk) <|
       foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
         (frame_processBuilderExitRequest ok)
-        (by obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) exitsOk
+        (by obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) exitsOk
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
     ⟨-, -, _, _, _, _, _, _, _, _, _,
       settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
@@ -1972,20 +2030,14 @@ theorem processParentExecutionPayload_step_of
   · exact refl _
   · exact trans (upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk) (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
-  -- From PQ the preregistrations and the voluntary exits follow the builder exits.
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-    buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk, requestedOk, -, rfl⟩ :=
+  -- An exit in this payload can prevent a later threshold change.
+  obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+    buildersOk, exitsOk, voluntaryOk, sweepsOk, -, rfl⟩ :=
     applyParentExecutionPayload_ok_of_pq pq applied
   exact trans (upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk) <|
-    -- A preregistration writes only the preregistrations.
-    trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
-      exact keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl) preregisteredOk) <|
-    trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-      exact keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl) builderPreregisteredOk) <|
-    trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => exit ok) requestedOk)
+    trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => exit ok) voluntaryOk) <|
+    trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => sweep ok) sweepsOk)
       (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
 
 theorem frame_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
@@ -1994,7 +2046,7 @@ theorem frame_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     BlockFrame state after :=
   processParentExecutionPayload_step_of BlockFrame BlockFrame.refl BlockFrame.trans
     (fun frame _ => frame) frame_processWithdrawalRequest frame_processConsolidationRequest
-    frame_processVoluntaryExitRequest computed
+    frame_processVoluntaryExitRequest frame_processSetSweepThresholdRequest computed
 
 theorem frame_processExecutionPayloadBid {gloas : .glamsterdam ≤ fork}
     {signed : SignedExecutionPayloadBid preset fork}
@@ -2424,7 +2476,8 @@ theorem OperationsInput.validators_size_eq {engine : ExecutionEngine preset fork
       (fun one two => two.trans one) (fun _ same => by rw [same])
       (fun ok => (sameSizes_processWithdrawalRequest ok).1)
       (fun ok => (sameSizes_processConsolidationRequest ok).1)
-      (fun ok => (sameSizes_processVoluntaryExitRequest ok).1) paid)
+      (fun ok => (sameSizes_processVoluntaryExitRequest ok).1)
+      (fun ok => (sameSizes_processSetSweepThresholdRequest ok).1) paid)
     (fun ok => (sameSizes_processBlockHeader ok).1)
     (fun _ ok => processBlockExecution_step_of
       (fun a b => b.validators.data.size = a.validators.data.size) (fun _ => rfl)
@@ -2686,6 +2739,7 @@ theorem updateRegistryEntry {index : Nat}
       rw [exitSame, withdrawableSame]
       exact ordered validator (mem_of_getValidatorAt found)
     (balance := queueForActivation_effectiveBalance queuedOk)
+    (cap := by rcases queueForActivation_cases queuedOk with rfl | ⟨_, rfl⟩ <;> rfl)
   split at computed
   · simp only [bind_ok_iff, liftAccessor_ok] at computed
     obtain ⟨_, _, exited⟩ := computed
@@ -2787,19 +2841,13 @@ theorem processEth1DataReset {before : fork < .hegota}
 theorem updateEffectiveBalance {index : Nat}
     (computed : Consensus.updateEffectiveBalance state index = .ok after) : R state after := by
   simp only [Consensus.updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨validator, found, balance, _, rest⟩ := computed
-  -- The cap is the largest effective balance, which is aligned.
-  have write {cap : Gwei}
-      (rest : ∃ a, updatedEffectiveBalance preset cap balance validator.effectiveBalance = .ok a ∧
-        state.setValidatorAt index { validator with effectiveBalance := a } = .ok after)
-      (aligned : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
-        cap % preset.EFFECTIVE_BALANCE_INCREMENT = 0) : R state after := by
-    obtain ⟨_, updated, set⟩ := rest
-    refine laws.setValidatorAt set found rfl rfl
-      (fun ordered => ordered validator (mem_of_getValidatorAt found)) fun maxAligned holds => ?_
-    exact updatedEffectiveBalance_aligned (aligned maxAligned holds)
-      (holds validator (mem_of_getValidatorAt found)) updated
-  exact write rest fun maxAligned _ => withdrawalMaxEffectiveBalance_aligned maxAligned validator
+  obtain ⟨validator, found, _, _, _, updated, set⟩ := computed
+  have member := mem_of_getValidatorAt found
+  refine laws.setValidatorAt set found rfl rfl (fun ordered => ordered validator member) ?_
+  intro maxAligned holds
+  have cap := fun izar => holds.2 izar validator member
+  exact ⟨updatedEffectiveBalance_aligned (withdrawalMaxEffectiveBalance_aligned maxAligned
+    validator cap) (holds.1 validator member) updated, cap⟩
 
 theorem processEffectiveBalanceUpdates
     (computed : Consensus.processEffectiveBalanceUpdates state = .ok after) : R state after := by
@@ -2977,7 +3025,6 @@ theorem epochEdge {stage : EpochStage}
          | exact laws.processProposerLookahead edge
          | exact laws.processAttestingSetUpdate edge
          | exact laws.processPtcWindow edge
-         | exact edge ▸ laws.preregistrationExpiry _ _
        · first
          | exact laws.processHistoricalRootsUpdate edge
          | exact edge ▸ laws.refl _)
@@ -3382,9 +3429,9 @@ def JustifiedSettled (state : BeaconState preset fork) : Prop :=
 
 /-- The properties that each valid block keeps.
 
-The fifth one says that each effective balance is a whole number of increments.
+The fifth covers effective balances and, from Izar, the stored maxima that can cap them.
 
-It holds when the largest effective balances of the preset are whole numbers of increments. -/
+It requires aligned preset caps and, from Izar, an increment below 2^48 Gwei. -/
 structure Invariant (state : BeaconState preset fork) : Prop where
   -- The registry and the balances keep one entry for each validator.
   balancesMatch : BalancesMatch state
@@ -3396,7 +3443,10 @@ structure Invariant (state : BeaconState preset fork) : Prop where
   --
   -- So the next epoch transition cannot lower the finalized epoch.
   settled : JustifiedSettled state
-  aligned : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state
+  aligned : MaxEffectiveBalancesAligned preset →
+    (.izar ≤ fork → preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 48 ∧
+      preset.MAX_EFFECTIVE_BALANCE_IZAR % preset.EFFECTIVE_BALANCE_INCREMENT = 0) →
+    EffectiveBalancesAligned state ∧ (.izar ≤ fork → StoredCapsAligned state)
   -- From Capella, the next sweep of withdrawals starts inside the registry, or at zero.
   sweepStartInside : SweepStartInside state
   -- From Gloas, the next sweep of builders starts inside the registry of builders, or at zero.
@@ -3424,7 +3474,7 @@ theorem Frame.invariant (frame : Frame state after) (holds : Invariant state) :
     rw [frame.finalized, frame.previousJustified, frame.currentJustified]
     exact this
   settled := frame.justifiedSettled holds.settled
-  aligned maxAligned := frame.aligned maxAligned (holds.aligned maxAligned)
+  aligned caps params := frame.aligned caps params (holds.aligned caps params)
   sweepStartInside := frame.sweepStartInside holds.sweepStartInside
   builderSweepStartInside := frame.builderSweepStartInside holds.builderSweepStartInside
   partialWithdrawalsInside := frame.partialWithdrawalsInside holds.partialWithdrawalsInside
@@ -3492,14 +3542,15 @@ private theorem epoch_invariant {justified : BeaconState preset fork} (holds : I
 /-- An epoch transition keeps the effective balances whole when the largest ones are. -/
 private theorem processEpoch_aligned (holds : Invariant state)
     (computed : processEpoch config checks state = .ok after)
-    (maxAligned : MaxEffectiveBalancesAligned preset) : EffectiveBalancesAligned after := by
+    (maxAligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset fork) :
+    RegistryAligned after := by
   obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame computed
   obtain ⟨_, _, _, _, validators, _⟩ :=
     processJustificationAndFinalization_invariant holds.ordered holds.settled justifiedOk
-  refine frame.toFrame.aligned maxAligned ?_
-  unfold EffectiveBalancesAligned
+  refine frame.toFrame.aligned maxAligned params ?_
+  unfold RegistryAligned EffectiveBalancesAligned StoredCapsAligned
   rw [validators]
-  exact holds.aligned maxAligned
+  exact holds.aligned maxAligned params
 
 /-- An epoch transition keeps the start of the sweep of withdrawals inside the registry. -/
 theorem processEpoch_sweepStartInside (holds : SweepStartInside state)

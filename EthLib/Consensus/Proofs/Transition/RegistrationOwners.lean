@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.BlockStep
 public import EthLib.Consensus.Proofs.Transition.Trace
 public import EthLib.Consensus.Transition.Upgrade
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.RegistrationsRetained
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.Upgrade
 import EthLib.Consensus.Proofs.Transition.Withdrawals
@@ -18,7 +19,7 @@ Heze starts with none.
 
 A registration request adds one only for a validator without one, or replaces its own.
 
-An exit or a consolidation removes one.
+Exits and consolidations keep the registrations.
 
 No deposit registers before Izar.
 
@@ -53,25 +54,22 @@ private theorem owners_putValidator {i : Nat} {inside : i < state.validators.dat
     {v : Validator} (held : OwnersDistinct state heze) :
     OwnersDistinct (state.putValidator i inside v) heze := held
 
-/-- Before Izar, an exit removes the validator's registration, which keeps the owners distinct. -/
+/-- An exit leaves the registration owners unchanged. -/
 theorem initiateValidatorExit_ownersDistinct {index : ValidatorIndex}
     (computed : initiateValidatorExit config state index = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
-  obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
-  · exact held
-  obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  exact removeValidatorPqRegistration_nodup (state := state) (index := index) held
+  unfold OwnersDistinct
+  rw [initiateValidatorExit_validatorPqRegistrations computed]
+  exact held
 
-/-- Before Izar, queueing a consolidation removes the source's registration. -/
+/-- Queueing a consolidation keeps the source's registration. -/
 theorem queueConsolidation_ownersDistinct {electra : .pectra ≤ fork}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
     (ok : queueConsolidation config state electra sourceIndex source targetIndex = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
-  obtain ⟨run, rfl⟩ := queueConsolidation_steps ok
-  obtain ⟨_, written⟩ := setValidator_ok run.writtenOk
-  have base : OwnersDistinct run.written heze := by rw [written]; exact held
-  exact removeValidatorPqRegistration_nodup (index := sourceIndex) base
+  unfold OwnersDistinct
+  rw [queueConsolidation_validatorPqRegistrations ok]
+  exact held
 
 /-- A setter of one validator keeps the registrations. -/
 private theorem owners_setValidatorAt {i : Nat} {w : Validator}
@@ -207,10 +205,10 @@ private theorem owners_parent {checks : SignatureChecks} {gloas : .glamsterdam �
   have three := foldlM_ok_invariant (OwnersDistinct · heze)
     (fun _ _ _ h ok => owners_consolidationRequest ok h) two consolidations
   have four := foldlM_ok_invariant (OwnersDistinct · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq before ok
+    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
     exact h) three builders
   have five := foldlM_ok_invariant (OwnersDistinct · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
     exact h) four exits
   have preserved := owners_parentPqRegistrations registrations five
   exact preserved
@@ -239,7 +237,7 @@ theorem processBlock_ownersDistinct {engine : ExecutionEngine preset fork}
   have preserved := owners_operations operated (input held)
   exact preserved
 
-/-- Ejection removes the registration; the other registry writes keep them. -/
+/-- Registry writes keep registrations, including on ejection. -/
 theorem processRegistryUpdates_ownersDistinct
     (ok : processRegistryUpdates config state = .ok after)
     (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
@@ -313,11 +311,6 @@ private theorem owners_epoch {checks : SignatureChecks}
   case registry => exact processRegistryUpdates_ownersDistinct edge h
   case slashings => rw [processSlashings_frame edge]; exact h
   case eth1Reset => exact edge ▸ h
-  case preregistrationExpiry =>
-    split at edge
-    · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt before)
-    · exact edge ▸ h
   case attestingSetUpdate =>
     split at edge
     · rename_i pq

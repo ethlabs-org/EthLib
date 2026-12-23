@@ -7,6 +7,32 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Izar known answers
+
+`lake exe known-answers` exits 0 again. Its states of the earlier PQ specification no longer decoded, so they gave no check.
+
+- Changed: cases that the Izar specification wrote at 1880af939 replace those of `minimal/pq` and `mainnet/pq`. New families: `izar-fork`, `izar-operations`, `izar-epoch-processing`, `izar-slots-and-blocks`, `izar-block-gossip` and `heze-operations`. The other `pq-*` families except `pq-xmss-verify` and `pq-xmss-sign` are now `izar-*`.
+- Changed: a case whose state or input does not decode fails. Before, a case that expects a rejection counted it as one.
+- Removed: the cases of preregistrations and of the switch to compounding, which Izar does not have.
+- Removed: the review control `HonestKeysWitness.lean`, an example on the older two-step upgrade that no theorem read. `PQ-FORK.md` gives the reason.
+
+### leanXMSS follows py-lean-pq 0.26.0
+
+Breaking: signatures, public keys and stored key bytes of py-lean-pq 0.24.0b1 no longer verify.
+
+- Changed: a public key is the public parameter and then the root, where it was the root first (`SingleTree.encodePublicKey`, `decodePublicKey`).
+- Changed: the leaf index at the start of a signature is big-endian (`SingleTree.encodeSignature`, `decodeSignature`, `signatureBytes`).
+- Changed: the signed context is `leanXMSS:160-v1` and 3 zero bytes (`SingleTree.frameMessage`). The sizes, the hash and the tree are the same, and no theorem statement changes.
+- Known answers: `general/izar/xmss` replaces `general/pq/xmss`, and the `izar-*` families run the real verifier.
+
+### Izar blocks, slashings and digests
+
+- Fixed: `Store.onBlock` takes a block of the fork `pq`, Izar in the specification. `recordBlockPtcVotes` records one empty vote per seat of the payload committee, where it failed with `forkNotYetSpecified`. New known-answers family `izar-on-block`.
+- Fixed: from Izar, a validator index outside the registry is an error where a signature check reads its XMSS key. `isValidIndexedAttestation` read the zero key, so checks that accept every signature accepted a slashing with such an index. An earlier signature that fails still gives false first. The same holds for `verifyBlockSignature`, the envelope signature checks, `isValidPtcMessageXmssSignature`, `isValidProposerPreferencesSignature`, `validateSingleAttestationPq` and `computeBlockAttestations`. New known-answers family `izar-attester-slashing`.
+- Breaking: `validateAttesterSlashing` takes the current time in milliseconds. From PQ its first check ignores a slashing while `IZAR_FORK_EPOCH` is in the future. The theorems on it take the clock condition as a premise. New `validateAttesterSlashing_of_early` and known-answers family `izar-slashing-gossip`.
+- Fixed: `decodeGossipAtTopic` decodes the topics of an Izar fork digest, and `decodeChunkAtFork` the blocks and payload envelopes, where both failed with `forkNotSpecified`. New known-answers family `izar-digest`.
+- Tests: the `izar-*` families accept an XMSS signature only for the public key and the message that the specification verified. Each case records those calls. New wrong-key and wrong-message cases, a valid payload envelope, and the family `izar-envelope`.
+
 ### New validators at Izar
 
 Legacy deposits and the upgrade now use the same Keccak-256 derivations, with eight zero bytes after each digest.

@@ -267,7 +267,7 @@ private theorem cursorKept_processAttestation {electra : .pectra ≤ fork}
 private theorem cursorKept_processDepositRequest {electra electra' : .pectra ≤ fork}
     {s t : BeaconState preset fork} {request : DepositRequest}
     (ok : processDepositRequest s electra' request = .ok t) : CursorKept electra s t := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields ok
   rfl
 
 private theorem cursorKept_processBlockExecution {electra : .pectra ≤ fork}
@@ -1241,7 +1241,7 @@ private theorem consolidationCharged_applyParentExecutionPayload_capped
     exact capped
   have cappedDeposited : EffectiveBalancesCapped deposited :=
     capped_foldlM (fun ok held => by
-      obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
+      obtain ⟨_, _, rfl⟩ := processDepositRequest_fields ok
       exact held) depositsOk cappedSettled
   have cappedWithdrawn : EffectiveBalancesCapped withdrawn :=
     capped_foldlM (fun ok held => (Internal.CapStep.withdrawalRequest ok).1.capped held)

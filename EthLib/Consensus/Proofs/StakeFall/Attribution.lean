@@ -530,15 +530,8 @@ A leaver is active at the PQ state `R`.
 
 So the upgrade lowered none of its charged exits (`Run.chargesExact_of_active`).
 
-On a reachable state a leaver has no booking before the upgrade at all.
-
-A booking sets a finite exit that stays set.
-
-A registered validator active after the upgrade has no exit before or after it.
-
-An unregistered one exits by the fork epoch (`upgradeToPq_inactive_of_assigned`).
-
-So the gain is that the run may start before PQ, not that a pre-upgrade booking is priced. -/
+A validator with a finalized self-registration can keep a future exit at the upgrade.
+The charge for that booking still ends at its original exit epoch. -/
 theorem bookedPrice_spec_of_leaver {x m R y : ForkedBeaconState preset}
     (tail : Run config checks x m)
     (entry : advanceSlotAcross config checks m = .ok R) (seg : Run config checks R y)

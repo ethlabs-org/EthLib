@@ -199,6 +199,17 @@ theorem upgradeAttestingSets_attestingSetsCounted {p q : BeaconState preset .pq}
       (getAttestingCandidates_length_le candidatesOk)
   exact counted.of_writeCircular ringOk setEpoch count
 
+/-- The direct upgrade from Heze to Izar gives attesting sets whose counts are within the registry.
+
+It starts from a ring of empty sets, and only the two lookaheads change after it writes them. -/
+theorem upgradeToIzar1880_attestingSetsCounted {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok after) :
+    AttestingSetsCounted after := by
+  obtain ⟨p, q, upgraded, empty, eq⟩ := upgradeToIzar1880_attestingSets ok
+  have counted := upgradeAttestingSets_attestingSetsCounted upgraded (fun _ => empty)
+  rw [eq]
+  exact fun pq epoch attestingSet readOk => counted pq epoch attestingSet readOk
+
 /-- The upgrade to PQ gives attesting sets whose counts are within the registry. -/
 theorem upgradeToPq_attestingSetsCounted {pre : BeaconState preset .izar}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
@@ -244,7 +255,7 @@ theorem Step.attestingSetsCounted {x y : ForkedBeaconState preset}
           by_cases crossed : Fork.pq ≤ post.val.fork
           · obtain ⟨_, upgraded, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
             rw [reached]
-            exact .inr (upgradeToPq_attestingSetsCounted ok)
+            exact .inr (upgradeToIzar1880_attestingSetsCounted ok)
           · exact .inl (Nat.lt_of_not_le crossed))
         (forked := ⟨x.fork, advanced⟩) (.inl (Nat.lt_of_not_le early)) upgraded
       rcases reached with before | held

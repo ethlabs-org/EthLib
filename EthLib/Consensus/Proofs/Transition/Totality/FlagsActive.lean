@@ -208,8 +208,6 @@ private theorem flagsFrameLaws : EpochFrameLaws (@FlagsFrame preset fork) where
   syncCommittees _ _ _ := .refl _
   proposerLookahead _ _ := .refl _
   ptcWindow _ _ := .refl _
-  -- From PQ these steps write neither the registry nor the flags.
-  preregistrationExpiry _ _ := .refl _
   bookConsolidation _ _ _ _ _ _ _ _ _ := .refl _
   -- From PQ, the attester record writes touch only the attester records.
   coreEntryBalance _ _ := .refl _
@@ -490,7 +488,8 @@ private theorem flagsFrame_operationsInput {block : BeaconBlock preset fork}
     (fun _ ok => processParentExecutionPayload_step_of FlagsFrame FlagsFrame.refl
       FlagsFrame.trans FlagsFrame.keep (flagsFrameLaws.processWithdrawalRequest FlagsFrame.keep)
       (flagsFrameLaws.processConsolidationRequest FlagsFrame.keep)
-      flagsFrame_processVoluntaryExitRequest ok)
+      flagsFrame_processVoluntaryExitRequest
+      (fun ok => flagsFrameLaws.toEpochCoreLaws.processSetSweepThresholdRequest ok) ok)
     (fun ok => .of_sizes (frame_processBlockHeader ok).flags (sameSizes_processBlockHeader ok))
     (fun _ ok => processBlockExecution_step_of FlagsFrame FlagsFrame.refl FlagsFrame.trans
       FlagsFrame.keep (flagsFrameLaws.processWithdrawals FlagsFrame.keep) ok)
@@ -505,7 +504,8 @@ theorem activeStep_operationsInput {block : BeaconBlock preset fork}
   started.step_of ActiveStep ActiveStep.refl ActiveStep.trans
     (fun _ ok => processParentExecutionPayload_step_of ActiveStep ActiveStep.refl
       ActiveStep.trans activeStep_keep activeStep_processWithdrawalRequest
-      activeStep_processConsolidationRequest activeStep_processVoluntaryExitRequest ok)
+      activeStep_processConsolidationRequest activeStep_processVoluntaryExitRequest
+      activeStep_processSetSweepThresholdRequest ok)
     activeStep_processBlockHeader (fun _ ok => activeStep_processBlockExecution ok)
     activeStep_processRandao (fun _ ok => activeStep_processEth1Data ok)
 
@@ -1246,7 +1246,7 @@ private theorem ChainStep.attestingSetsWellFormed
           by_cases crossed : Fork.pq ≤ post.val.fork
           · obtain ⟨_, upgraded, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
             rw [reached]
-            exact .inr (upgradeToPq_attestingSetsWellFormed ok)
+            exact .inr (upgradeToIzar1880_attestingSetsWellFormed ok)
           · exact .inl (Nat.lt_of_not_le crossed))
         (forked := ⟨x.fork, advanced⟩) (.inl (Nat.lt_of_not_le early)) upgraded
       rcases reached with before | wellFormed

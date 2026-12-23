@@ -48,7 +48,7 @@ theorem decodeGossipAtTopic_eq_ok {topicString : String} {data payload : ByteArr
   | ok parsed =>
     obtain ⟨digest, name⟩ := parsed
     simp only [hp, Except.mapError, bind, Except.bind] at h
-    cases hf : forkOfScheduledDigest config genesisValidatorsRoot digest with
+    cases hf : forkOfScheduledDigest config genesisValidatorsRoot digest (allowPq := true) with
     | error e => simp [hf] at h
     | ok found =>
       simp only [hf] at h
@@ -86,7 +86,8 @@ theorem decodeGossipAtTopic_unknown {topicString : String} {digest : ForkDigest}
     decodeGossipAtTopic preset config genesisValidatorsRoot topicString data =
       .error (.bounds (.unknownDigest digest)) := by
   unfold decodeGossipAtTopic
-  simp [parsed, forkOfScheduledDigest_unknown found, Except.mapError, bind, Except.bind]
+  simp [parsed, forkOfScheduledDigest, found, throw, throwThe, MonadExceptOf.throw,
+    Except.mapError, bind, Except.bind]
 
 /-- A topic whose digest only the far future epoch has is refused, with the digest. -/
 theorem decodeGossipAtTopic_unscheduled {topicString : String} {digest : ForkDigest} {name : String}
@@ -101,7 +102,8 @@ theorem decodeGossipAtTopic_unscheduled {topicString : String} {digest : ForkDig
 theorem decodeGossipAtTopic_topicNotAtFork {topicString : String} {digest : ForkDigest}
     {name : String} {data : ByteArray} {fork : Base.Fork}
     (parsed : parseTopic topicString = .ok (digest, name))
-    (found : forkOfScheduledDigest config genesisValidatorsRoot digest = .ok fork)
+    (found : forkOfScheduledDigest config genesisValidatorsRoot digest (allowPq := true) =
+      .ok fork)
     (absent : ∀ topic, GossipTopic.ofName? name = some topic → topic ∉ config.gossipTopics fork) :
     decodeGossipAtTopic preset config genesisValidatorsRoot topicString data =
       .error (.bounds (.topicNotAtFork name fork)) := by
@@ -135,7 +137,9 @@ theorem decodeGossipAtTopic_fork_of_digest {epoch : Epoch} {digest : ForkDigest}
 
 /-- A message that a node serializes at the fork of an epoch decodes from the topic of its digest.
 
-The epoch is not the far future one, and the message fits the cap and the limit of the topic.
+The epoch can be at any fork, PQ included, but not the far future one.
+
+The message fits the cap and the limit of the topic.
 
 It decodes at that fork and topic, and its payload reads back as the message. -/
 theorem decodeGossipAtTopic_message {α : Type} [SszType α] [LawfulSszType α] {a : α}
@@ -144,7 +148,6 @@ theorem decodeGossipAtTopic_message {α : Type} [SszType α] [LawfulSszType α] 
     (identify : digestsIdentify config genesisValidatorsRoot = true)
     (computed : computeForkDigest config genesisValidatorsRoot epoch = .ok digest)
     (scheduled : epoch ≠ FAR_FUTURE_EPOCH)
-    (supported : ¬ .pq ≤ config.forkAtEpoch epoch)
     (typed : topicDesc preset config (config.forkAtEpoch epoch) t = some (SszType.desc α))
     (wrote : SszType.serialize a = .ok data) (within : data.size ≤ config.MAX_PAYLOAD_SIZE.toNat)
     (hlimit : ∀ limit, t.sizeLimit preset config (config.forkAtEpoch epoch) = some limit →
@@ -155,10 +158,17 @@ theorem decodeGossipAtTopic_message {α : Type} [SszType α] [LawfulSszType α] 
   obtain ⟨bound, hb, decoded, read⟩ :=
     Proofs.Gossip.Bounds.decodePayload_message hcap typed wrote within hlimit
   refine ⟨?_, read⟩
+  -- The digest names the fork of its first epoch, which is the fork of `epoch`.
+  obtain ⟨start, found⟩ := Option.isSome_iff_exists.mp (forkOfDigest_isSome computed)
+  have recovers := forkOfDigest_recovers identify computed
+  rw [found, Option.map_some, Option.some.injEq] at recovers
+  have named : forkOfScheduledDigest config genesisValidatorsRoot digest (allowPq := true) =
+      .ok (config.forkAtEpoch epoch) := by
+    simp [forkOfScheduledDigest, found, forkOfDigest_ne_farFuture computed scheduled found,
+      recovers, pure, Except.pure]
   unfold decodeGossipAtTopic
-  simp only [parseTopic_topicString_name, Except.mapError, bind, Except.bind,
-    forkOfScheduledDigest_computed identify computed scheduled supported, ofName?_name, hb, decoded, pure,
-    Except.pure]
+  simp only [parseTopic_topicString_name, Except.mapError, bind, Except.bind, named, ofName?_name,
+    hb, decoded, pure, Except.pure]
 
 /-- The payload of a decoded message is within the largest size of the type of its topic. -/
 theorem size_le_of_decodeGossipAtTopic {topicString : String} {data payload : ByteArray}

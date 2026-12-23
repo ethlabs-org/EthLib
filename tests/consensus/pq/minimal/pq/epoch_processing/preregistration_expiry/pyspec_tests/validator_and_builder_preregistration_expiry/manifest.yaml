@@ -1,6 +1,0 @@
-preset: minimal
-fork: pq
-runner: epoch_processing
-handler: preregistration_expiry
-suite: pyspec_tests
-case: validator_and_builder_preregistration_expiry

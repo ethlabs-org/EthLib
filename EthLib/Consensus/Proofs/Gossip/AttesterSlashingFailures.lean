@@ -8,6 +8,8 @@ public import EthLib.Consensus.Proofs.Gossip.AttesterSlashingOrder
 From PQ the topic checks the structure of both attestations before the slashable validator.
 
 When several checks fail at once, the earliest one names the reason.
+
+Each outcome here needs a clock that has reached `IZAR_FORK_EPOCH`.
 -/
 
 @[expose] public section
@@ -18,7 +20,7 @@ open Base Networking.Gossip
 
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
   {seen : Seen} {store : Store preset fork} {state : BeaconState preset fork}
-  {slashing : AttesterSlashing preset fork}
+  {slashing : AttesterSlashing preset fork} {currentTimeMs : UInt64}
 
 /-- With no indices and a wrong number of signatures, the attestation is rejected for no indices.
 
@@ -59,14 +61,16 @@ theorem indexedAttestationStructure_length {pq : Fork.pq ≤ fork} {number : Nat
 
 section Chain
 
-variable (pq : Fork.pq ≤ fork) (head : store.getHeadState config = .ok state)
+variable (pq : Fork.pq ≤ fork)
+  (enabled : store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
+  (head : store.getHeadState config = .ok state)
   (fits : attesterSlashingSignaturesFit slashing = true)
   (fresh : ∃ index ∈ slashableIndices slashing, index ∉ seen.attesterSlashingIndices)
   (data : isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true)
   (range1 : indicesInRange state slashing.attestation1 = true)
   (range2 : indicesInRange state slashing.attestation2 = true)
 
-include pq head fits fresh data range1 range2
+include pq enabled head fits fresh data range1 range2
 
 /-- A structure failure of the first attestation is the reason, whatever follows.
 
@@ -74,13 +78,14 @@ The slashable validator may be missing and the signatures invalid: the structure
 -/
 theorem validateAttesterSlashing_structure_first {reason : String}
     (bad1 : indexedAttestationStructure pq 1 slashing.attestation1 = .reject reason) :
-    validateAttesterSlashing config checks seen store slashing = .ok (.reject reason) := by
+    validateAttesterSlashing config checks seen store slashing currentTimeMs =
+      .ok (.reject reason) := by
   have freshAny : (slashableIndices slashing).any (!seen.attesterSlashingIndices.contains ·) =
       true := by
     obtain ⟨index, mem, unseen⟩ := fresh
     simpa [seenKeys_contains_eq_false] using ⟨index, mem, unseen⟩
-  simp [validateAttesterSlashing, bind, Except.bind, pure, Except.pure, head, pq, fits, freshAny,
-    data, range1, range2, bad1, ValidationResult.andThenM, rejectUnless,
+  simp [validateAttesterSlashing, bind, Except.bind, pure, Except.pure, enabled, head, pq, fits,
+    freshAny, data, range1, range2, bad1, ValidationResult.andThenM, rejectUnless,
     ignoreUnless]
 
 /-- A structure failure of the second attestation is the reason when the first one is well formed.
@@ -90,21 +95,23 @@ The slashable validator may be missing and the signatures invalid: the structure
 theorem validateAttesterSlashing_structure_second {reason : String}
     (good1 : indexedAttestationStructure pq 1 slashing.attestation1 = .accept)
     (bad2 : indexedAttestationStructure pq 2 slashing.attestation2 = .reject reason) :
-    validateAttesterSlashing config checks seen store slashing = .ok (.reject reason) := by
+    validateAttesterSlashing config checks seen store slashing currentTimeMs =
+      .ok (.reject reason) := by
   have freshAny : (slashableIndices slashing).any (!seen.attesterSlashingIndices.contains ·) =
       true := by
     obtain ⟨index, mem, unseen⟩ := fresh
     simpa [seenKeys_contains_eq_false] using ⟨index, mem, unseen⟩
-  simp [validateAttesterSlashing, bind, Except.bind, pure, Except.pure, head, pq, fits, freshAny,
-    data, range1, range2, good1, bad2, ValidationResult.andThenM, rejectUnless,
+  simp [validateAttesterSlashing, bind, Except.bind, pure, Except.pure, enabled, head, pq, fits,
+    freshAny, data, range1, range2, good1, bad2, ValidationResult.andThenM, rejectUnless,
     ignoreUnless]
 
 /-- When both attestations fail their structure, the first one names the reason. -/
 theorem validateAttesterSlashing_structure_both {reason1 reason2 : String}
     (bad1 : indexedAttestationStructure pq 1 slashing.attestation1 = .reject reason1)
     (_bad2 : indexedAttestationStructure pq 2 slashing.attestation2 = .reject reason2) :
-    validateAttesterSlashing config checks seen store slashing = .ok (.reject reason1) :=
-  validateAttesterSlashing_structure_first pq head fits fresh data range1 range2 bad1
+    validateAttesterSlashing config checks seen store slashing currentTimeMs =
+      .ok (.reject reason1) :=
+  validateAttesterSlashing_structure_first pq enabled head fits fresh data range1 range2 bad1
 
 end Chain
 
@@ -112,21 +119,23 @@ end Chain
 
 Spec: `validate_attester_slashing_gossip`, `specs/_features/pq/p2p-interface.md`, at `3d396fa7a`. -/
 theorem validateAttesterSlashing_range2_before_structure {reason : String}
-    (pq : Fork.pq ≤ fork) (head : store.getHeadState config = .ok state)
+    (pq : Fork.pq ≤ fork)
+    (enabled : store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
+    (head : store.getHeadState config = .ok state)
     (fits : attesterSlashingSignaturesFit slashing = true)
     (fresh : ∃ index ∈ slashableIndices slashing, index ∉ seen.attesterSlashingIndices)
     (data : isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true)
     (range1 : indicesInRange state slashing.attestation1 = true)
     (range2 : indicesInRange state slashing.attestation2 = false)
     (_bad1 : indexedAttestationStructure pq 1 slashing.attestation1 = .reject reason) :
-    validateAttesterSlashing config checks seen store slashing =
+    validateAttesterSlashing config checks seen store slashing currentTimeMs =
       .ok (.reject "validator index out of range in indexed attestation 2") := by
   have freshAny : (slashableIndices slashing).any (!seen.attesterSlashingIndices.contains ·) =
       true := by
     obtain ⟨index, mem, unseen⟩ := fresh
     simpa [seenKeys_contains_eq_false] using ⟨index, mem, unseen⟩
-  simp [validateAttesterSlashing, bind, Except.bind, pure, Except.pure, head, pq, fits, freshAny,
-    data, range1, range2, ValidationResult.andThenM, rejectUnless,
+  simp [validateAttesterSlashing, bind, Except.bind, pure, Except.pure, enabled, head, pq, fits,
+    freshAny, data, range1, range2, ValidationResult.andThenM, rejectUnless,
     ignoreUnless]
 
 /-- An attestation with no indices makes the topic ignore the slashing: no validator is in common.
@@ -136,12 +145,14 @@ This holds when the combined signature count fits. Otherwise the topic rejects f
 So the reject for no indices is never the outcome of the topic, whatever the other one holds.
 -/
 theorem validateAttesterSlashing_of_empty
+    (enabled : Fork.pq ≤ fork →
+      store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
     (fits : attesterSlashingSignaturesFit slashing = true)
     (empty : slashing.attestation1.attestingIndices.data.toList = [] ∨
       slashing.attestation2.attestingIndices.data.toList = []) :
-    validateAttesterSlashing config checks seen store slashing =
+    validateAttesterSlashing config checks seen store slashing currentTimeMs =
       .ok (.ignore "all attester slashing indices already seen") := by
-  refine validateAttesterSlashing_of_seen (fun _ => fits) fun index mem => ?_
+  refine validateAttesterSlashing_of_seen enabled (fun _ => fits) fun index mem => ?_
   have inBoth : index ∈ slashing.attestation1.attestingIndices.data.toList ∧
       index ∈ slashing.attestation2.attestingIndices.data.toList := by
     simp only [slashableIndices, List.mem_eraseDups, List.mem_filter, List.contains_iff_mem] at mem

@@ -79,12 +79,6 @@ theorem EpochStage.Edge.slashingsHistory {stage : EpochStage} {s t : BeaconState
     · exact processPendingDepositsAtFork_history edge
     · subst edge
       exact ⟨rfl, rfl, rfl⟩
-  case preregistrationExpiry =>
-    split at edge
-    · subst edge
-      exact ⟨rfl, rfl, rfl⟩
-    · subst edge
-      exact ⟨rfl, rfl, rfl⟩
   case pendingConsolidations =>
     split at edge
     · obtain ⟨-, -, -, -, -, -, summaries, slashings, roots⟩ :=

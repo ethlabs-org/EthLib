@@ -1455,7 +1455,7 @@ private theorem parentPayload_sitePrefix {fork : Fork} {gloas : .glamsterdam ≤
     processParentExecutionPayload_step_of ActiveStep ActiveStep.refl ActiveStep.trans
       (fun frame validators => ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
       activeStep_processWithdrawalRequest activeStep_processConsolidationRequest
-      activeStep_processVoluntaryExitRequest ok,
+      activeStep_processVoluntaryExitRequest activeStep_processSetSweepThresholdRequest ok,
     (effectiveKept_parentPayload ok).1⟩
 
 /-- The payment of the parent's builder keeps the registry, the slot and both departure queues. -/
@@ -1553,13 +1553,13 @@ private theorem parentPayload_sites {fork : Fork} (electra : .pectra ≤ fork)
       (fun u => departureQueues electra u = departureQueues electra consolidated ∧
         u.validators = consolidated.validators)
       (fun _ _ _ kept ok => by
-        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
         exact kept) ⟨rfl, rfl⟩ buildersOk
     exact foldlM_ok_invariant
       (fun u => departureQueues electra u = departureQueues electra consolidated ∧
         u.validators = consolidated.validators)
       (fun _ _ _ kept ok => by
-        obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+        obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
         exact kept) deposits exitsOk
   have parentQueues : departureQueues electra parented = departureQueues electra consolidated := by
     rw [parentedEq]

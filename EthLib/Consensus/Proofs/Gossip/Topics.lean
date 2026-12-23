@@ -286,10 +286,10 @@ Here PQ starts at epoch 0, and the epoch leaves room for one subscription period
 theorem computeSubscribedSubnets_mainnet_pq {nodeId : NodeID} {epoch : Epoch}
     (period : epoch.toNat + Config.mainnet.EPOCHS_PER_SUBNET_SUBSCRIPTION.toNat ≤ 2 ^ 64) :
     Config.mainnet.SUBNETS_PER_NODE = 2 ∧
-    computeSubscribedSubnets Preset.mainnet { Config.mainnet with PQ_FORK_EPOCH := 0 } nodeId
+    computeSubscribedSubnets Preset.mainnet { Config.mainnet with IZAR_FORK_EPOCH := 0 } nodeId
       epoch = .ok [0] := by
   refine ⟨rfl, ?_⟩
-  let config : Config := { Config.mainnet with PQ_FORK_EPOCH := 0 }
+  let config : Config := { Config.mainnet with IZAR_FORK_EPOCH := 0 }
   have pq : .pq ≤ config.forkAtEpoch epoch := by simp [Config.forkAtEpoch, config]; decide
   have extra : config.ATTESTATION_SUBNET_EXTRA_BITS.toNat = 0 := rfl
   have one : config.SUBNETS_PER_NODE_PQ.toNat = 1 := rfl

@@ -123,8 +123,8 @@ theorem slashValidator_withdrawableEpoch_of_fresh {state after : BeaconState pre
     (fresh : validator.exitEpoch = FAR_FUTURE_EPOCH)
     (computed : slashValidator config state index whistleblower = .ok after) :
     ∃ slashed, getValidator after index = .ok slashed ∧ slashed.slashed = true ∧
-      (∃ queued, exitQueue config (removeValidatorPqRegistration state index)
-        validator.effectiveBalance = .ok (queued, slashed.exitEpoch)) ∧
+      (∃ queued, exitQueue config state validator.effectiveBalance =
+        .ok (queued, slashed.exitEpoch)) ∧
       slashed.withdrawableEpoch.toNat =
         max ((getCurrentEpoch state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
           (slashed.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) := by

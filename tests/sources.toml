@@ -42,29 +42,18 @@ directories = [
   "tests/cryptography/bls",
 ]
 
-# Every PQ and Heze case of tests/consensus/pq, regenerated at 160-bit leanXMSS (py-lean-pq 0.24.0b1),
-# CORE_SIZE 7,168, ORBIT_SIZE 1,024 and the orbit signature cap of 128 (16 on minimal).
-# The PQ pins below record where each case was first generated, and the tests that write it.
-[repositories."ethlabs-org/consensus-specs (PQ 160-bit leanXMSS, core 7,168 and orbit cap)"]
-commit = "eda0e51e7ff0411b57e2947a285225c4f5ad059a"
+# The leanXMSS library of tests/consensus/pq/general/izar/xmss, whose bindings are py-lean-pq 0.26.0.
+[repositories."leanEthereum/leanVM (py-lean-pq 0.26.0)"]
+commit = "5693a0f899bf77f02e59c567e88c8ac22302555a"
 directories = ["tests/consensus/pq"]
 
-# The XMSS verify cases of tests/consensus/pq/general/pq/xmss/verify, regenerated at pq-orbit
-# ca2ef0242, which carries pq-orbit PR 30's fifteen cases (pq-orbit-swarm task 397).
-# The twelve earlier cases are byte-identical there.
-[repositories."ethlabs-org/consensus-specs (PQ XMSS verify, leaf width, target sum, trailing bytes)"]
-commit = "ca2ef0242a08c50e0cca85571d652130858fdae7"
+# The Izar cases of tests/consensus/pq, minimal and mainnet, from the merged Izar specification.
+[repositories."ethlabs-org/consensus-specs (Izar)"]
+commit = "1880af939139059909460d27ee8df15dc38fcb4a"
 directories = ["tests/consensus/pq"]
 
-# The nine core_* cases of tests/consensus/pq/mainnet/pq/weak_subjectivity/period, generated at
-# pq-orbit ca2ef0242, the ring pin (pq-orbit-swarm task 489). The two earlier cases are byte-identical there.
-[repositories."ethlabs-org/consensus-specs (PQ weak subjectivity period at lighter cores)"]
-commit = "ca2ef0242a08c50e0cca85571d652130858fdae7"
-directories = ["tests/consensus/pq"]
-
-# The Heze validator PQ registration cases of tests/consensus/pq/minimal/heze, generated at pq-orbit
-# 9950691c4, which carries consensus-specs PR 5987's consolidation registrations (pq-orbit-swarm task 526).
-# The three builder cases are byte-identical there.
+# The Heze registration cases of tests/consensus/pq/minimal/heze, generated at pq-orbit 9950691c4,
+# which carries consensus-specs PR 5987's consolidation registrations (pq-orbit-swarm task 526).
 [repositories."ethlabs-org/consensus-specs (Heze consolidation registrations)"]
 commit = "9950691c45feacf496351dd5f2710cb014d21669"
 directories = ["tests/consensus/pq"]
@@ -80,86 +69,12 @@ directories = []
 commit = "707e09e5f081b6c12173a15c9b326fd4863a524f"
 directories = []
 
-[repositories."ethlabs-org/consensus-specs (PQ flag weight and builder preregistration known answers)"]
-commit = "0baaf2e949a22695ef5c24e1ed1b9a6ed5d034f3"
-directories = []
-
-[repositories."ethlabs-org/consensus-specs (PQ orbit known answers)"]
-commit = "4f23e3e64ac8de2f2222257263b59bb4205b8315"
-directories = []
-
-# The roots of PQ attestations whose signature is a list of XMSS signatures,
-# and the slashing-limit block cases, whose block roots that list changes.
-[repositories."ethlabs-org/consensus-specs (PQ signature lists)"]
-commit = "f66bfa8c918d4c07161b2ca9a254647a3e400092"
-directories = []
-
-# The parent of the PQ signature lists pin, where the signatures are still one byte list.
-# No vector directory comes from this commit: it is the control that the README compares with.
-[repositories."ethlabs-org/consensus-specs (PQ signature byte list)"]
-commit = "585ec6e07896fe0b1b9401cf8679db860221685a"
-directories = []
-
-# The signatures of `xmss_sign` and of each PQ duty that calls it.
-[repositories."ethlabs-org/consensus-specs (PQ signing)"]
-commit = "196f71028467b7ca50673f33ed70dee65070a78a"
-directories = []
-
-# The block attestation cases, regenerated when the collector skips orbit singles at a cap.
-[repositories."ethlabs-org/consensus-specs (PQ orbit signature cap)"]
-commit = "f48ccf95a960324edc3b5986b9bd690e4cebeca0"
-directories = []
-
-# The fork cases, regenerated when the upgrade draws the PTC of its epoch and the next again.
-[repositories."ethlabs-org/consensus-specs (PQ PTC redraw at the upgrade)"]
-commit = "196f71028467b7ca50673f33ed70dee65070a78a"
-directories = []
-
-# The Heze builder registration cases, from the pin where a builder registration records its slot.
-[repositories."ethlabs-org/consensus-specs (PQ builder registration slot)"]
-commit = "621f48f1c7ee707eff97cd5f0300d0cac26a6b57"
-directories = []
-
-# Every PQ known answer that the draws or the core rank read, regenerated when PQ keeps Electra's cap.
-# It is also the head of the pq-orbit test batch, consensus-specs PRs 10 to 29, whose new cases
-# pq-orbit-swarm task 406 takes from it.
-[repositories."ethlabs-org/consensus-specs (PQ Electra cap)"]
-commit = "3ae1fd48777b1adaa6f71089de0563cf399a6127"
-directories = []
-
-# `fork_drops_unfinalized_builder_registrations`, from its own test at the upgrade that drops
-# unfinalized builder registrations, as it does validator registrations.
-# The commit carries Electra's cap and the drift-weighted core churn.
-# `tests/consensus/pq/README.md` gives the command.
-[repositories."ethlabs-org/consensus-specs (PQ builder registration finality)"]
-commit = "ab9d310cc46eaeaf88d643bf84853e96185a856a"
-directories = []
-
-# The preregistration expiry cases of consensus-specs PR 8 and the slots case of PR 12, from their own tests
-# at the merge of PR 8, which carries the drift-weighted core churn (pq-orbit-swarm task 406).
-[repositories."ethlabs-org/consensus-specs (PQ test batch, preregistration expiry)"]
-commit = "ff59f22885e060ff0ac2e9e54a54689ec109eb6e"
-directories = []
-
-# `consolidation_request/switch_to_compounding_with_excess`, the zero signature of an excess deposit
-# from PQ. `tests/consensus/pq/README.md` gives the command.
-[repositories."ethlabs-org/consensus-specs (PQ excess deposit signature)"]
-commit = "c9ff9d9a8babc466224ff0d508df783d1e932274"
-directories = []
-
-# The attesting-set update cases of the drift-weighted core churn (5f07d0fe8), from its own tests.
-[repositories."ethlabs-org/consensus-specs (PQ drift-weighted core churn)"]
-commit = "8474b4377e38dbdbff3064bfce86d9ce35723420"
-directories = []
-
-# The upgrade without the consolidation merge, where the kept fork and Heze cases regenerate as committed.
-# No vector directory comes from this commit: it checks the kept cases that the README names.
-[repositories."ethlabs-org/consensus-specs (PQ upgrade without the merge)"]
-commit = "dcf80de991b39b547e913441b86db00fafdf687a"
-directories = []
-
 # The PQ presets that a Python test reads as values.
 # No vector directory comes from these commits.
+[repositories."ethlabs-org/consensus-specs (PQ core 7,168 and orbit cap)"]
+commit = "eda0e51e7ff0411b57e2947a285225c4f5ad059a"
+directories = []
+
 [repositories."ethlabs-org/consensus-specs (current PQ presets)"]
 commit = "bda788d4083c74cf06d86acf4c46eed105f319e9"
 directories = []
@@ -172,21 +87,10 @@ directories = []
 commit = "a76ac920db5d38bef7c8088e4d90e5e00ff9544f"
 directories = []
 
-# The first generation of the block attestation cases; the run at the PQ slashing limits pin below
-# writes the same bytes for them, so no vector directory takes this pin.
-[repositories."ethlabs-org/consensus-specs (PQ block attestations within the slashings budget)"]
-commit = "fcf6be6872e91266d3b3d73228f8ffb652668c17"
-directories = []
-
 # The block attestation cases. The slashing-limit block cases were first generated here,
 # and now come from the PQ signature lists pin above.
 [repositories."ethlabs-org/consensus-specs (PQ slashing limits)"]
 commit = "55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495"
-directories = []
-
-# Test inputs only; the block bytes use the PQ signature lists pin above.
-[repositories."ethlabs-org/consensus-specs (PQ slashing boundary tests)"]
-commit = "60cdd0746c5dbd74445d844ad7cb7a36bfa29e7e"
 directories = []
 
 # The PQ mainnet preset with the payload committee at 32, which a Python test reads as a value.
