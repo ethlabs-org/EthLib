@@ -705,7 +705,7 @@ private theorem onboardBuildersFromPendingDeposits_kept
 
 /-- Each upgrade before Izar keeps the relation.
 
-The upgrade to PQ rewrites every key field, so no key after it is the key of a deposit. -/
+The upgrade to Izar rewrites every key field, so no key after it is the key of a deposit. -/
 private theorem Kept.upgradeNext {forked : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // forked.fork < post.fork}}
     (computed : upgradeNext config checks forked = .ok next) (early : next.val.fork < .izar) :
@@ -747,8 +747,6 @@ private theorem Kept.upgradeNext {forked : ForkedBeaconState preset}
     obtain ⟨validators, -, -, -, -, queue, -⟩ := upgradeHezeFields_lists (config := config) state
     exact .of_carried forward validators fun _ =>
       ⟨(by decide : Fork.pectra ≤ .glamsterdam), queue⟩
-  · obtain ⟨_, -, rfl⟩ := computed
-    exact absurd early (Nat.lt_irrefl _)
   · obtain ⟨_, -, rfl⟩ := computed
     exact absurd early (by dsimp only; decide)
 

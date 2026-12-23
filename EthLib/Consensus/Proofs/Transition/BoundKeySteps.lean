@@ -208,7 +208,7 @@ theorem recordKept_initiateValidatorExit {state after : BeaconState preset fork}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨-, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact .refl _
-  · have same := (exitQueue_validators_removed queue).1
+  · have same := (exitQueue_validators queue).1
     exact (RecordKept.of_validators same).trans <|
       .setValidator_same ((getValidator_of_validators_eq same index).trans found) set rfl rfl
 

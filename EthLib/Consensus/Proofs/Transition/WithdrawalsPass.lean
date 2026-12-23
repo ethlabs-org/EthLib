@@ -208,8 +208,8 @@ private theorem getPendingPartialWithdrawals_loop_ok {prior : Array Withdrawal} 
       simp only [isEligibleForPartialWithdrawals, Bool.and_eq_true, decide_eq_true_eq]
         at eligible
       have appended := appendWithdrawal_eq (withdrawals := withdrawals) (next := next) (index :=
-        pending.validatorIndex) (address := credentialAddress
-          state.validators.data[pending.validatorIndex.toNat].withdrawalCredentials)
+        pending.validatorIndex) (address := withdrawalAddress fork
+          state.validators.data[pending.validatorIndex.toNat])
         (amount := min (left - preset.MIN_ACTIVATION_BALANCE) pending.amount) (by omega)
       rw [liftAccessor_ok.mpr appended, ok_bind]
       exact getPendingPartialWithdrawals_loop_ok balancesMatch rest _ _ _ later (by simp; omega)
@@ -360,7 +360,7 @@ private theorem getValidatorsSweepWithdrawals_loop_ok {prior : Array Withdrawal}
     by_cases full : isFullyWithdrawableValidator fork validator left epoch = true
     · rw [ite_eq_left full]
       have appended := appendWithdrawal_eq (withdrawals := withdrawals) (next := next)
-        (index := index) (address := credentialAddress validator.withdrawalCredentials)
+        (index := index) (address := withdrawalAddress fork validator)
         (amount := left) (by omega)
       rw [liftAccessor_ok.mpr appended, ok_bind, addChecked_one_ok (by omega), ok_bind]
       exact getValidatorsSweepWithdrawals_loop_ok balancesMatch validatorsFit visits _ _ _ _
@@ -373,7 +373,7 @@ private theorem getValidatorsSweepWithdrawals_loop_ok {prior : Array Withdrawal}
     · rw [ite_eq_left excess]
       simp only [Bool.and_eq_true, decide_eq_true_eq] at excess
       have appended := appendWithdrawal_eq (withdrawals := withdrawals) (next := next)
-        (index := index) (address := credentialAddress validator.withdrawalCredentials)
+        (index := index) (address := withdrawalAddress fork validator)
         (amount := left - cap) (by omega)
       rw [liftAccessor_ok.mpr appended, ok_bind, addChecked_one_ok (by omega), ok_bind]
       exact getValidatorsSweepWithdrawals_loop_ok balancesMatch validatorsFit visits _ _ _ _

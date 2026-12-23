@@ -699,7 +699,8 @@ theorem Genesis.shaped {g : ForkedBeaconState preset} (genesis : Genesis config 
   exact ⟨genesis.invariant.balancesMatch, fun altair => absurd altair notAltair,
     fun altair => absurd altair notAltair, fun v member =>
       UInt64.le_trans (genesis.effectiveBalance_capped v member)
-        (withdrawalMaxEffectiveBalance_le_capBoundAt v),
+        (withdrawalMaxEffectiveBalance_le_capBoundAt fun izar =>
+          absurd izar (by dsimp only; decide)),
     fun electra => absurd electra notElectra⟩
 
 /-- A run from genesis keeps the shape that the epoch steps assume.
