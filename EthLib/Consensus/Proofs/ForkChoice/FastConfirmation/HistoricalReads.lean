@@ -73,6 +73,7 @@ public theorem Execution.finalizedFamily_or_historical_evidence {anchor : Store 
     (absent : AnchorParentAbsent (e := e) last)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    (possessed : pre.RegistrationsPossessed)
     (early : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
     (terminal : HeldTerminalStakeFloor (e := e) horizon last)
@@ -87,7 +88,7 @@ public theorem Execution.finalizedFamily_or_historical_evidence {anchor : Store 
   · exact .inr collision
   have keys : NoLegacyKeyCollision pre := collision
   refine .inl ?_
-  rcases e.finalized_prefix_or_accountable anchorStore anchored parameters genesis pre
+  rcases e.finalized_prefix_or_accountable anchorStore anchored parameters genesis pre possessed
       anchorSlot boundary (e.anchor_stateRoot_nonzero anchorStore anchored roots honest inTime)
       absent
       (fun w member k time =>
@@ -111,6 +112,7 @@ public theorem Execution.selectedCheckpointsAgree_or_evidence {anchor : Store pr
     (absent : AnchorParentAbsent (e := e) last)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    (possessed : pre.RegistrationsPossessed)
     (early : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
     (terminal : HeldTerminalStakeFloor (e := e) horizon last) :
@@ -135,7 +137,7 @@ public theorem Execution.selectedCheckpointsAgree_or_evidence {anchor : Store pr
   obtain ⟨a, honestA, b, honestB, i, j, timeA, timeB, first, second, selectedFirst,
     selectedSecond, epoch, inHorizon, different⟩ := agree
   have nonzero := e.anchor_stateRoot_nonzero anchorStore anchored roots honestA timeA
-  rcases e.justified_eq_or_accountable anchorStore anchored parameters genesis pre
+  rcases e.justified_eq_or_accountable anchorStore anchored parameters genesis pre possessed
       anchorSlot nonzero absent early enough terminal honestA honestB timeA timeB selectedFirst
       selectedSecond epoch inHorizon with same | evidence | collision
   · exact absurd same different
@@ -151,6 +153,7 @@ That would be a collision of SHAKE256. -/
 public theorem Execution.heldFinality_or_evidence {anchor : Store preset fork}
     {horizon : Epoch} {last : Nat} {g : ForkedBeaconState preset}
     (pre : Run config checks g ⟨fork, anchorState⟩)
+    (possessed : pre.RegistrationsPossessed)
     (anchorStore : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (anchored : ∀ w ∈ J, e.start w = anchor)
     (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot = anchorState.slot)
@@ -218,6 +221,7 @@ public theorem Execution.heldFinality_or_evidence {anchor : Store preset fork}
         (UInt64.le_of_eq anchorSlot) epochOk r st held)
         (bounded b honestB j _ timeB epochOk))
   have result := e.held_finalized_read_or_accountable anchorStore anchored parameters genesis pre
+    possessed
     anchorSlot boundary (e.anchor_stateRoot_nonzero anchorStore anchored roots honestA timeA)
     absent early enough terminal honestA honestB timeA timeB held after ordered inHorizon
   exact .inr ⟨a, honestA, b, honestB, i, j, timeA, timeB,
@@ -242,6 +246,7 @@ public theorem Execution.crossStoreFinality_or_evidence {anchor : Store preset f
     (absent : AnchorParentAbsent (e := e) last)
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    (possessed : pre.RegistrationsPossessed)
     (early : HeldStatesBeforeUpgrade (e := e) last)
     (enough : HeldRunStakeFloor (e := e) pre horizon last)
     (terminal : HeldTerminalStakeFloor (e := e) horizon last) :
@@ -287,6 +292,7 @@ public theorem Execution.crossStoreFinality_or_evidence {anchor : Store preset f
     · exact within.1
     · exact within.2
   have result := e.finalized_read_or_accountable anchorStore anchored parameters genesis pre
+    possessed
     anchorSlot boundary (e.anchor_stateRoot_nonzero anchorStore anchored roots honestA timeA)
     absent early enough terminal honestA honestB timeA timeB selected inHorizon ordered
   exact .inr ⟨a, honestA, b, honestB, i, j, timeA, timeB, second, selected,
@@ -591,6 +597,7 @@ public theorem Execution.finalized_ancestor_of_heads_or_evidence
     {Δ last : ℕ} {anchor : Store preset fork} {horizon : Epoch} {g : ForkedBeaconState preset}
     -- The anchor state is reached by a run from genesis.
     (pre : Run config checks g ⟨fork, anchorState⟩) (genesis : Genesis config checks g)
+    (possessed : pre.RegistrationsPossessed)
     (parameters : DirectSafety.Parameters preset) (sync : e.Synchronous Δ)
     (admitted : BlocksAdmitted e 0 Δ last) (fits : DelayFits fork config genesisTimeMs Δ)
     -- Honest stores start from the anchor, whose block and state share a slot that starts an epoch.
