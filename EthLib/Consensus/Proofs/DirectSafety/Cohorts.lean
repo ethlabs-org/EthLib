@@ -1153,7 +1153,8 @@ theorem effectiveWeight_le_cap {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) (early : x.fork < .pectra) (key : Cryptography.Bls.BLSPubkey) :
     effectiveWeight x.state key ≤ preset.MAX_EFFECTIVE_BALANCE.toNat := by
-  have capped := run.effectiveBalance_capped genesis caps
+  have beforeIzar : ¬ Fork.izar ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
+  have capped := run.effectiveBalance_capped genesis caps fun late => absurd late beforeIzar
   unfold effectiveWeight
   cases found : x.state.validators.data.toList.find? (fun v => v.pubkey == key) with
   | none => simp
@@ -1161,8 +1162,7 @@ theorem effectiveWeight_le_cap {g x : ForkedBeaconState preset}
     have member := List.mem_of_find?_eq_some found
     have bound := capped v (by simpa using member)
     have noElectra : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_lt early
-    have noIzar : ¬ Fork.izar ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
-    simpa [capMaxAt, noElectra, noIzar] using (UInt64.le_iff_toNat_le.mp bound)
+    simpa [capMaxAt, noElectra, beforeIzar] using (UInt64.le_iff_toNat_le.mp bound)
 
 private theorem count_epoch_window (vs : List Validator) (field : Validator → Epoch)
     (lo hi cap : Nat)

@@ -307,8 +307,8 @@ private structure Tally (a s : BeaconState preset fork) (n : ℕ)
     a.validators.data[v.toNat]? = some validator →
     ∃ later, s.validators.data[v.toNat]? = some later ∧
       hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator ∧
-      withdrawalMaxEffectiveBalance preset fork later =
-        withdrawalMaxEffectiveBalance preset fork validator
+      (fork < .izar → withdrawalMaxEffectiveBalance preset fork later =
+        withdrawalMaxEffectiveBalance preset fork validator)
   pcZero : ∀ v, v ∉ props → pc v = 0
   budget : ∑ v ∈ props, pc v ≤ credits + shares + ∑ v ∈ sl, effectiveAt ⟨fork, s⟩ v.toNat /
     (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
@@ -347,7 +347,7 @@ private theorem Tally.start (a : BeaconState preset fork) (matched : BalancesMat
   down v _ := by simp
   up v := by simp
   converted v member := absurd member (Finset.notMem_empty v)
-  kept v validator _ found := ⟨validator, found, rfl, rfl⟩
+  kept v validator _ found := ⟨validator, found, rfl, fun _ => rfl⟩
   pcZero _ _ := rfl
   budget := by simp
   potential _ _ _ _ _ _ := by simp
@@ -532,7 +532,7 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     simp only [Finset.mem_union, not_or] at notIn
     obtain ⟨middle, middleFound, same, cap⟩ := tally.kept v validator notIn.1 found
     obtain ⟨later, laterFound, same', cap'⟩ := ledger.kept v middle notIn.2 middleFound
-    exact ⟨later, laterFound, same'.trans same, cap'.trans cap⟩
+    exact ⟨later, laterFound, same'.trans same, fun early => (cap' early).trans (cap early)⟩
   · intro v notIn
     have notProps : v ∉ props := fun h => notIn (by split <;> simp [h])
     rw [tally.pcZero v notProps, Nat.zero_add]
@@ -960,10 +960,11 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
             getCurrentEpoch x.state < validator.withdrawableEpoch) ∧
         ∑ v ∈ creditedKeys, pc v ≤ (∑ i ∈ positions with recent i, base i) + syncProposer +
           (∑ v ∈ slashedNow, effective v.toNat) / p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat) ∧
-      -- A validator whose largest effective balance changed was converted.
+      -- Before Izar, a validator whose largest effective balance changed was converted.
       --
       -- A converted balance ends within the activation balance above its later credits.
-      (∀ v validator later, x.state.validators.data[v.toNat]? = some validator →
+      (x.fork < .izar → ∀ v validator later,
+        x.state.validators.data[v.toNat]? = some validator →
         y.state.validators.data[v.toNat]? = some later →
         withdrawalMaxEffectiveBalance preset y.fork later ≠
           withdrawalMaxEffectiveBalance preset x.fork validator →
@@ -976,8 +977,8 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
           positions.filter (slashed ·) = ∅ then 0 else blocks) ∧
         depositKeys.card ≤ blockDeposits ∧
         (∀ v, v ∉ proposerKeys → pc v = 0) ∧ (∀ v, v ∉ depositKeys → deposit v = 0)) ∧
-      -- Off the debited validators, the largest effective balance stays.
-      (∀ v validator, v ∉ debitedKeys →
+      -- Before Izar, the largest effective balance stays off the debited validators.
+      (x.fork < .izar → ∀ v validator, v ∉ debitedKeys →
         x.state.validators.data[v.toNat]? = some validator →
         ∃ later, y.state.validators.data[v.toNat]? = some later ∧
           withdrawalMaxEffectiveBalance preset y.fork later =
@@ -1214,19 +1215,19 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
       rw [far] at ordered
       exact UInt64.lt_of_lt_of_le below ordered
     · exact before
-  · intro v validator later found foundB differ
+  · intro early v validator later found foundB differ
     have member : v ∈ conv := by
       by_contra notConv
       obtain ⟨later', found', -, cap⟩ := tally.kept v validator notConv found
       have : some later' = some later := found'.symm.trans foundB
       cases this
-      exact differ cap
+      exact differ (cap early)
     have := tally.converted v member
     rw [syncEq v] at this
     exact this
-  · intro v validator notIn found
+  · intro early v validator notIn found
     obtain ⟨later, foundB, -, cap⟩ :=
       tally.kept v validator (fun h => notIn (tally.convSub h)) found
-    exact ⟨later, foundB, cap⟩
+    exact ⟨later, foundB, cap early⟩
 
 end EthLib.Consensus

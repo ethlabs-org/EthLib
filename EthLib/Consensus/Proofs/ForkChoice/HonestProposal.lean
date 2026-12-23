@@ -949,8 +949,6 @@ private theorem exists_takes_execution {anchorState : BeaconState preset fork}
   have fits : store.genesisTimeMs.toNat + config.SLOT_DURATION_MS.toNat < 2 ^ 64 := by omega
   have notGloas : fork < .glamsterdam := Nat.lt_trans before (by decide)
   have notGloas' : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt notGloas
-  -- The store handles a block only before PQ.
-  have notPq : ¬ .pq ≤ fork := fun pq => notGloas' (Nat.le_trans (by decide) pq)
   have notBellatrix : ¬ .bellatrix ≤ fork := Nat.not_le_of_lt before
   have notDeneb : ¬ .dencun ≤ fork := fun h => notBellatrix (Nat.le_trans (by decide) h)
   set v := signed.message.proposerIndex with vDef
@@ -1096,7 +1094,7 @@ private theorem exists_takes_execution {anchorState : BeaconState preset fork}
       split <;> simp [pure, Except.pure]
     simp only [Store.onBlock, rooted]
     unfold Store.addBlock
-    simp [valid, head, Store.recordBlockPtcVotes, notGloas', notPq, Store.recordBlockTimeliness,
+    simp [valid, head, Store.recordBlockPtcVotes, notGloas', Store.recordBlockTimeliness,
       Store.block, Store.getTimeIntoSlotMs, Store.getCurrentSlot, tickedGenesis, tickedTime,
       slotted, startOk, dueOk, Store.updateProposerBoostRoot, Store.getCurrentStoreEpoch,
       computeEpochAtSlot_one epochs, Store.getShufflingDependentRoot, dependent,
