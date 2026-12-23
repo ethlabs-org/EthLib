@@ -53,10 +53,9 @@ structure RunHolds (config : Config) (start : RunStart) (budget startEpoch : Nat
   queued : PendingConsolidationsSound config state
   /-- Each validator with a participation flag set is active at the epoch of the flag. -/
   flagged : FlagsActive state
-  /-- From Heze and before PQ, each registered validator has execution credentials and no exit.
-  -/
-  registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .izar), RegisteredValidatorsEligible
-    state ⟨heze, before⟩
+  /-- At Heze each registration has execution credentials and each owner occurs once. -/
+  registrations : ∀ (heze : .hegota ≤ fork) (before : fork < .izar),
+    RegistrationsReachable state ⟨heze, before⟩
   /-- From PQ the attesting sets are well formed. -/
   sets : AttestingSetsWellFormed state
   /-- Each pool fits the registry and each orbit draws as many members as fit. -/
