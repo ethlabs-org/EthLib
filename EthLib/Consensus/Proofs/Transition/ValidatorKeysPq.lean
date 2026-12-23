@@ -78,14 +78,6 @@ theorem requestXmssPubkey_requestPubkey (key : XMSSPubkey) :
   simp only [requestXmssPubkey, requestPubkey, Vector.toList_extract, Vector.toList_append]
   rw [List.drop_left' prefixLength, List.take_of_length_le (by simp)]
 
-/-- `compute_deposit_pubkey` reads the XMSS key back from its request form.
-
-The request form starts with the XMSS prefix, so it is not legacy. -/
-theorem computeDepositPubkey_requestPubkey (key : XMSSPubkey) :
-    computeDepositPubkey (requestPubkey key).bytes = key := by
-  simp only [computeDepositPubkey, isLegacyPubkey_requestPubkey, Bool.false_eq_true, ↓reduceIte,
-    requestXmssPubkey_requestPubkey]
-
 /-- `compute_validator_deposit_pubkey` reads the XMSS key back from its request form.
 
 It ignores the withdrawal credentials, since the request form is not legacy. -/
