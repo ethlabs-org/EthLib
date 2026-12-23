@@ -105,7 +105,7 @@ noncomputable def wsChargesPq (x : ForkedBeaconState preset) (high churn : Nat)
     {a b : ForkedBeaconState preset} (left : Run config checks x a)
     (right : Run config checks x b) : Nat :=
   windowEpochs x high * churnShortfall config preset churn +
-    2 * coreEntryBankAt x + 8 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    2 * coreEntryBankAt x + 8 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * windowQueuedCoreExitStake x high + 2 * coreBalanceBudget x high +
     2 * openingRotation x + 4 * pinCarryExcess (config := config) x.state +
     2 * max (derivedBalanceCharges high left) (derivedBalanceCharges high right) +
@@ -122,7 +122,9 @@ theorem accountable_safety_of_wsPeriodPq {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -151,7 +153,7 @@ theorem accountable_safety_of_wsPeriodPq {g x a b : ForkedBeaconState preset}
   · exact .inr keys
   rcases accountableDriftBoundPq (config := config) (checks := checks) shared left right
     parameters genesis possessed
-      caps window order fits bands delays withdrawDelay twoSlots room upgraded
+      caps raised window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
@@ -264,7 +266,7 @@ They add the window term of a full core, counted four times, and one increment.
 `accountable_share_direct` proves the reading; the mainnet shares evaluate it. -/
 def directChargesPq (config : Config) (preset : Preset) (W : Nat) : Nat :=
   W * (6 * pinExitChurn config preset + 4 * pinConsolidationChurn config preset) +
-    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    14 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
@@ -290,7 +292,7 @@ def directChargesPqNet (config : Config) (x : ForkedBeaconState preset) (high : 
   windowEpochs x high * (2 * pinExitChurn config preset) +
     (high + 2 - openExitEpoch x) * (4 * pinExitChurn config preset) +
     (high + 2 - openConsolidationEpoch x) * (4 * pinConsolidationChurn config preset) +
-    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    14 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
@@ -326,7 +328,9 @@ theorem accountable_share_direct_net {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -351,7 +355,7 @@ theorem accountable_share_direct_net {g x a b : ForkedBeaconState preset}
   · exact .inr keys
   rcases accountableDriftBoundPqNet (config := config) (checks := checks) shared left right
     parameters genesis possessed
-      caps window order fits bands delays withdrawDelay twoSlots room upgraded
+      caps raised window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
@@ -359,11 +363,11 @@ theorem accountable_share_direct_net {g x a b : ForkedBeaconState preset}
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]
-        exact (shared.coreEntryWithin caps genesis).le upgraded
+        exact (shared.coreEntryWithin caps genesis raised).le upgraded
       -- The core holds at most `CORE_SIZE` reference keys.
       have card := card_refKeys_le (config := config) upgraded
         (shared.attestingSetsSized_of_lt early)
@@ -392,7 +396,9 @@ theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -415,7 +421,7 @@ theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
     LegacyKeyCollision shared.legacyKeys := by
   have le := directChargesPqNet_le (config := config) x b.state.finalizedCheckpoint.epoch.toNat
   rcases accountable_share_direct_net shared left right parameters genesis possessed
-    caps window order fits
+    caps raised window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
     with bound | collision
   · rcases bound with drift | hashes
@@ -426,7 +432,7 @@ theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
 /-- The fixed charges of the direct reading over `W` epochs, with the churns at a ceiling `A`. -/
 def directChargesPqAt (config : Config) (preset : Preset) (W : Nat) (A : Gwei) : Nat :=
   W * (6 * exitCapAt config preset A + 4 * consolidationCapAt config preset A) +
-    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    14 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
@@ -461,7 +467,9 @@ theorem accountable_share_directAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -489,7 +497,7 @@ theorem accountable_share_directAt {g x a b : ForkedBeaconState preset}
   · exact .inr keys
   rcases accountableDriftBoundPqAt (config := config) (checks := checks) shared left right
     parameters genesis possessed
-      caps window order fits bands delays withdrawDelay twoSlots room upgraded
+      caps raised window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict A ceilingLeft ceilingRight with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
@@ -497,11 +505,11 @@ theorem accountable_share_directAt {g x a b : ForkedBeaconState preset}
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]
-        exact (shared.coreEntryWithin caps genesis).le upgraded
+        exact (shared.coreEntryWithin caps genesis raised).le upgraded
       -- The core holds at most `CORE_SIZE` reference keys.
       have card := card_refKeys_le (config := config) upgraded
         (shared.attestingSetsSized_of_lt early)
@@ -524,7 +532,7 @@ def directChargesPqNetAt (config : Config) (x : ForkedBeaconState preset) (high 
   windowEpochs x high * (2 * exitCapAt config preset A) +
     (high + 2 - openExitEpoch x) * (4 * exitCapAt config preset A) +
     (high + 2 - openConsolidationEpoch x) * (4 * consolidationCapAt config preset A) +
-    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    14 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
@@ -542,7 +550,9 @@ theorem accountable_share_direct_netAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -569,7 +579,7 @@ theorem accountable_share_direct_netAt {g x a b : ForkedBeaconState preset}
   · exact .inr keys
   rcases accountableDriftBoundPqNetAt (config := config) (checks := checks) shared left right
     parameters genesis possessed
-      caps window order fits bands delays withdrawDelay twoSlots room upgraded
+      caps raised window order fits bands delays withdrawDelay twoSlots room upgraded
     start enoughA enoughB ordered conflict A ceilingLeft ceilingRight with bound | collision
   · rcases bound with drift | hashes
     · refine .inl (.inl ?_)
@@ -577,11 +587,11 @@ theorem accountable_share_direct_netAt {g x a b : ForkedBeaconState preset}
       have totalLe := totalCore_le_refKeys upgraded unique core
       have early : g.fork < .pq := by rw [genesis.phase0]; decide
       -- The entry bank is at most three maximal balances from genesis.
-      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         have pq : .pq ≤ x.fork := upgraded
         unfold coreEntryBankAt
         simp only [pq, ↓reduceDIte]
-        exact (shared.coreEntryWithin caps genesis).le upgraded
+        exact (shared.coreEntryWithin caps genesis raised).le upgraded
       -- The core holds at most `CORE_SIZE` reference keys.
       have card := card_refKeys_le (config := config) upgraded
         (shared.attestingSetsSized_of_lt early)
