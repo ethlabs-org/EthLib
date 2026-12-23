@@ -167,9 +167,9 @@ theorem stateDrift_le_coreMembershipDrift_add {x y : ForkedBeaconState preset}
 
 /-! ## The PQ churn caps, the window and its queued exits -/
 
-/-- The largest PQ total: `CORE_SIZE + ORBIT_SIZE` members at `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+/-- The largest PQ total: `CORE_SIZE + ORBIT_SIZE` members at `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 def ringTotalCap (config : Config) (preset : Preset) : Nat :=
-  (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
 
 /-- An amount rounded down to a whole number of increments. -/
 def roundDownToIncrement (preset : Preset) (amount : Nat) : Nat :=
@@ -207,9 +207,9 @@ noncomputable def openingRotation (x : ForkedBeaconState preset) : Nat :=
     2 * Models.stake (effectiveWeight x.state) (refKeys x.state \ nextRefKeys x.state) +
     Models.stake (effectiveWeight x.state) (nextRefKeys x.state \ refKeys x.state)
 
-/-- A full core and a full orbit at the PQ cap fit `2 * 10^17` Gwei. -/
+/-- A full core and a full orbit at the Izar maximum fit `2 * 10^17` Gwei. -/
 def RingStakeFits (config : Config) (preset : Preset) : Prop :=
-  (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤
+  (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤
     2 * 10 ^ 17
 
 /-- The mainnet stake fits. -/
