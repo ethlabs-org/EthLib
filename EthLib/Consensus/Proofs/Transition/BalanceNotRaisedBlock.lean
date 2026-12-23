@@ -1085,30 +1085,9 @@ private theorem DownZ.foldlM {index : Nat} {α ε : Type}
     (computed : items.foldlM step state = .ok after) : DownZ index state after :=
   foldlM_ok_rel (DownZ index) (DownZ.refl index) DownZ.trans each computed
 
-/-- From Izar, an exit request by a PQ key keeps a balance from rising and keeps the fields. -/
-private theorem downZ_processVoluntaryExitRequest {pq : .izar ≤ fork}
-    {request : VoluntaryExitRequest} {index : Nat}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    DownZ index state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-  · exact DownZ.refl _ _
-  · exact ⟨down_initiateValidatorExit exited index, fixed_initiateValidatorExit exited⟩
-
-/-- From Izar, a sweep threshold request keeps every balance and the fields.
-
-It writes at most the stored maximum effective balance of one validator. -/
-private theorem downZ_processSetSweepThresholdRequest {pq : .izar ≤ fork}
-    {request : SetSweepThresholdRequest} {index : Nat}
-    (computed : processSetSweepThresholdRequest state pq request = .ok after) :
-    DownZ index state after := by
-  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨_, -, rfl⟩
-  · exact DownZ.refl _ _
-  · exact ⟨BalanceDown.of_balances rfl,
-      FixedZ.of_eq (grows := by simp [BeaconState.putValidator])⟩
-
 /-- From Gloas, the payload of the parent keeps a balance from rising and keeps the fields.
 
-It also writes a score only as a zero. From PQ its requests include exits by PQ keys. -/
+It also writes a score only as a zero. -/
 private theorem fixedZ_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork} {index : Nat}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
@@ -1137,12 +1116,8 @@ private theorem fixedZ_processParentExecutionPayload {gloas : .glamsterdam ≤ f
     exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
   · obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
     exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
-  split at last
-  · obtain ⟨_, exits, thresholds⟩ := bind_ok_iff.mp last
-    exact (DownZ.foldlM (fun _ _ _ ok => downZ_processVoluntaryExitRequest ok) exits).trans
-      (DownZ.foldlM (fun _ _ _ ok => downZ_processSetSweepThresholdRequest ok) thresholds)
-  · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
-    exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
+  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
+  exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
 
 /-- From Gloas, the payload of the parent keeps a balance from rising, and keeps the fields. -/
 theorem down_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}

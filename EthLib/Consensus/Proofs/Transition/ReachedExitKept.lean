@@ -95,24 +95,6 @@ private theorem withdrawalRequest_reached {electra : .pectra ≤ fork} {request 
   · exact .of_frame frame (registryLifecycle_initiateValidatorExit exited)
   · exact .of_frame frame (registryLifecycle_requestPartialWithdrawal' withdrawn)
 
-/-- From Izar, a voluntary exit request keeps the state or starts an exit. -/
-private theorem voluntaryExitRequest_reached {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
-    (ok : processVoluntaryExitRequest config state pq request = .ok after) :
-    SlotReached state after := by
-  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-  · exact .refl _
-  · exact ⟨(frame_initiateValidatorExit exited).slot,
-      .of_lifecycle (registryLifecycle_initiateValidatorExit exited)⟩
-
-/-- From Izar, a sweep threshold request keeps the state or rewrites one stored maximum. -/
-private theorem sweepThresholdRequest_reached {izar : .izar ≤ fork}
-    {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest state izar request = .ok after) :
-    SlotReached state after := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-  · exact .refl _
-  · exact ⟨rfl, .of_lifecycle (registryLifecycle_processSetSweepThresholdRequest ok)⟩
-
 /-- The requests of a parent payload keep the slot and each reached exit epoch. -/
 private theorem parentPayload_reached {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -123,9 +105,7 @@ private theorem parentPayload_reached {gloas : .glamsterdam ≤ fork}
     (fun frame same => .of_frame frame (.of_data (by rw [same])))
     (fun ok => withdrawalRequest_reached ok)
     (fun ok => .of_frame (frame_processConsolidationRequest ok)
-      (registryLifecycle_processConsolidationRequest ok))
-    (fun ok => voluntaryExitRequest_reached ok)
-    (fun ok => sweepThresholdRequest_reached ok) computed
+      (registryLifecycle_processConsolidationRequest ok)) computed
 
 /-- At every fork, a block keeps each exit epoch that the current epoch has reached. -/
 theorem processBlock_reachedExitsKept {block : BeaconBlock preset fork}

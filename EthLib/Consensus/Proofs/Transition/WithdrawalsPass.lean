@@ -1109,8 +1109,7 @@ private theorem processParentExecutionPayload_fields {gloas : .glamsterdam ≤ f
       ∀ entry ∈ (after.builderPendingWithdrawals gloas).data.toList,
         entry ∈ (state.builderPendingWithdrawals gloas).data.toList ∨ 0 < entry.amount := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, -, settled, _, _, _, _, _, _, _, _, settledOk, one, two, three, four, five, -, -, rfl⟩ |
-    ⟨-, pq, applied⟩
+    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, one, two, three, four, five, -, -, rfl⟩
   · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ member => .inl member⟩
   · -- Each of the five lists of requests is empty, so each fold returns its start.
     simp only [ExecutionRequests.isEmpty, Bool.and_eq_true, Array.isEmpty_iff] at empty
@@ -1118,22 +1117,6 @@ private theorem processParentExecutionPayload_fields {gloas : .glamsterdam ≤ f
     simp only [deposits, withdrawals, consolidations, builderDeposits, exits, Array.toList_empty,
       List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at one two three four five
     subst one two three four five
-    have queue := settleParentPayment_queue settledOk
-    rw [settleParentPayment_eq settledOk] at queue ⊢
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, queue⟩
-  · -- From Izar the voluntary exits and the sweep thresholds are empty too.
-    obtain ⟨settled, _, _, _, _, _, _, _, _, settledOk, one, two, three, four, five, six,
-      seven, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
-    have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
-    simp only [ExecutionRequests.isEmpty, ExecutionRequests.pqCount, heze, pq, ↓reduceDIte,
-      Bool.and_eq_true, Array.isEmpty_iff, beq_iff_eq, Nat.add_eq_zero_iff,
-      Array.size_eq_zero_iff] at empty
-    obtain ⟨⟨⟨⟨⟨deposits, withdrawals⟩, consolidations⟩, builderDeposits⟩, exits⟩,
-      ⟨-, -⟩, voluntary, thresholds⟩ := empty
-    simp only [deposits, withdrawals, consolidations, builderDeposits, exits, voluntary,
-      thresholds, Array.toList_empty, List.foldlM_nil, pure, Except.pure,
-      Except.ok.injEq] at one two three four five six seven
-    subst one two three four five six seven
     have queue := settleParentPayment_queue settledOk
     rw [settleParentPayment_eq settledOk] at queue ⊢
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, queue⟩
@@ -1211,9 +1194,8 @@ theorem isParentBlockFull_of_headed {gloas : .glamsterdam ≤ fork}
         (state.latestExecutionPayloadBid gloas).blockHash ∨
       isParentBlockFull state gloas = true := by
   obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headedOk
-  rcases processParentExecutionPayload_ok parentOk with ⟨-, -, rfl⟩ | ⟨same, -⟩ | ⟨same, -⟩
+  rcases processParentExecutionPayload_ok parentOk with ⟨-, -, rfl⟩ | ⟨same, -⟩
   · exact .inr full
-  · exact .inl same
   · exact .inl same
 
 /-- From Gloas, the withdrawals of a block pass after its parent payload and its header.

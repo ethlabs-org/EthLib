@@ -403,13 +403,7 @@ This holds from Altair to before PQ.
 
 It takes the hypotheses on the constants and the absent validators.
 
-Those are the hypotheses of the bound with the stake of the voters read at the end.
-
-At the fork tag `.izar` it also assumes this of each voter.
-
-No block in the run applies a parent payload with a sweep threshold request that names its key.
-
-Before Izar this holds of every block. -/
+Those are the hypotheses of the bound with the stake of the voters read at the end. -/
 theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork) (before : fork < .pq)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (bands : preset.IncrementWithinUpwardBand)

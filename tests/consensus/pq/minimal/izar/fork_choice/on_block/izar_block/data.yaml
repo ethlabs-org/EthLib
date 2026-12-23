@@ -1,7 +1,7 @@
 time_ms: 198000
-block_root: '0xe55210f101d7cc2fea4bd717723f4fda2038df3058e98d5f471e8e80db6c4f15'
-head_root: '0x007b9c01beafedbe6f96e740763610a51c3bc82c9bda25862999e30978cae89e'
-state_root: '0x406df19d54abd38fa6002c9c44a4d057da4a5d399906bd9611b1e1c336a6eb49'
+block_root: '0x6f7034ee4d1147d291fe14a74587b338779531b8606d7a323bcb8e5e8bacde82'
+head_root: '0x70993602ce1460610a334d5f5a2f863abdcee240c814c68b92e71aae37612967'
+state_root: '0x6d5b39eb03318b3453123e5736f7ad7c330e749e85eab35f6392c56cd262be61'
 empty_timeliness_votes: 8
 empty_availability_votes: 8
 fork_digest: '0x5b875e35'

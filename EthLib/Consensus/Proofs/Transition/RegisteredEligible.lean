@@ -260,12 +260,9 @@ private theorem reachable_parent {checks : SignatureChecks} {gloas : .glamsterda
     (ok : processParentExecutionPayload config checks state gloas body = .ok after)
     (held : RegistrationsReachable state heze) : RegistrationsReachable after heze := by
   rcases processParentExecutionPayload_ok ok with ⟨_, _, rfl⟩ |
-    ⟨_, -, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
-      builders, exits, registrations, _, rfl⟩ | ⟨-, pq, -⟩
+    ⟨_, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
+      builders, exits, registrations, _, rfl⟩
   · exact held
-  -- The PQ parent path is outside: the invariant is stated before Izar.
-  rotate_left
-  · exact absurd heze.2 (Nat.not_lt_of_ge pq)
   have zero : RegistrationsReachable settled heze := by
     rw [settleParentPayment_eq pay]
     exact held

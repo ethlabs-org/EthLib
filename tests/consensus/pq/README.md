@@ -6,9 +6,9 @@ The Izar specification has no released vectors yet, so its executable form wrote
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 In the Lean code the fork tag of Izar is `.pq`.
 
-## Izar cases at 1880af939
+## Izar cases at 0a523c914
 
-`minimal/izar/` and `mainnet/izar/` come from the merged Izar specification, ethlabs-org/consensus-specs `1880af939139059909460d27ee8df15dc38fcb4a`.
+`minimal/izar/` and `mainnet/izar/` come from the merged Izar specification, ethlabs-org/consensus-specs `0a523c914337c6d275fbac8fed61fecace6a1ff3`.
 Every fork before Izar is at epoch 0 and Izar is at epoch 2, on the minimal preset.
 The states come from `upgrade_to_izar` on 64 validators at slot 16.
 
@@ -28,7 +28,7 @@ They also cover the choice of the core and the orbit, and the churn queues.
 Four cases mix all of these at random from a fixed seed.
 `invalid_no_registration` has no validator left to propose, and is rejected.
 
-`operations/`, for the family `izar-operations`, holds each request type of Izar: deposits, withdrawals, consolidations, builder deposits, builder exits, voluntary exits and sweep thresholds.
+`operations/`, for the family `izar-operations`, holds each request type of Izar: deposits, withdrawals, consolidations, builder deposits and builder exits.
 Each has a request that changes the state and one ignored request for each check.
 It also holds attestations of the core and of the orbit, proposer slashings and withdrawals.
 
@@ -140,7 +140,7 @@ Then copy `$OUT/general/izar` to `general/izar`; two runs give the same bytes.
 `minimal/heze/operations/` holds the reference tests of the two registration requests of Heze, which the upgrade to Izar reads.
 They come from ethlabs-org/consensus-specs (Heze consolidation registrations) at `9950691c45feacf496351dd5f2710cb014d21669`.
 The family `heze-operations` runs each request and compares the state after it.
-The Heze specification at `1880af939` gives the same 55 states.
+The Heze specification at `0a523c914` gives the same 55 states.
 In a checkout of `9950691c4`, after `make build`, in `tests/core/pyspec/eth_consensus_specs/test`:
 
 ```bash

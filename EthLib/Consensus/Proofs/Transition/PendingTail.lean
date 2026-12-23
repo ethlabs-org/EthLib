@@ -380,37 +380,6 @@ private theorem pendingTail_processBlsToExecutionChange {config : Config}
     rwa [← getValidator_eq_getValidatorAt]
   exact pendingTail_setValidatorAt read set rfl rfl tail
 
-/-- From Izar, a sweep threshold request keeps the pending suffix.
-
-It rewrites only the stored maximum effective balance of one validator. -/
-private theorem pendingTail_processSetSweepThresholdRequest
-    {state after : BeaconState preset fork} {izar : .izar ≤ fork}
-    {request : SetSweepThresholdRequest} {count : Nat} {epoch : Epoch}
-    (run : processSetSweepThresholdRequest state izar request = .ok after)
-    (tail : PendingTail count epoch state) : PendingTail count epoch after := by
-  rcases processSetSweepThresholdRequest_frame run with rfl | ⟨position, -, rfl⟩
-  · exact tail
-  · intro index entry lower read
-    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-      Array.getElem?_set] at read
-    split at read
-    · rename_i same
-      subst index
-      cases read
-      exact TailEntry.of_eq (old := state.validators.data[position]) rfl rfl
-        (tail position.val _ lower (Array.getElem?_eq_getElem position.isLt))
-    · exact tail index entry lower read
-
-/-- From Izar, an exit request keeps the state or starts an exit. -/
-private theorem pendingTail_processVoluntaryExitRequest {config : Config}
-    {state after : BeaconState preset fork} {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
-    {count : Nat} {epoch : Epoch}
-    (run : processVoluntaryExitRequest config state pq request = .ok after)
-    (tail : PendingTail count epoch state) : PendingTail count epoch after := by
-  rcases processVoluntaryExitRequest_cases run with rfl | ⟨_, exited⟩
-  · exact tail
-  · exact pendingTail_initiateValidatorExit exited tail
-
 /-- Withdrawal requests preserve pending activation fields in every successful case. -/
 private theorem pendingTail_processWithdrawalRequest {config : Config}
     {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
@@ -576,9 +545,7 @@ private theorem pendingTail_processBlock {config : Config} {checks : SignatureCh
         (fun _ tail => tail) (fun one two tail => two (one tail))
         (fun _ same tail => pendingTail_of_validators (congrArg (·.data) same) tail)
         (fun ok tail => pendingTail_processWithdrawalRequest ok tail)
-        (fun ok tail => pendingTail_processConsolidationRequest ok tail)
-        (fun ok tail => pendingTail_processVoluntaryExitRequest ok tail)
-        (fun ok tail => pendingTail_processSetSweepThresholdRequest ok tail) ok)
+        (fun ok tail => pendingTail_processConsolidationRequest ok tail) ok)
       (fun headed tail => by
         obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
         exact tail)

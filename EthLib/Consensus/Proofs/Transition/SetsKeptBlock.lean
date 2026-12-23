@@ -162,14 +162,6 @@ private theorem setsSame_processConsolidationRequest {electra : .pectra ≤ fork
     show SetsSame state run.written
     exact (setsSame_setValidator run.writtenOk).trans rfl
 
-private theorem setsSame_processVoluntaryExitRequest {pq : .izar ≤ fork}
-    {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config state pq request = .ok after) :
-    SetsSame state after := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-  · rfl
-  · exact setsSame_initiateValidatorExit exited
-
 private theorem setsSame_foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
     (keeps : ∀ s a t, step s a = .ok t → SetsSame s t) {xs : List α}
     (ok : xs.foldlM step state = .ok after) : SetsSame state after :=
@@ -179,59 +171,22 @@ private theorem setsSame_processParentExecutionPayload {gloas : .glamsterdam ≤
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     SetsSame state after := by
-  have upToBuilders : ∀ {requests : ExecutionRequests preset fork}
-      {settled deposited withdrawn consolidated builderDeposited exited},
-      settleParentPayment state gloas = .ok settled →
-      requests.deposits.data.toList.foldlM
-        (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited →
-      requests.withdrawals.data.toList.foldlM
-        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
-        .ok withdrawn →
-      requests.consolidations.data.toList.foldlM
-        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
-        .ok consolidated →
-      (requests.builderDeposits gloas).data.toList.foldlM
-        (processBuilderDepositRequest config checks · gloas ·) consolidated =
-        .ok builderDeposited →
-      (requests.builderExits gloas).data.toList.foldlM
-        (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited →
-      SetsSame state exited := fun {_ settled deposited withdrawn consolidated
-        builderDeposited exited} settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
-        exitsOk => by
-    have one : SetsSame state settled := by rw [settleParentPayment_eq settledOk]
-    have two : SetsSame settled deposited :=
-      setsSame_foldlM (fun _ _ _ ok => setsSame_processDepositRequest ok) depositsOk
-    have three : SetsSame deposited withdrawn :=
-      setsSame_foldlM (fun _ _ _ ok => setsSame_processWithdrawalRequest ok) withdrawalsOk
-    have four : SetsSame withdrawn consolidated :=
-      setsSame_foldlM (fun _ _ _ ok => setsSame_processConsolidationRequest ok) consolidationsOk
-    have five : SetsSame consolidated builderDeposited :=
-      setsSame_foldlM (fun _ _ _ ok => by
-        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
-        rfl) buildersOk
-    have six : SetsSame builderDeposited exited := setsSame_foldlM (fun _ _ _ ok => by
-      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
-      rfl) exitsOk
-    exact six.trans (five.trans (four.trans (three.trans (two.trans one))))
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, -, _, _, _, _, _, _, _, _, _,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
-      exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
+    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
   · rfl
-  · have kept := upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
-      exitsOk
-    exact kept
-  obtain ⟨_, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-    buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
-    applyParentExecutionPayload_ok_of_pq pq applied
-  have builders := upToBuilders settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
-    exitsOk
-  have voluntary := setsSame_foldlM
-    (fun _ _ _ ok => setsSame_processVoluntaryExitRequest ok) voluntaryOk
-  -- A threshold change keeps the state or rewrites one validator.
-  have thresholds := setsSame_foldlM (fun _ _ _ ok => by
-    rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩ <;> rfl) thresholdsOk
-  exact thresholds.trans (voluntary.trans builders)
+  have one : SetsSame state settled := by rw [settleParentPayment_eq settledOk]
+  have two := setsSame_foldlM (fun _ _ _ ok => setsSame_processDepositRequest ok) depositsOk
+  have three := setsSame_foldlM (fun _ _ _ ok => setsSame_processWithdrawalRequest ok) withdrawalsOk
+  have four :=
+    setsSame_foldlM (fun _ _ _ ok => setsSame_processConsolidationRequest ok) consolidationsOk
+  have five := setsSame_foldlM (fun _ _ _ ok => by
+    obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+    rfl) buildersOk
+  have six := setsSame_foldlM (fun _ _ _ ok => by
+    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+    rfl) exitsOk
+  exact six.trans (five.trans (four.trans (three.trans (two.trans one))))
 
 private theorem setsSame_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}

@@ -134,8 +134,8 @@ private theorem paymentAt_processParentExecutionPayload {gloas : .glamsterdam �
     paymentAt after gloas position = paymentAt state gloas position ∨
       paymentAt after gloas position = .empty := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, -, settled, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩ | ⟨-, pq, applied⟩
+    ⟨-, settled, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
   · exact .inl rfl
   · -- The requests keep the payments, and the payment of the parent empties at most one.
     have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
@@ -143,20 +143,6 @@ private theorem paymentAt_processParentExecutionPayload {gloas : .glamsterdam �
     change paymentAt exited gloas position = _ ∨ paymentAt exited gloas position = _
     rw [show paymentAt exited gloas position = paymentAt settled gloas position by
       simp only [paymentAt, kept]]
-    exact paymentAt_settleParentPayment settledOk position
-  · -- From Izar the voluntary exits and the sweep thresholds keep the payments too.
-    obtain ⟨settled, _, _, _, _, exited, _, requested, _, settledOk, depositsOk,
-      withdrawalsOk, consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
-      applyParentExecutionPayload_ok_of_pq pq applied
-    have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
-    have kept := (builderRequests_paymentFields buildersOk exitsOk).2.1.trans frame.payments
-    have pqFrame := (BuilderFrame.foldlM
-      (fun _ _ _ ok => builderFrame_processVoluntaryExitRequest ok) voluntaryOk).trans
-      (BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processSetSweepThresholdRequest ok)
-        thresholdsOk)
-    change paymentAt requested gloas position = _ ∨ paymentAt requested gloas position = _
-    rw [show paymentAt requested gloas position = paymentAt settled gloas position by
-      simp only [paymentAt, pqFrame.payments, kept]]
     exact paymentAt_settleParentPayment settledOk position
 
 /-- Weighing a payment adds weight only to a payment with an amount, and keeps each amount. -/

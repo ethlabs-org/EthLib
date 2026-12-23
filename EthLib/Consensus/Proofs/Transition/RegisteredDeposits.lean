@@ -398,37 +398,7 @@ private theorem Kept.processExecutionRequests {body : BeaconBlockBody preset for
     (Kept.foldlM (fun _ _ _ _ ok => .processWithdrawalRequest ok) withdrawalsOk).trans
       (Kept.foldlM (fun _ _ _ _ ok => .processConsolidationRequest ok) consolidationsOk)
 
-/-- From Izar, an exit that a payload requests by an XMSS key keeps the keys and the queue. -/
-private theorem Kept.processVoluntaryExitRequest {pq : .izar ≤ fork}
-    {request : VoluntaryExitRequest} {state after : BeaconState preset fork}
-    (computed : Consensus.processVoluntaryExitRequest config state pq request = .ok after) :
-    Kept config checks inputs state after := by
-  unfold Consensus.processVoluntaryExitRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact .refl _)
-    | (have kept := keptLaws.initiateValidatorExit (liftAccessor_ok.mp computed)
-       exact .of_frame ⟨kept.1.toFrame, kept.2⟩)
-
-/-- From Izar, a sweep threshold request keeps the keys and the queue.
-
-It writes at most the stored maximum effective balance of one validator. -/
-private theorem Kept.processSetSweepThresholdRequest {pq : .izar ≤ fork}
-    {request : SetSweepThresholdRequest} {state after : BeaconState preset fork}
-    (computed : Consensus.processSetSweepThresholdRequest state pq request = .ok after) :
-    Kept config checks inputs state after := by
-  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
-  · exact .refl _
-  · refine .of_same (validatorKeys_setValidatorAt (state := state) (position := position.val)
-      (old := state.validators.data[position]) (validator := { state.validators.data[position] with
-        maxEffectiveBalance := request.threshold })
-      (by simp [BeaconState.setValidatorAt]) (by simp [getValidatorAt]) rfl) rfl
-
-/-- From Gloas, the payload of the parent block, whose deposit requests are among the inputs.
-
-From Izar its voluntary exits and sweep thresholds keep the keys, as Heze's registrations do. -/
+/-- From Gloas, the payload of the parent block, whose deposit requests are among the inputs. -/
 private theorem Kept.processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork} {state after : BeaconState preset fork}
     (computed : Consensus.processParentExecutionPayload config checks state gloas body = .ok after)
@@ -461,15 +431,8 @@ private theorem Kept.processParentExecutionPayload {gloas : .glamsterdam ≤ for
       exact .of_validators) exitsOk
   -- The last requests, then the marks of the payload, keep the keys and the queue.
   have six : Kept config checks inputs exited requested := by
-    split at rest
-    · simp only [bind_ok_iff] at rest
-      obtain ⟨_, exitedOk, thresholdsOk⟩ := rest
-      exact (Kept.foldlM (fun _ _ _ _ ok => .processVoluntaryExitRequest ok)
-        (by simpa only [← Array.foldlM_toList] using exitedOk)).trans
-        (Kept.foldlM (fun _ _ _ _ ok => .processSetSweepThresholdRequest ok)
-          (by simpa only [← Array.foldlM_toList] using thresholdsOk))
-    · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq rest
-      exact .of_validators
+    obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq rest
+    exact .of_validators
   exact zero.trans (one.trans (two.trans (three.trans (four.trans (five.trans
     (six.trans .of_validators))))))
 

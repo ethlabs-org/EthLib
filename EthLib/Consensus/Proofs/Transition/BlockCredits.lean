@@ -1534,7 +1534,7 @@ theorem block_balances {engine : ExecutionEngine preset fork}
           (fun frame validators =>
             ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
           activeStep_processWithdrawalRequest activeStep_processConsolidationRequest
-          activeStep_processVoluntaryExitRequest activeStep_processSetSweepThresholdRequest paidOk
+          paidOk
       · exact (livesLifecycle_processParentExecutionPayload paidOk).2
     · rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
       exact ⟨∅, Ledger.refl s, Nat.zero_le _, steady_of_validators rfl rfl, Lives.refl s,
@@ -1774,7 +1774,7 @@ theorem steady_operationsInput {fork : Fork} {engine : ExecutionEngine preset fo
           (fun frame validators =>
             ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
           activeStep_processWithdrawalRequest activeStep_processConsolidationRequest
-          activeStep_processVoluntaryExitRequest activeStep_processSetSweepThresholdRequest paidOk⟩,
+          paidOk⟩,
         effective.1⟩
     · rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
       exact steady_of_validators rfl rfl

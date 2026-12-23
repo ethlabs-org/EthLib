@@ -94,7 +94,7 @@ theorem stored_registryUpdates (electra : .pectra ≤ fork)
   · exact stored_setValidatorAt (liftAccessor_ok.mp step) read rfl
   · cases step; rfl
 
-/-- Threshold requests run in blocks. An epoch retains each existing stored maximum. -/
+/-- An epoch keeps each existing stored maximum. -/
 theorem stored_epoch {altair : .altair ≤ fork}
     (ok : processEpochAltair config checks state altair = .ok after)
     {i : Nat} {v w : Validator} (found : state.validators.data[i]? = some v)
