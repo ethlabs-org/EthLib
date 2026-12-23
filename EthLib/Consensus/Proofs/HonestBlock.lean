@@ -1604,6 +1604,35 @@ theorem applySignedBlock_of_processBlock [LawfulSszProjection (BeaconState prese
     { signatureOk := fun _ => verified, processed := after, processedOk := same.trans processed,
       rootOk := fun _ => rooted }
 
+/-- The parent payload keeps the number of validators: its requests write records, not new ones. -/
+private theorem validators_size_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+    {state after : BeaconState preset fork} {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    after.validators.data.size = state.validators.data.size :=
+  processParentExecutionPayload_step_of
+    (fun s t => t.validators.data.size = s.validators.data.size) (fun _ => rfl)
+    (fun one two => two.trans one) (fun _ same => by rw [same])
+    (fun ok => (sameSizes_processWithdrawalRequest ok).1)
+    (fun ok => (sameSizes_processConsolidationRequest ok).1)
+    (fun ok => (sameSizes_processVoluntaryExitRequest ok).1)
+    (fun ok => (sameSizes_processSetSweepThresholdRequest ok).1) computed
+
+/-- From Gloas, the proposer of a block whose steps pass names a validator of the state.
+
+The header step reads it after the parent payload, which keeps the number of validators. -/
+private theorem processBlock_proposer_registered (gloas : .glamsterdam ≤ fork)
+    {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
+    {engine : ExecutionEngine preset fork}
+    (processed : processBlock config checks engine state block = .ok after) :
+    ∃ proposer, getValidator state block.proposerIndex = .ok proposer := by
+  obtain ⟨_, _, started, -⟩ := processBlock_operationsInput processed
+  obtain ⟨run, -⟩ := started.exists_run
+  obtain ⟨-, -, -, -, proposer, found, -⟩ := processBlockHeader_checks run.headedOk
+  have size := validators_size_processParentExecutionPayload (run.parentedOk gloas)
+  rw [getValidator_eq_ok_iff] at found
+  obtain ⟨inside, -⟩ := Array.getElem?_eq_some_iff.mp found
+  exact ⟨_, getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem (size ▸ inside))⟩
+
 /-- From Izar, a block at the slot of a state that passes its steps passes them with both checks.
 
 This holds when its proposer signs it with leanXMSS.
@@ -1637,7 +1666,9 @@ theorem applySignedBlock_of_processBlock_pq [LawfulSszProjection (BeaconState pr
       { message := { block with stateRoot := root }
         signature := fun before => absurd pq (Nat.not_le_of_lt before)
         xmssSignature := fun _ => signature } true :=
-    { signatureOk := fun _ => verifyBlockSignature_of_honestXmss pq honest, processed := after,
+    { signatureOk := fun _ => verifyBlockSignature_of_honestXmss pq
+        (processBlock_proposer_registered (Nat.le_trans (by decide) pq) processed) honest,
+      processed := after,
       processedOk := same.trans processed, rootOk := fun _ => rooted }
   exact applySignedBlock_eq_result run
 
