@@ -16,7 +16,8 @@ from ethlib import consensus
 
 out = Path(sys.argv[1])
 overrides = {
-    "PQ_FORK_EPOCH": 2,
+    # EthLib has one epoch for the upgrade to the PQ state, that of Izar.
+    "IZAR_FORK_EPOCH": 2,
     "MAX_ACTIVE_VALIDATORS": 8,
     "UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY": 64,
 }

@@ -23,6 +23,7 @@ out = Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)
 GWEI = 10**9
 FORK_EPOCH, DELAY = 2, 64
+# The pinned spec at 01c5c89433 names the upgrade epoch PQ_FORK_EPOCH, so this key stays.
 overrides = {
     "PQ_FORK_EPOCH": FORK_EPOCH,
     "MAX_ACTIVE_VALIDATORS": 8,

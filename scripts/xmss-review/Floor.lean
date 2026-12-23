@@ -8,10 +8,10 @@ def get {ε α : Type} [Repr ε] : Except ε α → IO α
 def check (input op : ByteArray) (inc : UInt64) (expect : Option Nat) : IO Unit := do
   let p := { Preset.minimal with EFFECTIVE_BALANCE_INCREMENT := inc, BASE_REWARD_FACTOR := 1 }
   let s ← get (SszType.deserialize (BeaconState p .pq) input)
-  let cfg := { Config.minimal with PQ_FORK_EPOCH := 2 }
+  let cfg := { Config.minimal with IZAR_FORK_EPOCH := 2 }
   let att ← get (SszType.deserialize (Attestation p .pq) op)
   let a ← get (getTotalActiveBalance s)
-  let r ← get (getTotalReserveBalance cfg.PQ_FORK_EPOCH s)
+  let r ← get (getTotalReserveBalance cfg.IZAR_FORK_EPOCH s)
   let t := getBaseRewardTotal cfg s
   let effective := (s.validators.data.toList.map (·.effectiveBalance.toNat)).sum
   unless a == inc && r == 256000000000 && effective == 512000000000 &&

@@ -18,7 +18,8 @@ cfg = {
         f"{f}_FORK_EPOCH": 0
         for f in ["ALTAIR", "BELLATRIX", "CAPELLA", "DENEB", "ELECTRA", "FULU", "GLOAS", "HEZE"]
     },
-    "PQ_FORK_EPOCH": 2,
+    # EthLib has one epoch for the upgrade to the PQ state, that of Izar.
+    "IZAR_FORK_EPOCH": 2,
     "MAX_ACTIVE_VALIDATORS": 8,
     "UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY": 64,
 }
