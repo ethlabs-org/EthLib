@@ -882,12 +882,6 @@ theorem PqBlockCharge.of_floor {fork : Fork} {forked : ForkedBeaconState preset}
       orbitFlagBound_le_floor ejection facts.1 facts.2.1 facts.2.2,
     orbitFlagBound_le_floor ejection (afterFloor pq).1 (afterFloor pq).2.1 (afterFloor pq).2.2⟩
 
-/-- On mainnet the largest cap of any fork is Izar's, 8192 ETH. -/
-private theorem capMaxAt_le_izar_mainnet (fork : Fork) :
-    (capMaxAt Preset.mainnet fork).toNat ≤ Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
-  unfold capMaxAt
-  split_ifs <;> decide
-
 /-- The mainnet chain starts with zero scores, and block spending leaves that bound unchanged. -/
 theorem rewardsFitRoot_pqChainMainnet (fork : Fork) (startEpoch : Nat) (spent : ChainSpend) :
     RewardsFitRoot Preset.mainnet Config.mainnet (capMaxAt Preset.mainnet fork).toNat (2 ^ 57)
@@ -905,11 +899,11 @@ theorem horizon_half_pqChainMainnet (fork : Fork) (startEpoch : Nat) (spent : Ch
     Preset.mainnet.rewardsCeiling (2 ^ 57) (capMaxAt Preset.mainnet fork).toNat < 2 ^ 63 := by
   refine ⟨Nat.le_trans (by decide : 1894 ≤ Preset.mainnet.horizon Config.mainnet 0
       Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) (Preset.mainnet.horizon_anti Config.mainnet _
-    (by unfold capMaxAt; split_ifs <;> decide) (capMaxAt_le_izar_mainnet fork)), ?_⟩
+    (by unfold capMaxAt; split_ifs <;> decide) (capMaxAt_le_izar CapOrder.mainnet (by decide))), ?_⟩
   have root : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt = 31622 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   refine Nat.lt_of_le_of_lt (Preset.mainnet.rewardsCeiling_mono _
-    (capMaxAt_le_izar_mainnet fork)) ?_
+    (capMaxAt_le_izar CapOrder.mainnet (by decide))) ?_
   simp only [Preset.rewardsCeiling, Preset.baseRewardCeiling, root]
   decide
 
@@ -923,11 +917,12 @@ theorem scaledRewardsFit_pqChainMainnet (fork : Fork) {scale : Nat}
   have root : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt = 31622 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   refine ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Preset.mainnet.baseRewardCeiling_mono
-    (capMaxAt_le_izar_mainnet fork))) (by simp only [Preset.baseRewardCeiling, root]; decide), ?_⟩
+    (capMaxAt_le_izar CapOrder.mainnet (by decide))))
+    (by simp only [Preset.baseRewardCeiling, root]; decide), ?_⟩
   rw [Preset.rewardsCeilingPq_of_le _ room]
   apply Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.div_le_div_right
     (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right 56 (Preset.mainnet.baseRewardCeiling_mono
-      (capMaxAt_le_izar_mainnet fork))))) _)
+      (capMaxAt_le_izar CapOrder.mainnet (by decide)))))) _)
   simp only [Preset.baseRewardCeiling, root]
   decide
 
@@ -1190,7 +1185,7 @@ private theorem scenarioCap {fork} {s : BeaconState Preset.mainnet fork} (shaped
   · simp only [effectiveAt, Array.getElem?_eq_getElem inside, Option.map_some, Option.getD_some]
     exact (UInt64.le_iff_toNat_le.mp (shaped.capped _ (Array.getElem_mem inside))).trans
       ((UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt .mainnet fork _)).trans
-        (capMaxAt_le_izar_mainnet fork))
+        (capMaxAt_le_izar CapOrder.mainnet (by decide)))
   · simp [effectiveAt, Array.getElem?_eq_none (by omega : s.validators.data.size ≤ i)]
 
 /-- Each block's charge follows from the chain before it, without assuming its own charge. -/
