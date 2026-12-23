@@ -21,15 +21,15 @@ A cost is an effective balance, plus twice another for a displacement.
 
 During a leak with a nonempty core the budget is unchanged.
 
-This module proves that every step keeps it below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, or at 0.
+This module proves that every step keeps it below `3 * MAX_EFFECTIVE_BALANCE_IZAR`, or at 0.
 
 The bound reads only the largest effective balance, as a symbolic `B`.
 
-That is `computeCoreIndicesFrom_bounds`; here `B` is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+That is `computeCoreIndicesFrom_bounds`; here `B` is `MAX_EFFECTIVE_BALANCE_IZAR`.
 
-Since pq-orbit c49bb00df every effective balance is at most it.
+Each effective balance is at most it, given that the Electra cap is at most the Izar cap.
 
-On mainnet the carry is then below 6,144 ETH.
+On mainnet the carry is then below 24,576 ETH.
 -/
 
 @[expose] public section
@@ -45,19 +45,19 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 The 0 case matters only for a preset whose largest effective balance is 0. -/
 def CoreEntryWithin (state : BeaconState preset fork) : Prop :=
   ∀ pq : .pq ≤ fork, (state.coreEntryBalance pq).toNat <
-    3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ∨
+    3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ∨
     (state.coreEntryBalance pq).toNat = 0
 
 /-- The budget is at most three times the largest PQ effective balance. -/
 theorem CoreEntryWithin.le {state : BeaconState preset fork} (within : CoreEntryWithin state)
     (pq : .pq ≤ fork) :
-    (state.coreEntryBalance pq).toNat ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    (state.coreEntryBalance pq).toNat ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   rcases within pq with below | zero <;> omega
 
 /-- The budget is below three times the largest PQ effective balance, when that is positive. -/
 theorem CoreEntryWithin.lt {state : BeaconState preset fork} (within : CoreEntryWithin state)
-    (pq : .pq ≤ fork) (positive : 0 < preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) :
-    (state.coreEntryBalance pq).toNat < 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    (pq : .pq ≤ fork) (positive : 0 < preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) :
+    (state.coreEntryBalance pq).toNat < 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   rcases within pq with below | zero <;> omega
 
 /-- Before PQ no budget is read. -/
@@ -66,11 +66,14 @@ theorem CoreEntryWithin.of_lt (before : fork < .pq) (state : BeaconState preset 
   fun pq => absurd pq (Nat.not_le_of_lt before)
 
 /-- From PQ, a read effective balance is at most the largest PQ one, when each is within its cap.
--/
-theorem effectiveBalanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
+
+The Izar cap must be at least the Electra cap, which the caps of the bound still name. -/
+theorem effectiveBalanceAt_le_pq (caps : CapOrder preset)
+    (izar : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (pq : .pq ≤ fork)
     {state : BeaconState preset fork} (capped : EffectiveBalancesCapped state)
     {index : ValidatorIndex} {balance : Gwei} (read : effectiveBalanceAt state index = .ok balance) :
-    balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   unfold effectiveBalanceAt getValidator at read
   split at read
   · rename_i validator found
@@ -79,7 +82,8 @@ theorem effectiveBalanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
     have top := (UInt64.le_iff_toNat_le.mp (capped validator (Array.mem_of_getElem? found))).trans
       (UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt caps fork validator))
     have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-    simpa only [capMaxAt, electra, ↓reduceIte] using top
+    simp only [capMaxAt, electra, ↓reduceIte] at top
+    exact top.trans (UInt64.le_iff_toNat_le.mp izar)
   · cases read
 
 /-- The update of the core keeps a budget of at most the largest PQ effective balance.
@@ -91,16 +95,19 @@ In a leak the budget stops at that balance.
 Otherwise the entry loop keeps 0, or less than an effective balance.
 
 That is the effective balance of the first entrant it does not admit. -/
-theorem updateCore_coreEntry_le {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+theorem updateCore_coreEntry_le
+    (izar : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch : Epoch} {candidates core : List ValidatorIndex}
     (computed : updateCore config state pq epoch candidates = .ok (after, core))
     (bounded : ∀ index balance, effectiveBalanceAt state index = .ok balance →
-      balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) :
-    (after.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) :
+    (after.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   obtain ⟨previousEpoch, previousSet, left, -, -, -, -, cases⟩ := updateCore_budget computed
   rcases cases with ⟨-, -, leak⟩ | ⟨-, churn, budget, entrants, admitted, -, -, -, admittedOk, -⟩
-  · rw [leak]
-    exact Nat.min_le_right _ _
+  · -- A leak banks at most the Electra cap, which is at most the Izar cap.
+    rw [leak]
+    exact (Nat.min_le_right _ _).trans (UInt64.le_iff_toNat_le.mp izar)
   · have admitted := admittedOk
     obtain ⟨entered, remaining, taken, steps, stopped⟩ := admitEntrants_budget admitted
     rcases stopped with ⟨-, zero⟩ | ⟨-, -, -, zero⟩ | ⟨head, balance, -, -, read, below, kept⟩
@@ -115,10 +122,11 @@ theorem updateCore_coreEntry_le {state after : BeaconState preset fork} {pq : .p
 
 That holds when each effective balance of the state is within its cap. -/
 theorem processAttestingSetUpdate_coreEntry_lt (caps : CapOrder preset)
+    (izar : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after)
     (capped : EffectiveBalancesCapped state) (within : CoreEntryWithin state) :
-    (after.coreEntryBalance pq).toNat < 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ∨
+    (after.coreEntryBalance pq).toNat < 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ∨
       (after.coreEntryBalance pq).toNat = 0 := by
   rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨epoch, -, computed⟩ := bind_ok_iff.mp computed
@@ -129,7 +137,7 @@ theorem processAttestingSetUpdate_coreEntry_lt (caps : CapOrder preset)
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
   obtain ⟨-, -, -, -, -, bound⟩ := computeCoreIndicesFrom_bounds coreOk
-  exact bound _ (fun _ _ read => effectiveBalanceAt_le_pq caps pq capped read) (within pq)
+  exact bound _ (fun _ _ read => effectiveBalanceAt_le_pq caps izar pq capped read) (within pq)
 
 /-! ## The stages before the update keep the budget -/
 
@@ -270,6 +278,7 @@ That holds when each effective balance is within its cap.
 
 From PQ the update writes it from the effective balances alone, and the stages after it keep it. -/
 theorem CoreEntryWithin.of_processEpoch (caps : CapOrder preset)
+    (izar : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {state after : BeaconState preset fork}
     (computed : processEpoch config checks state = .ok after)
     (capped : EffectiveBalancesCapped state) (within : CoreEntryWithin state) :
@@ -282,7 +291,7 @@ theorem CoreEntryWithin.of_processEpoch (caps : CapOrder preset)
   have withinBefore : CoreEntryWithin before := fun pq' => by
     rw [coreKept_epochTrace (by decide) head]
     exact within pq'
-  have written := processAttestingSetUpdate_coreEntry_lt caps edge cappedBefore withinBefore
+  have written := processAttestingSetUpdate_coreEntry_lt caps izar edge cappedBefore withinBefore
   have same : after.coreEntryBalance = next.coreEntryBalance :=
     tail.transport (fun a b => b.coreEntryBalance = a.coreEntryBalance) (fun _ => rfl)
       (fun {a b c : BeaconState preset fork} (one : b.coreEntryBalance = a.coreEntryBalance)
@@ -304,6 +313,7 @@ theorem CoreEntryWithin.of_processBlock {engine : ExecutionEngine preset fork}
 
 That holds when each effective balance is within its cap. -/
 theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
+    (izar : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     {state after : BeaconState preset fork}
     (computed : advanceSlot config checks state = .ok after)
     (capped : EffectiveBalancesCapped state) (within : CoreEntryWithin state) :
@@ -319,7 +329,7 @@ theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
     exact capped
   have epoched : CoreEntryWithin run.epoched := by
     obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-    · exact CoreEntryWithin.of_processEpoch caps epochedOk cappedCached cached
+    · exact CoreEntryWithin.of_processEpoch caps izar epochedOk cappedCached cached
     · exact same ▸ cached
   exact epoched
 
