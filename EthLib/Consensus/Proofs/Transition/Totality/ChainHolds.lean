@@ -532,7 +532,6 @@ private theorem departureReward_mono {first last : Fork} (le : first ≤ last) :
     apply Nat.add_le_add_right
     by_cases izar : Fork.izar ≤ first
     · rw [preset.largestCapAt_of_izar izar, preset.largestCapAt_of_izar (Nat.le_trans izar le)]
-      exact Nat.le_refl _
     · rw [preset.largestCapAt_of_lt_izar (Nat.lt_of_not_le izar), Nat.max_self]
       exact Nat.le_max_left _ _
   unfold flagWeightTotal
@@ -777,13 +776,20 @@ theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
         (UInt64.le_of_eq (by simp only [getCurrentEpoch, cachedEq]))
         (ActiveKept.of_validators (by rw [cachedEq]) _),
       holds.orbitSizes.kept (by rw [cachedEq]; exact .of_eq) (by rw [cachedEq])⟩
+  -- The shape reads none of the fields that the caching writes.
+  have shaped : Shaped cached := by
+    obtain ⟨_, cachedEq⟩ := processSlot_ok computed
+    have shaped := holds.shaped
+    rw [cachedEq]
+    constructor <;> first
+      | exact shaped.balancesMatch
+      | exact shaped.participationMatches
+      | exact shaped.inactivityScoresMatch
+      | exact shaped.capped
+      | exact shaped.inside
   obtain ⟨_, rfl⟩ := processSlot_ok computed
-  have shaped := holds.shaped
-  exact ⟨holds.started, invariant, ⟨shaped.balancesMatch, shaped.participationMatches,
-    shaped.inactivityScoresMatch, shaped.capped, shaped.storedBound, shaped.inside⟩,
-    holds.wellFormed, resolved,
-    early, voted, blocksLe, bounded,
-    ⟨whistled, raised, charge.quotient, charge.slashed, charge.supply, charge.potential⟩,
+  exact ⟨holds.started, invariant, shaped, holds.wellFormed, resolved, early, voted, blocksLe,
+    bounded, ⟨whistled, raised, charge.quotient, charge.slashed, charge.supply, charge.potential⟩,
     holds.exiting, holds.queued, holds.flagged, holds.registrations, sets.1, sets.2,
     ring, holds.scheduled⟩
 
