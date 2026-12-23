@@ -23,17 +23,11 @@ open Base
 
 variable {preset : Preset} {fork : Base.Fork} {state after : BeaconState preset fork}
 
-/-- A deposit that mismatches its preregistration leaves the state unchanged.
+/-- From Izar a deposit request that names a legacy key leaves the state unchanged.
 
-A match removes the preregistration before the deposit joins the queue.
+Every other deposit request records its index and joins the pending deposits.
 
-Without a matching key the deposit takes the ordinary append path.
-
-From Izar a request that names a legacy key leaves the state unchanged.
-
-Otherwise its key is `compute_validator_deposit_pubkey` of the request's key and credentials.
-
-Only a successful append gives a post-state on either append path. -/
+Only a successful append gives a post-state on that path. -/
 theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request : DepositRequest) :
     processDepositRequest state electra request = .ok after ↔
       let appended := fun (s : BeaconState preset fork) =>
@@ -42,16 +36,7 @@ theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request 
             ⟨request.pubkey, request.withdrawalCredentials, request.amount, request.signature,
               state.slot⟩ = .ok pending ∧
           { recorded with pendingDeposits := fun _ => pending } = after
-      if pq : .izar ≤ fork then
-        if isLegacyPubkey request.pubkey.bytes then state = after else
-        let key := computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials
-        let entries := (state.validatorPreregistrations pq).data
-        match entries.find? (·.pubkey == key) with
-        | none => appended state
-        | some entry => if preregistrationMatches entry request then
-            appended { state with
-              validatorPreregistrations := fun _ => ⟨entries.filter (·.pubkey != key)⟩ }
-          else state = after
+      if .izar ≤ fork ∧ isLegacyPubkey request.pubkey.bytes = true then state = after
       else appended state := by
   have slot (s : BeaconState preset fork) :
       (recordDepositRequestsStart s request.index).slot = s.slot := by
@@ -59,14 +44,8 @@ theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request 
     split <;> first | rfl | split <;> rfl
   by_cases pq : .izar ≤ fork
   · cases legacy : isLegacyPubkey request.pubkey.bytes
-    · cases found : (state.validatorPreregistrations pq).data.find?
-          (·.pubkey == computeValidatorDepositPubkey request.pubkey.bytes
-            request.withdrawalCredentials) with
-      | none => simp [processDepositRequest, pq, legacy, found, liftAccessor, mapError_ok_iff,
-          addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
-      | some entry => cases matchesEntry : preregistrationMatches entry request <;>
-          simp [processDepositRequest, pq, legacy, found, matchesEntry, liftAccessor,
-            mapError_ok_iff, addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
+    · simp [processDepositRequest, pq, legacy, liftAccessor, mapError_ok_iff,
+        addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
     · simp [processDepositRequest, pq, legacy, pure, Except.pure]
   · simp [processDepositRequest, pq, liftAccessor, mapError_ok_iff, addPendingDeposit,
       bind_ok_iff, pure, Except.pure, slot]
@@ -648,27 +627,6 @@ theorem processParentPqRegistrations_indices_nodup {heze : .hegota ≤ fork ∧ 
     obtain ⟨_, rfl⟩ := processBuilderPqRegistrationRequest_eq ok
     exact old) first builders
 
-/-- From Izar, a preregistration request writes only the preregistrations. -/
-theorem processValidatorPreregistrationRequest_eq {pq : .izar ≤ fork}
-    {request : ValidatorPreregistrationRequest}
-    (computed : processValidatorPreregistrationRequest state pq request = .ok after) :
-    ∃ preregistrations, after = { state with validatorPreregistrations := preregistrations } := by
-  unfold processValidatorPreregistrationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  -- Each branch returns the state, or the state with one more preregistration, or fails.
-  repeat' split at computed
-  all_goals first | (cases computed; exact ⟨_, rfl⟩) | cases computed
-
-/-- From Izar, a builder preregistration request writes only the builder preregistrations. -/
-theorem processBuilderPreregistrationRequest_eq {pq : .izar ≤ fork}
-    {request : BuilderPreregistrationRequest}
-    (computed : processBuilderPreregistrationRequest state pq request = .ok after) :
-    ∃ preregistrations, after = { state with builderPreregistrations := preregistrations } := by
-  unfold processBuilderPreregistrationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first | (cases computed; exact ⟨_, rfl⟩) | cases computed
-
 /-- From Izar, an exit request keeps the state or starts an exit. -/
 theorem processVoluntaryExitRequest_cases {config : Config} {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
@@ -712,5 +670,27 @@ theorem processVoluntaryExitRequest_exits {config : Config} {pq : .izar ≤ fork
     mapError_ok_iff.mp computed⟩
   rw [converted.2]
   exact Array.getElem?_eq_getElem _
+
+/-- **From Izar, a sweep threshold request keeps the state or writes one validator's cap.**
+
+It writes the `maxEffectiveBalance` of the validator found by the request's key. -/
+theorem processSetSweepThresholdRequest_frame {izar : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest state izar request = .ok after) :
+    after = state ∨
+      ∃ position : Fin state.validators.data.size,
+        findValidatorByPubkey state (requestPubkey request.validatorPubkey) = some position ∧
+        after = state.putValidator position.val position.isLt
+          { state.validators.data[position] with maxEffectiveBalance := request.threshold } := by
+  unfold processSetSweepThresholdRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' first | split at computed | contradiction | (cases computed; exact .inl rfl)
+  -- Every check passed, so the validator found gets the new cap.
+  have converted := ‹liftAccessor (liftArith (Uint64.ofNatChecked _)) = _›
+  simp only [liftAccessor, liftArith, mapError_ok_iff, Uint64.ofNatChecked_ok_iff] at converted
+  rw [liftAccessor, mapError_ok_iff] at computed
+  obtain ⟨_, rfl⟩ := setValidator_ok computed
+  refine .inr ⟨_, ‹_ = some _›, ?_⟩
+  simp only [converted.2]
 
 end EthLib.Consensus
