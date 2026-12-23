@@ -83,8 +83,8 @@ theorem Run.slashingCredits_eq_zero {g x y : ForkedBeaconState preset}
 noncomputable def balanceChargesMinNoPartials {x u : ForkedBeaconState preset}
     (tail : Run config checks x u) (high : Nat) : Nat :=
   2 * fallPenaltiesAt x (tailEvents tail high) +
-    riseChargesMin tail (recentRefKeys u.state) (tailEvents tail high) +
-    2 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) (tailEvents tail high)
+    riseChargesMin x u (recentRefKeys u.state) (tailEvents tail high) +
+    2 * riseChargesMin x u (recentRefKeys u.state \ refKeys u.state) (tailEvents tail high)
 
 /-- **The charges per key weigh each partial of a reference key of `x` twice.** -/
 theorem balanceChargesMin_eq_noPartials {x u : ForkedBeaconState preset}
@@ -133,7 +133,7 @@ theorem Run.balanceChargesMinNoPartials_le_refill {g x u : ForkedBeaconState pre
         sourceCredits .consolidations events +
         (recentRefKeys u.state).card * StakeFall.windowTerm preset +
         ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k) +
-        2 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) events := by
+        2 * riseChargesMin x u (recentRefKeys u.state \ refKeys u.state) events := by
   classical
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -151,7 +151,7 @@ theorem Run.balanceChargesMinNoPartials_le_refill {g x u : ForkedBeaconState pre
     positive floor uplift
   rw [noSlashing, Nat.zero_mul, Nat.add_zero] at fallPen
   -- Every recent key takes its credit form, which bounds its per-key minimum.
-  have credited : riseChargesMin tail (recentRefKeys u.state) events ≤
+  have credited : riseChargesMin x u (recentRefKeys u.state) events ≤
       ∑ k ∈ recentRefKeys u.state, creditRiseAt x (keyPosition u.state k) events :=
     Finset.sum_le_sum fun _ _ => Nat.min_le_right _ _
   have credits := Run.recentCreditRises_le_depositChurn genesis history tail pq caps lookahead
