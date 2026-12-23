@@ -52,12 +52,6 @@ instance : LawfulSszType BuilderPQRegistrationRequest :=
 instance : LawfulSszType BuilderPQRegistration :=
   .container (by decide) (fun _ => rfl) (fun _ => rfl)
 
-instance : LawfulSszType VoluntaryExitRequest :=
-  .container (by decide) (fun _ => rfl) (fun _ => rfl)
-
-instance : LawfulSszType SetSweepThresholdRequest :=
-  .container (by decide) (fun _ => rfl) (fun _ => rfl)
-
 namespace ExecutionRequests
 
 variable {preset : Preset} {fork : Fork}
@@ -65,27 +59,20 @@ variable {preset : Preset} {fork : Fork}
 /-- The field names of the requests are distinct at every fork. -/
 theorem names_nodup : (names fork).Nodup := by
   have all : (["deposits", "withdrawals", "consolidations", "builder_deposits",
-      "builder_exits", "validator_pq_registrations", "builder_pq_registrations",
-      "voluntary_exits", "sweep_thresholds"] :
+      "builder_exits", "validator_pq_registrations", "builder_pq_registrations"] :
       List String).Nodup := by decide
   exact all.sublist
-    ((((List.Sublist.refl _).append (sinceNames_sublist _)).append (sinceNames_sublist _)).append
-      (sinceNames_sublist _))
+    (((List.Sublist.refl _).append (sinceNames_sublist _)).append (sinceNames_sublist _))
 
 instance : LawfulSszType (ExecutionRequests preset fork) :=
   .forkContainer
     (fun gloas => by
-      by_cases pq : Fork.izar ≤ fork
-      · have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) pq
-        exact ⟨by simp [activeFields, pq], by simp [activeFields, pq, maxActiveFields],
-          by simp [activeFields, SszFields.descs, gloas, heze, pq]⟩
       by_cases heze : Fork.hegota ≤ fork <;>
-        exact ⟨by simp [activeFields, heze, pq], by simp [activeFields, heze, pq, maxActiveFields],
-          by simp [activeFields, SszFields.descs, gloas, heze, pq]⟩)
+        exact ⟨by simp [activeFields, heze], by simp [activeFields, heze, maxActiveFields],
+          by simp [activeFields, SszFields.descs, gloas, heze]⟩)
     ⟨by
       by_cases gloas : Fork.glamsterdam ≤ fork <;> by_cases heze : Fork.hegota ≤ fork <;>
-        by_cases pq : Fork.izar ≤ fork <;>
-          simp [names, sinceNames, SszFields.descs, gloas, heze, pq],
+        simp [names, sinceNames, SszFields.descs, gloas, heze],
      by simp [names],
      names_nodup⟩
     (fun _ => rfl) (fun _ => rfl)
@@ -94,8 +81,7 @@ instance : LawfulSszType (ExecutionRequests preset fork) :=
 theorem sized_empty : SszType.Sized (empty preset fork) := by
   unfold SszType.Sized SszType.desc SszType.toValue instSszType SszType.forkContainer
   by_cases gloas : Fork.glamsterdam ≤ fork <;> by_cases heze : Fork.hegota ≤ fork <;>
-    by_cases pq : Fork.izar ≤ fork <;>
-    simp [gloas, heze, pq, SszType.progressiveContainer, SszType.container, SszFields.descs,
+    simp [gloas, heze, SszType.progressiveContainer, SszType.container, SszFields.descs,
       SszFields.toValues, empty]
   -- Each list holds no element, so its count is zero, at every fork.
   all_goals first
@@ -112,22 +98,17 @@ theorem sized_empty : SszType.Sized (empty preset fork) := by
           | refine .progressiveList ?_ ?_ <;> simp
           | refine .list ?_ ?_ <;> simp
 
-/-- The request types in order: three at Electra, five at Gloas, seven at Heze and nine at Izar.
-
-Izar's voluntary exits (7) come before its sweep threshold changes (8). -/
+/-- The request types in order: three at Electra, five at Gloas and seven from Heze. -/
 theorem typedLists_types (requests : ExecutionRequests preset fork) :
     requests.typedLists.map (·.type) =
       [DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE, CONSOLIDATION_REQUEST_TYPE] ++
         (if .glamsterdam ≤ fork then [BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE]
         else []) ++
-        (if .hegota ≤ fork then
+        if .hegota ≤ fork then
           [VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, BUILDER_PQ_REGISTRATION_REQUEST_TYPE]
-        else []) ++
-        if .izar ≤ fork then
-          [VOLUNTARY_EXIT_REQUEST_TYPE, SWEEP_THRESHOLD_REQUEST_TYPE]
         else [] := by
   unfold typedLists
-  split <;> split <;> split <;> simp_all
+  split <;> split <;> simp_all
 
 /-- The types of the request lists strictly increase. -/
 theorem typedLists_increasing (requests : ExecutionRequests preset fork) :
@@ -136,32 +117,7 @@ theorem typedLists_increasing (requests : ExecutionRequests preset fork) :
   rw [List.map_map] at types
   rw [show (fun list : TypedList => list.type[0]) = (fun type : Vector UInt8 1 => type[0]) ∘
     (·.type) from rfl, types]
-  split <;> split <;> split <;> decide
-
-/-- From Izar, with the seven earlier lists empty, the nonempty lists are the last two.
-
-The exits come first, then the sweep threshold changes, each only when it has a request. -/
-theorem typedLists_nonempty_types_of_izar (requests : ExecutionRequests preset fork)
-    (izar : .izar ≤ fork) (deposits : requests.deposits.data.size = 0)
-    (withdrawals : requests.withdrawals.data.size = 0)
-    (consolidations : requests.consolidations.data.size = 0)
-    (builderDeposits : (requests.builderDeposits (Nat.le_trans (by decide) izar)).data.size = 0)
-    (builderExits : (requests.builderExits (Nat.le_trans (by decide) izar)).data.size = 0)
-    (validatorPq :
-      (requests.validatorPqRegistrations (Nat.le_trans (by decide) izar)).data.size = 0)
-    (builderPq : (requests.builderPqRegistrations (Nat.le_trans (by decide) izar)).data.size = 0) :
-    (requests.typedLists.filter (·.count != 0)).map (·.type) =
-      (if (requests.voluntaryExits izar).data.size = 0 then []
-        else [VOLUNTARY_EXIT_REQUEST_TYPE]) ++
-        if (requests.sweepThresholds izar).data.size = 0 then []
-        else [SWEEP_THRESHOLD_REQUEST_TYPE] := by
-  have gloas : Fork.glamsterdam ≤ fork := Nat.le_trans (by decide) izar
-  have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) izar
-  unfold typedLists
-  simp only [gloas, heze, izar, ↓reduceDIte, deposits, withdrawals, consolidations,
-    builderDeposits, builderExits, validatorPq, builderPq, List.cons_append, List.nil_append,
-    List.filter_cons, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, List.filter_nil]
-  split <;> split <;> simp_all
+  split <;> split <;> decide
 
 end ExecutionRequests
 
@@ -197,10 +153,10 @@ theorem ExecutionRequests.size_pos_of_mem_typedLists {preset : Preset} {fork : F
   have forkList := @Serialization.Ssz.forkList_size_eq_zero_iff
   have progressive := @Serialization.Ssz.progressiveList_size_eq_zero_iff
   have limitedFork := @Serialization.Ssz.limitedForkList_size_eq_zero_iff
-  split at mem <;> split at mem <;> split at mem <;>
+  split at mem <;> split at mem <;>
     simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
   -- Each list is a list of SSZ, whose bytes are empty exactly when it has no request.
-  all_goals rcases mem with (((rfl | rfl | rfl) | rfl | rfl) | rfl | rfl) | rfl | rfl
+  all_goals rcases mem with ((rfl | rfl | rfl) | rfl | rfl) | rfl | rfl
   all_goals
     simp only at count bytes
     first
@@ -268,33 +224,6 @@ theorem getExecutionRequestsList_increasing {preset : Preset} {fork : Fork}
   exact (ExecutionRequests.typedLists_increasing requests).sublist
     ((List.filter_sublist).map _)
 
-/-- From Izar, with only exits and sweep threshold changes, the list holds those two types.
-
-Exits (7) come before sweep threshold changes (8), each only when it has a request.
-
-It covers the four cases: exits only, changes only, both, and neither. -/
-theorem getExecutionRequestsList_types_of_izar {preset : Preset} {fork : Fork}
-    {requests : ExecutionRequests preset fork} {out : List ByteArray}
-    (made : getExecutionRequestsList requests = .ok out) (izar : .izar ≤ fork)
-    (deposits : requests.deposits.data.size = 0)
-    (withdrawals : requests.withdrawals.data.size = 0)
-    (consolidations : requests.consolidations.data.size = 0)
-    (builderDeposits : (requests.builderDeposits (Nat.le_trans (by decide) izar)).data.size = 0)
-    (builderExits : (requests.builderExits (Nat.le_trans (by decide) izar)).data.size = 0)
-    (validatorPq :
-      (requests.validatorPqRegistrations (Nat.le_trans (by decide) izar)).data.size = 0)
-    (builderPq : (requests.builderPqRegistrations (Nat.le_trans (by decide) izar)).data.size = 0) :
-    out.map (·.data[0]?) =
-      (if (requests.voluntaryExits izar).data.size = 0 then [] else [some 7]) ++
-        if (requests.sweepThresholds izar).data.size = 0 then [] else [some 8] := by
-  have types := ExecutionRequests.typedLists_nonempty_types_of_izar requests izar deposits
-    withdrawals consolidations builderDeposits builderExits validatorPq builderPq
-  have first := congrArg (List.map fun type : Vector UInt8 1 => some type[0]) types
-  simp only [List.map_map] at first
-  rw [getExecutionRequestsList_types made, List.map_map]
-  refine first.trans ?_
-  split <;> split <;> rfl
-
 /-- Requests that encode in SSZ give the list that the execution layer receives. -/
 theorem getExecutionRequestsList_exists_ok {preset : Preset} {fork : Fork}
     {requests : ExecutionRequests preset fork}
@@ -309,26 +238,13 @@ theorem getExecutionRequestsList_exists_ok {preset : Preset} {fork : Fork}
     by_cases gloas : Fork.glamsterdam ≤ fork
     · simp only [gloas, ↓reduceIte, SszType.progressiveContainer] at sized
       obtain ⟨sizes, each⟩ := progressiveContainer_of_representable sized
-      by_cases pq : Fork.izar ≤ fork
-      · have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) pq
-        simp only [SszFields.descs, SszFields.toValues, gloas, heze, pq, ↓reduceIte, ↓reduceDIte,
-          List.zip_cons_cons, List.forall_mem_cons] at each
-        obtain ⟨d, w, c, bd, be, vr, br, exits, thresholds, -⟩ := each
-        simp only [ExecutionRequests.typedLists, gloas, heze, pq, ↓reduceDIte, List.cons_append,
-          List.nil_append, List.forall_mem_cons]
-        exact ⟨SszType.serialize_exists_ok_of_representable d,
-          SszType.serialize_exists_ok_of_representable w, SszType.serialize_exists_ok_of_representable c,
-          SszType.serialize_exists_ok_of_representable bd, SszType.serialize_exists_ok_of_representable be,
-          SszType.serialize_exists_ok_of_representable vr, SszType.serialize_exists_ok_of_representable br,
-          SszType.serialize_exists_ok_of_representable exits,
-          SszType.serialize_exists_ok_of_representable thresholds, by simp⟩
       by_cases heze : Fork.hegota ≤ fork
-      · simp only [SszFields.descs, SszFields.toValues, gloas, heze, pq, ↓reduceIte, ↓reduceDIte,
+      · simp only [SszFields.descs, SszFields.toValues, gloas, heze, ↓reduceIte, ↓reduceDIte,
           List.zip_cons_cons, List.forall_mem_cons] at each
         obtain ⟨deposits, withdrawals, consolidations, builderDeposits, builderExits,
           validatorPqRegistrations, builderPqRegistrations, -⟩ := each
-        simp only [ExecutionRequests.typedLists, gloas, heze, pq, ↓reduceDIte, List.cons_append,
-          List.nil_append, List.append_nil, List.forall_mem_cons]
+        simp only [ExecutionRequests.typedLists, gloas, heze, ↓reduceDIte, List.cons_append,
+          List.nil_append, List.forall_mem_cons]
         exact ⟨SszType.serialize_exists_ok_of_representable deposits,
           SszType.serialize_exists_ok_of_representable withdrawals,
           SszType.serialize_exists_ok_of_representable consolidations,
@@ -336,10 +252,10 @@ theorem getExecutionRequestsList_exists_ok {preset : Preset} {fork : Fork}
           SszType.serialize_exists_ok_of_representable builderExits,
           SszType.serialize_exists_ok_of_representable validatorPqRegistrations,
           SszType.serialize_exists_ok_of_representable builderPqRegistrations, by simp⟩
-      · simp only [SszFields.descs, SszFields.toValues, gloas, heze, pq, ↓reduceIte, ↓reduceDIte,
+      · simp only [SszFields.descs, SszFields.toValues, gloas, heze, ↓reduceIte, ↓reduceDIte,
           List.zip_cons_cons, List.forall_mem_cons] at each
         obtain ⟨deposits, withdrawals, consolidations, builderDeposits, builderExits, -⟩ := each
-        simp only [ExecutionRequests.typedLists, gloas, heze, pq, ↓reduceDIte, List.cons_append,
+        simp only [ExecutionRequests.typedLists, gloas, heze, ↓reduceDIte, List.cons_append,
           List.nil_append, List.append_nil, List.forall_mem_cons]
         exact ⟨SszType.serialize_exists_ok_of_representable deposits,
           SszType.serialize_exists_ok_of_representable withdrawals,
@@ -352,8 +268,7 @@ theorem getExecutionRequestsList_exists_ok {preset : Preset} {fork : Fork}
         List.zip_cons_cons, List.forall_mem_cons] at each
       obtain ⟨deposits, withdrawals, consolidations, -⟩ := each
       have heze : ¬Fork.hegota ≤ fork := fun heze => gloas (Nat.le_trans (by decide) heze)
-      have pq : ¬Fork.izar ≤ fork := fun pq => gloas (Nat.le_trans (by decide) pq)
-      simp only [ExecutionRequests.typedLists, gloas, heze, pq, ↓reduceDIte, List.append_nil,
+      simp only [ExecutionRequests.typedLists, gloas, heze, ↓reduceDIte, List.append_nil,
         List.forall_mem_cons]
       exact ⟨SszType.serialize_exists_ok_of_representable deposits,
         SszType.serialize_exists_ok_of_representable withdrawals,
@@ -381,15 +296,13 @@ theorem getExecutionRequestsList_glamsterdam {preset : Preset}
     serialize_limitedForkList_across (by decide) (by decide) withdrawals,
     serialize_limitedForkList_across (by decide) (by decide) consolidations, List.filter_cons,
     (by decide : ¬Fork.glamsterdam ≤ Fork.pectra), (by decide : ¬Fork.hegota ≤ Fork.glamsterdam),
-    (by decide : ¬Fork.hegota ≤ Fork.pectra), (by decide : ¬Fork.izar ≤ Fork.glamsterdam),
-    (by decide : ¬Fork.izar ≤ Fork.pectra)]
+    (by decide : ¬Fork.hegota ≤ Fork.pectra)]
 
-/-- The nine request types through Izar have distinct type bytes. -/
+/-- The seven request types have distinct type bytes. -/
 theorem requestTypes_nodup :
     [DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE, CONSOLIDATION_REQUEST_TYPE,
       BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE,
-      VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, BUILDER_PQ_REGISTRATION_REQUEST_TYPE,
-      VOLUNTARY_EXIT_REQUEST_TYPE, SWEEP_THRESHOLD_REQUEST_TYPE].Nodup := by
+      VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, BUILDER_PQ_REGISTRATION_REQUEST_TYPE].Nodup := by
   decide
 
 namespace NewPayloadRequest
