@@ -137,8 +137,7 @@ theorem Step.mixesKeptBut {x y : ForkedBeaconState preset} (step : Step config c
   | slot ok => exact (advanceSlotAcross_mixes ok).2.2.2
   | @block f before after engine signed _ ok =>
     obtain ⟨block, rfl⟩ := applySignedBlock_steps ok
-    have epoch : getCurrentEpoch block.result = getCurrentEpoch before := by
-      simp only [getCurrentEpoch, (frame_processBlock block.processedOk).slot]
+    have epoch := (frame_processBlock block.processedOk).epochs.1
     change MixesKeptBut (getCurrentEpoch block.result) before block.result
     rw [epoch]
     exact mixesKeptBut_processBlock block.processedOk

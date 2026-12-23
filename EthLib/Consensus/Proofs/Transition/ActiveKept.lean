@@ -298,8 +298,7 @@ private theorem blockKeeps_initiateValidatorExit {index : ValidatorIndex}
       rw [← getValidator_eq_getValidatorAt]
       exact (getValidator_of_validators_eq same index).trans read
     rw [setValidator_eq_setValidatorAt] at set
-    have epoch : getCurrentEpoch queued = getCurrentEpoch state := by
-      simp only [getCurrentEpoch, (frame_exitEpochAndUpdateChurnAtFork queue).slot]
+    have epoch := (frame_exitEpochAndUpdateChurnAtFork queue).epochs.1
     have starts := ExitsStart.setValidatorAt (state := queued) found
       (fun _ _ => epoch ▸ active old read far) set
     intro j v w before after far' assigned
@@ -1452,8 +1451,7 @@ private theorem chainStep_kept {forked after : ForkedBeaconState preset}
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
     have blockOk := blockRun.processedOk
     have kept := stepKeeps_processBlock blockOk
-    have epoch : getCurrentEpoch blockRun.result = getCurrentEpoch blockState := by
-      simp only [getCurrentEpoch, (frame_processBlock blockOk).slot]
+    have epoch := (frame_processBlock blockOk).epochs.1
     exact ⟨kept.1, kept.2.2, UInt64.le_of_eq epoch.symm⟩
 
 /-- A run of steps of a chain never shrinks the registry.

@@ -648,8 +648,7 @@ private theorem Credited.trans {proposer proposer' : ValidatorIndex} {credit cre
     rcases Finset.mem_union.mp member with first | second
     · exact one.eligible v first
     · obtain ⟨w, found, eligible⟩ := two.eligible v second
-      have epoch : getCurrentEpoch u = getCurrentEpoch o := by
-        simp only [getCurrentEpoch, one.kept.inputs.slot]
+      have epoch : getCurrentEpoch u = getCurrentEpoch o := one.kept.frame.epochs.1
       rw [epoch] at eligible
       exact one.kept.lives.back one.kept.lifecycle (.of_frame one.kept.frame) found eligible
   · simp only [Finset.mem_union, not_or] at notIn

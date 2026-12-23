@@ -9,9 +9,9 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, a frame of the state transition keeps the current and the previous epoch, and 28 proofs read that in place of their own walk through the slot ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+- In Lean, a frame of the state transition keeps the current and the previous epoch, and 48 proofs read that in place of their own walk through the slot ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
   `Frame.epochs` (new, `Consensus/Proofs/Transition/Invariants.lean`) states it for every frame, and so for every block, pending, epoch, mutator and vote frame.
-  The proofs in 18 files under `Consensus/Proofs` read it in place of unfolding `getCurrentEpoch` and `getPreviousEpoch` with the slot of the frame.
+  These proofs read the current-epoch equality, and where needed the previous-epoch equality, from the frame.
   No existing statement changes.
 
 - In Lean, the base price of CREATE and CREATE2 is at least 12000 execution gas at every fork ([#7218](https://github.com/ethereum/EthLib/pull/7218)).
