@@ -995,13 +995,11 @@ theorem processBlock_honestBlock [LawfulSszType (BeaconBlockBody preset fork)]
               simp [honestAttestation, izar, throw, throwThe, MonadExceptOf.throw] at head
           rw [empty.2]
           exact ⟨input, rfl, fun vote member => by simp [empty.1] at member⟩
-        -- Before Izar the bound at the fork is the bound of every earlier fork.
-        have ceilingAt := preset.baseRewardCeilingAt_of_lt_izar (Nat.lt_of_not_le izar)
         exact foldlM_processAttestation_honestAttestation
           (state := input) altair (honest := honest) (key := key)
           state.latestBlockHeader.slot roots gloasRoots (by rw [slotI]; exact slotRoom) increment
-          scaled holdsI participationI (paymentRoom_of_kept kept paymentRoom)
-          (by rw [validatorsI, ← ceilingAt]; exact room)
+          scaled holdsI (fun later => absurd later izar) participationI
+          (paymentRoom_of_kept kept paymentRoom) (by rw [validatorsI]; exact room)
           (fun vote member => by rw [previousI, currentI]; exact recent vote member) slotEpoch
           (fun vote member => by rw [slotI]; exact past vote member)
           (fun vote member => by rw [slotI]; exact early vote member)
@@ -1298,13 +1296,11 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
               simp [honestSlotAggregate, izar, throw, throwThe, MonadExceptOf.throw] at head
           rw [empty.2]
           exact ⟨input, rfl, fun data member => by simp [empty.1] at member⟩
-        -- Before Izar the bound at the fork is the bound of every earlier fork.
-        have ceilingAt := preset.baseRewardCeilingAt_of_lt_izar (Nat.lt_of_not_le izar)
         exact foldlM_processAttestation_honestSlotAggregate
           (state := input) electra (honest := honest) (key := key)
           state.latestBlockHeader.slot roots gloasRoots (by rw [slotI]; exact slotRoom) increment
-          scaled holdsI participationI (paymentRoom_of_kept kept paymentRoom)
-          (by rw [validatorsI, ← ceilingAt]; exact room)
+          scaled holdsI (fun later => absurd later izar) participationI
+          (paymentRoom_of_kept kept paymentRoom) (by rw [validatorsI]; exact room)
           (fun data member => by rw [previousI, currentI]; exact recent data member) slotEpoch
           (fun data member => by rw [slotI]; exact past data member)
           (fun data member => by rw [slotI]; exact early data member)
