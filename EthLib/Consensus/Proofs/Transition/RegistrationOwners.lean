@@ -207,10 +207,10 @@ private theorem owners_parent {checks : SignatureChecks} {gloas : .glamsterdam �
   have three := foldlM_ok_invariant (OwnersDistinct · heze)
     (fun _ _ _ h ok => owners_consolidationRequest ok h) two consolidations
   have four := foldlM_ok_invariant (OwnersDistinct · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq before ok
+    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
     exact h) three builders
   have five := foldlM_ok_invariant (OwnersDistinct · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
     exact h) four exits
   have preserved := owners_parentPqRegistrations registrations five
   exact preserved

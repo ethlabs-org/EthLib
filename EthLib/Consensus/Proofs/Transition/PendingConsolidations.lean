@@ -447,11 +447,11 @@ private theorem parentPayload_of (step : BeaconState preset fork → BeaconState
     trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => consolidation ok) consolidationsOk) <|
     trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => by
       have frame := frame_processBuilderDepositRequest ok
-      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
       exact keep rfl frame rfl) buildersOk) <|
     trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => by
       have frame := frame_processBuilderExitRequest ok
-      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       exact keep rfl frame rfl) exitsOk) ?_
   split at last
   · -- From PQ the preregistrations write their own list, then the exit requests run.

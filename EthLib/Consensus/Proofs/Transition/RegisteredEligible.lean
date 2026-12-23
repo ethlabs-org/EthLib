@@ -276,10 +276,10 @@ private theorem reachable_parent {checks : SignatureChecks} {gloas : .glamsterda
   have three := foldlM_ok_invariant (RegistrationsReachable · heze)
     (fun _ _ _ h ok => reachable_consolidationRequest ok h) two consolidations
   have four := foldlM_ok_invariant (RegistrationsReachable · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
     exact h) three builders
   have five := foldlM_ok_invariant (RegistrationsReachable · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
     exact h) four exits
   have credentialed := processParentPqRegistrations_credentialed registrations five.credentialed
   have owners := processParentPqRegistrations_indices_nodup registrations five.ownersDistinct
