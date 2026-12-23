@@ -36,6 +36,10 @@ From Izar every effective balance on a run from genesis is within its stored max
 - Changed: `effectiveFall_at_crossing_of_pq` loses the same three premises and takes `caps : CapOrder preset` just before `within`. Its bound reads the balance less the penalty, without the maximum.
 - Changed: `PinBranchDrift.pinEndFall_le_falls` takes `caps : CapOrder preset` just before `window`. Its bound is the same.
 
+### The stake of a later attesting set splits at an earlier state
+
+`ringStake_le_split` (`Consensus/Proofs/AccountableSafetyPq/RingSplit.lean`) bounds the stake of an Izar attesting set by what an earlier state `x` shows. The bound starts from the reserves of a core that `x` holds and of the largest seats outside it. It adds the core entry budget since `x`, one upward band for each core seat, and the credits of the members since `x`. It assumes a ceiling only on the totals before the last step of the run.
+
 ### The direct Izar upgrade preserves total balance
 
 `upgradeToIzar1880_balanceSum` proves that consolidations transfer balance between validators without changing the total. The rest of the upgrade leaves balances unchanged. `upgradeToIzar1880_depositLedger` includes this result.
