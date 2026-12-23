@@ -55,7 +55,7 @@ The others are the opening rotation, the carried excess, the opening deficit and
 noncomputable def xTermsPq (x : ForkedBeaconState preset) (W : Nat) : Nat :=
   4 * windowQueuedCoreExitStake x ((getCurrentEpoch x.state).toNat + W - 1) +
     2 * openingRotation x + 4 * pinCarryExcess (config := config) x.state +
-    4 * openingDeficit x + slashedRefStake x.state
+    4 * openingDeficit x + 4 * openingSweepExcess x + slashedRefStake x.state
 
 /-- **Accountable safety at PQ over a window that `x` certifies.**
 
@@ -125,7 +125,7 @@ noncomputable def xTermsPqAt (x : ForkedBeaconState preset) (W : Nat) (A : Gwei)
     2 * openingRotation x +
     4 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
       x.state +
-    4 * openingDeficit x + slashedRefStake x.state
+    4 * openingDeficit x + 4 * openingSweepExcess x + slashedRefStake x.state
 
 /-- At the ceiling `pinCoreTotal` the terms are `xTermsPq`. -/
 theorem xTermsPqAt_pinCoreTotal (x : ForkedBeaconState preset) (W : Nat) :
@@ -200,7 +200,7 @@ noncomputable def xTermsPqNetAt (x : ForkedBeaconState preset) (A : Gwei) : Nat 
   2 * openingRotation x +
     4 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
       x.state +
-    4 * openingDeficit x + slashedRefStake x.state
+    4 * openingDeficit x + 4 * openingSweepExcess x + slashedRefStake x.state
 
 /-- **Accountable safety at PQ over a window that `x` certifies, on the net budget at a ceiling.**
 

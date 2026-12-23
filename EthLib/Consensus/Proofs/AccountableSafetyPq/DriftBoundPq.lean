@@ -233,6 +233,10 @@ def openingDeficitAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
 /-- The opening deficit of `x`: each reference key's deficit at its first position. -/
 noncomputable def openingDeficit (x : ForkedBeaconState preset) : Nat :=
   ∑ k ∈ refKeys x.state, openingDeficitAt x (keyPosition x.state k)
+/-- Each reference key pays its opening sweep excess once, at its first position. -/
+noncomputable def openingSweepExcess (x : ForkedBeaconState preset) : Nat :=
+  ∑ k ∈ refKeys x.state, StakeFall.openingSweepExcessAt x (keyPosition x.state k)
+
 
 /-- The opening surplus of `x`: the surplus of every position of its registry.
 
@@ -253,15 +257,14 @@ noncomputable def fallChargesAt (x : ForkedBeaconState preset)
 
 /-- The charges of the rises of the keys `S` held at `u`, each at its first position at `u`.
 
-Each key pays its credits, the window term, its opening surplus at `x` and its cap's rise.
-
-The cap's rise counts at most the key's effective balance at `u`, as for a key absent at `x`. -/
+Before Izar a rise at the cap costs the increase in that cap. From Izar the surplus covers it. -/
 noncomputable def riseChargesAt (x u : ForkedBeaconState preset) (S : Finset BLSPubkey)
     (events : List (BalanceEvent preset)) : Nat :=
   ∑ k ∈ S, (StakeFall.credits (keyPosition u.state k) events + StakeFall.windowTerm preset +
     openingSurplusAt x (keyPosition u.state k) +
-      min (StakeFall.capAt u (keyPosition u.state k) - StakeFall.capAt x (keyPosition u.state k))
-        (effectiveAt u (keyPosition u.state k)))
+      (if .izar ≤ x.fork then 0 else
+        min (StakeFall.capAt u (keyPosition u.state k) - StakeFall.capAt x (keyPosition u.state k))
+          (effectiveAt u (keyPosition u.state k))))
 
 /-- The balance charges a tail observes, at the weights of `coreBalanceDrift`.
 
@@ -304,9 +307,10 @@ theorem derivedBalanceCharges_le_snoc {x m n : ForkedBeaconState preset} (high :
 
 /-- The balance budget observed at `x`.
 
-It is the window term of each reference key and its opening deficit, at the fall weight 2. -/
+Each reference key pays the window term, its deficit and its sweep excess at the fall weight 2. -/
 noncomputable def coreBalanceBudget (x : ForkedBeaconState preset) (_high : Nat) : Nat :=
-  2 * (StakeFall.windowTerm preset * (refKeys x.state).card + openingDeficit x)
+  2 * (StakeFall.windowTerm preset * (refKeys x.state).card + openingDeficit x +
+    openingSweepExcess x)
 
 /-- The law on every prefix of a tail from PQ (pq-orbit-swarm task 381).
 

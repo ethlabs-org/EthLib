@@ -281,7 +281,8 @@ Each key pays its partials in the tail's replay, the window term and its opening
 noncomputable def fixedFallChargesOn (x : ForkedBeaconState preset) (S : Finset BLSPubkey)
     (events : List (BalanceEvent preset)) : Nat :=
   ∑ k ∈ S, (StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
-    openingDeficitAt x (keyPosition x.state k))
+    openingDeficitAt x (keyPosition x.state k) +
+      StakeFall.openingSweepExcessAt x (keyPosition x.state k))
 
 /-- **From PQ, the fall charges of `x`'s keys `S` at the rate `a / d`.**
 
