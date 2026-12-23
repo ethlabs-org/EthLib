@@ -214,14 +214,11 @@ structure Preset where
   MAX_ATTESTER_SLASHINGS_PQ : UInt64
   /-- From PQ: the most voluntary exit requests in one execution payload. -/
   MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD : UInt64
-  /-- The most validator preregistration requests in one execution payload. -/
-  MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD : UInt64
-  /-- The most builder preregistration requests in one payload (PQ spec `b98ed259c`). -/
-  MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD : UInt64
-  /-- The most entries in each preregistration list in the beacon state. -/
-  PREREGISTRATIONS_LIMIT : UInt64
-  /-- The lifetime assigned to a new preregistration, in epochs. -/
-  PREREGISTRATION_EXPIRY_EPOCHS : UInt64
+  /-- From Izar: the largest sweep threshold, and the cap of a deposit's effective balance
+  (consensus-specs 1880af939, izar/beacon-chain.md). -/
+  MAX_EFFECTIVE_BALANCE_IZAR : Gwei
+  /-- From Izar: the most set-sweep-threshold requests in one execution payload (1880af939). -/
+  MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD : UInt64
   deriving DecidableEq, Repr
 
 namespace Preset
@@ -328,10 +325,8 @@ def mainnet : Preset where
   MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 7
   MAX_ATTESTER_SLASHINGS_PQ := 2 ^ 6
   MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD := 2 ^ 4
-  MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 6
-  MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD := 2 ^ 2
-  PREREGISTRATIONS_LIMIT := 2 ^ 19
-  PREREGISTRATION_EXPIRY_EPOCHS := 2 ^ 13
+  MAX_EFFECTIVE_BALANCE_IZAR := 2 ^ 13 * 10 ^ 9
+  MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD := 2 ^ 4
 
 /-- The minimal preset, which shrinks the mainnet preset for tests. -/
 def minimal : Preset :=
@@ -356,8 +351,6 @@ def minimal : Preset :=
     MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP := 2 ^ 1
     PTC_SIZE := 2 ^ 4
     PTC_SIZE_PQ := 2 ^ 3
-    PREREGISTRATIONS_LIMIT := 2 ^ 6
-    PREREGISTRATION_EXPIRY_EPOCHS := 2 ^ 3
     MAX_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 7
     MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK := 2 ^ 6
     MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 4

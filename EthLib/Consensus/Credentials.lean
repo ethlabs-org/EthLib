@@ -66,11 +66,13 @@ Before Electra it is the same for every validator.
 
 From Electra it depends on the credentials, as `get_max_effective_balance` reads them.
 
-PQ keeps Electra's caps, at spec c49bb00df. -/
+From Izar it is the validator's own `max_effective_balance` (izar/beacon-chain.md:1726, :2746,
+:3725 at ethlabs-org/consensus-specs 1880af939). -/
 def withdrawalMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) :
     Gwei :=
+  if .izar ≤ fork then validator.maxEffectiveBalance
   -- From Electra by the credentials, and before it `MAX_EFFECTIVE_BALANCE` for every validator.
-  if .pectra ≤ fork then getMaxEffectiveBalance preset validator
+  else if .pectra ≤ fork then getMaxEffectiveBalance preset validator
   else preset.MAX_EFFECTIVE_BALANCE
 
 end EthLib.Consensus

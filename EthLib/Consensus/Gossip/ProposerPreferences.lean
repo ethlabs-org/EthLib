@@ -99,12 +99,9 @@ def Seen.proposerPreferencesFor (seen : Seen) (key : Slot × Root) : Option Prop
 
 At Izar it is `IZAR_FORK_EPOCH` (izar p2p:577-580 at pq-orbit 9950691c4).
 
-PQ replaces it by `PQ_FORK_EPOCH` (pq p2p:402-405).
-
 Before Izar there is none. -/
 def preferencesUpgradeEpoch (config : Config) (fork : Fork) : Option Epoch :=
-  if .pq ≤ fork then some config.PQ_FORK_EPOCH
-  else if .izar ≤ fork then some config.IZAR_FORK_EPOCH
+  if .izar ≤ fork then some config.IZAR_FORK_EPOCH
   else none
 
 /-- Whether a proposal epoch is the upgrade epoch that preferences gossip ignores.

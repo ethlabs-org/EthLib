@@ -67,9 +67,7 @@ private theorem setsSame_initiateValidatorExit {index : ValidatorIndex}
     SetsSame state after := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · rfl
-  · have chosen : SetsSame (removeValidatorPqRegistration state index) queued :=
-      setsSame_exitQueue queue
-    exact (setsSame_setValidator set).trans chosen
+  · exact (setsSame_setValidator set).trans (setsSame_exitQueue queue)
 
 private theorem setsSame_slashValidator {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}

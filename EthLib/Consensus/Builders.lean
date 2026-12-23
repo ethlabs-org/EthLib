@@ -143,7 +143,9 @@ def getBuilderPaymentQuorumThreshold (state : BeaconState preset fork) :
 
 /-- From Heze until PQ: the state without the first PQ registration of a builder key, if it has one.
 
-Before Heze and from PQ the state has no registrations, and nothing changes. -/
+Before Heze and from PQ the state has no registrations, and nothing changes.
+
+From consensus-specs PR 6050 (d3955a199) no rule calls it: a builder exit keeps its registration. -/
 abbrev removeBuilderPqRegistration (state : BeaconState preset fork)
     (builderPubkey : Cryptography.Bls.BLSPubkey) :
     BeaconState preset fork :=
@@ -159,10 +161,8 @@ def initiateBuilderExit (config : Config) (state : BeaconState preset fork)
     (gloas : .glamsterdam ≤ fork) (index : BuilderIndex) :
     Except AccessorError (BeaconState preset fork) := do
   let builder ← getBuilder state gloas index
-  -- From Heze the PQ registration of its key goes.
-  --
-  -- The rule removes it last, but the write of the builder does not touch the registrations.
-  let state := removeBuilderPqRegistration state builder.pubkey
+  -- From consensus-specs PR 6050 (d3955a199) the PQ registration of its key stays
+  -- (heze/beacon-chain.md:180-185).
   -- Its withdrawable epoch becomes `e + MIN_BUILDER_WITHDRAWABILITY_DELAY`, for the current `e`.
   let withdrawableEpoch ←
     liftArith (addChecked (getCurrentEpoch state) config.MIN_BUILDER_WITHDRAWABILITY_DELAY)

@@ -40,9 +40,9 @@ def LEGACY_VRF_ROOT_DOMAIN : UInt8 := 1
 -/
 def LEGACY_DEPOSIT_PUBKEY_DOMAIN : UInt8 := 2
 
-/-- PQ `shake256`: the first 40 bytes of the SHAKE256 output (pq-orbit e956b70f8). -/
-def shake256Bytes40 (data : ByteArray) : XMSSPubkey :=
-  Cryptography.Hash.Keccak.shake256 data 40
+/-- Izar pads each legacy digest to 40 bytes (izar/beacon-chain.md:1519–1558 at 1880af939). -/
+def keccakBytes40 (data : ByteArray) : Vector UInt8 40 :=
+  Cryptography.Hash.Keccak.keccak256 data ++ Vector.replicate 8 (0 : UInt8)
 
 /-- `Bytes48(XMSS_DEPOSIT_PREFIX + pubkey)`: the 48-byte form that requests name an XMSS key by. -/
 def requestPubkey (key : XMSSPubkey) : Cryptography.Bls.BLSPubkey :=
@@ -59,35 +59,27 @@ def requestXmssPubkey (key : Vector UInt8 48) : XMSSPubkey :=
 
 /-- PQ `compute_legacy_xmss_pubkey`: the XMSS key derived from a BLS key. -/
 def computeLegacyXmssPubkey (key : Vector UInt8 48) : XMSSPubkey :=
-  -- SHAKE256 of the 48 key bytes followed by the domain byte 0x00.
-  shake256Bytes40 ((packBytes key).push LEGACY_XMSS_PUBKEY_DOMAIN)
+  keccakBytes40 ((packBytes key).push LEGACY_XMSS_PUBKEY_DOMAIN)
 
 /-- PQ `compute_legacy_vrf_root`: the VRF root derived from a BLS key. -/
 def computeLegacyVrfRoot (key : Vector UInt8 48) : VRFRoot :=
-  -- SHAKE256 of the 48 key bytes followed by the domain byte 0x01.
-  shake256Bytes40 ((packBytes key).push LEGACY_VRF_ROOT_DOMAIN)
+  keccakBytes40 ((packBytes key).push LEGACY_VRF_ROOT_DOMAIN)
 
-/-- PQ `compute_deposit_pubkey`: the XMSS key that a builder deposit naming the key field is for.
--/
-def computeDepositPubkey (key : Vector UInt8 48) : XMSSPubkey :=
-  if isLegacyPubkey key then computeLegacyXmssPubkey key else requestXmssPubkey key
-
-/-- PQ `compute_validator_deposit_pubkey`, at 9b46ad6ce: the XMSS key of a validator deposit.
+/-- Izar `compute_deposit_pubkey`, at 1880af939: the XMSS key of a validator or builder deposit.
 
 A legacy key is hashed with the withdrawal credentials of the deposit.
 
 So two legacy deposits with one BLS key and other credentials get other XMSS keys.
 
-The only exception is a collision of SHAKE256.
+The only exception is a collision of Keccak-256.
 
 Which validator holds a given XMSS key is a separate question that the hash does not answer.
 
 An XMSS key named in request form is read back, whatever the credentials. -/
 def computeValidatorDepositPubkey (key : Vector UInt8 48) (withdrawalCredentials : Bytes32) :
     XMSSPubkey :=
-  -- SHAKE256 of the 48 key bytes, the 32 credential bytes and the domain byte 0x02.
   if isLegacyPubkey key then
-    shake256Bytes40 ((packBytes (key ++ withdrawalCredentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN)
+    keccakBytes40 ((packBytes (key ++ withdrawalCredentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN)
   else requestXmssPubkey key
 
 /-- PQ `compute_deposit_vrf_root`: the VRF root of the validator that a deposit creates.
@@ -101,24 +93,11 @@ def computeDepositVrfRoot (key : Vector UInt8 48) (signature : Vector UInt8 96) 
     VRFRoot :=
   if isLegacyPubkey key then computeLegacyVrfRoot key else signature.extract 0 40
 
-/-- The 48-byte key by which a builder deposit names its builder.
-
-Before Izar it is the key of the deposit.
-
-From Izar it is the request form of `compute_deposit_pubkey` of that key.
-
-A PQ record holds the request form of its XMSS key in its 48-byte key (`upgradePqKeys`).
-
-So this compares the XMSS keys, as `builder_pubkeys.index(pubkey)` does at 1747ff569. -/
-def depositRecordPubkey (fork : Base.Fork) (pubkey : Cryptography.Bls.BLSPubkey) :
-    Cryptography.Bls.BLSPubkey :=
-  if .izar ≤ fork then requestPubkey (computeDepositPubkey pubkey.bytes) else pubkey
-
 /-- The 48-byte key by which a validator deposit names its validator.
 
 Before Izar it is the key of the deposit.
 
-From Izar it is the request form of `compute_validator_deposit_pubkey` (9b46ad6ce).
+From Izar it is the request form of `compute_deposit_pubkey` (1880af939).
 
 That key reads the key of the deposit and its withdrawal credentials.
 
@@ -130,16 +109,5 @@ def validatorDepositRecordPubkey (fork : Base.Fork) (pubkey : Cryptography.Bls.B
   if .izar ≤ fork then requestPubkey (computeValidatorDepositPubkey pubkey.bytes
     withdrawalCredentials)
   else pubkey
-
-/-- The 48-byte key by which a builder exit request names its builder.
-
-Before Izar it is the key of the request.
-
-From Izar it is the request form of `XMSSPubkey(request.pubkey[8:])`, legacy or not.
-
-That is `process_builder_exit_request` at 3d396fa7a (beacon-chain.md:2835–2842). -/
-def builderExitRecordPubkey (fork : Base.Fork) (pubkey : Cryptography.Bls.BLSPubkey) :
-    Cryptography.Bls.BLSPubkey :=
-  if .izar ≤ fork then requestPubkey (requestXmssPubkey pubkey.bytes) else pubkey
 
 end EthLib.Consensus

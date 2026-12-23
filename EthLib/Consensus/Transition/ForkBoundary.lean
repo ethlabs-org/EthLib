@@ -1,7 +1,7 @@
 module
 
 public import EthLib.Consensus.Transition.StateTransition
-public import EthLib.Consensus.Transition.UpgradePq
+public import EthLib.Consensus.Transition.UpgradeIzar
 
 /-!
 # `Consensus.Transition.ForkBoundary`
@@ -55,7 +55,7 @@ def upgradeNext (config : Config) (checks : SignatureChecks) :
   | ⟨.shapella, pre⟩ =>
     return ⟨⟨.dencun, carryFields config .dencun pre (by decide) (by decide)⟩,
       (by decide : Fork.shapella < .dencun)⟩
-  -- Electra, Fulu, Gloas, Heze, Izar and PQ each have an upgrade of their own.
+  -- Electra, Fulu, Gloas, Heze and Izar each have one upgrade.
   | ⟨.dencun, pre⟩ => do
     return ⟨⟨.pectra, ← upgradeToElectra config pre⟩, (by decide : Fork.dencun < .pectra)⟩
   | ⟨.pectra, pre⟩ => do
@@ -65,10 +65,9 @@ def upgradeNext (config : Config) (checks : SignatureChecks) :
       (by decide : Fork.fusaka < .glamsterdam)⟩
   | ⟨.glamsterdam, pre⟩ => do
     return ⟨⟨.hegota, ← upgradeToHeze config pre⟩, (by decide : Fork.glamsterdam < .hegota)⟩
+  -- The complete Izar state has tag `.pq`. No slot exposes an intermediate `.izar` state.
   | ⟨.hegota, pre⟩ => do
-    return ⟨⟨.izar, ← upgradeToIzar config pre⟩, (by decide : Fork.hegota < .izar)⟩
-  | ⟨.izar, pre⟩ => do
-    return ⟨⟨.pq, ← upgradeToPq config pre⟩, (by decide : Fork.izar < .pq)⟩
+    return ⟨⟨.pq, ← upgradeToIzar1880 config pre⟩, (by decide : Fork.hegota < .pq)⟩
   -- PQ has no next consensus fork, and any other fork has no state of its own to upgrade.
   | ⟨fork, _⟩ => throw (.accessor (.forkNotYetSpecified fork))
 

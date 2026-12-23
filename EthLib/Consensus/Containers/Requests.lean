@@ -269,47 +269,18 @@ structure VoluntaryExitRequest where
 instance : SszType VoluntaryExitRequest :=
   .container ["pubkey"] (fun r => r.pubkey) (fun key => ⟨key⟩)
 
-/-- A binding verified by the preregistration contract before it emits the request. -/
-structure ValidatorPreregistrationRequest where
-  pubkey : XMSSPubkey
-  withdrawalCredentials : Bytes32
-  vrfRoot : VRFRoot
+/-- From Izar: a request to set a validator's largest effective balance, which names the validator
+by its XMSS key (izar/beacon-chain.md:1250–1253 at ethlabs-org/consensus-specs 1880af939). -/
+structure SetSweepThresholdRequest where
+  sourceAddress : ExecutionAddress
+  validatorPubkey : XMSSPubkey
+  threshold : Gwei
   deriving DecidableEq, Repr
 
-instance : SszType ValidatorPreregistrationRequest :=
-  .container ["pubkey", "withdrawal_credentials", "vrf_root"]
-    (fun r => (r.pubkey, r.withdrawalCredentials, r.vrfRoot))
-    (fun (k, w, v) => ⟨k, w, v⟩)
-
-/-- A stored binding, with the absolute expiry assigned when the request was processed. -/
-structure ValidatorPreregistration extends ValidatorPreregistrationRequest where
-  expiryEpoch : Epoch
-  deriving DecidableEq, Repr
-
-instance : SszType ValidatorPreregistration :=
-  .container ["pubkey", "withdrawal_credentials", "vrf_root", "expiry_epoch"]
-    (fun r => (r.pubkey, r.withdrawalCredentials, r.vrfRoot, r.expiryEpoch))
-    (fun (k, w, v, e) => ⟨⟨k, w, v⟩, e⟩)
-
-/-- A builder key binding verified by the preregistration contract (PQ spec `b98ed259c`). -/
-structure BuilderPreregistrationRequest where
-  pubkey : XMSSPubkey
-  withdrawalCredentials : Bytes32
-  deriving DecidableEq, Repr
-
-instance : SszType BuilderPreregistrationRequest :=
-  .container ["pubkey", "withdrawal_credentials"]
-    (fun r => (r.pubkey, r.withdrawalCredentials)) (fun (k, w) => ⟨k, w⟩)
-
-/-- The builder binding with its expiry epoch (PQ spec `b98ed259c`). -/
-structure BuilderPreregistration extends BuilderPreregistrationRequest where
-  expiryEpoch : Epoch
-  deriving DecidableEq, Repr
-
-instance : SszType BuilderPreregistration :=
-  .container ["pubkey", "withdrawal_credentials", "expiry_epoch"]
-    (fun r => (r.pubkey, r.withdrawalCredentials, r.expiryEpoch))
-    (fun (k, w, e) => ⟨⟨k, w⟩, e⟩)
+instance : SszType SetSweepThresholdRequest :=
+  .container ["source_address", "validator_pubkey", "threshold"]
+    (fun r => (r.sourceAddress, r.validatorPubkey, r.threshold))
+    (fun (sourceAddress, validatorPubkey, threshold) => ⟨sourceAddress, validatorPubkey, threshold⟩)
 
 /-- The requests of one execution block, one list for each type. -/
 structure ExecutionRequests (preset : Preset) (fork : Fork) where
@@ -330,13 +301,9 @@ structure ExecutionRequests (preset : Preset) (fork : Fork) where
   /-- From Izar: voluntary exits requested with a validator's XMSS key. -/
   voluntaryExits : Since .izar fork (LimitedProgressiveList VoluntaryExitRequest
     preset.MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD.toNat)
-  /-- From Izar: bindings of validator keys for later deposits. -/
-  validatorPreregistrations : Since .izar fork
-    (LimitedProgressiveList ValidatorPreregistrationRequest
-      preset.MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
-  /-- From Izar: bindings of builder keys for later deposits. -/
-  builderPreregistrations : Since .izar fork (LimitedProgressiveList BuilderPreregistrationRequest
-    preset.MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD.toNat)
+  /-- From Izar: changes to validators' sweep thresholds, applied after voluntary exits. -/
+  sweepThresholds : Since .izar fork (LimitedProgressiveList SetSweepThresholdRequest
+    preset.MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD.toNat)
 
 namespace ExecutionRequests
 
@@ -350,37 +317,32 @@ def empty (preset : Preset) (fork : Fork) : ExecutionRequests preset fork where
   validatorPqRegistrations := fun _ => ⟨#[], Nat.zero_le _⟩
   builderPqRegistrations := fun _ => ⟨#[], Nat.zero_le _⟩
   voluntaryExits := fun _ => ⟨#[], Nat.zero_le _⟩
-  validatorPreregistrations := fun _ => ⟨#[], Nat.zero_le _⟩
-  builderPreregistrations := fun _ => ⟨#[], Nat.zero_le _⟩
+  sweepThresholds := fun _ => ⟨#[], Nat.zero_le _⟩
 
 /-- The names of the fields of the requests at a fork, in their order. -/
 def names (fork : Fork) : List String :=
   ["deposits", "withdrawals", "consolidations"] ++
   sinceNames .glamsterdam fork ["builder_deposits", "builder_exits"] ++
   sinceNames .hegota fork ["validator_pq_registrations", "builder_pq_registrations"] ++
-  sinceNames .izar fork
-    ["validator_preregistrations", "builder_preregistrations", "voluntary_exits"]
+  sinceNames .izar fork ["voluntary_exits", "sweep_thresholds"]
 
 /-- From Gloas: the layout of the requests, their five fields in their order.
 
 From Heze the two lists of PQ registrations follow them.
 
-Ring spec `b98ed259c` places builder preregistrations at position 8. -/
+Izar adds voluntary exits and sweep thresholds at 7 and 8 (1880af939, beacon-chain.md:911–924). -/
 def activeFields (fork : Fork) : List Bool :=
-  if .izar ≤ fork then List.replicate 10 true
+  if .izar ≤ fork then List.replicate 9 true
   else if .hegota ≤ fork then List.replicate 7 true else List.replicate 5 true
 
 instance {preset : Preset} {fork : Fork} : SszType (ExecutionRequests preset fork) :=
   .forkContainer .glamsterdam fork (activeFields fork) (names fork)
     (fun r => (r.deposits, r.withdrawals, r.consolidations, r.builderDeposits, r.builderExits,
-      r.validatorPqRegistrations, r.builderPqRegistrations, r.validatorPreregistrations,
-      r.builderPreregistrations, r.voluntaryExits))
+      r.validatorPqRegistrations, r.builderPqRegistrations, r.voluntaryExits, r.sweepThresholds))
     (fun (deposits, withdrawals, consolidations, builderDeposits, builderExits,
-        validatorPqRegistrations, builderPqRegistrations, preregistrations,
-        builderPreregistrations, voluntaryExits) =>
+        validatorPqRegistrations, builderPqRegistrations, voluntaryExits, sweepThresholds) =>
       ⟨deposits, withdrawals, consolidations, builderDeposits, builderExits,
-        validatorPqRegistrations, builderPqRegistrations, voluntaryExits, preregistrations,
-        builderPreregistrations⟩)
+        validatorPqRegistrations, builderPqRegistrations, voluntaryExits, sweepThresholds⟩)
 
 /-- One list of requests: its type, the number of its requests, and its SSZ bytes. -/
 structure TypedList where
@@ -412,12 +374,10 @@ def typedLists {preset : Preset} {fork : Fork} (requests : ExecutionRequests pre
         SszType.serialize (requests.builderPqRegistrations heze)⟩]
   else []) ++
   if izar : .izar ≤ fork then
-    [⟨VALIDATOR_PREREGISTRATION_REQUEST_TYPE, (requests.validatorPreregistrations izar).data.size,
-      SszType.serialize (requests.validatorPreregistrations izar)⟩,
-     ⟨BUILDER_PREREGISTRATION_REQUEST_TYPE, (requests.builderPreregistrations izar).data.size,
-      SszType.serialize (requests.builderPreregistrations izar)⟩,
-     ⟨VOLUNTARY_EXIT_REQUEST_TYPE, (requests.voluntaryExits izar).data.size,
-      SszType.serialize (requests.voluntaryExits izar)⟩]
+    [⟨VOLUNTARY_EXIT_REQUEST_TYPE, (requests.voluntaryExits izar).data.size,
+      SszType.serialize (requests.voluntaryExits izar)⟩,
+     ⟨SWEEP_THRESHOLD_REQUEST_TYPE, (requests.sweepThresholds izar).data.size,
+      SszType.serialize (requests.sweepThresholds izar)⟩]
   else []
 
 end ExecutionRequests

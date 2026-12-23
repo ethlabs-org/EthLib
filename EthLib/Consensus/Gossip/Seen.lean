@@ -192,7 +192,7 @@ So nothing here is proved about a persistent cache of checkpoint states.
 
 Nor about the store as it moves across the fork.
 
-From PQ, a head state from before `PQ_FORK_EPOCH` is read through `getCheckpointState`.
+From Izar, a head state from before `IZAR_FORK_EPOCH` is read through `getCheckpointState`.
 
 The signatures and fork domains then verify against an upgraded state.
 -/
@@ -200,16 +200,8 @@ def getHeadState : Except ForkChoiceError (BeaconState preset fork) := do
   -- The state that the store holds for the root of the head.
   let head ← store.getHead config
   let state ← store.blockState head.root
-  -- From PQ a head state from before the upgrade reads at the upgrade epoch (pq p2p:146-158).
-  if .pq ≤ fork then
-    if getCurrentEpoch state < config.PQ_FORK_EPOCH then
-      store.getCheckpointState config ⟨getCurrentEpoch state, head.root⟩
-    else return state
-  -- At Izar a head state from before the upgrade reads at the Izar epoch (izar p2p:107-118).
-  else if .izar ≤ fork ∧ getCurrentEpoch state < config.IZAR_FORK_EPOCH then do
-    let checkpoint : Checkpoint := ⟨config.IZAR_FORK_EPOCH, head.root⟩
-    let stored ← store.storeTargetCheckpointState config .bls checkpoint
-    stored.checkpointState checkpoint
+  if .pq ≤ fork ∧ getCurrentEpoch state < config.IZAR_FORK_EPOCH then
+    store.getCheckpointState config ⟨getCurrentEpoch state, head.root⟩
   else return state
 
 end Store

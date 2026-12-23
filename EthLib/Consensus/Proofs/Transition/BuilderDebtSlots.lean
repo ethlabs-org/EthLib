@@ -62,9 +62,8 @@ theorem builderFrame_initiateValidatorExit {index : ValidatorIndex}
     BuilderFrame state after := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact BuilderFrame.refl _
-  have removed : BuilderFrame state (removeValidatorPqRegistration state index) :=
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  refine removed.trans (BuilderFrame.trans ?_ (builderFrame_setValidator set))
+  -- From Heze the exit keeps the PQ registrations, so the queue runs on the state itself.
+  refine BuilderFrame.trans ?_ (builderFrame_setValidator set)
   unfold exitQueue at queue
   split at queue
   · -- The result is a pair, so the equation is taken apart by its components.

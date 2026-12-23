@@ -435,8 +435,8 @@ def validateOnAttestation (attestation : Attestation preset fork) (isFromBlock :
     Except ForkChoiceError Unit := do
   let target := attestation.data.target
   -- From PQ the target is at or after the upgrade epoch.
-  if .pq ≤ fork ∧ target.epoch < config.PQ_FORK_EPOCH then
-    throw (.targetBeforeUpgrade target.epoch config.PQ_FORK_EPOCH)
+  if .pq ≤ fork ∧ target.epoch < config.IZAR_FORK_EPOCH then
+    throw (.targetBeforeUpgrade target.epoch config.IZAR_FORK_EPOCH)
   -- From the wire, the target epoch is the current or the previous epoch of the store.
   unless isFromBlock do store.validateTargetEpochAgainstCurrentTime config attestation
   -- The target epoch is the epoch of the slot of the attestation.

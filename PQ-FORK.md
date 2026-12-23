@@ -3084,6 +3084,12 @@ From PQ the liveness premises ask for the honest validators' XMSS keys. Before, 
 
 ## Plausible liveness from PQ: two thirds of the core justify and finalize (pq-orbit-swarm task 414)
 
+**Open model limit:** Honest steps carry only current-epoch votes.
+`Step.Honest` requires each vote in a block to satisfy `HonestVote` for the state before that block (`Proofs/LivenessContinuation.lean`).
+Izar's `process_attestation` also accepts valid votes from the previous epoch.
+The proof therefore cannot count a last-slot vote included in the next epoch.
+Its quorum premise already excludes the last slot's committees, so the theorem still holds as stated.
+
 **Premises:** not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; not yet witnessed on a run; `PqProposalConditions` holds at a constructed upgrade output (`HonestKeysWitness.pqProposalConditions_after`, task 434 part 2: honest set the proposer alone, gap 0, under leaf-0 signing); `quorum` and `ChainHolds` unwitnessed; a constructed state, not a run from genesis, leaves `genesis` / `shared` open; the task 465 witness checks the body of `quorum` at two last slots of one run of empty slots, which witnesses no premise of `plausible_liveness_pq` ([task 465](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465)) ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 - **Declaration:** `plausible_liveness_pq` (`Proofs/PlausibleLivenessPq.lean`), the PQ form of `plausible_liveness_beacon`, which keeps `beforeGloas` and states nothing from PQ.

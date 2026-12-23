@@ -44,7 +44,7 @@ theorem lawful_sszPhase0 : @LawfulSszProjection Validator sszPhase0 :=
 
 /-- In the layout of PQ, a validator is a lawful projection that omits its BLS key. -/
 theorem lawful_sszPq : @LawfulSszProjection Validator sszPq :=
-  LawfulSszProjection.container (by decide) (fun _ => rfl)
+  LawfulSszProjection.progressiveContainer ⟨rfl, by decide, rfl⟩ (by decide) (fun _ => rfl)
 
 /-- Outside the registry a validator, in the layout of Phase 0, is a lawful projection. -/
 instance : LawfulSszProjection Validator := lawful_sszPhase0

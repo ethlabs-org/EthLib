@@ -599,11 +599,13 @@ def drawAccepts (preset : Preset) (fork : Base.Fork) (random : Bytes32) (i : Nat
   --
   -- The draw accepts when `M * r ≤ b * (2^16 - 1)`.
   --
-  -- `M` is `MAX_EFFECTIVE_BALANCE_ELECTRA`, which PQ keeps since spec c49bb00df.
+  -- Izar raises the sampling maximum for both proposers and payload timeliness committees.
   if .pectra ≤ fork then
     have small : i % 16 * 2 + 1 < 32 := by have := Nat.mod_lt i (show 16 > 0 by decide); omega
     let value := random[i % 16 * 2].toUInt64 + 256 * random[i % 16 * 2 + 1].toUInt64
-    return (← mulChecked preset.MAX_EFFECTIVE_BALANCE_ELECTRA value) ≤
+    let cap := if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+      else preset.MAX_EFFECTIVE_BALANCE_ELECTRA
+    return (← mulChecked cap value) ≤
       (← mulChecked effectiveBalance (2 ^ 16 - 1))
   -- Before Electra, `r` is byte `i mod 32` of the hash.
   --

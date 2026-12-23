@@ -213,10 +213,6 @@ structure BeaconState (preset : Preset) (fork : Fork) where
   validatorPqRegistrations : During .hegota .izar fork ValidatorPQRegistrations
   /-- In Heze: the PQ data that builders registered. Izar removes it (EIP-8530). -/
   builderPqRegistrations : During .hegota .izar fork BuilderPQRegistrations
-  /-- From Izar: bindings waiting for a matching validator deposit. -/
-  validatorPreregistrations : Since .izar fork (ProgressiveList ValidatorPreregistration)
-  /-- From Izar: bindings waiting for a matching builder deposit. -/
-  builderPreregistrations : Since .izar fork (ProgressiveList BuilderPreregistration)
   /-- From PQ: the attesting sets of the previous, current and next epochs.
 
   Each sits at the position of its epoch modulo `ATTESTING_SET_EPOCHS`.
@@ -255,7 +251,6 @@ def names (fork : Fork) : List String :=
       "builder_pending_payments", "builder_pending_withdrawals", "latest_execution_payload_bid",
       "payload_expected_withdrawals", "ptc_window"] ++
   duringNames .hegota .izar fork ["validator_pq_registrations", "builder_pq_registrations"] ++
-  sinceNames .izar fork ["validator_preregistrations", "builder_preregistrations"] ++
   sinceNames .pq fork ["attesting_sets", "core_entry_balance"]
 
 /-- From Gloas: the layout of a state, forty-six places in their order.
@@ -266,15 +261,14 @@ From Izar the places of the two sync committees stay empty.
 
 So do those of the two PQ registration lists, 46 and 47 (3d396fa7a beacon-chain.md:659).
 
-Izar's layout ends with the two preregistration lists at 48 and 49 (izar beacon-chain.md:475).
-
-From PQ, 50 stays free, and the attesting sets and core entry balance follow at 51 and 52.
+The direct Izar upgrade uses `.pq`, with attesting sets and core entry balance at 48 and 49
+(1880af939, izar/beacon-chain.md:645–699).
 -/
 def activeFields (fork : Fork) : List Bool :=
   if .izar ≤ fork then
     List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 11 true ++ [false, false] ++
-      List.replicate 4 true ++ [false] ++ List.replicate 17 true ++ [false, false, true, true] ++
-      (if .pq ≤ fork then [false, true, true] else [])
+      List.replicate 4 true ++ [false] ++ List.replicate 17 true ++
+      (if .pq ≤ fork then [false, false, true, true] else [])
   else if .hegota ≤ fork then
     List.replicate 8 true ++ List.replicate 3 false ++ List.replicate 17 true ++ [false] ++
       List.replicate 19 true
@@ -298,8 +292,7 @@ instance {preset : Preset} {fork : Fork} : SszType (BeaconState preset fork) :=
       s.proposerLookahead, s.builders, s.nextWithdrawalBuilderIndex,
       s.executionPayloadAvailability, s.builderPendingPayments, s.builderPendingWithdrawals,
       s.latestExecutionPayloadBid, s.payloadExpectedWithdrawals, s.ptcWindow,
-      s.validatorPqRegistrations, s.builderPqRegistrations, s.validatorPreregistrations,
-      s.builderPreregistrations, s.attestingSets, s.coreEntryBalance))
+      s.validatorPqRegistrations, s.builderPqRegistrations, s.attestingSets, s.coreEntryBalance))
     (fun (genesisTime, genesisValidatorsRoot, slot, forkVersions, latestBlockHeader, blockRoots,
         stateRoots, historicalRoots, eth1Data, eth1DataVotes, eth1DepositIndex, validators,
         balances, randaoMixes, slashings, previousEpochAttestations, currentEpochAttestations,
@@ -312,8 +305,7 @@ instance {preset : Preset} {fork : Fork} : SszType (BeaconState preset fork) :=
         pendingDeposits, pendingPartialWithdrawals, pendingConsolidations, proposerLookahead,
         builders, nextWithdrawalBuilderIndex, executionPayloadAvailability, builderPendingPayments,
         builderPendingWithdrawals, latestExecutionPayloadBid, payloadExpectedWithdrawals,
-        ptcWindow, validatorPqRegistrations, builderPqRegistrations, validatorPreregistrations,
-        builderPreregistrations, attestingSets, coreEntryBalance) =>
+        ptcWindow, validatorPqRegistrations, builderPqRegistrations, attestingSets, coreEntryBalance) =>
       ⟨genesisTime, genesisValidatorsRoot, slot, forkVersions, latestBlockHeader, blockRoots,
         stateRoots, historicalRoots, eth1Data, eth1DataVotes, eth1DepositIndex, validators,
         balances, randaoMixes, slashings, previousEpochAttestations, currentEpochAttestations,
@@ -326,8 +318,7 @@ instance {preset : Preset} {fork : Fork} : SszType (BeaconState preset fork) :=
         pendingDeposits, pendingPartialWithdrawals, pendingConsolidations, proposerLookahead,
         builders, nextWithdrawalBuilderIndex, executionPayloadAvailability, builderPendingPayments,
         builderPendingWithdrawals, latestExecutionPayloadBid, payloadExpectedWithdrawals,
-        ptcWindow, validatorPqRegistrations, builderPqRegistrations, validatorPreregistrations,
-        builderPreregistrations, attestingSets, coreEntryBalance⟩)
+        ptcWindow, validatorPqRegistrations, builderPqRegistrations, attestingSets, coreEntryBalance⟩)
 
 /-- The registry holds at most the number of validators that the preset allows.
 

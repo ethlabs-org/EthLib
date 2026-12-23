@@ -639,11 +639,9 @@ theorem frame_initiateValidatorExit {index : ValidatorIndex}
       ⟨_, queued, exitEpoch, withdrawableEpoch, queue, summed, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact MutatorFrame.refl _
-  · have same := (exitQueue_validators_removed queue).1
-    have removed : MutatorFrame state (removeValidatorPqRegistration state index) :=
-      ⟨EpochFrame.of_validators ⟨rfl, rfl⟩, .of_eq rfl rfl⟩
-    refine removed.trans ((frame_exitQueue queue).trans (frame_setValidator (old := validator) set
-      (by rw [getValidator, same]; exact found) rfl id fun _ => ?_))
+  · have same := (exitQueue_validators queue).1
+    refine (frame_exitQueue queue).trans (frame_setValidator (old := validator) set
+      (by rw [getValidator, same]; exact found) rfl id fun _ => ?_)
     have sum := (addChecked_ok_iff.mp summed).2
     exact UInt64.le_iff_toNat_le.mpr (by simp only at sum ⊢; omega)
 

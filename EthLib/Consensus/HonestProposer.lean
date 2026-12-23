@@ -453,8 +453,7 @@ def requestTypes (fork : Fork) : List UInt8 :=
       [VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE[0], BUILDER_PQ_REGISTRATION_REQUEST_TYPE[0]]
     else []) ++
     if .izar ≤ fork then
-      [VALIDATOR_PREREGISTRATION_REQUEST_TYPE[0], BUILDER_PREREGISTRATION_REQUEST_TYPE[0],
-        VOLUNTARY_EXIT_REQUEST_TYPE[0]]
+      [VOLUNTARY_EXIT_REQUEST_TYPE[0], SWEEP_THRESHOLD_REQUEST_TYPE[0]]
     else []
 
 /-- From Electra: the requests with the list of one type decoded from its SSZ bytes.
@@ -486,15 +485,12 @@ def setRequestList (requests : ExecutionRequests preset fork) (type : UInt8) (da
         let registrations ← (SszType.deserialize _ data).mapError .ssz
         return { requests with builderPqRegistrations := fun _ => registrations }
       else if izar : .izar ≤ fork then
-        if type = VALIDATOR_PREREGISTRATION_REQUEST_TYPE[0] then
-          let entries ← (SszType.deserialize _ data).mapError .ssz
-          return { requests with validatorPreregistrations := fun _ => entries }
-        else if type = BUILDER_PREREGISTRATION_REQUEST_TYPE[0] then
-          let entries ← (SszType.deserialize _ data).mapError .ssz
-          return { requests with builderPreregistrations := fun _ => entries }
-        else if type = VOLUNTARY_EXIT_REQUEST_TYPE[0] then
+        if type = VOLUNTARY_EXIT_REQUEST_TYPE[0] then
           let exits ← (SszType.deserialize _ data).mapError .ssz
           return { requests with voluntaryExits := fun _ => exits }
+        else if type = SWEEP_THRESHOLD_REQUEST_TYPE[0] then
+          let changes ← (SszType.deserialize _ data).mapError .ssz
+          return { requests with sweepThresholds := fun _ => changes }
         else return requests
       else return requests
     else return requests

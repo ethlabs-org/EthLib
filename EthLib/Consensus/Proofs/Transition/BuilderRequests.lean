@@ -149,22 +149,19 @@ theorem builderBalanceSum_addBuilderToRegistry {pubkey : BLSPubkey} {version : U
   · cases computed
     simp [builderBalanceSum]
 
-private theorem initiateBuilderExit_pq_putBuilder {pq : .izar ≤ fork} {index : BuilderIndex}
+private theorem initiateBuilderExit_pq_putBuilder {index : BuilderIndex}
     (computed : initiateBuilderExit config state gloas index = .ok after) :
     ∃ (inside : index.toNat < (state.builders gloas).data.size) (withdrawableEpoch : Epoch),
       after = state.putBuilder gloas index.toNat inside
         { (state.builders gloas).data[index.toNat] with withdrawableEpoch } := by
   obtain ⟨inside, _, writer⟩ := initiateBuilderExit_eq_ok_iff.mp computed
-  -- The PQ exit writes the epoch without removing any registration.
-  have kept : removeBuilderPqRegistration state (state.builders gloas).data[index.toNat].pubkey =
-      state := removeBuilderPqRegistration_of_pq pq _ _
-  refine ⟨inside, getCurrentEpoch state + config.MIN_BUILDER_WITHDRAWABILITY_DELAY, ?_⟩
-  simpa only [kept] using writer
+  -- The exit writes the epoch without removing any registration.
+  exact ⟨inside, getCurrentEpoch state + config.MIN_BUILDER_WITHDRAWABILITY_DELAY, writer⟩
 
-private theorem builderBalanceSum_initiateBuilderExit_pq {pq : .izar ≤ fork}
+private theorem builderBalanceSum_initiateBuilderExit_pq
     {index : BuilderIndex} (computed : initiateBuilderExit config state gloas index = .ok after) :
     builderBalanceSum after gloas = builderBalanceSum state gloas := by
-  obtain ⟨inside, withdrawableEpoch, rfl⟩ := initiateBuilderExit_pq_putBuilder (pq := pq) computed
+  obtain ⟨inside, withdrawableEpoch, rfl⟩ := initiateBuilderExit_pq_putBuilder computed
   have sum := builderBalanceSum_putBuilder (state := state) (gloas := gloas)
     (builder := { (state.builders gloas).data[index.toNat] with withdrawableEpoch }) inside
   exact Nat.add_right_cancel sum
@@ -194,7 +191,7 @@ theorem builderBalanceSum_processBuilderDepositRequest_pq {request : BuilderDepo
     rw [← builderBalanceSum_addBuilderToRegistry addedOk]
     -- A legacy deposit schedules an exit, which keeps the balance of the new builder.
     split at computed
-    · exact builderBalanceSum_initiateBuilderExit_pq (pq := pq) (liftAccessor_ok.mp computed)
+    · exact builderBalanceSum_initiateBuilderExit_pq (liftAccessor_ok.mp computed)
     · cases computed; rfl
 
 /-- A PQ deposit with credentials that differ from the preregistration of its key changes nothing.
@@ -284,8 +281,7 @@ private theorem applyBuilderDepositRequest_registry {request : BuilderDepositReq
   unfold applyBuilderDepositRequest at computed
   split at computed
   · split at computed
-    · rename_i pq
-      obtain ⟨index, _, computed⟩ := bind_ok_iff.mp computed
+    · obtain ⟨index, _, computed⟩ := bind_ok_iff.mp computed
       obtain ⟨added, addedOk, computed⟩ := bind_ok_iff.mp computed
       have frame : ∃ builders, added = { state with builders } := by
         simp only [addBuilderToRegistry, bind_ok_iff] at addedOk
@@ -297,7 +293,7 @@ private theorem applyBuilderDepositRequest_registry {request : BuilderDepositReq
         split at addedOk <;> cases addedOk <;> simp [BeaconState.putBuilder]
       -- A legacy deposit then writes the exit of the new builder, at its position.
       split at computed
-      · obtain ⟨_, _, rfl⟩ := initiateBuilderExit_pq_putBuilder (pq := pq)
+      · obtain ⟨_, _, rfl⟩ := initiateBuilderExit_pq_putBuilder
           (liftAccessor_ok.mp computed)
         obtain ⟨_, rfl⟩ := frame
         exact ⟨⟨_, _, rfl⟩, by simpa [BeaconState.putBuilder] using grows⟩

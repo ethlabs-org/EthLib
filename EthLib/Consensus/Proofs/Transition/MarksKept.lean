@@ -109,7 +109,7 @@ theorem marksKept_initiateValidatorExit {index : ValidatorIndex}
     initiateValidatorExit_ok computed
   · rw [unchanged.2]
     exact MarksKept.refl _
-  · have same := (exitQueue_validators_removed queue).1
+  · have same := (exitQueue_validators queue).1
     have found : getValidator queued index = .ok old :=
       (getValidator_of_validators_eq same index).trans read
     exact (MarksKept.of_data (congrArg (·.data) same) : MarksKept state queued).trans

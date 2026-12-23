@@ -162,34 +162,21 @@ def exitQueue (config : Config) (state : BeaconState preset fork) (exitBalance :
 
 If no entry matches, the entries stay the same.
 
-From Heze a validator's or a builder's PQ registration is removed this way. -/
+From Heze a builder's PQ registration is removed this way. -/
 def swapRemoveRegistration {α : Type} (entries : Array α) (target : α → Bool) : Array α :=
   match entries.findFinIdx? target with
   | none => entries
   | some i => (entries.swap i.val (entries.size - 1) i.isLt (by have := i.isLt; omega)).pop
 
-/-- From Heze until PQ: the state without the first PQ registration of a validator, if it has one.
+/-- The state in which a validator starts to exit, unless it has already started.
 
-Before Heze and from PQ the state has no registrations, and nothing changes. -/
-abbrev removeValidatorPqRegistration (state : BeaconState preset fork)
-    (index : ValidatorIndex) :
-    BeaconState preset fork :=
-  { state with
-    validatorPqRegistrations := fun heze =>
-      ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data
-        (·.validatorIndex == index)⟩ }
-
-/-- The state in which a validator starts to exit, unless it has already started. -/
+From Heze the validator keeps its PQ registrations. -/
 def initiateValidatorExit (config : Config) (state : BeaconState preset fork)
     (index : ValidatorIndex) : Except AccessorError (BeaconState preset fork) := do
   let validator ← getValidator state index
   -- An exit epoch other than `FAR_FUTURE_EPOCH` means it has started, and nothing changes.
   if validator.exitEpoch != FAR_FUTURE_EPOCH then return state
   else
-    -- From Heze its PQ registration goes.
-    --
-    -- The rule removes it last, but no later step reads or writes the registrations.
-    let state := removeValidatorPqRegistration state index
     -- It leaves at the epoch of the exit queue for its effective balance.
     let (state, exitEpoch) ← exitQueue config state validator.effectiveBalance
     -- It may withdraw `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after that.

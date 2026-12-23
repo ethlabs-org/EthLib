@@ -57,7 +57,8 @@ The request comes from the address of those credentials.
 
 A registration's key is held by no other validator, so a validator can rewrite its own entry.
 
-A consolidation (spec af30c331f) names another validator, active and registered for itself.
+A consolidation (spec af30c331f) names another validator, active, not exiting (PR 6050) and
+registered for itself.
 
 Its threshold is zero, and it stores zero data and the target (heze/beacon-chain.md:628-709). -/
 def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
@@ -91,9 +92,13 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
   if targetIndex == validatorIndex then return state
   -- The threshold is zero.
   unless request.sweepThreshold == 0 do return state
-  -- The target is active.
-  unless isActiveValidator state.validators.data[targetPosition] (getCurrentEpoch state) do
-    return state
+  -- The target is active and has not started to exit (consensus-specs PR 6050,
+  -- heze/beacon-chain.md:582-587 at d3955a199).
+  --
+  -- Since an exit keeps the target's registration, the registration alone no longer implies this.
+  let target := state.validators.data[targetPosition]
+  unless isActiveValidator target (getCurrentEpoch state) do return state
+  unless target.exitEpoch == FAR_FUTURE_EPOCH do return state
   -- The target has registered for itself.
   unless registrations.any (fun r =>
       r.targetIndex == r.validatorIndex && r.validatorIndex == targetIndex) do
@@ -134,62 +139,7 @@ def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
     | none => registrations.push registration
   return { state with builderPqRegistrations := fun _ => ⟨registrations⟩ }
 
-/-- PQ `process_validator_preregistration_request` at 3d396fa7a (beacon-chain.md:3043–3068).
-
-It stores a preregistration unless the list is full, or the key is already preregistered.
-
-It also refuses the key of a validator, and a key that a pending deposit names.
-
-A pending deposit names `compute_validator_deposit_pubkey` of its key and its credentials.
-
-That is `is_pending_validator` at 9b46ad6ce (beacon-chain.md:1332–1347).
-
-From Izar a validator holds the request form of its XMSS key, which the key test compares. -/
-def processValidatorPreregistrationRequest (state : BeaconState preset fork) (izar : .izar ≤ fork)
-    (request : ValidatorPreregistrationRequest) :
-    Except TransitionError (BeaconState preset fork) := do
-  let entries := (state.validatorPreregistrations izar).data
-  if entries.size ≥ preset.PREREGISTRATIONS_LIMIT.toNat ||
-      entries.any (·.pubkey == request.pubkey) then return state
-  if state.validators.data.any (·.pubkey == requestPubkey request.pubkey) ||
-      (state.pendingDeposits (Nat.le_trans (by decide) izar)).data.any
-        (fun deposit => computeValidatorDepositPubkey deposit.pubkey.bytes
-          deposit.withdrawalCredentials == request.pubkey) then
-    return state
-  let expiry ← liftAccessor (liftArith
-    (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))
-  return { state with validatorPreregistrations := fun _ => ⟨entries.push ⟨request, expiry⟩⟩ }
-
-/-- PQ `process_builder_preregistration_request` at 3d396fa7a (beacon-chain.md:3078–3099).
-
-It stores a preregistration unless the list is full, or the key is already preregistered.
-
-It also refuses the key of a builder, which from Izar holds the request form of its XMSS key. -/
-def processBuilderPreregistrationRequest (state : BeaconState preset fork) (izar : .izar ≤ fork)
-    (request : BuilderPreregistrationRequest) :
-    Except TransitionError (BeaconState preset fork) := do
-  let entries := (state.builderPreregistrations izar).data
-  if entries.size ≥ preset.PREREGISTRATIONS_LIMIT.toNat ||
-      entries.any (·.pubkey == request.pubkey) then return state
-  if (findBuilderByPubkey state (Nat.le_trans (by decide) izar)
-      (requestPubkey request.pubkey)).isSome
-  then return state
-  let expiry ← liftAccessor (liftArith
-    (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))
-  return { state with builderPreregistrations := fun _ => ⟨entries.push ⟨request, expiry⟩⟩ }
-
-/-- Expire bindings against the latest payload bid, which can lag behind the beacon state. -/
-def processPreregistrationExpiry (state : BeaconState preset fork) (izar : .izar ≤ fork) :
-    BeaconState preset fork :=
-  let bid := state.latestExecutionPayloadBid (Nat.le_trans (by decide) izar)
-  let epoch := computeEpochAtSlot preset bid.slot
-  { state with
-    validatorPreregistrations := fun _ =>
-      ⟨(state.validatorPreregistrations izar).data.filter (epoch < ·.expiryEpoch)⟩
-    builderPreregistrations := fun _ =>
-      ⟨(state.builderPreregistrations izar).data.filter (epoch < ·.expiryEpoch)⟩ }
-
-/-- PQ `process_voluntary_exit_request` at 3d396fa7a (beacon-chain.md:3109–3128).
+/-- Izar `process_voluntary_exit_request` at 1880af939 (beacon-chain.md:4311–4330).
 
 It starts the exit of the first validator with the XMSS key of the request.
 

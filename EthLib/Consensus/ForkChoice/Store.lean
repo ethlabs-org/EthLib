@@ -239,7 +239,7 @@ inductive ForkChoiceError where
   | supportDiscountAboveMaximum (root : Root)
   /-- From PQ the target of an attestation is before the upgrade epoch.
 
-  The error gives the target epoch, then `PQ_FORK_EPOCH`. -/
+  The error gives the target epoch, then `IZAR_FORK_EPOCH`. -/
   | targetBeforeUpgrade (epoch forkEpoch : Epoch)
   /-- From Gloas the votes of the payload committee for a block hold no seat at a position.
 

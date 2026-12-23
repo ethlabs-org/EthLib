@@ -66,6 +66,7 @@ public import EthLib.Consensus.DataAvailability.Custody
 public import EthLib.Consensus.DataAvailability.CustodyColumns
 public import EthLib.Consensus.DataAvailability.Sampling
 public import EthLib.Consensus.DepositTree
+public import EthLib.Consensus.LegacyKeccakKeys
 public import EthLib.Consensus.ForkChoice.FastConfirmation
 public import EthLib.Consensus.ForkChoice.Handlers
 public import EthLib.Consensus.ForkChoice.Head
@@ -142,6 +143,7 @@ public import EthLib.Consensus.Transition.EpochPending
 public import EthLib.Consensus.Transition.EpochRewards
 public import EthLib.Consensus.Transition.EpochUpdates
 public import EthLib.Consensus.Transition.Execution
+public import EthLib.Consensus.Transition.ExecutionAddress
 public import EthLib.Consensus.Transition.ForkBoundary
 public import EthLib.Consensus.Transition.Genesis
 public import EthLib.Consensus.Transition.Operations

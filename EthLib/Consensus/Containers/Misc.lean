@@ -87,12 +87,26 @@ structure Validator where
   xmssPubkey : XMSSPubkey
   /-- From Izar: the root of a Merkle tree with one leaf per slot, each committing to a secret. -/
   vrfRoot : VRFRoot
+  /-- From Izar: `execution_address`, the address that receives withdrawals.
+
+  The zero address marks a validator whose balance stays frozen. -/
+  executionAddress : ExecutionAddress := Vector.replicate 20 0
+  /-- From Izar: `max_effective_balance`, the cap on the effective balance, in Gwei. -/
+  maxEffectiveBalance : Gwei := 0
+  /-- From Izar: `version`, the first field of the record. Every rule that makes one sets 0. -/
+  version : UInt8 := 0
   deriving DecidableEq, Repr
 
 namespace Validator
 
 /-- The zero XMSS key or VRF root, which the layout before Izar reads back. -/
 def zeroKey : XMSSPubkey := Vector.replicate 40 0
+
+/-- The zero execution address, which the layout before Izar reads back. -/
+def zeroAddress : ExecutionAddress := Vector.replicate 20 0
+
+/-- The zero credentials, which the layout from Izar reads back: it has no credentials. -/
+def zeroCredentials : Bytes32 := Vector.replicate 32 0
 
 /-- Before Izar: the eight fields of Phase 0, with the BLS key; the PQ fields read back as zero. -/
 @[instance_reducible] def sszPhase0 : SszType Validator :=
@@ -103,21 +117,34 @@ def zeroKey : XMSSPubkey := Vector.replicate 40 0
     (fun (pubkey, withdrawalCredentials, effectiveBalance, slashed, activationEligibilityEpoch,
         activationEpoch, exitEpoch, withdrawableEpoch) =>
       { pubkey, withdrawalCredentials, effectiveBalance, slashed, activationEligibilityEpoch,
-        activationEpoch, exitEpoch, withdrawableEpoch, xmssPubkey := zeroKey, vrfRoot := zeroKey })
+        activationEpoch, exitEpoch, withdrawableEpoch, xmssPubkey := zeroKey, vrfRoot := zeroKey,
+        executionAddress := zeroAddress, maxEffectiveBalance := 0, version := 0 })
 
-/-- From Izar: the nine fields of PQ, with the XMSS key in place of the BLS key, then the VRF root.
+/-- From Izar: `ACTIVE_FIELDS = active_fields(width=11)`, eleven positions with no gap. -/
+def activeFieldsIzar : List Bool := List.replicate 11 true
+
+/-- From Izar: the progressive container of eleven fields, 150 bytes (izar/beacon-chain.md,
+`Validator`, at ethlabs-org/consensus-specs 1880af939).
+
+The fields are the version, the XMSS key in place of the BLS key, the VRF root, the execution
+address and the largest effective balance, then the six fields of Phase 0 after the credentials.
+
+The layout has no credentials: they read back as zero.
 
 The 48-byte key field reads back as the request form of the XMSS key. -/
 @[instance_reducible] def sszPq : SszType Validator :=
-  .container ["pubkey", "vrf_root", "withdrawal_credentials", "effective_balance", "slashed",
-      "activation_eligibility_epoch", "activation_epoch", "exit_epoch", "withdrawable_epoch"]
-    (fun v => (v.xmssPubkey, v.vrfRoot, v.withdrawalCredentials, v.effectiveBalance, v.slashed,
-      v.activationEligibilityEpoch, v.activationEpoch, v.exitEpoch, v.withdrawableEpoch))
-    (fun (xmssPubkey, vrfRoot, withdrawalCredentials, effectiveBalance, slashed,
-        activationEligibilityEpoch, activationEpoch, exitEpoch, withdrawableEpoch) =>
-      { pubkey := requestPubkey xmssPubkey, withdrawalCredentials, effectiveBalance, slashed,
-        activationEligibilityEpoch, activationEpoch, exitEpoch, withdrawableEpoch, xmssPubkey,
-        vrfRoot })
+  .progressiveContainer activeFieldsIzar
+    ["version", "pubkey", "vrf_root", "execution_address", "max_effective_balance",
+      "effective_balance", "slashed", "activation_eligibility_epoch", "activation_epoch",
+      "exit_epoch", "withdrawable_epoch"]
+    (fun v => (v.version, v.xmssPubkey, v.vrfRoot, v.executionAddress, v.maxEffectiveBalance,
+      v.effectiveBalance, v.slashed, v.activationEligibilityEpoch, v.activationEpoch, v.exitEpoch,
+      v.withdrawableEpoch))
+    (fun (version, xmssPubkey, vrfRoot, executionAddress, maxEffectiveBalance, effectiveBalance,
+        slashed, activationEligibilityEpoch, activationEpoch, exitEpoch, withdrawableEpoch) =>
+      { pubkey := requestPubkey xmssPubkey, withdrawalCredentials := zeroCredentials,
+        effectiveBalance, slashed, activationEligibilityEpoch, activationEpoch, exitEpoch,
+        withdrawableEpoch, xmssPubkey, vrfRoot, executionAddress, maxEffectiveBalance, version })
 
 /-- The layout of a validator in the registry: the PQ one from Izar, the Phase 0 one before. -/
 @[instance_reducible] def sszAt (fork : Fork) : SszType Validator :=
@@ -128,12 +155,17 @@ instance : SszType Validator := sszPhase0
 
 /-- The fields that the layout at a fork omits are the ones its decoding gives back.
 
-From Izar the 48-byte key is the request form of the XMSS key.
+From Izar the 48-byte key is the request form of the XMSS key, and the credentials are zero.
 
-Before Izar, the XMSS key and the VRF root are zero. -/
+Before Izar, the XMSS key, the VRF root, the execution address, the largest effective balance
+and the version are zero. -/
 def KeysAt (fork : Fork) (validator : Validator) : Prop :=
-  if .izar ≤ fork then validator.pubkey = requestPubkey validator.xmssPubkey
-  else validator.xmssPubkey = zeroKey ∧ validator.vrfRoot = zeroKey
+  if .izar ≤ fork then
+    validator.pubkey = requestPubkey validator.xmssPubkey ∧
+      validator.withdrawalCredentials = zeroCredentials
+  else validator.xmssPubkey = zeroKey ∧ validator.vrfRoot = zeroKey ∧
+    validator.executionAddress = zeroAddress ∧ validator.maxEffectiveBalance = 0 ∧
+    validator.version = 0
 
 instance {fork : Fork} {validator : Validator} : Decidable (KeysAt fork validator) := by
   unfold KeysAt

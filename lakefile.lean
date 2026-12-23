@@ -151,6 +151,18 @@ lean_exe «known-answers» where
   srcDir := "scripts"
   root := `KnownAnswers
 
+/-- The reader of the private Izar fork fixtures of consensus-specs 1880af939. -/
+lean_lib «IzarForkFixtures» where
+  srcDir := "scripts"
+  roots := #[`IzarForkFixtures]
+
+/-- Reads Izar fork fixture cases and fails unless each decodes and both round trips hold.
+
+`lake exe izar-fork-fixtures CASE...` builds and runs it. -/
+lean_exe «izar-fork-fixtures» where
+  srcDir := "scripts"
+  root := `IzarForkFixturesMain
+
 /-- The gas rules that the fixture observer can distinguish. -/
 lean_lib «EvmGasCoverage» where
   srcDir := "scripts"

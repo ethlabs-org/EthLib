@@ -296,13 +296,10 @@ def VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x05]
 [EIP-8483]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8483.md#consensus-layer -/
 def BUILDER_PQ_REGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x06]
 
-/-- From PQ: the type byte of a validator preregistration request. -/
-def VALIDATOR_PREREGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x07]
+/-- From Izar: the type byte of a voluntary exit request (1880af939, beacon-chain.md:447). -/
+def VOLUNTARY_EXIT_REQUEST_TYPE : Vector UInt8 1 := #v[0x07]
 
-/-- From PQ spec `b98ed259c`: the type byte of a builder preregistration request. -/
-def BUILDER_PREREGISTRATION_REQUEST_TYPE : Vector UInt8 1 := #v[0x08]
-
-/-- From PQ: the type byte of an execution-layer voluntary exit request. -/
-def VOLUNTARY_EXIT_REQUEST_TYPE : Vector UInt8 1 := #v[0x09]
+/-- From Izar: the type byte of a sweep threshold request (1880af939, beacon-chain.md:453). -/
+def SWEEP_THRESHOLD_REQUEST_TYPE : Vector UInt8 1 := #v[0x08]
 
 end EthLib.Consensus

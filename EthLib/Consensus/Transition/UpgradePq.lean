@@ -460,11 +460,9 @@ def upgradeToIzarMergedLookahead (config : Config) (pre : BeaconState preset .he
       { bid with blobKzgCommitments := bid.blobKzgCommitments.cast .izar }
     payloadExpectedWithdrawals := fun _ => (pre.payloadExpectedWithdrawals (by decide)).cast .izar
     ptcWindow := fun _ => .ofVector committees
-    -- Izar removes the registration lists (EIP-8530), and preregistrations start empty.
+    -- Izar removes the registration lists (EIP-8530).
     validatorPqRegistrations := fun during => absurd during.2 (by decide)
     builderPqRegistrations := fun during => absurd during.2 (by decide)
-    validatorPreregistrations := fun _ => ⟨#[]⟩
-    builderPreregistrations := fun _ => ⟨#[]⟩
     attestingSets := fun pq => absurd pq (by decide)
     coreEntryBalance := fun pq => absurd pq (by decide) }
   -- The proposers of the upgrade epoch and of the lookahead, with the seeds of the Heze state.
@@ -597,8 +595,6 @@ def upgradeToPqLookahead (config : Config) (pre : BeaconState preset .izar) :
     ptcWindow := fun _ => pre.ptcWindow (by decide)
     validatorPqRegistrations := fun during => absurd during.2 (by decide)
     builderPqRegistrations := fun during => absurd during.2 (by decide)
-    validatorPreregistrations := fun _ => pre.validatorPreregistrations (by decide)
-    builderPreregistrations := fun _ => pre.builderPreregistrations (by decide)
     -- The attesting sets are written below, on the upgraded state.
     attestingSets := fun _ => Vector.replicate _ default
     coreEntryBalance := fun _ => 0 }

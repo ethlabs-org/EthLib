@@ -54,8 +54,7 @@ def digestEpochs (config : Config) : List Epoch :=
   -- The first epochs of the consensus forks from Altair to PQ.
   let forks := [config.ALTAIR_FORK_EPOCH, config.BELLATRIX_FORK_EPOCH, config.CAPELLA_FORK_EPOCH,
     config.DENEB_FORK_EPOCH, config.ELECTRA_FORK_EPOCH, config.FULU_FORK_EPOCH,
-    config.GLOAS_FORK_EPOCH, config.HEZE_FORK_EPOCH, config.IZAR_FORK_EPOCH,
-    config.PQ_FORK_EPOCH]
+    config.GLOAS_FORK_EPOCH, config.HEZE_FORK_EPOCH, config.IZAR_FORK_EPOCH]
   -- The first epochs of the blob schedule entries from the first epoch of Fulu.
   let blobs := (config.BLOB_SCHEDULE.map (·.EPOCH)).filter (config.FULU_FORK_EPOCH ≤ ·)
   -- With epoch 0, sorted, and each epoch once.

@@ -120,44 +120,23 @@ def credentialAddress (credentials : Bytes32) : ExecutionAddress :=
   -- Byte `i` of the address is byte `i + 12` of the credentials.
   Vector.ofFn fun i => credentials[i.val + 12]
 
-/-- From Izar, the preregistration of the key that a builder deposit names.
-
-The key is `compute_deposit_pubkey` of the request's key, legacy or not.
-
-A preregistration with other credentials rejects the deposit, and a matching one is used up.
-
-That is `process_builder_deposit_request` at 3d396fa7a (beacon-chain.md:2789–2795). -/
-def useBuilderPreregistration (state : BeaconState preset fork) (request : BuilderDepositRequest) :
-    Option (BeaconState preset fork) :=
-  if izar : .izar ≤ fork then
-    let key := computeDepositPubkey request.pubkey.bytes
-    let entries := (state.builderPreregistrations izar).data
-    match entries.find? (·.pubkey == key) with
-    | some entry =>
-      if entry.withdrawalCredentials != request.withdrawalCredentials then none
-      -- Removing the builder's preregistration keeps the other entries in order.
-      else some { state with builderPreregistrations := fun _ =>
-        ⟨entries.filter (·.pubkey != key)⟩ }
-    | none => some state
-  else some state
-
-/-- Register or top up a builder once the prefix and the preregistration have been checked.
-
-The builder is the one with the key `depositRecordPubkey` of the request.
+/-- Register or top up a builder after checking the withdrawal credential prefix.
 
 From Izar a new key needs no signature; a new builder holds the XMSS key that the deposit names.
 
-A legacy deposit then starts the exit of that builder at once (beacon-chain.md:2797–2813). -/
+A legacy deposit then starts the exit of that builder at once (1880af939, beacon-chain.md:3872). -/
 def applyBuilderDepositRequest (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (request : BuilderDepositRequest) : Except TransitionError (BeaconState preset fork) := do
-  match findBuilderByPubkey state gloas (depositRecordPubkey fork request.pubkey) with
+  let key := computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials
+  let recordKey := if .izar ≤ fork then requestPubkey key else request.pubkey
+  match findBuilderByPubkey state gloas recordKey with
   | none =>
     if .izar ≤ fork then do
       let index ← liftAccessor (liftArith (ofNatChecked (getIndexForNewBuilder state gloas)))
-      let added ← addBuilderToRegistry state gloas (depositRecordPubkey fork request.pubkey)
+      let added ← addBuilderToRegistry state gloas recordKey
         PAYLOAD_BUILDER_VERSION (credentialAddress request.withdrawalCredentials) request.amount
-        state.slot (computeDepositPubkey request.pubkey.bytes)
+        state.slot key
       if isLegacyPubkey request.pubkey.bytes then
         liftAccessor (initiateBuilderExit config added gloas index)
       else return added
@@ -171,6 +150,10 @@ def applyBuilderDepositRequest (config : Config) (checks : SignatureChecks)
   | some index =>
     let _ ← liftAccessor (liftArith (ofNatChecked index.val))
     let builder := (state.builders gloas).data[index]
+    -- A legacy top-up must name the address held by the builder (1880af939, lines 3881–3883).
+    if .izar ≤ fork && isLegacyPubkey request.pubkey.bytes &&
+        builder.executionAddress != credentialAddress request.withdrawalCredentials then
+      return state
     -- Let `e` be the current epoch.
     --
     -- A builder that has exited with a balance of 0 gets the withdrawable epoch `e + D`.
@@ -189,31 +172,31 @@ def applyBuilderDepositRequest (config : Config) (checks : SignatureChecks)
 
 [EIP-8282] states the registration and the top-up.
 
-From Izar the key goes through `compute_deposit_pubkey` (beacon-chain.md:2784–2823 at 3d396fa7a).
+From Izar the key goes through `compute_deposit_pubkey` (beacon-chain.md:3856 at 1880af939).
 
 [EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
 -/
 def processBuilderDepositRequest (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (request : BuilderDepositRequest) : Except TransitionError (BeaconState preset fork) := do
-  -- The prefix and preregistration checks apply to top-ups as well as new builders.
+  -- The prefix check applies to top-ups as well as new builders.
   if isBuilderWithdrawalCredential request.withdrawalCredentials = false then return state
-  let some state := useBuilderPreregistration state request | return state
   applyBuilderDepositRequest config checks state gloas request
 
 /-- The state after a builder exit request, as [EIP-8282] specifies.
 
 A request that fails one of its conditions changes nothing.
 
-From Izar the request names its builder by `builderExitRecordPubkey` (beacon-chain.md:2833–2852).
+Izar ignores legacy keys before lookup (1880af939, beacon-chain.md:3953–3957).
 
 [EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
 -/
 def processBuilderExitRequest (config : Config) (state : BeaconState preset fork)
     (gloas : .glamsterdam ≤ fork) (request : BuilderExitRequest) :
     Except TransitionError (BeaconState preset fork) := do
-  -- The key is that of a builder; from PQ its first 8 bytes are not read, legacy or not.
-  let some index := findBuilderByPubkey state gloas (builderExitRecordPubkey fork request.pubkey)
+  -- The registry stores the request form of each XMSS key, including its prefix.
+  if .izar ≤ fork && isLegacyPubkey request.pubkey.bytes then return state
+  let some index := findBuilderByPubkey state gloas request.pubkey
     | return state
   let builderIndex ← liftAccessor (liftArith (ofNatChecked index.val))
   let builder := (state.builders gloas).data[index]

@@ -46,18 +46,15 @@ open Base Serialization.Ssz.SszType
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- From Heze: the number of PQ registration requests of a payload, of validators and builders.
+/-- The number of requests added by Heze and Izar, including the two registration lists.
 
 Before Heze it is zero. -/
 def ExecutionRequests.pqCount (requests : ExecutionRequests preset fork) : Nat :=
-  -- The sum of the lengths of the two lists.
   if heze : .hegota ≤ fork then
     (requests.validatorPqRegistrations heze).data.size +
       (requests.builderPqRegistrations heze).data.size +
       (if izar : .izar ≤ fork then
-        (requests.voluntaryExits izar).data.size +
-          (requests.validatorPreregistrations izar).data.size +
-          (requests.builderPreregistrations izar).data.size
+        (requests.voluntaryExits izar).data.size + (requests.sweepThresholds izar).data.size
        else 0)
   else 0
 
@@ -88,8 +85,7 @@ def ExecutionRequests.toGloas (requests : ExecutionRequests preset fork)
   validatorPqRegistrations := fun heze => absurd heze (by decide)
   builderPqRegistrations := fun heze => absurd heze (by decide)
   voluntaryExits := fun izar => absurd izar (by decide)
-  validatorPreregistrations := fun izar => absurd izar (by decide)
-  builderPreregistrations := fun izar => absurd izar (by decide)
+  sweepThresholds := fun izar => absurd izar (by decide)
 
 /-- The seven lists committed by the last full parent before PQ. -/
 def ExecutionRequests.toHeze (requests : ExecutionRequests preset fork)
@@ -102,8 +98,7 @@ def ExecutionRequests.toHeze (requests : ExecutionRequests preset fork)
   validatorPqRegistrations := fun _ => requests.validatorPqRegistrations heze
   builderPqRegistrations := fun _ => requests.builderPqRegistrations heze
   voluntaryExits := fun izar => absurd izar (by decide)
-  validatorPreregistrations := fun izar => absurd izar (by decide)
-  builderPreregistrations := fun izar => absurd izar (by decide)
+  sweepThresholds := fun izar => absurd izar (by decide)
 
 /-- From Gloas: the position of the pending payment of the block at a slot, if it has one.
 
@@ -177,14 +172,12 @@ def processParentRequests (config : Config) (checks : SignatureChecks)
     (processBuilderDepositRequest config checks · gloas ·) state
   let state ←
     (requests.builderExits gloas).data.foldlM (processBuilderExitRequest config · gloas ·) state
-  -- From Izar, preregistrations replace the Heze registration requests (izar beacon-chain.md:2398).
+  -- An exit in this payload prevents a later threshold change (1880af939, lines 4428–4430).
   if izar : .izar ≤ fork then
-    let state ← (requests.validatorPreregistrations izar).data.foldlM
-      (processValidatorPreregistrationRequest · izar ·) state
-    let state ← (requests.builderPreregistrations izar).data.foldlM
-      (processBuilderPreregistrationRequest · izar ·) state
-    return ← (requests.voluntaryExits izar).data.foldlM
+    let state ← (requests.voluntaryExits izar).data.foldlM
       (processVoluntaryExitRequest config · izar ·) state
+    return ← (requests.sweepThresholds izar).data.foldlM
+      (processSetSweepThresholdRequest · izar ·) state
   processParentPqRegistrations state requests
 
 /-- From Gloas: the state after the payload of a full parent, given its requests.
@@ -224,8 +217,7 @@ def parentRequestsRoot (config : Config) (parentBid : ExecutionPayloadBid preset
     if computeEpochAtSlot preset parentBid.slot < config.IZAR_FORK_EPOCH then
       let count := (requests.voluntaryExits izar).data.size
       checkCount count 0
-      checkCount (requests.validatorPreregistrations izar).data.size 0
-      checkCount (requests.builderPreregistrations izar).data.size 0
+      checkCount (requests.sweepThresholds izar).data.size 0
       liftSsz (hashTreeRoot (requests.toHeze (Nat.le_trans (by decide) izar)))
     else liftSsz (hashTreeRoot requests)
   else if .hegota ≤ fork ∧ computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH then do

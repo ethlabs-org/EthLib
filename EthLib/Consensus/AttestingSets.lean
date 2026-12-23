@@ -88,11 +88,11 @@ def effectiveBalanceAt (state : BeaconState preset fork) (index : ValidatorIndex
 
 /-- Compute the PQ core rank when the validator's effective balance is already known.
 
-The deficit is below `MAX_EFFECTIVE_BALANCE_ELECTRA`, which PQ keeps since spec c49bb00df. -/
+The deficit is measured from the Izar maximum. -/
 def coreRank (state : BeaconState preset fork) (epoch : Epoch) (index : ValidatorIndex)
     (balance : Gwei) : Except AccessorError (Gwei × Nat × ValidatorIndex) := do
   let seed ← getSeed state epoch DOMAIN_ORBIT
-  let deficit ← liftArith (subChecked preset.MAX_EFFECTIVE_BALANCE_ELECTRA balance)
+  let deficit ← liftArith (subChecked preset.MAX_EFFECTIVE_BALANCE_IZAR balance)
   -- The tie uses the first eight hash bytes as a little-endian integer.
   let hash := Cryptography.Hash.Sha256.hash32
     ⟨seed.toArray ++ (ByteOrder.toLE 8 index.toNat).toArray⟩

@@ -284,21 +284,11 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
       Option ByteArray := (Serialization.Ssz.SszType.serialize state).toOption
   match runner with
   | "fork" =>
-    -- The fork tests schedule no fork, and the upgrade takes the state before PQ as it is.
-    --
-    -- Their pre-state is a Heze state, from pq-orbit eda0e51e7, which upgrades to PQ in one step.
-    --
-    -- The spec now upgrades Heze to Izar, then Izar to PQ, so the runner runs both upgrades.
-    --
-    -- Those vectors have no Izar version, so the Izar version is set to Heze's.
-    --
-    -- Then the PQ state records the Heze version as its previous version, as the vectors expect.
-    let base := pqReftestConfig Consensus.Config.minimal yaml
-    let config := { base with IZAR_FORK_VERSION := base.HEZE_FORK_VERSION }
+    -- Heze upgrades directly to the complete Izar state, tagged `.pq`.
+    let config := pqReftestConfig Consensus.Config.minimal yaml
     let some state := (Serialization.Ssz.SszType.deserialize
       (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption | return none
-    let .ok izar := Consensus.upgradeNext config .bls ⟨.hegota, state⟩ | return none
-    match Consensus.upgradeNext config .bls izar.val with
+    match Consensus.upgradeNext config .bls ⟨.hegota, state⟩ with
     | .ok post => return if h : post.val.fork = .pq then encode (h ▸ post.val.state) else none
     | .error _ => return none
   | _ =>
@@ -310,9 +300,6 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     return (Consensus.Exports.runOperation config .bls true handler state operation).toOption.bind
       encode
   | "epoch_processing" =>
-    -- The exports have no preregistration expiry step, so the fixtures call the rule itself.
-    if handler == "preregistration_expiry" then
-      return encode (Consensus.processPreregistrationExpiry state (by decide))
     return (Consensus.Exports.runEpochStep config handler state).toOption.bind encode
   | "sanity" =>
     -- A slots case runs the slots it names, as the export of `processSlots` does.

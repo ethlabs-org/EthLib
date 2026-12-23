@@ -406,7 +406,7 @@ It is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
 
 It gives the deltas with those of the previous epoch's orbit scaled by its candidates over its size.
 
-Each orbit validator's reward and penalty become `floor(delta * C / K)`.
+Only unslashed members receive `floor(delta * C / K)` (1880af939, izar/beacon-chain.md:1986–1990).
 
 Here `C` is the count of candidates of the orbit, and `K` is its size.
 
@@ -425,6 +425,8 @@ def scaleOrbitDeltas (state : BeaconState preset fork) (pq : .pq ≤ fork)
       return values.set index.toNat scaled inside
     else throw (.accessor (.indexOutOfRange index))
   orbit.foldlM (init := deltas) fun (rewards, penalties) index => do
+    -- A validator can be slashed after the orbit was drawn. Keep its ordinary flag penalty.
+    if (← liftAccessor (getValidator state index)).slashed then return (rewards, penalties)
     return (← scale rewards index, ← scale penalties index)
 
 /-- The state after the rewards and penalties of the previous epoch.

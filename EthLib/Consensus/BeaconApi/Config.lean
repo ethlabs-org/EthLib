@@ -191,12 +191,9 @@ def presetEntries (preset : Preset) : List (String × SpecValue) := [
     spec preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK),
   ("MAX_ATTESTER_SLASHINGS_PQ", spec preset.MAX_ATTESTER_SLASHINGS_PQ),
   ("MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD", spec preset.MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD),
-  ("MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD",
-    spec preset.MAX_VALIDATOR_PREREGISTRATION_REQUESTS_PER_PAYLOAD),
-  ("MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD",
-    spec preset.MAX_BUILDER_PREREGISTRATION_REQUESTS_PER_PAYLOAD),
-  ("PREREGISTRATIONS_LIMIT", spec preset.PREREGISTRATIONS_LIMIT),
-  ("PREREGISTRATION_EXPIRY_EPOCHS", spec preset.PREREGISTRATION_EXPIRY_EPOCHS),
+  ("MAX_EFFECTIVE_BALANCE_IZAR", spec preset.MAX_EFFECTIVE_BALANCE_IZAR),
+  ("MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD",
+    spec preset.MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD),
   ("UPDATE_TIMEOUT", spec preset.UPDATE_TIMEOUT),
   ("FIELD_ELEMENTS_PER_EXT_BLOB", spec preset.FIELD_ELEMENTS_PER_EXT_BLOB),
   ("CELLS_PER_EXT_BLOB", spec preset.CELLS_PER_EXT_BLOB),
@@ -235,8 +232,6 @@ def configEntries (config : Config) : List (String × SpecValue) := [
   ("HEZE_FORK_EPOCH", spec config.HEZE_FORK_EPOCH),
   ("IZAR_FORK_VERSION", spec config.IZAR_FORK_VERSION),
   ("IZAR_FORK_EPOCH", spec config.IZAR_FORK_EPOCH),
-  ("PQ_FORK_VERSION", spec config.PQ_FORK_VERSION),
-  ("PQ_FORK_EPOCH", spec config.PQ_FORK_EPOCH),
   ("UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY",
     spec config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY),
   ("CORE_SIZE", spec config.CORE_SIZE),
@@ -323,10 +318,9 @@ def nextForkEntry (config : Config) (fork : Fork) : Option ForkVersions :=
       currentVersion := config.forkVersion next
       epoch }
 
-/-- The consensus forks before PQ, in order: those that have a next fork. -/
+/-- The consensus forks before Izar, in order: those that have a next fork. -/
 def forksBeforePq : List Fork :=
-  [.phase0, .altair, .bellatrix, .shapella, .dencun, .pectra, .fusaka, .glamsterdam, .hegota,
-    .izar]
+  [.phase0, .altair, .bellatrix, .shapella, .dencun, .pectra, .fusaka, .glamsterdam, .hegota]
 
 /-- The fork schedule of a configuration, Phase 0 first. -/
 def forkSchedule (config : Config) : List ForkVersions :=

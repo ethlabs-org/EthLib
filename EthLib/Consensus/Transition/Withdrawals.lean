@@ -3,6 +3,7 @@ module
 public import EthLib.Base.ListEq
 public import EthLib.Consensus.Credentials
 public import EthLib.Consensus.Transition.BuilderRequests
+public import EthLib.Consensus.Transition.ExecutionAddress
 
 /-!
 # `Consensus.Transition.Withdrawals`
@@ -56,12 +57,15 @@ variable {preset : Preset} {fork : Base.Fork}
 
 /-! ## Withdrawable validators -/
 
-/-- From Capella: whether the credentials of a validator name an address, for its withdrawals.
+/-- From Capella: whether a validator has an address for its withdrawals.
 
-Before Electra only the execution address prefix names one. -/
+Before Electra only the execution address prefix names one.
+
+From Izar it is a nonzero execution address (izar/beacon-chain.md:1690, :1724 at 1880af939). -/
 def hasWithdrawalAddress (fork : Base.Fork) (validator : Validator) : Bool :=
+  if .izar ≤ fork then hasExecutionAddress validator
   -- From Electra the prefix `0x01` or `0x02`, before it `0x01` only.
-  if .pectra ≤ fork then hasExecutionWithdrawalCredential validator
+  else if .pectra ≤ fork then hasExecutionWithdrawalCredential validator
   else hasEth1WithdrawalCredential validator
 
 /-- From Capella: whether a validator may withdraw its whole balance at an epoch. -/
@@ -72,9 +76,8 @@ def isFullyWithdrawableValidator (fork : Base.Fork) (validator : Validator) (bal
 
 /-- The largest effective balance of a validator for the sweep at a fork.
 
-From PQ it is `get_max_effective_balance` again.
-
-Spec 0272625d3 drops the PQ cap of the sweep (WIP mirror of pq-fast/gloas-min-ring 0272625d3). -/
+It is the cap that `withdrawalMaxEffectiveBalance` gives, so from Izar the validator's own
+`max_effective_balance` (izar/beacon-chain.md:2983 at 1880af939). -/
 def sweepMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) : Gwei :=
   withdrawalMaxEffectiveBalance preset fork validator
 
@@ -259,7 +262,7 @@ def getPendingPartialWithdrawals (state : BeaconState preset fork) (electra : .p
         if isEligibleForPartialWithdrawals preset validator balance then
           let amount := min (balance - preset.MIN_ACTIVATION_BALANCE) pending.amount
           let (withdrawals, withdrawalIndex) ← liftAccessor (appendWithdrawal withdrawals
-            withdrawalIndex index (credentialAddress validator.withdrawalCredentials) amount)
+            withdrawalIndex index (withdrawalAddress fork validator) amount)
           loop rest withdrawals withdrawalIndex (processed + 1)
         -- Any other is read and dropped, with no withdrawal.
         else loop rest withdrawals withdrawalIndex (processed + 1)
@@ -292,8 +295,8 @@ def getValidatorsSweepWithdrawals (state : BeaconState preset fork) (capella : .
         let validator ← liftAccessor (getValidator state index)
         let balance ←
           liftAccessor (getBalanceAfterWithdrawals state index (prior ++ withdrawals))
-        -- The address in the last 20 bytes of the credentials.
-        let address := credentialAddress validator.withdrawalCredentials
+        -- The execution address from Izar, and before it the last 20 bytes of the credentials.
+        let address := withdrawalAddress fork validator
         -- The cap `m` is the validator's maximum effective balance.
         let cap := sweepMaxEffectiveBalance preset fork validator
         -- A fully withdrawable validator withdraws `b`.

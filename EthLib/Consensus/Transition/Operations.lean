@@ -398,15 +398,23 @@ def processAttestation (config : Config) (checks : SignatureChecks)
 
 /-! ## Deposits -/
 
+/-- Izar `get_validator_from_deposit` (izar/beacon-chain.md:3654–3660 at 1880af939).
+
+A new validator gets the Izar maximum if the requested threshold lies outside the range. -/
+def getDepositMaxEffectiveBalance (preset : Preset) (credentials : Bytes32) : Gwei :=
+  let increments := ByteOrder.ofLE #[credentials[1], credentials[2]].toVector
+  let requested := increments * preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  if requested < preset.MIN_ACTIVATION_BALANCE.toNat ||
+      requested > preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat then
+    preset.MAX_EFFECTIVE_BALANCE_IZAR
+  else UInt64.ofNat requested
+
 /-- The validator that a deposit creates.
 
 From Electra the largest effective balance depends on its credentials, as [EIP-7251] specifies.
 
-From PQ it holds the XMSS key and VRF root that its deposit names.
-
-That is 1747ff569 `get_validator_from_deposit`.
-
-Before PQ they are the zero keys, which no layout reads.
+From Izar it holds the deposit's XMSS key, VRF root, execution address and sweep threshold
+(izar/beacon-chain.md:3645–3684 at 1880af939).
 
 [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251#consensus-layer-1
 -/
@@ -418,10 +426,16 @@ def getValidatorFromDeposit (preset : Preset) (fork : Base.Fork) (pubkey : BLSPu
   --
   -- Its eligibility, activation, exit and withdrawable epochs are `FAR_FUTURE_EPOCH`.
   let validator : Validator :=
-    { pubkey, withdrawalCredentials, effectiveBalance := 0, slashed := false
+    { pubkey
+      withdrawalCredentials := if .izar ≤ fork then Validator.zeroCredentials else withdrawalCredentials
+      effectiveBalance := 0, slashed := false
       activationEligibilityEpoch := FAR_FUTURE_EPOCH, activationEpoch := FAR_FUTURE_EPOCH
       exitEpoch := FAR_FUTURE_EPOCH, withdrawableEpoch := FAR_FUTURE_EPOCH
-      xmssPubkey, vrfRoot }
+      xmssPubkey, vrfRoot
+      executionAddress := if .izar ≤ fork then depositExecutionAddress withdrawalCredentials
+        else Validator.zeroAddress
+      maxEffectiveBalance := if .izar ≤ fork then
+        getDepositMaxEffectiveBalance preset withdrawalCredentials else 0 }
   -- Its effective balance is `min(a - a mod EFFECTIVE_BALANCE_INCREMENT, M)`.
   --
   -- Here `a` is the amount and `M` the largest effective balance.
@@ -626,14 +640,9 @@ def recordDepositRequestsStart (state : BeaconState preset fork) (index : UInt64
     else state
   else state
 
-/-- Whether the deposit supplies both values bound by the preregistration of its XMSS key. -/
-def preregistrationMatches (entry : ValidatorPreregistration) (request : DepositRequest) : Bool :=
-  request.withdrawalCredentials == entry.withdrawalCredentials &&
-    (Vector.ofFn fun i : Fin 40 => request.signature[i.val]) == entry.vrfRoot
-
 /-- From Electra: the state after a deposit that the execution layer requests, as [EIP-6110] adds.
 
-From PQ it follows `process_deposit_request` at 9b46ad6ce (beacon-chain.md:2620–2645).
+From Izar it follows `process_deposit_request` at 1880af939 (beacon-chain.md:3603–3616).
 
 From PQ a request that names a legacy key changes nothing, and its amount is not credited.
 
@@ -645,23 +654,11 @@ So only deposits pending at the upgrade name a legacy key from PQ on.
 -/
 def processDepositRequest (state : BeaconState preset fork) (electra : .pectra ≤ fork)
     (request : DepositRequest) : Except TransitionError (BeaconState preset fork) := do
-  let mut state := state
-  -- From Izar a deposit consumes the preregistration of its key, `computeValidatorDepositPubkey`.
-  --
-  -- A preregistration with other credentials or another VRF root rejects the deposit.
-  if izar : .izar ≤ fork then
-    -- A request that names a legacy key is ignored.
-    if isLegacyPubkey request.pubkey.bytes then return state
-    let key := computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials
-    let entries := (state.validatorPreregistrations izar).data
-    if let some entry := entries.find? (·.pubkey == key) then
-      unless preregistrationMatches entry request do return state
-      state := { state with validatorPreregistrations := fun _ => ⟨entries.filter (·.pubkey !=
-        key)⟩ }
+  if .izar ≤ fork && isLegacyPubkey request.pubkey.bytes then return state
   -- In Electra the first request records its index as the start of the requests.
   --
   -- From Fulu nothing is recorded.
-  state := recordDepositRequestsStart state request.index
+  let state := recordDepositRequestsStart state request.index
   -- The deposit joins the pending deposits, at the current slot.
   liftAccessor (addPendingDeposit state electra
     ⟨request.pubkey, request.withdrawalCredentials, request.amount, request.signature, state.slot⟩)

@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Accessors
+public import EthLib.Consensus.Proofs.LegacyKeccakKeys
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.BoundaryPricing
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CapRise
@@ -402,8 +403,13 @@ public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoter
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoterRun
 public import EthLib.Consensus.Proofs.Transition.IncludedTargetVotes
 public import EthLib.Consensus.Proofs.Transition.Invariants
+public import EthLib.Consensus.Proofs.Transition.IzarConsolidations
+public import EthLib.Consensus.Proofs.Transition.IzarEffectiveBalance
+public import EthLib.Consensus.Proofs.Transition.IzarPause
+public import EthLib.Consensus.Proofs.Transition.IzarThresholds
 public import EthLib.Consensus.Proofs.Transition.JustificationCoreReads
 public import EthLib.Consensus.Proofs.Transition.LegacyRequests
+public import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
 public import EthLib.Consensus.Proofs.Transition.LookaheadActive
 public import EthLib.Consensus.Proofs.Transition.MarksKept
 public import EthLib.Consensus.Proofs.Transition.MixesKept
@@ -438,6 +444,7 @@ public import EthLib.Consensus.Proofs.Transition.RegisteredDeposits
 public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 public import EthLib.Consensus.Proofs.Transition.RegistrationOwners
 public import EthLib.Consensus.Proofs.Transition.RegistrationKeys
+public import EthLib.Consensus.Proofs.Transition.RegistrationsRetained
 public import EthLib.Consensus.Proofs.Transition.RegisteredValidators
 public import EthLib.Consensus.Proofs.Transition.RegistryKeysAt
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle

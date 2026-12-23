@@ -493,8 +493,7 @@ private theorem BuilderDebtSettled.applyBuilderDepositRequest {gloas : .glamster
       · cases ok
         exact ⟨holds.pushBuilder, rfl, rfl⟩
     split at computed
-    · rename_i pq
-      obtain ⟨index, checked, rest⟩ := bind_ok_iff.mp computed
+    · obtain ⟨index, checked, rest⟩ := bind_ok_iff.mp computed
       obtain ⟨added, addedOk, exited⟩ := bind_ok_iff.mp rest
       obtain ⟨settled, payments, withdrawals⟩ := register addedOk
       rw [liftAccessor_ok, liftArith, mapError_ok_iff] at checked
@@ -512,7 +511,6 @@ private theorem BuilderDebtSettled.applyBuilderDepositRequest {gloas : .glamster
       have exitKeep (ok : initiateBuilderExit config added gloas index = .ok after) :
           BuilderDebtSettled after gloas := by
         obtain ⟨_, _, writer⟩ := initiateBuilderExit_eq_ok_iff.mp ok
-        simp only [removeBuilderPqRegistration_of_pq pq] at writer
         subst after
         refine BuilderDebtSettled.of_builders (state := added) rfl rfl rfl
           (by simp [BeaconState.putBuilder]) (fun other => ?_) settled

@@ -375,19 +375,17 @@ The epoch is the current epoch plus the delay, and must be below `2^64`.
 
 The state then holds that builder with that withdrawable epoch.
 
-From Heze the PQ registration of its key goes, and nothing else changes. -/
+Nothing else changes: from consensus-specs PR 6050 the PQ registration of its key stays. -/
 theorem initiateBuilderExit_eq_ok_iff {config : Config} {state after : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {index : BuilderIndex} :
     initiateBuilderExit config state gloas index = .ok after ↔
       ∃ inside : index.toNat < (state.builders gloas).data.size,
         (getCurrentEpoch state).toNat + config.MIN_BUILDER_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 ∧
-          after = (removeBuilderPqRegistration state
-              (state.builders gloas).data[index.toNat].pubkey).putBuilder gloas index.toNat inside
+          after = state.putBuilder gloas index.toNat inside
             { (state.builders gloas).data[index.toNat] with
               withdrawableEpoch :=
                 getCurrentEpoch state + config.MIN_BUILDER_WITHDRAWABILITY_DELAY } := by
   unfold initiateBuilderExit getBuilder BeaconState.setBuilder
-  simp only [getCurrentEpoch_removeBuilderPqRegistration, builders_removeBuilderPqRegistration]
   by_cases inside : index.toNat < (state.builders gloas).data.size
   · simp only [inside, Array.getElem?_eq_getElem, bind_ok_iff, liftArith, mapError_ok_iff,
       addChecked, exists_true_left]

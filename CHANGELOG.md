@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### New validators at Izar
+
+Legacy deposits and the upgrade now use the same Keccak-256 derivations, with eight zero bytes after each digest.
+The legacy deposit key also binds the withdrawal credentials.
+
+`getValidatorFromDeposit` now stores the last 20 credential bytes as the execution address.
+`getDepositMaxEffectiveBalance` reads bytes 1 and 2 as a little-endian count of increments.
+From Izar the new record clears the unused credentials, as the registry decoder does.
+An out-of-range count gives the Izar maximum, so a 64 ETH deposit with a zero count starts at 64 ETH effective.
+
 ### Form B's rows at 256 and 1,575 epochs
 
 pq-orbit-swarm task 479, item 5. No existing statement changes.

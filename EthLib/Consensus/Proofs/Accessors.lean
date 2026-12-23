@@ -5,6 +5,7 @@ public import EthLib.Base.Proofs.Sort
 public import EthLib.Base.Proofs.Uint64
 public import EthLib.Consensus.Accessors
 public import EthLib.Consensus.Credentials
+public import EthLib.Consensus.Proofs.BalanceAlignment
 public import EthLib.Consensus.Proofs.ShufflePermutation
 public import EthLib.Consensus.Proofs.Signing
 import Batteries.Data.UInt
@@ -231,21 +232,6 @@ theorem isActiveAt_eq_true_iff {state : BeaconState preset fork} {epoch : Epoch}
       state.validators.data[position]? = some validator ∧
         isActiveValidator validator epoch = true := by
   cases found : state.validators.data[position]? <;> simp [isActiveAt, found]
-
-/-- Every effective balance of the registry is a whole number of increments. -/
-def EffectiveBalancesAligned (state : BeaconState preset fork) : Prop :=
-  ∀ validator ∈ state.validators.data,
-    validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0
-
-/-- Each largest effective balance of the preset is a whole number of increments.
-
-These are the largest before Electra, the activation balance and the largest from Electra.
-
-PQ keeps Electra's caps, so it adds none. -/
-def MaxEffectiveBalancesAligned (preset : Preset) : Prop :=
-  preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
-    preset.MIN_ACTIVATION_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
-    preset.MAX_EFFECTIVE_BALANCE_ELECTRA % preset.EFFECTIVE_BALANCE_INCREMENT = 0
 
 /-- The mainnet preset has aligned largest values. -/
 theorem maxEffectiveBalancesAligned_mainnet : MaxEffectiveBalancesAligned Preset.mainnet := by

@@ -158,9 +158,8 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   let state ← if pq : .pq ≤ fork then liftAccessor (processAttestingSetUpdate config state pq)
     else pure state
   -- From Gloas, the window of payload committees moves on, as EIP-7732 specifies.
-  let state ← if gloas : .glamsterdam ≤ fork then liftAccessor (processPtcWindow state gloas)
-    else pure state
-  return if izar : .izar ≤ fork then processPreregistrationExpiry state izar else state
+  if gloas : .glamsterdam ≤ fork then liftAccessor (processPtcWindow state gloas)
+  else pure state
 
 /-- The state after the epoch transition.
 

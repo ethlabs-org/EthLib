@@ -75,7 +75,6 @@ structure RegistryWrites (preset : Preset) (fork : Base.Fork) where
   pendingPartialWithdrawals : Since .pectra fork (PendingPartialWithdrawals preset fork)
   pendingConsolidations : Since .pectra fork (PendingConsolidations preset fork)
   builderPendingPayments : Since .glamsterdam fork (BuilderPendingPayments preset)
-  validatorPqRegistrations : During .hegota .izar fork ValidatorPQRegistrations
 
 /-- The written fields of a state. -/
 def RegistryWrites.of (state : BeaconState preset fork) : RegistryWrites preset fork :=
@@ -83,8 +82,7 @@ def RegistryWrites.of (state : BeaconState preset fork) : RegistryWrites preset 
     state.previousEpochParticipation, state.currentEpochParticipation, state.inactivityScores,
     state.depositRequestsStartIndex, state.exitBalanceToConsume, state.earliestExitEpoch,
     state.consolidationBalanceToConsume, state.earliestConsolidationEpoch, state.pendingDeposits,
-    state.pendingPartialWithdrawals, state.pendingConsolidations, state.builderPendingPayments,
-    state.validatorPqRegistrations⟩
+    state.pendingPartialWithdrawals, state.pendingConsolidations, state.builderPendingPayments⟩
 
 /-- The state with each written field replaced by its value in the writes. -/
 abbrev RegistryWrites.apply (writes : RegistryWrites preset fork)
@@ -105,8 +103,7 @@ abbrev RegistryWrites.apply (writes : RegistryWrites preset fork)
     pendingDeposits := writes.pendingDeposits
     pendingPartialWithdrawals := writes.pendingPartialWithdrawals
     pendingConsolidations := writes.pendingConsolidations
-    builderPendingPayments := writes.builderPendingPayments
-    validatorPqRegistrations := writes.validatorPqRegistrations }
+    builderPendingPayments := writes.builderPendingPayments }
 
 /-- A step that changes at most the fields that the mutators of the registry write. -/
 def WritesRegistry (state after : BeaconState preset fork) : Prop :=
@@ -138,6 +135,12 @@ theorem keeps {R : BeaconState preset fork → BeaconState preset fork → Prop}
     (step : WritesRegistry state after) : R state after := by
   obtain ⟨writes, rfl⟩ := step
   exact kept state writes
+
+/-- From Heze, such a step keeps the PQ registrations of validators. -/
+theorem validatorPqRegistrations (step : WritesRegistry state after) :
+    after.validatorPqRegistrations = state.validatorPqRegistrations := by
+  obtain ⟨_, rfl⟩ := step
+  rfl
 
 end WritesRegistry
 
@@ -178,8 +181,7 @@ theorem writesRegistry_initiateValidatorExit {index : ValidatorIndex}
     WritesRegistry state after := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact .refl _
-  · have removed : WritesRegistry state (removeValidatorPqRegistration state index) := .of_eq
-    exact removed.trans ((writesRegistry_exitQueue queue).trans (writesRegistry_setValidator set))
+  · exact (writesRegistry_exitQueue queue).trans (writesRegistry_setValidator set)
 
 theorem writesRegistry_slashValidator {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}
