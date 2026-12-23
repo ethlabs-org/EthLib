@@ -228,7 +228,7 @@ theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Gene
       pinCohortMember pulled fin i.toNat = true ∧
       pinPrice split pulled fin i ≤
         max (PinTerms.capAt ⟨fork, pulled⟩ i.toNat) (balanceAt fin i.toNat) := by
-    obtain ⟨held, w, readW, _, lo, hi⟩ := departed i mem
+    obtain ⟨held, w, readW, lo, hi⟩ := departed i mem
     have far : w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
       have h := Nat.div_le_div_left slots (by decide : 0 < 2) (a := last.slot.toNat)
       rw [getCurrentEpoch_toNat] at hi

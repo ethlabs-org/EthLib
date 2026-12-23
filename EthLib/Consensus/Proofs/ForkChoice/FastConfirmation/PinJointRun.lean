@@ -2626,9 +2626,12 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
     have zLt := UInt64.lt_iff_toNat_lt.mp crossing
     dsimp only at wLe
     have registry := within ⟨.pq, z⟩ ⟨fromFin.append pre⟩ (by dsimp only; omega)
-    simpa only [Nat.sub_zero] using (PinBranchDrift.end_bounds genesis bands withdrawDelay caps
-      activation window delays order toB toSplit hysteresis startSlot
-      splitEpoch fixedB run computed member crossing registry (anc := fin)).2 C risers clean
+    -- An unslashed key has no slashing penalty due.
+    have bound := (PinBranchDrift.end_bounds genesis bands withdrawDelay caps activation window
+      delays order toB toSplit hysteresis startSlot splitEpoch fixedB run computed member crossing
+      registry (anc := fin)).2 C risers
+    refine le_trans (le_of_eq (Finset.sum_congr rfl fun v inside => ?_)) bound
+    rw [PinBranchDrift.pinSlashDue_of_clean (Run.nil.snoc (Step.slot computed)) (clean v inside)]
   obtain ⟨runA, runB, joint⟩ := jointDrift_le_ends genesis window twoSlots (toB.append toSplit)
     fixedS finSplit later near shallow pq voters voting cleanA cleanB branchA branchB creditsA
     creditsB (fun _ => (·.keptRise)) (fun _ _ _ => 0) (fun _ _ _ => 0) (fun _ _ _ _ => rfl)

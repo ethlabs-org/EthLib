@@ -160,22 +160,21 @@ theorem coreSetAt_eq_written (window : RingWindow preset)
     coreSetAt last pq t = updateWritten config pq updates[j] :=
   branch.coreSetAt_eq_written_of_fresh window twoSlots pre j h t same (by omega)
 
-/-- **A key that left the candidates at a branch's update is inactive at the branch's last state.**
+/-- **A member that exits by the epoch of a branch update's written core is inactive from then on.**
 
 It is in the core that the update reads, so it was active one epoch after the update's.
 
-It left the candidates of two epochs after, and it is unslashed at the last state.
+It is inactive one epoch later, slashed or not, so it exited in between.
 
-So it had exited by then, and the last state has it inactive from that epoch on. -/
-theorem inactive_of_left (window : RingWindow preset) {pq : .pq ≤ fork}
+So the branch's last state has it inactive from that epoch on. -/
+theorem inactive_of_exited (window : RingWindow preset) {pq : .pq ≤ fork}
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     {split last : BeaconState preset fork} {updates : List (BeaconState preset fork)}
     (pre : Run config checks g ⟨fork, split⟩)
     (branch : PinBranchUpdates config checks pq split last updates)
     (i : ℕ) (h : i < updates.length) {v : ValidatorIndex}
     (read : v ∈ updateRead pq updates[i])
-    (left : leftCandidates updates[i] (getCurrentEpoch updates[i] + 2) v = true)
-    (clean : (slashedFlagAt last v.toNat).getD false = false)
+    (inactiveU : isActiveAt updates[i] (getCurrentEpoch updates[i] + 2) v.toNat = false)
     (t : Epoch) (lo : (getCurrentEpoch split).toNat + i + 2 ≤ t.toNat) :
     isActiveAt last t v.toNat = false := by
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
@@ -185,7 +184,7 @@ theorem inactive_of_left (window : RingWindow preset) {pq : .pq ≤ fork}
     rcases max_choice (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1) with e | e
     · rw [e] at lengthEq; omega
     · rw [e] at lengthEq; omega
-  obtain ⟨m, epochM, ⟨toM⟩, -, ⟨toLastM⟩, sets, active, slashed⟩ := branch.update_facts pre i h
+  obtain ⟨m, epochM, ⟨toM⟩, -, ⟨toLastM⟩, sets, active, -⟩ := branch.update_facts pre i h
   have epochU := branch.epoch_eq i h
   have seed := window.seedRoom
   rw [window.lookahead, UInt64.toNat_one] at seed
@@ -230,24 +229,6 @@ theorem inactive_of_left (window : RingWindow preset) {pq : .pq ≤ fork}
     rw [kept e1 e1Fixed]
     exact activeM
   obtain ⟨w, foundL, activeW⟩ := isActiveAt_eq_true_iff.mp activeL
-  have notSlashed : w.slashed = false := by
-    simpa [slashedFlagAt, foundL] using clean
-  -- It left the candidates unslashed, so it was inactive at `e2`.
-  have inactiveU : isActiveAt updates[i] e2 v.toNat = false := by
-    rcases leftCandidates_cases left with inactive | flagged
-    · exact inactive
-    · exfalso
-      rw [slashed] at flagged
-      obtain ⟨w0, foundM, flagM⟩ : ∃ w0, m.validators.data[v.toNat]? = some w0 ∧
-          w0.slashed = true := by
-        cases foundM : m.validators.data[v.toNat]? with
-        | none => simp [slashedFlagAt, foundM] at flagged
-        | some w0 => exact ⟨w0, rfl, by simpa [slashedFlagAt, foundM] using flagged⟩
-      obtain ⟨w1, foundL', flagL⟩ := toLastM.slashedPersistence v.toNat w0 foundM flagM
-      rw [foundL] at foundL'
-      cases foundL'
-      rw [notSlashed] at flagL
-      cases flagL
   have inactiveL : isActiveAt last e2 v.toNat = false := by
     rw [kept e2 e2Fixed, ← active e2 e2Fixed]
     exact inactiveU
@@ -262,6 +243,36 @@ theorem inactive_of_left (window : RingWindow preset) {pq : .pq ≤ fork}
     · exact absurd (UInt64.le_iff_toNat_le.mpr (by omega)) notActivated
     · exact Nat.le_of_not_lt fun lt => notBefore (UInt64.lt_iff_toNat_lt.mpr lt)
   exact .inr fun lt => by have := UInt64.lt_iff_toNat_lt.mp lt; omega
+
+/-- **A key that left the candidates at a branch's update is inactive at the branch's last state.**
+
+It is unslashed at the last state, so it left by its exit, and `inactive_of_exited` applies. -/
+theorem inactive_of_left (window : RingWindow preset) {pq : .pq ≤ fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split last : BeaconState preset fork} {updates : List (BeaconState preset fork)}
+    (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split last updates)
+    (i : ℕ) (h : i < updates.length) {v : ValidatorIndex}
+    (read : v ∈ updateRead pq updates[i])
+    (left : leftCandidates updates[i] (getCurrentEpoch updates[i] + 2) v = true)
+    (clean : (slashedFlagAt last v.toNat).getD false = false)
+    (t : Epoch) (lo : (getCurrentEpoch split).toNat + i + 2 ≤ t.toNat) :
+    isActiveAt last t v.toNat = false := by
+  refine branch.inactive_of_exited window genesis pre i h read ?_ t lo
+  rcases leftCandidates_cases left with inactive | flagged
+  · exact inactive
+  -- A key slashed at the update would still be slashed at the last state.
+  exfalso
+  obtain ⟨m, -, -, -, ⟨toLastM⟩, -, -, slashed⟩ := branch.update_facts pre i h
+  rw [slashed] at flagged
+  obtain ⟨w0, foundM, flagM⟩ : ∃ w0, m.validators.data[v.toNat]? = some w0 ∧
+      w0.slashed = true := by
+    cases foundM : m.validators.data[v.toNat]? with
+    | none => simp [slashedFlagAt, foundM] at flagged
+    | some w0 => exact ⟨w0, rfl, by simpa [slashedFlagAt, foundM] using flagged⟩
+  obtain ⟨w1, foundL, flagL⟩ := toLastM.slashedPersistence v.toNat w0 foundM flagM
+  have foundL' : last.validators.data[v.toNat]? = some w1 := foundL
+  simp [slashedFlagAt, foundL', flagL] at clean
 
 /-- **A member of a branch update's read core is active at the last state, one epoch on.**
 

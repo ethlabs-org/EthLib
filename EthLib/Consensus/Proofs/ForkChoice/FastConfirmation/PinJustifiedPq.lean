@@ -22,7 +22,7 @@ Otherwise core stake was slashed.
 The proof takes three laws as assumptions, each the statement of a leaf of the proof plan:
 
 - `PinCoreLedgerLaw`: what each branch's core updates admit and displace since the split;
-- `PinExitEnvelopeLaw`: what leaves the core unslashed on each branch since the split;
+- `PinExitEnvelopeLaw`: the core members that exit on each branch since the split;
 - `PinBalanceDriftWithin`: how the effective balances move from the split to each branch.
 
 The core ledger prices each update at the effective balances of its own input.
@@ -88,6 +88,12 @@ def PinExited (pq : .pq ≤ fork) (split last : BeaconState preset fork) (v : Va
     ∃ w, last.validators.data[v.toNat]? = some w ∧
       (getCurrentEpoch split).toNat + 1 < w.exitEpoch.toNat ∧
       w.exitEpoch.toNat ≤ (getCurrentEpoch last).toNat
+
+/-- An unslashed departure is an exit. -/
+theorem PinDeparted.exited {pq : .pq ≤ fork} {split last : BeaconState preset fork}
+    {v : ValidatorIndex} (departed : PinDeparted pq split last v) : PinExited pq split last v := by
+  obtain ⟨held, w, read, -, low, high⟩ := departed
+  exact ⟨held, w, read, low, high⟩
 
 /-- The validators that a list of updates admits: each update's written core outside its read core.
 -/
@@ -250,9 +256,11 @@ def pinLedgerBridge (config : Config) (pq : .pq ≤ fork) (price : ValidatorInde
     (2 * ((coreDepartedSum pq updatesA : ℕ) : ℤ) + 3 * ((coreDepartedSum pq updatesB : ℕ) : ℤ) -
       (2 * ((stake price removedA : ℕ) : ℤ) + 3 * ((stake price removedB : ℕ) : ℤ)))
 
-/-- An assumption on runs, leaf L8(iii): what leaves the core unslashed on a branch, at depth 4.
+/-- An assumption on runs, leaf L8(iii): the core members that exit on a branch, at depth 4.
 
-The departures of a branch from the split are within the exit envelope of the pin's depth.
+The exits count slashed members too, since those keep their seats until they exit.
+
+The exits of a branch from the split are within the exit envelope of the pin's depth.
 
 They also take the near-exit cohort charge that the call's state reads. -/
 def PinExitEnvelopeLaw (config : Config) (checks : SignatureChecks)
@@ -264,7 +272,7 @@ def PinExitEnvelopeLaw (config : Config) (checks : SignatureChecks)
     Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, last⟩) →
     pinDepth pulled fin ≤ 4 →
     (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
-    ∀ departed : Finset ValidatorIndex, (∀ v ∈ departed, PinDeparted pq split last v) →
+    ∀ departed : Finset ValidatorIndex, (∀ v ∈ departed, PinExited pq split last v) →
       stake (pinPrice split pulled fin) departed ≤
         pinExitEnvelope config preset (pinDepth pulled fin) + pinCohort pulled fin
 
@@ -945,9 +953,9 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
   obtain ⟨-, departedA, slashedA⟩ := creditsA
   obtain ⟨-, departedB, slashedB⟩ := creditsB
   have depLeA := exits pq fin split pulled pulled ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toPulled⟩
-    shallow (by omega) depA departedA
+    shallow (by omega) depA fun v member => (departedA v member).exited
   have depLeB := exits pq fin split pulled counted ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩
-    shallow near depB departedB
+    shallow near depB fun v member => (departedB v member).exited
   set price := pinPrice split pulled fin
   set budget :=
     3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +

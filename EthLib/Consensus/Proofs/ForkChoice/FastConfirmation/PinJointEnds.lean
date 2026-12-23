@@ -13,7 +13,9 @@ The joint producer needs the bounds one end at a time, since its weights differ 
 
 The risers of the end rise over it by at most its kept rise (`pinEndRise_le_keptRise`).
 
-Its unslashed risers fall by at most its falls (`pinEndFall_le_falls`).
+They fall by at most its falls and the balances whose slashing penalty it charges.
+
+That is `pinEndFall_le_falls`.
 -/
 
 @[expose] public section
@@ -93,7 +95,9 @@ Take a slot step of the run that ends an epoch, from its input `z` to its output
 
 Keys that are risers of the pin at `z` rise over it by at most the end's kept rise.
 
-Those that are also unslashed at `w` fall over it by at most the end's falls. -/
+They fall over it by at most the end's falls.
+
+A key whose slashing penalty the end charges is left out, by `pinSlashDue`. -/
 theorem end_bounds {g : ForkedBeaconState preset} {b split last anc : BeaconState preset .pq}
     {windowEnd : Epoch} (genesis : Genesis config checks g)
     (bands : preset.IncrementWithinUpwardBand)
@@ -116,8 +120,8 @@ theorem end_bounds {g : ForkedBeaconState preset} {b split last anc : BeaconStat
       ∑ v ∈ V, (effectiveAt w v.toNat - balanceAt z v.toNat) ≤
         (pinEndGainLoss config z anc windowEnd).keptRise) ∧
     (∀ C : Finset ValidatorIndex, (∀ v ∈ C, pinUpcomingAt z windowEnd v.toNat = true) →
-      (∀ v ∈ C, ((w.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false) →
-      ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat) ≤
+      ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat -
+          pinSlashDue ⟨.pq, z⟩ v.toNat) ≤
         (pinEndGainLoss config z anc windowEnd).falls) := by
   obtain ⟨pre, post, -⟩ := Run.contains_split full (Step.slot computed) member
   obtain ⟨st, ⟨toSt⟩, ⟨fromSt⟩, banded, slotSt, epochM, fixedSt⟩ :=
@@ -141,7 +145,7 @@ theorem end_bounds {g : ForkedBeaconState preset} {b split last anc : BeaconStat
     have blocks := fromSt.blocks_le_slots (a := st.slot.toNat) (b := z.slot.toNat) le_rfl le_rfl
     rw [slotSt, ← epochM] at blocks
     exact blocks
-  refine ⟨fun V risers => ?_, fun C risers clean => ?_⟩
+  refine ⟨fun V risers => ?_, fun C risers => ?_⟩
   · have endRise := pinEndRise_le_keptRise (anc := anc) (windowEnd := windowEnd) (Nat.le_refl _)
       genesis toSt fromSt computed within bands withdrawDelay caps window delays order banded
       epochM nextNat counted fixedSt (V.image UInt64.toNat)
@@ -157,6 +161,6 @@ theorem end_bounds {g : ForkedBeaconState preset} {b split last anc : BeaconStat
   · exact pinEndFall_le_falls (anc := anc) (windowEnd := windowEnd) (Nat.le_refl _) genesis
       (toSt.append fromSt) computed .nil rfl (by
         have h3 : (getCurrentEpoch z).toNat = (getCurrentEpoch st).toNat := congrArg _ epochM
-        dsimp only; omega) within bands withdrawDelay caps window delays risers clean
+        dsimp only; omega) within bands withdrawDelay caps window delays risers
 
 end EthLib.Consensus.Models.Network.PinBranchDrift

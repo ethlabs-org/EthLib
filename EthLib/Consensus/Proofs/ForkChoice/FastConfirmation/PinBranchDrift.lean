@@ -10,6 +10,7 @@ import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.EligibilityAppended
+import EthLib.Consensus.Proofs.Transition.SlashedExit
 public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
@@ -24,7 +25,7 @@ The drift of the pin splits into one term per key (pq-orbit-swarm task 324).
 
 At one epoch end the keys rise by at most the end's kept rise.
 
-They fall by at most the end's falls.
+They fall by at most the end's falls, unless the end charges their slashing penalty.
 -/
 
 @[expose] public section
@@ -345,7 +346,32 @@ theorem pinEndRise_sub_inflow_le {g y : ForkedBeaconState preset}
 
 /-! ## The fall at one branch end, within the end's loss -/
 
-/-- From PQ, the unslashed risers of an end fall over it by at most the end's falls.
+/-- A key's effective balance at an epoch end that charges its slashing penalty, and `0` otherwise.
+
+That penalty comes half a slashings vector before the key can withdraw. -/
+def pinSlashDue (z : ForkedBeaconState preset) (i : ℕ) : ℕ :=
+  if (z.state.validators.data[i]?).any (fun v =>
+      decide (SlashingPenaltyDue preset (getCurrentEpoch z.state) v)) = true then
+    effectiveAt z i
+  else 0
+
+/-- A key that is unslashed at a later state of the run has no slashing penalty due. -/
+theorem pinSlashDue_of_clean {x y : ForkedBeaconState preset} (run : Run config checks x y) {i : ℕ}
+    (clean : ((y.state.validators.data[i]?).map (·.slashed)).getD false = false) :
+    pinSlashDue x i = 0 := by
+  unfold pinSlashDue
+  cases found : x.state.validators.data[i]? with
+  | none => simp
+  | some a =>
+    have flat := PinDrift.Internal.unslashed_of_run run found fun w read => by
+      simpa [read] using clean
+    simp [SlashingPenaltyDue, flat]
+
+/-- From PQ, the risers of an end fall over it by at most the end's falls.
+
+A riser whose slashing penalty the end charges is left out, by `pinSlashDue`.
+
+Other slashed risers count: they pay ordinary penalties like the unslashed ones.
 
 The epoch's last state `z` reads each fall, so the queue that `anc` holds only lowers the read.
 
@@ -361,9 +387,9 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     {keys : Finset ValidatorIndex}
-    (active : ∀ v ∈ keys, pinUpcomingAt z windowEnd v.toNat = true)
-    (clean : ∀ v ∈ keys, ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false) :
-    ∑ v ∈ keys, (balanceAt z v.toNat - effectiveAt y v.toNat) ≤
+    (active : ∀ v ∈ keys, pinUpcomingAt z windowEnd v.toNat = true) :
+    ∑ v ∈ keys, (balanceAt z v.toNat - effectiveAt y v.toNat -
+        pinSlashDue ⟨fork, z⟩ v.toNat) ≤
       (pinEndGainLoss config z anc windowEnd).falls := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have notEarly : ¬ fork < .pq := Nat.not_lt.mpr pq
@@ -399,22 +425,31 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
   have syncZero : ∀ i, syncP i = 0 := by
     intro i
     simp only [syncP, sync, seats, notIzar, and_false, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero]
-  -- Each riser falls over the end by at most its fall, read at `z`.
-  have each : ∀ v ∈ keys, balanceAt z v.toNat - effectiveAt y v.toNat ≤ fall v.toNat := by
+  -- Each riser without a due slashing penalty falls over the end by at most its fall, read at `z`.
+  have each : ∀ v ∈ keys, balanceAt z v.toNat - effectiveAt y v.toNat -
+      pinSlashDue ⟨fork, z⟩ v.toNat ≤ fall v.toNat := by
     intro v key
     obtain ⟨ep, low, -, activeZ⟩ := pinUpcomingAt_active noWrap (active v key)
     obtain ⟨old, found, isActive⟩ := isActiveAt_eq_true_iff.mp activeZ
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActive
     have exits : getCurrentEpoch z < old.exitEpoch := UInt64.lt_of_le_of_lt low isActive.2
-    have unslashed := PinDrift.Internal.unslashed_of_run (edge.append rest) found
-      fun w read => by simpa [read] using clean v key
     have inside := (Array.getElem?_eq_some_iff.mp found).1
     have effY : effectiveAt y v.toNat = effectiveAt z' v.toNat :=
       rest.effectiveKept_of_same_epoch same v.toNat (Nat.lt_of_lt_of_le inside growsZ')
     have effZ : balanceAt z v.toNat = old.effectiveBalance.toNat := by
       simp only [balanceAt, found, Option.map_some, Option.getD_some]
+    -- A due slashing penalty costs at most the whole effective balance, which `pinSlashDue` reads.
+    by_cases charged : SlashingPenaltyDue preset (getCurrentEpoch z) old
+    · have lostEq : pinSlashDue ⟨fork, z⟩ v.toNat = old.effectiveBalance.toNat := by
+        simp [pinSlashDue, effectiveAt, found, charged]
+      rw [effZ, lostEq]
+      omega
+    refine (Nat.sub_le _ _).trans ?_
+    have quiet : old.slashed = true → old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+        ¬ SlashingPenaltyDue preset (getCurrentEpoch z) old := fun flag =>
+      ⟨run_slashed_exit_assigned history genesis caps withdrawDelay v.toNat old found flag, charged⟩
     have cross := effectiveFall_at_crossing_of_pq genesis history ok pq caps withinZ next bands
-      withdrawDelay delays window.seedRoom (scale := sc) scFit found exits unslashed
+      withdrawDelay delays window.seedRoom (scale := sc) scFit found exits quiet
       (penalty v.toNat)
     dsimp only at cross
     have penLe := cross (by

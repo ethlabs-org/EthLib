@@ -62,6 +62,15 @@ From Izar no stored maximum changes, so no epoch end drops an effective balance 
 - Changed: `pinBalanceDriftWithin_of_transport`, `pinJointWithin_of_run`, `PinBranchDrift.end_bounds` and `PinBranchDrift.pinEndFall_le_falls` lose `quarter`, `aligned` and `params`. The last two also lose the gap and the premise `known`.
 - Removed: the files `PinCapGap.lean` and `StakeFall/CapDrop.lean`, with `PinJointRun.gapTerm_le` and `PinJointRun.gap_fall`.
 
+### The fall and exit bounds of the pin cover slashed validators
+
+A slashed core member keeps its seat until its exit epoch, so the pin's bounds now count it. No headline changes.
+
+- Changed: `effectiveFall_at_crossing_of_pq` takes `quiet` in place of `unslashed`. A slashed validator needs an assigned exit and no slashing penalty due at that epoch end. For an unslashed one pass `fun flag => absurd flag (by simp [unslashed])`.
+- Changed: `PinBranchDrift.pinEndFall_le_falls` and `PinBranchDrift.end_bounds` lose the premise that each validator is unslashed. They subtract `pinSlashDue`, the balance of a validator whose slashing penalty the end charges.
+- Changed: `PinExitEnvelopeLaw` bounds every exit of a core member (`PinExited`), slashed or not.
+- Added: `PinBranchUpdates.inactive_of_exited` and `PinDeparted.exited`.
+
 ### The core ledger counts slashed members that keep their seats
 
 A slashed core member keeps its seat until its exit epoch, and no departure funds an entrant. The core ledgers now state this rule for slashed members too. No headline changes.

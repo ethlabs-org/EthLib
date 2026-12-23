@@ -287,7 +287,11 @@ private theorem passConsolidations_validators {f : Fork} {next : Epoch} :
 
 /-- Take an epoch transition from a registry within its limit.
 
-Take a validator that exits after its epoch and is not slashed.
+Take a validator that exits after its epoch and that the slashings stage does not charge.
+
+The fork of a slashed one is from Electra, and its exit is assigned.
+
+Its slashing penalty is not due at the epoch.
 
 Its effective balance, within its largest one, falls as in `updatedEffectiveBalance_drop`.
 
@@ -301,7 +305,9 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
     (ok : processEpoch config checks c = .ok t) (holds : PendingConsolidationInvariant config c)
     (matched : BalancesMatch c) (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {i : ℕ} {old : Validator} (found : c.validators.data[i]? = some old)
-    (exits : getCurrentEpoch c < old.exitEpoch) (unslashed : old.slashed = false) :
+    (exits : getCurrentEpoch c < old.exitEpoch)
+    (quiet : old.slashed = true → .pectra ≤ f ∧ old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      ¬ SlashingPenaltyDue preset (getCurrentEpoch c) old) :
     ∃ justified scored rewarded : BeaconState preset f,
       processJustificationAndFinalization c = .ok justified ∧
       EpochStage.Edge config checks .inactivity justified scored ∧
@@ -348,17 +354,26 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
     registryKept i old foundRewarded
   have insideRegistered : i < registered.validators.data.size :=
     (Array.getElem?_eq_some_iff.mp foundRegistered).1
-  -- The slashings charge only slashed validators, and read a registry within its limit.
+  -- The slashings charge only due penalties, and read a registry within its limit.
   have withinRegistered : registered.RegistryWithinLimit := by
     unfold BeaconState.RegistryWithinLimit at within ⊢
     rw [(sameSizes_processRegistryUpdates registeredEq).1, rewardedValidators]
     exact within
   have slashedFrame := processSlashings_frame slashedEq
   have slashedBalance : slashed.balances.data[i]? = registered.balances.data[i]? := by
-    have notDue : ∀ epoch, ¬ SlashingPenaltyDue preset epoch atRegistered := fun _ due => by
-      have charged := due.1
-      rw [sameRegistered.2.2.2, unslashed] at charged
-      exact Bool.false_ne_true charged
+    have notDue : ¬ SlashingPenaltyDue preset (getCurrentEpoch registered) atRegistered := by
+      intro due
+      have flag : old.slashed = true := sameRegistered.2.2.2.symm.trans due.1
+      obtain ⟨electra, assigned, clear⟩ := quiet flag
+      -- The registry updates keep the epoch, and the withdrawable epoch of an assigned exit.
+      have sameEpoch : getCurrentEpoch registered = getCurrentEpoch c := by
+        unfold getCurrentEpoch
+        rw [(frame_processRegistryUpdates registeredEq).slot, rewardedSlot]
+      obtain ⟨w, located, withdrawable⟩ :=
+        processRegistryUpdates_withdrawableEpoch_of_assigned electra registeredEq i old
+          foundRewarded assigned
+      obtain rfl := Option.some.inj (foundRegistered.symm.trans located)
+      exact clear ⟨flag, by rw [← sameEpoch, due.2, withdrawable]⟩
     by_cases electra : .pectra ≤ f
     · obtain ⟨_, _, _, _, each⟩ :=
         processSlashings_balances_of_electra electra withinRegistered.indexable slashedEq
@@ -658,7 +673,9 @@ theorem Run.mergeLoss_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeLoss i = 0 :=
   run.mergeLoss_eq_zero_always (same ▸ .refl _) i
 
-/-- Take a validator that exits after an epoch and is not slashed, in a bounded registry.
+/-- Take a validator that exits after an epoch and pays no slashing penalty at its end.
+
+The registry is bounded.
 
 A slot that ends that epoch lowers its effective balance by at most what `epoch_fall` allows.
 
@@ -673,7 +690,8 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
     (exits : getCurrentEpoch z.state < old.exitEpoch)
     -- Before PQ the upgrades read whether it was activated.
     (activated : z.fork < .pq → old.activationEpoch ≠ FAR_FUTURE_EPOCH)
-    (unslashed : old.slashed = false) :
+    (quiet : old.slashed = true → .pectra ≤ z.fork ∧ old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      ¬ SlashingPenaltyDue preset (getCurrentEpoch z.state) old) :
     ∃ cached justified scored rewarded : BeaconState preset z.fork,
       processSlot z.state = .ok cached ∧
       processJustificationAndFinalization cached = .ok justified ∧
@@ -714,7 +732,7 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
     exact within
   obtain ⟨justified, scored, rewarded, justifiedOk, scoredOk, rewardedOk, fall⟩ :=
     epoch_fall cachedWithin bands epochedOk cachedHolds cachedMatch delay cachedFound
-      cachedExits unslashed
+      cachedExits (by rw [cachedEq]; exact quiet)
   refine ⟨run.cached, justified, scored, rewarded, run.cachedOk, justifiedOk, scoredOk,
     rewardedOk, ?_⟩
   intro low covered capped
@@ -3242,7 +3260,8 @@ theorem effectiveFall_le_of_scales_risers
         fun pq => delays (by rw [← RT, ← ZT]; exact pq)
     obtain ⟨cached, justified, scored, rewarded, cachedOk, justifiedOk, scoredOk, rewardedOk,
       fallZ⟩ := crossing_fall edge withinZ nextZ bands holdsZ invZ.balancesMatch delayPos
-        foundZ exitsZ activatedZ (clearZ valZ foundZ)
+        foundZ exitsZ activatedZ
+        (fun flag => absurd flag (by rw [clearZ valZ foundZ]; exact Bool.false_ne_true))
     rw [effZ] at fallZ
     have edgeV := edgeLoss v.toNat
     -- The effective balance stays through the next epoch.
@@ -3548,7 +3567,9 @@ theorem effectiveFall_le_of_scales_risers
       have two := fallGap_sub increment preset.downwardBand EB low c
       exact fall_credit_arith fallZ one two (by simpa only [effV] using hc)
 
-/-- From PQ, a validator that exits after an epoch and is not slashed falls at its end by one fall.
+/-- From PQ, a validator that exits after an epoch falls at its end by one fall.
+
+It pays no slashing penalty at that end.
 
 That fall is read at the last state `z` of the epoch.
 
@@ -3571,7 +3592,10 @@ theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
     (orbit : ∀ set, getAttestingSet z.state pq (getPreviousEpoch z.state) = .ok set →
       ∀ i ∈ set.orbit.data, set.orbitCandidateCount.toNat ≤ max 1 (scale i) * set.orbit.data.size)
     {v : ValidatorIndex} {old : Validator} (found : z.state.validators.data[v.toNat]? = some old)
-    (exits : getCurrentEpoch z.state < old.exitEpoch) (unslashed : old.slashed = false)
+    (exits : getCurrentEpoch z.state < old.exitEpoch)
+    -- A slashed validator has an assigned exit, and pays no slashing penalty at this end.
+    (quiet : old.slashed = true → old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      ¬ SlashingPenaltyDue preset (getCurrentEpoch z.state) old)
     (pen : ℕ) :
     let state := z.state
     let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
@@ -3596,7 +3620,8 @@ theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
       fun _ => delays
   obtain ⟨cached, justified, scored, rewarded, cachedOk, justifiedOk, scoredOk, rewardedOk,
     fallZ⟩ := crossing_fall ok within next bands holds inv.balancesMatch delayPos found exits
-      (fun early => absurd pq (Nat.not_le_of_lt early)) unslashed
+      (fun early => absurd pq (Nat.not_le_of_lt early))
+      fun flag => ⟨Nat.le_trans (by decide) pq, quiet flag⟩
   have mergeZero : (Step.slot ok : Step config checks z z').mergeLoss v.toNat = 0 := by
     have zero := Run.mergeLoss_eq_zero_of_pq (Run.nil.snoc (Step.slot ok)) pq v.toNat
     simpa only [Run.mergeLoss, Nat.zero_add] using zero
