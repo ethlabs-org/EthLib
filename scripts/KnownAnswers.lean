@@ -605,7 +605,7 @@ def pqSlashingBlocks (root : System.FilePath) : IO Tally := do
               attestation1 := { template.attestation1 with attestingIndices := ⟨indices1, h1⟩ }
               attestation2 := { template.attestation2 with attestingIndices := ⟨indices2, h2⟩ } }
             let result := Consensus.validateAttesterSlashing pqTestConfig .acceptAll {}
-              store slashing
+              store slashing time
             let rejected := match result with
               | .ok (.reject reason) => reason == "too many attester slashing signatures"
               | _ => false
@@ -719,6 +719,31 @@ def izarAttesterSlashing (root : System.FilePath) : IO Tally := do
         (Serialization.Ssz.SszType.hashTreeRoot after).toOption.map Base.packBytes ==
           (field yaml "post_root").bind hexBytes
       | _, _ => false
+  return tally
+
+/-- The `attester_slashing` topic of Izar, one millisecond before it opens and when it opens.
+
+It opens at `IZAR_FORK_EPOCH`, less the maximum clock disparity of gossip.
+
+The epoch is checked before the count of signatures. -/
+def izarSlashingGossip (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for case in ← caseDirs (root / "tests/consensus/pq/minimal/izar/gossip/attester_slashing") do
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let store ← izarStore case
+    let slashing ← izarObject (Consensus.AttesterSlashing .minimal .pq) case "attester_slashing"
+    let some time := (field yaml "time_ms").bind String.toNat?
+      | throw (IO.userError s!"{case} has no time")
+    let result := Consensus.validateAttesterSlashing izarTestConfig izarTestChecks {} store slashing
+      time.toUInt64
+    let got : Option (String × String) := match result with
+      | .ok .accept => some ("accept", "none")
+      | .ok (.ignore reason) => some ("ignore", reason)
+      | .ok (.reject reason) => some ("reject", reason)
+      | .error _ => none
+    let reason := (yaml.splitOn "reason: ")[1]?.map fun rest => rest.trimAscii.toString
+    tally := tally.add case.toString
+      (got.isSome && got.map (·.1) == field yaml "outcome" && got.map (·.2) == reason)
   return tally
 
 /-- The leaves of the key that a signing case names, from `key_first_leaf` to `key_last_leaf`. -/
@@ -927,6 +952,7 @@ public def main (args : List String) : IO UInt32 := do
   -- The Izar families run first, since an old PQ state that does not decode stops the run.
   let s ← KnownAnswers.report "izar-on-block" (KnownAnswers.izarOnBlock root)
   let t ← KnownAnswers.report "izar-attester-slashing" (KnownAnswers.izarAttesterSlashing root)
+  let u ← KnownAnswers.report "izar-slashing-gossip" (KnownAnswers.izarSlashingGossip root)
   let d ← KnownAnswers.report "pq-xmss-verify" (KnownAnswers.pqXmssVerify root)
   let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
   let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
@@ -942,4 +968,4 @@ public def main (args : List String) : IO UInt32 := do
   let q ← KnownAnswers.report "pq-orbit-cap" (KnownAnswers.pqOrbitCap root)
   let r ← KnownAnswers.report "pq-ws-period" (KnownAnswers.pqWsPeriod root)
   return if a && b && c && d && f && g && h && i && j && l && m && n && o && p && q && r && s &&
-    t then 0 else 1
+    t && u then 0 else 1
