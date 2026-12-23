@@ -73,14 +73,6 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
   set H := (getCurrentEpoch last).toNat
   set M := preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
-  -- The carries are bounded under the cap of Electra, which the cap of Izar is at least.
-  have fitsElectra : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17 :=
-    Nat.le_trans (Nat.mul_le_mul_left _ (UInt64.le_iff_toNat_le.mp
-      (izarCap (Nat.le_trans (by decide) pq)))) fits
-  -- An exit outside the queues is at the PQ fork epoch, at or before the split's.
-  have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch split).toNat :=
-    UInt64.le_iff_toNat_le.mp (toSplit.pqForkEpoch_le genesis pq)
   -- An exit outside the queues is at the Izar fork epoch, which the split has passed.
   have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch split).toNat :=
     UInt64.le_iff_toNat_le.mp (toSplit.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
@@ -90,7 +82,8 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
       ∀ total, getTotalActiveBalance a.state = .ok total →
         total.toNat ≤ (pinCoreTotal config preset).toNat := by
     obtain ⟨pre, -, -⟩ := toLast.contains_split step member
-    exact fun _ ok => pinCoreTotal_bounds genesis caps fitsElectra
+    exact fun _ ok => pinCoreTotal_bounds genesis caps
+      (fun _ => izarCap (Nat.le_trans (by decide) pq)) fits
       (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)) (toSplit.append pre) ok
   obtain ⟨exitsBefore, exitsAfter, consolidations, matched, exitCases, consolidationTrace,
       exitRates, consolidationRates⟩ :=
@@ -167,7 +160,7 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
     exact ⟨callAfter v (sub inS), callWithin v (sub inS)⟩
   -- The split's carries, where they count, fit one churn and their part of the inherited carry.
   obtain ⟨exitCarry, consolidationCarry⟩ :=
-    Run.pinCarries_within genesis caps order fitsElectra pq toFin finToSplit
+    Run.pinCarries_within genesis caps order izarCap fits pq toFin finToSplit
   let inExit := fun v => call v ∈ exitsBefore
   have two : ∑ v ∈ post, (call v).call.amount.toNat =
       ∑ v ∈ post.filter inExit, (call v).call.amount.toNat +

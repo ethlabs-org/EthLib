@@ -402,7 +402,9 @@ theorem created_ceiling (h : Setting config checks g split fin pulled anc counte
     ⟨_, rfl⟩
   have alignedE0 : e0 % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
     rw [he0]
-    exact ((shared.append pre).invariant h.genesis.invariant).effective_aligned h.aligned v.toNat
+    exact ((shared.append pre).invariant h.genesis.invariant).effective_aligned h.aligned
+      (fun late => absurd late (Nat.not_le_of_lt
+        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) h.beforeIzar))) v.toNat
   have core := Internal.c_ceiling_abstract post h.early electraZ v.toNat inside highC P
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat alignedMax
     (Internal.effectiveAt_le_electra (shared.append pre) h.genesis h.caps
