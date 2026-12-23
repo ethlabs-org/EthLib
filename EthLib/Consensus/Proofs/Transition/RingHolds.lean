@@ -262,20 +262,14 @@ theorem RingHolds.of_upgradeAttestingSets (three : preset.ATTESTING_SET_EPOCHS =
   simp only [ne_eq, mod_eq_iff_of_three three, ← UInt64.toNat_inj, inWindow]
   omega
 
-/-- The upgrade to PQ fills the window of its epoch. -/
-theorem RingHolds.of_upgradeToPq (three : preset.ATTESTING_SET_EPOCHS = 3)
-    {pre : BeaconState preset .izar} {post : BeaconState preset .pq}
-    (ok : upgradeToPq config pre = .ok post) :
+/-- The direct Izar upgrade fills the window of its epoch. -/
+theorem RingHolds.of_upgradeToIzar1880 (three : preset.ATTESTING_SET_EPOCHS = 3)
+    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
+    (ok : upgradeToIzar1880 config pre = .ok post) :
     RingHolds post (getCurrentEpoch post).toNat := by
-  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw ok
-  unfold upgradeToPqLookahead at midOk
-  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
-  obtain ⟨lookahead, lookaheadOk, midOk⟩ := bind_ok_iff.mp midOk
-  simp only [pure, Except.pure, Except.ok.injEq] at midOk
-  subst midOk
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  -- The lookahead and the queues keep the slot and every set read.
-  obtain ⟨-, slot, hold⟩ := RingHolds.of_upgradeAttestingSets three setsOk (fun _ => rfl)
+  obtain ⟨_, _, sets, empty, result⟩ := upgradeToIzar1880_attestingSets ok
+  obtain ⟨-, slot, hold⟩ := RingHolds.of_upgradeAttestingSets three sets (fun _ => empty)
+  rw [result]
   refine RingHolds.window_eq ?_ (hold.of_setsKept .of_eq)
   simp only [getCurrentEpoch, slot]
 
@@ -383,7 +377,7 @@ theorem Step.ringHolds
           by_cases crossed : Fork.pq ≤ post.val.fork
           · obtain ⟨_, upgraded, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
             rw [reached]
-            exact .inr (RingHolds.of_upgradeToPq three ok)
+            exact .inr (RingHolds.of_upgradeToIzar1880 three ok)
           · exact .inl (Nat.lt_of_not_le crossed))
         (forked := ⟨x.fork, advanced⟩) (.inl (Nat.lt_of_not_le early)) upgraded
       rcases reached with before | held
