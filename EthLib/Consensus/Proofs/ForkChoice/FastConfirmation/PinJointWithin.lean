@@ -76,12 +76,9 @@ def PinJointWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
     ∀ voters : Finset ValidatorIndex,
     (∀ v ∈ voters, v ∈ J ∧ v ∈ coreSetAt pulled pq (getCurrentEpoch pulled) ∧
       (slashedFlagAt counted v.toNat).getD false = false) →
-    ∀ (updatesA updatesB : List (BeaconState preset fork))
-      (departedA slashedA departedB slashedB : Finset ValidatorIndex),
+    ∀ updatesA updatesB : List (BeaconState preset fork),
     PinBranchUpdates config checks pq split pulled updatesA →
     PinBranchUpdates config checks pq split counted updatesB →
-    PinCreditsClassified pq split pulled updatesA departedA slashedA →
-    PinCreditsClassified pq split counted updatesB departedB slashedB →
     ∃ (runA : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
       (runB : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩),
       ((3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
@@ -89,8 +86,7 @@ def PinJointWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
           2 * stake (pinPrice split pulled fin) (coreSetAt counted pq (getCurrentEpoch counted)) +
           stake (pinPrice split pulled fin) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
           coreTurnoverAt (pinPrice split pulled fin) pulled pq : ℕ) : ℤ) +
-        pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
-          (departedA ∪ slashedA) (departedB ∪ slashedB) ≤
+        pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB ≤
       ((2 * stake (fun v => balanceAt counted v.toNat)
             (coreSetAt counted pq (getCurrentEpoch counted)) +
           stake (fun v => balanceAt pulled v.toNat) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
@@ -135,8 +131,8 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
   obtain rfl : fork = .pq := PinBranchDrift.eq_pq_of_le pq
   intro pq' u caller n node pulled anc fin target time headOk pulledOk targetOk ancOk finHeld
     finAnchor w receiver k root base counted split timeK held reach ⟨toFin⟩ ⟨fromFin⟩
-    finalized laterE near shallow cleanA cleanB voters voting updatesA updatesB departedA
-    slashedA departedB slashedB branchA branchB creditsA creditsB
+    finalized laterE near shallow cleanA cleanB voters voting updatesA updatesB
+    branchA branchB
   have twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat := by
     have := UInt64.lt_iff_toNat_lt.mp long
     simp only [UInt64.toNat_one] at this
@@ -203,7 +199,7 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
   exact PinJointRun.jointDrift_le_keptEnds genesis bands (by omega) caps activation ringWindow
     delays order twoSlots toB toSplit banded startSlot epochB.symm fixedB
     fixedS fromFin finSplit pulledCounted near (by omega) within pq' voters
-    (fun v member => (voting v member).2.1) cleanA cleanB branchA branchB creditsA creditsB
+    (fun v member => (voting v member).2.1) cleanA cleanB branchA branchB
 
 end Execution
 

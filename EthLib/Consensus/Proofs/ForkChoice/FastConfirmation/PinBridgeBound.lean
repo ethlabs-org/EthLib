@@ -47,7 +47,7 @@ theorem updates_nil_of_next_epoch {split last : BeaconState preset fork} (pq : .
   have zero : updates.length = 0 := by omega
   exact List.length_eq_zero_iff.mp zero
 
-/-- At depth two neither branch consumes a core update, so its signed bridge is nonpositive. -/
+/-- At depth two neither branch consumes a core update, so the signed bridge is nonpositive. -/
 theorem bridge_nonpositive_of_depth_two {fin split pulled counted : BeaconState preset fork}
     (pq : .pq ≤ fork)
     (toSplit : Run config checks ⟨fork, fin⟩ ⟨fork, split⟩)
@@ -56,8 +56,7 @@ theorem bridge_nonpositive_of_depth_two {fin split pulled counted : BeaconState 
     {a b : List (BeaconState preset fork)}
     (branchA : PinBranchUpdates config checks pq split pulled a)
     (branchB : PinBranchUpdates config checks pq split counted b)
-    (price : ValidatorIndex → Nat) (removedA removedB : Finset ValidatorIndex) :
-    pinLedgerBridge config pq price a b removedA removedB ≤ 0 := by
+    (price : ValidatorIndex → Nat) : pinLedgerBridge config pq price a b ≤ 0 := by
   have before := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps toSplit.chainSteps)
   dsimp only at before
   unfold pinDepth at depth
@@ -65,10 +64,7 @@ theorem bridge_nonpositive_of_depth_two {fin split pulled counted : BeaconState 
   have bNil := updates_nil_of_next_epoch pq branchB (by omega)
   subst a
   subst b
-  simp only [pinLedgerBridge, coreAdmittedSet, coreDisplacedSet, coreAdmittedSum,
-    coreDisplacedSum, coreDepartedSum, coreDepartedSlashedSum, coreDepartedUnslashedSum,
-    List.map_nil, List.sum_nil, stake, Finset.sum_empty, Nat.cast_zero]
-  omega
+  simp [pinLedgerBridge, coreAdmittedSet, corePoppedSet, coreAdmittedSum, corePoppedSum, stake]
 
 /-- An unslashed candidate at an update was unslashed and not exited at the origin. -/
 private theorem input_live_at_origin {fin event : BeaconState preset fork} (pq : .pq ≤ fork)

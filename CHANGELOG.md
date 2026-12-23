@@ -62,6 +62,16 @@ From Izar no stored maximum changes, so no epoch end drops an effective balance 
 - Changed: `pinBalanceDriftWithin_of_transport`, `pinJointWithin_of_run`, `PinBranchDrift.end_bounds` and `PinBranchDrift.pinEndFall_le_falls` lose `quarter`, `aligned` and `params`. The last two also lose the gap and the premise `known`.
 - Removed: the files `PinCapGap.lean` and `StakeFall/CapDrop.lean`, with `PinJointRun.gapTerm_le` and `PinJointRun.gap_fall`.
 
+### Breaking change: the pin's ledger bridge has no departure credits
+
+No departure funds an entrant, slashed or not, so within depth 4 the bridge now counts the admitted and the popped stake only. No headline changes.
+
+- Changed: `pinLedgerBridge` loses the two removed sets, and counts popped members (`corePoppedSet`) in place of displaced ones.
+- Changed: `PinBalanceDriftWithin`, `PinJointWithin`, `BridgeFits` and `BridgeFitsJoint` no longer quantify over departed and slashed sets or take `PinCreditsClassified`.
+- Changed: `quorum_outside_lt_of_pin` loses `cleanA` and `cleanB`, and `PinJointRun.jointDrift_le_ends` no longer asks that core members are unslashed.
+- Changed: `PinJointRun.eventA` takes no credit bit. The last bit of `PinJointRun.eventB` now says whether the member is still active.
+- Removed: `PinJointRun.coefB_second`; use `coefB_one`.
+
 ### The fall and exit bounds of the pin cover slashed validators
 
 A slashed core member keeps its seat until its exit epoch, so the pin's bounds now count it. No headline changes.
@@ -69,7 +79,7 @@ A slashed core member keeps its seat until its exit epoch, so the pin's bounds n
 - Changed: `effectiveFall_at_crossing_of_pq` takes `quiet` in place of `unslashed`. A slashed validator needs an assigned exit and no slashing penalty due at that epoch end. For an unslashed one pass `fun flag => absurd flag (by simp [unslashed])`.
 - Changed: `PinBranchDrift.pinEndFall_le_falls` and `PinBranchDrift.end_bounds` lose the premise that each validator is unslashed. They subtract `pinSlashDue`, the balance of a validator whose slashing penalty the end charges.
 - Changed: `PinExitEnvelopeLaw` bounds every exit of a core member (`PinExited`), slashed or not.
-- Added: `PinBranchUpdates.inactive_of_exited` and `PinDeparted.exited`.
+- Added: `PinBranchUpdates.inactive_of_exited`.
 
 ### The core ledger counts slashed members that keep their seats
 
