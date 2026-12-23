@@ -438,4 +438,58 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
   rw [mIndex, gData] at flag
   exact flag
 
+/-! ## The reward ceiling at PQ on the presets -/
+
+/-- The square root of the increment, `⌊√10^9⌋ = 31622`, on both presets. -/
+private theorem sqrt_increment_mainnet :
+    Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt = 31622 :=
+  (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+
+private theorem sqrt_increment_minimal :
+    Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt = 31622 :=
+  (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+
+/-- On mainnet the base reward ceiling at PQ is 16,579,846,144 Gwei.
+
+It counts the 8,192 increments of `MAX_EFFECTIVE_BALANCE_IZAR`, at 2,023,907 Gwei each. -/
+theorem baseRewardCeilingAt_pq_mainnet :
+    Preset.mainnet.baseRewardCeilingAt .pq = 16579846144 := by
+  rw [Preset.baseRewardCeilingAt, Preset.baseRewardCeiling, sqrt_increment_mainnet]
+  decide
+
+/-- Before Izar the mainnet ceiling is 4,144,961,536 Gwei, for the 2,048 increments of Electra. -/
+theorem baseRewardCeiling_mainnet : Preset.mainnet.baseRewardCeiling = 4144961536 := by
+  rw [Preset.baseRewardCeiling, sqrt_increment_mainnet]
+  decide
+
+/-- The `wide` premise holds on mainnet: `16,579,846,144 × 2^26 < 2^64`. -/
+theorem wide_mainnet : Preset.mainnet.baseRewardCeilingAt .pq * 2 ^ 26 < 2 ^ 64 := by
+  rw [baseRewardCeilingAt_pq_mainnet]
+  decide
+
+/-- The `wide` premise holds on the minimal preset, whose increments and caps are mainnet's. -/
+theorem wide_minimal : Preset.minimal.baseRewardCeilingAt .pq * 2 ^ 26 < 2 ^ 64 := by
+  rw [Preset.baseRewardCeilingAt, Preset.baseRewardCeiling, sqrt_increment_minimal]
+  decide
+
+/-- On mainnet the signer room of a full block holds at the PQ ceiling.
+
+Take a budget of `2^57` Gwei and an orbit scale `C / K` of 516, today's ratio.
+A block has `MAX_ATTESTATION_SIGNATURES_PER_BLOCK = 1,024` signatures.
+Each earns at most `B * 516` for `B = 16,579,846,144`.
+The undivided term is `1,024 × 64 × B × 516 = 560,673,627,196,882,944`, and its share over 448
+is `1,251,503,632,135,899`.
+With the budget the sum is `706,040,318,904,874,715`, about 3.8% of `2^64`.
+At this budget the room holds for every scale up to 16,806.
+
+This is the `signerRoom` of `exists_honestBlock_gathersVotesPq`.
+It is also the `room` of `processBlock_honestBlock_gathersTimely`. -/
+theorem signerRoom_mainnet :
+    2 ^ 57 + Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+      (64 * (Preset.mainnet.baseRewardCeilingAt .pq * max 1 516)) / 448 +
+        Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+          (64 * (Preset.mainnet.baseRewardCeilingAt .pq * max 1 516)) < 2 ^ 64 := by
+  rw [baseRewardCeilingAt_pq_mainnet]
+  decide
+
 end EthLib.Consensus
