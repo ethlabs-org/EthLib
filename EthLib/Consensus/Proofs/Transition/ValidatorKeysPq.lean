@@ -19,7 +19,7 @@ The upgrade to Izar rewrites the key field of each validator.
 
 So the keys before it are no prefix of the keys after it.
 
-The keys stay distinct along a run from genesis at every fork, unless SHAKE256 collides.
+The keys stay distinct along a run from genesis at every fork, unless Keccak-256 collides.
 
 That collision is two different BLS keys of the registry that derive one XMSS key.
 
@@ -48,9 +48,10 @@ def builderKeys (state : BeaconState preset fork) : List BLSPubkey :=
 
 /-- Two different BLS keys of the list derive one XMSS key.
 
-The derived key is SHAKE256 of the BLS key and one domain byte (`compute_legacy_xmss_pubkey`).
+The derived key is Keccak-256 of the BLS key and one domain byte, padded with eight zero bytes
+(`compute_legacy_xmss_pubkey`).
 
-So this is a collision of SHAKE256. -/
+So this is a collision of Keccak-256. -/
 def LegacyKeyCollision (keys : List BLSPubkey) : Prop :=
   ∃ one ∈ keys, ∃ other ∈ keys, one ≠ other ∧
     computeLegacyXmssPubkey one.bytes = computeLegacyXmssPubkey other.bytes
@@ -560,7 +561,7 @@ private theorem upgradeNext_registrationsPossessed {x : ForkedBeaconState preset
 
 Otherwise the upgrade to Izar derives one XMSS key from two different BLS keys of the registry.
 
-That is a collision of SHAKE256. -/
+That is a collision of Keccak-256. -/
 theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState preset}
     (run : Run config checks g a) (genesis : Genesis config checks g)
     (possessed : run.RegistrationsPossessed) :
