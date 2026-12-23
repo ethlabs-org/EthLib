@@ -30,13 +30,13 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 Take a run from genesis and a validator of its end that is active in epoch `e` there.
 
-Its exit is after `e`, and its withdrawable epoch is the delay after its exit, or the far future.
+Its exit is after `e`. It cannot withdraw before the delay ends.
 
-From PQ, `fell` excludes an exit at the fork epoch, by its value alone. -/
+From Izar, `fell` excludes an exit at the fork epoch, by its value alone. -/
 theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run config checks g y)
-    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (genesis : Genesis (config := config) (checks := checks) g) (_caps : CapOrder preset)
     (fits : config.UpgradeDelayFits)
-    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (_delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {i : Nat} {v : Validator} (found : y.state.validators.data[i]? = some v) {e : Epoch}
     (active : isActiveValidator v e = true)
     (fell : .izar ≤ y.fork → v.exitEpoch ≠ config.IZAR_FORK_EPOCH) :
@@ -52,20 +52,7 @@ theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run confi
   have farTop := v.exitEpoch.toNat_lt
   have farVal : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
-  · -- With no exit set, the validator is unslashed, and it has no withdrawable epoch either.
-    cases flag : v.slashed
-    · rcases run.withdrawable_eq_exit_delay genesis fits i v found flag with
-        ⟨-, never⟩ | equal | ⟨pq, unqueued⟩
-      · exact .inr never
-      · have := v.withdrawableEpoch.toNat_lt
-        rw [far, farVal] at equal
-        omega
-      · rcases unqueued with activationFar | atFork | before
-        · exact absurd (activationFar ▸ far ▸ (UInt64.lt_of_le_of_lt activated unexited))
-            (UInt64.lt_irrefl _)
-        · exact absurd atFork (fell pq)
-        · exact absurd before.1 entered
-    · exact absurd far (run_slashed_exit_assigned run genesis caps delay i v found flag)
+  · exact .inr (run.withdrawable_far_of_exit_far genesis v (Array.mem_of_getElem? found) far)
   · rcases run.exit_withdrawable_delay genesis fits i v found far with waits | ⟨pq, unqueued⟩
     · exact .inl (by omega)
     · rcases unqueued with activationFar | atFork | before

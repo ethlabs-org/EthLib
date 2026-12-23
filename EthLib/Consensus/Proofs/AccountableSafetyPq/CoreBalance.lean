@@ -264,9 +264,9 @@ theorem unwithdrawn_of_held {g R m : ForkedBeaconState preset}
       have wdEq : later.withdrawableEpoch = w.withdrawableEpoch :=
         moved.resolve_left (by rw [unslashedV]; decide)
       rw [← wdEq, same]
-      rcases reach.withdrawable_eq_exit_delay genesis fits i later found unslashedV with
-        ⟨laterFar, -⟩ | delayed | ⟨-, unqueued⟩
-      · exact absurd (exitEq ▸ laterFar) wFar
+      have assigned : later.exitEpoch ≠ FAR_FUTURE_EPOCH := by rwa [exitEq]
+      rcases reach.exit_withdrawable_delay genesis fits i later found assigned with
+        delayed | ⟨-, unqueued⟩
       · exact UInt64.lt_iff_toNat_lt.mpr (by omega)
       · rcases unqueued with activationFar | atFork | before
         · -- An activation at the far future is never reached.
