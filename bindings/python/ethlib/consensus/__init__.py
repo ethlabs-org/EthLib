@@ -2122,7 +2122,7 @@ def get_validator_signature(
     With ``key_leaves=None`` each call derives the specification's key over all ``2**32`` leaves.
     Such a call hashes every one-time key, which is impractical.
     It takes far longer than any duty allows.
-    Pass a pruned range such as ``(32256, 33279)``, the range of the consensus test keys.
+    Pass a pruned range such as ``(0, 1023)``, the range of the consensus test keys.
     Then a call hashes only the keys of that range.
 
     The signer records no leaf, and the range check is not a check of spent leaves.

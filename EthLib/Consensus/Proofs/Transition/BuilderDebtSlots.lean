@@ -112,7 +112,6 @@ private theorem builderEpochFrameLaws : EpochFrameLaws (@BuilderFrame preset for
   syncCommittees _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   proposerLookahead _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   ptcWindow _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  preregistrationExpiry _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   bookConsolidation _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   -- From PQ, the attester record writes touch only the attester records.
   coreEntryBalance _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩

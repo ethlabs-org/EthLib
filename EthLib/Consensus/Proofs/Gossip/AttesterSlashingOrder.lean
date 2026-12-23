@@ -31,7 +31,7 @@ open Base Networking.Gossip Networking.Gossip.ValidationResult
 
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
   {seen : Seen} {store : Store preset fork} {state : BeaconState preset fork}
-  {slashing : AttesterSlashing preset fork}
+  {slashing : AttesterSlashing preset fork} {currentTimeMs : UInt64}
 
 /-- The checks of the shape of both attestations of a slashing, before the slashable validator.
 
@@ -62,10 +62,16 @@ def attestationShapes (slashing : AttesterSlashing preset fork) : ValidationResu
 
 It is a proof-side order, not the rule of the topic, and it keeps the first checks in place.
 
+The very first one is that from PQ the clock has reached `IZAR_FORK_EPOCH`.
+
 Then the ranges, the shape and the slashable validator run before the validity checks. -/
 def validateAttesterSlashingCheapFirst (config : Config) (checks : SignatureChecks) (seen : Seen)
-    (store : Store preset fork) (slashing : AttesterSlashing preset fork) :
-    Except ForkChoiceError ValidationResult :=
+    (store : Store preset fork) (slashing : AttesterSlashing preset fork)
+    (currentTimeMs : UInt64) : Except ForkChoiceError ValidationResult := do
+  -- From PQ, IGNORE when `IZAR_FORK_EPOCH` is after the current epoch, by the clock.
+  let early ← if .pq ≤ fork then store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs
+    else pure false
+  (ignoreUnless (!early) "attester slashings are disabled").andThenM fun _ =>
   -- The validators that both attestations name.
   let slashable := slashableIndices slashing
   -- From PQ, REJECT when both attestations together carry more signatures than a block can.
@@ -108,14 +114,18 @@ theorem indicesInRange_eq_true {attestation : IndexedAttestation preset fork} :
 
 /-- The outcome in the cheapest order is its chain of checks, in order.
 
-This holds once the head state and the validity of both attestations are computed. -/
+This holds once the head state and the validity of both attestations are computed.
+
+From PQ the clock must have reached `IZAR_FORK_EPOCH`. -/
 theorem validateAttesterSlashingCheapFirst_eq {valid1 valid2 : Bool}
     (head : store.getHeadState config = .ok state)
+    (enabled : Fork.pq ≤ fork →
+      store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
     (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
       .ok valid1)
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
       .ok valid2) :
-    validateAttesterSlashingCheapFirst config checks seen store slashing =
+    validateAttesterSlashingCheapFirst config checks seen store slashing currentTimeMs =
       .ok ((rejectUnless (!decide (Fork.pq ≤ fork) || attesterSlashingSignaturesFit slashing)
           "too many attester slashing signatures").andThen fun _ =>
         (ignoreUnless ((slashableIndices slashing).any
@@ -133,21 +143,27 @@ theorem validateAttesterSlashingCheapFirst_eq {valid1 valid2 : Bool}
         (rejectUnless valid1 "invalid indexed attestation 1").andThen fun _ =>
         rejectUnless valid2 "invalid indexed attestation 2") := by
   unfold validateAttesterSlashingCheapFirst
-  simp only [head, attestation1, attestation2, bind, Except.bind, pure, Except.pure,
-    Except.mapError,
-    ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
-    apply_ite (Except.ok (ε := ForkChoiceError))]
   -- The shape checks are the only checks whose outcome is not a boolean test.
   generalize attestationShapes slashing = shapes
-  cases shapes <;> simp [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure,
-    apply_ite (Except.ok (ε := ForkChoiceError))]
+  -- From PQ the clock is read first, and `enabled` says that it lets the slashing through.
+  by_cases pq : Fork.pq ≤ fork
+  · simp only [pq, enabled pq, ↓reduceIte, Bool.not_false, head, attestation1, attestation2, bind,
+      Except.bind, pure, Except.pure, Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen,
+      rejectUnless_andThenM, rejectUnless_andThen, apply_ite (Except.ok (ε := ForkChoiceError))]
+    cases shapes <;> simp [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure,
+      apply_ite (Except.ok (ε := ForkChoiceError))]
+  · simp only [pq, ↓reduceIte, Bool.not_false, head, attestation1, attestation2, bind,
+      Except.bind, pure, Except.pure, Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen,
+      rejectUnless_andThenM, rejectUnless_andThen, apply_ite (Except.ok (ε := ForkChoiceError))]
+    cases shapes <;> simp [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure,
+      apply_ite (Except.ok (ε := ForkChoiceError))]
 
 /-- From PQ the cheapest order is the order of the topic, so the two outcomes are equal.
 
 The reasons are equal too: the topic checks the structure of both attestations itself. -/
 theorem validateAttesterSlashingCheapFirst_eq_of_pq (pq : Fork.pq ≤ fork) :
-    validateAttesterSlashingCheapFirst config checks seen store slashing =
-      validateAttesterSlashing config checks seen store slashing := by
+    validateAttesterSlashingCheapFirst config checks seen store slashing currentTimeMs =
+      validateAttesterSlashing config checks seen store slashing currentTimeMs := by
   unfold validateAttesterSlashingCheapFirst validateAttesterSlashing attestationShapes
   simp only [pq, ↓reduceDIte, ValidationResult.andThen_andThenM]
 
@@ -155,16 +171,18 @@ theorem validateAttesterSlashingCheapFirst_eq_of_pq (pq : Fork.pq ≤ fork) :
 
 It accepts, ignores and rejects the same attester slashings, at every fork. -/
 theorem validateAttesterSlashingCheapFirst_withoutReason :
-    (validateAttesterSlashingCheapFirst config checks seen store slashing).map withoutReason =
-      (validateAttesterSlashing config checks seen store slashing).map withoutReason := by
+    (validateAttesterSlashingCheapFirst config checks seen store slashing currentTimeMs).map
+        withoutReason =
+      (validateAttesterSlashing config checks seen store slashing currentTimeMs).map
+        withoutReason := by
   by_cases pq : Fork.pq ≤ fork
   · rw [validateAttesterSlashingCheapFirst_eq_of_pq pq]
   cases head : store.getHeadState config with
   | error e =>
     -- Both orders read the head state after the same two checks, so they fail alike.
     unfold validateAttesterSlashingCheapFirst validateAttesterSlashing
-    simp only [head, bind, Except.bind, pure, Except.pure, ignoreUnless_andThenM,
-      rejectUnless_andThenM]
+    simp only [pq, ↓reduceIte, head, bind, Except.bind, pure, Except.pure,
+      ignoreUnless_andThenM, rejectUnless_andThenM]
     repeat' split
     all_goals rfl
   | ok state =>
@@ -182,8 +200,8 @@ theorem validateAttesterSlashingCheapFirst_withoutReason :
         have shape2 : indicesWellShaped slashing.attestation2 = false → valid2 = false :=
           fun bad => Except.ok.inj (attestation2.symm.trans
             (isValidIndexedAttestation_of_indicesWellShaped_eq_false bad))
-        rw [validateAttesterSlashingCheapFirst_eq head attestation1 attestation2,
-          validateAttesterSlashing_eq head attestation1 attestation2, range1, range2]
+        rw [validateAttesterSlashingCheapFirst_eq head (absurd · pq) attestation1 attestation2,
+          validateAttesterSlashing_eq head (absurd · pq) attestation1 attestation2, range1, range2]
         simp only [attestationShapes, pq, ↓reduceDIte, decide_false, Bool.not_false,
           Bool.true_or]
         -- What is left is a chain of boolean checks, the same checks in both orders.
@@ -200,34 +218,36 @@ theorem validateAttesterSlashingCheapFirst_withoutReason :
           exact absurd (shape2 rfl) (by decide)
       · -- The second range rejects, after a first validity check that cannot fail.
         unfold validateAttesterSlashingCheapFirst validateAttesterSlashing
-        simp only [head, attestation1, range1, range2, bind, Except.bind, pure, Except.pure,
-          Except.mapError, rejectUnless, Bool.false_eq_true, ↓reduceIte, andThenM]
+        simp only [pq, ↓reduceIte, head, attestation1, range1, range2, bind, Except.bind,
+          pure, Except.pure, Except.mapError, rejectUnless, Bool.false_eq_true, andThenM]
         repeat' split
         all_goals simp_all [withoutReason, Except.map]
     · -- The first range rejects in both orders.
       unfold validateAttesterSlashingCheapFirst validateAttesterSlashing
-      simp only [head, range1, bind, Except.bind, pure, Except.pure, rejectUnless,
-        Bool.false_eq_true, ↓reduceIte, andThenM]
+      simp only [pq, ↓reduceIte, head, range1, bind, Except.bind, pure, Except.pure,
+        rejectUnless, Bool.false_eq_true, andThenM]
       repeat' split
       all_goals simp_all [withoutReason, Except.map]
 
 /-- The cheapest order accepts exactly the attester slashings that the topic accepts. -/
 theorem validateAttesterSlashingCheapFirst_eq_accept_iff :
-    validateAttesterSlashingCheapFirst config checks seen store slashing = .ok accept ↔
-      validateAttesterSlashing config checks seen store slashing = .ok accept := by
+    validateAttesterSlashingCheapFirst config checks seen store slashing currentTimeMs =
+        .ok accept ↔
+      validateAttesterSlashing config checks seen store slashing currentTimeMs = .ok accept := by
   have same := validateAttesterSlashingCheapFirst_withoutReason (config := config)
     (checks := checks) (seen := seen) (store := store) (slashing := slashing)
+    (currentTimeMs := currentTimeMs)
   constructor
   · intro accepted
     rw [accepted] at same
     revert same
-    cases validateAttesterSlashing config checks seen store slashing with
+    cases validateAttesterSlashing config checks seen store slashing currentTimeMs with
     | error => intro same; cases same
     | ok result => cases result <;> intro same <;> first | rfl | cases same
   · intro accepted
     rw [accepted] at same
     revert same
-    cases validateAttesterSlashingCheapFirst config checks seen store slashing with
+    cases validateAttesterSlashingCheapFirst config checks seen store slashing currentTimeMs with
     | error => intro same; cases same
     | ok result => cases result <;> intro same <;> first | rfl | cases same
 

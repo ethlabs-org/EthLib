@@ -105,16 +105,22 @@ theorem responseChunkFork_success {digest : ForkDigest} {rest : ByteArray}
     unfold responseChunkFork
     simp [sends, ResponseCode.toByte, ResponseCode.ofByte]
 
-/-- The fork of a successful chunk whose digest an epoch other than the far future one has. -/
+/-- The fork of a successful chunk whose digest an epoch other than the far future one has.
+
+At PQ the protocol version must allow a PQ digest. -/
 theorem responseChunkFork_digest {digest : ForkDigest} {rest : ByteArray} {start : Epoch}
     (sends : id.sendsDigest = true)
     (found : forkOfDigest config genesisValidatorsRoot digest = some start)
-    (scheduled : start ≠ FAR_FUTURE_EPOCH) (supported : ¬ .pq ≤ config.forkAtEpoch start) :
+    (scheduled : start ≠ FAR_FUTURE_EPOCH)
+    (supported : .pq ≤ config.forkAtEpoch start → id.allowsPqDigest = true) :
     responseChunkFork config genesisValidatorsRoot fork id
       (⟨#[ResponseCode.success.toByte]⟩ ++ ⟨digest.toArray⟩ ++ rest) =
       .ok (config.forkAtEpoch start) := by
   rw [responseChunkFork_success sends]
-  simp [forkOfScheduledDigest, found, scheduled, supported, pure, Except.pure, Except.mapError]
+  have allowed : ¬ (.pq ≤ config.forkAtEpoch start ∧ id.allowsPqDigest = false) :=
+    fun ⟨pq, refused⟩ => by simp [supported pq] at refused
+  simp only [forkOfScheduledDigest, found, scheduled, allowed, ↓reduceIte, pure, Except.pure,
+    Except.mapError]
 
 /-- The fork of a successful chunk fails when only the far future epoch has its digest.
 
@@ -192,7 +198,7 @@ The digests identify the forks, and the value fits the network's cap and the pro
 
 The fork of the epoch is at or after the first fork of the protocol.
 
-The epoch is not the far future one, which no slot has. -/
+The epoch is not the far future one, and at PQ the protocol version must allow a PQ digest. -/
 theorem decodeChunkAtFork_response {α : Type} [SszType α] [LawfulSszType α] {a : α}
     {data : ByteArray} {epoch : Epoch} {digest : ForkDigest}
     (hcap : config.MAX_PAYLOAD_SIZE.toNat < 2 ^ 63)
@@ -201,7 +207,7 @@ theorem decodeChunkAtFork_response {α : Type} [SszType α] [LawfulSszType α] {
     (mem : id ∈ protocolIds fork) (sends : id.sendsDigest = true)
     (first : id.protocol.firstChunkFork ≤ config.forkAtEpoch epoch)
     (scheduled : epoch ≠ FAR_FUTURE_EPOCH)
-    (supported : ¬ .pq ≤ config.forkAtEpoch epoch)
+    (supported : .pq ≤ config.forkAtEpoch epoch → id.allowsPqDigest = true)
     (h : responseDesc preset config (config.forkAtEpoch epoch) id = some (SszType.desc α))
     (wrote : SszType.serialize a = .ok data) (within : data.size ≤ config.MAX_PAYLOAD_SIZE.toNat)
     (hlimit : ∀ limit, id.protocol.sizeLimit preset config (config.forkAtEpoch epoch) =

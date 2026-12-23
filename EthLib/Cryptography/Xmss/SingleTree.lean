@@ -10,13 +10,13 @@ public import EthLib.Cryptography.Wots
 /-!
 # Single-tree leanXMSS verification
 
-Source: leanVM [`bindings-v0.24.0-beta.1`][leanvm] (bf2fbc096), the crate `lean_xmss`.
+Source: leanVM [`bindings-v0.26.0`][leanvm] (5693a0f89), the crate `lean_xmss`.
 
 Its `lib.rs` fixes the parameters, `hash.rs` the tweakable hash and `scheme.rs` the encodings.
 
-py-lean-pq 0.24.0b1 is built from it.
+py-lean-pq 0.26.0 is built from it.
 
-[leanvm]: https://github.com/leanEthereum/leanVM/tree/bf2fbc09607809b6f000755e0a2d435c1005b074/crates/lean_xmss/src
+[leanvm]: https://github.com/leanEthereum/leanVM/tree/5693a0f899bf77f02e59c567e88c8ac22302555a/crates/lean_xmss/src
 -/
 
 @[expose] public section
@@ -30,7 +30,7 @@ abbrev Message := Vector UInt8 40
 abbrev ChainIndex := Fin 80
 abbrev Digit := Fin 4
 
-/-- The public key, serialized as the tree root followed by the public parameter. -/
+/-- The public key, serialized as the public parameter followed by the tree root. -/
 structure PublicKey where
   root : Digest
   publicParam : Digest
@@ -52,7 +52,9 @@ def address (kind : UInt8) (keyPair word2 word3 : UInt32) : ByteArray :=
 
 /-- The fixed Pure SLH-DSA context and the message, framed as in step 2. -/
 def frameMessage (message : Message) : ByteArray :=
-  ByteArray.mk #[0, 18] ++ "leanXMSS:h32w4T160".toUTF8 ++ packBytes message
+  -- The context has 18 bytes: the name of the scheme, then 3 zero bytes.
+  ByteArray.mk #[0, 18] ++ "leanXMSS:160-v1".toUTF8 ++ ByteArray.mk #[0, 0, 0]
+    ++ packBytes message
 
 variable {m : Type → Type} [Monad m] (H : ByteArray → m Digest)
 
@@ -118,26 +120,29 @@ def digest (bytes : ByteArray) : Digest :=
 def verify (key : PublicKey) (message : Message) (sig : Signature) : Bool :=
   (verifyWith (m := Id) digest key message sig).run
 
-/-- Write the root followed by the public parameter. -/
+/-- Write the public parameter followed by the root. -/
 def encodePublicKey (key : PublicKey) : ByteArray :=
-  packBytes key.root ++ packBytes key.publicParam
+  packBytes key.publicParam ++ packBytes key.root
 
 /-- Write the leaf index, randomizer, chain values and path in their wire order. -/
 def encodeSignature (sig : Signature) : ByteArray :=
-  packBytes (toLE 4 sig.leafIndex.toNat) ++ packBytes sig.randomizer
+  -- The leaf index is big-endian.
+  packBytes (toBE 4 sig.leafIndex.toNat) ++ packBytes sig.randomizer
     ++ packBytes sig.chainValues.flatten ++ packBytes sig.path.flatten
 
-/-- Read the root and public parameter of a key after checking the whole length. -/
+/-- Read the public parameter and the root of a key after checking the whole length. -/
 def decodePublicKey (bytes : ByteArray) : Option PublicKey :=
   if h : bytes.size = 40 then
-    some ⟨readBytes bytes 0 20 (by omega), readBytes bytes 20 20 (by omega)⟩
+    some {
+      publicParam := readBytes bytes 0 20 (by omega)
+      root := readBytes bytes 20 20 (by omega) }
   else none
 
 /-- Read the leaf index, randomizer, chain values and path in their wire order. -/
 def decodeSignature (bytes : ByteArray) : Option Signature :=
   if h : bytes.size = 2264 then
     some {
-      leafIndex := UInt32.ofNat (ofLE (readBytes bytes 0 4 (by omega)))
+      leafIndex := UInt32.ofNat (ofBE (readBytes bytes 0 4 (by omega)).toList)
       randomizer := readBytes bytes 4 20 (by omega)
       chainValues := Vector.ofFn fun i =>
         readBytes bytes (24 + 20 * i.val) 20 (by have := i.isLt; omega)

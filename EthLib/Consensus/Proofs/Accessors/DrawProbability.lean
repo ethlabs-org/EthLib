@@ -13,7 +13,7 @@ A draw reads a random value of `b` bits from a digest: one byte before Electra, 
 
 It accepts a balance `e` when `M * value ≤ e * (2^b - 1)`.
 
-Here `M` is the largest effective balance of the preset.
+Here `M` is the largest effective balance that the fork's draw reads.
 
 The model samples one digest; it makes no claim about SHA-256 or a sequence of proposer draws.
 -/
@@ -125,38 +125,46 @@ theorem prEvent_drawAccepts_uniform_of_before_pectra (preset : Preset) (fork : B
 
 /-- From Electra, the draw accepts with probability `(⌊e * (2^16 - 1) / M⌋ + 1) / 2^16`.
 
-The digest is uniform, `e` is the balance and `M` is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+The digest is uniform and `e` is the balance.
+
+`M` is the fork's cap: `MAX_EFFECTIVE_BALANCE_IZAR` from Izar, else `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 It needs `0 < M`, `e ≤ M`, and `M * (2^16 - 1) < 2^64`. -/
 theorem prEvent_drawAccepts_uniform_of_pectra (preset : Preset) (fork : Base.Fork)
     (electra : .pectra ≤ fork) (i : Nat) (e : Gwei)
-    (positive : 0 < preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-    (balance : e.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-    (fits : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat * (2 ^ 16 - 1) < 2 ^ 64) :
+    (positive : 0 < (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+      else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat)
+    (balance : e.toNat ≤ (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+      else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat)
+    (fits : (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+      else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat * (2 ^ 16 - 1) < 2 ^ 64) :
     Pr{let random ← $ᵗ Bytes32}[drawAccepts preset fork random i e = .ok true] =
-      ((e.toNat * (2 ^ 16 - 1) / preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + 1 : Nat) : ℝ≥0∞) /
+      ((e.toNat * (2 ^ 16 - 1) / (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+          else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat + 1 : Nat) : ℝ≥0∞) /
         2 ^ 16 := by
   have small : i % 16 * 2 + 1 < 32 := by have := Nat.mod_lt i (by decide : 0 < 16); omega
   have same : (fun random : Bytes32 => drawAccepts preset fork random i e = .ok true) =
-      (fun random => preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat *
+      (fun random => (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+          else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat *
         ((random[i % 16 * 2]'(by omega)).toNat +
           256 * random[i % 16 * 2 + 1].toNat) ≤ e.toNat * (2 ^ 16 - 1)) := by
     funext random
     simp only [drawAccepts_eq_of_pectra preset fork electra random i e fits balance,
       Except.ok.injEq, decide_eq_true_eq]
   rw [same]
+  -- From here only the cap's value matters, not which fork it comes from.
+  generalize (if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
+    else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat = M at positive balance ⊢
   have selected := (evalDist_uniform_bytes32_pair ⟨i % 16 * 2, by omega⟩
     ⟨i % 16 * 2 + 1, small⟩ (by
       intro same
       have impossible : i % 16 * 2 = i % 16 * 2 + 1 := congrArg Fin.val same
       omega)).prEvent_eq
-    (fun pair => preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat *
-      (pair.1.toNat + 256 * pair.2.toNat) ≤ e.toNat * (2 ^ 16 - 1))
+    (fun pair => M * (pair.1.toNat + 256 * pair.2.toNat) ≤ e.toNat * (2 ^ 16 - 1))
   rw [prEvent_map] at selected
   rw [selected]
   rw [SampleableType.prEvent_uniformSample,
-    card_filter_byte_pairs (fun pair => preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat *
-      (pair.1 + 256 * pair.2) ≤ e.toNat * (2 ^ 16 - 1)),
+    card_filter_byte_pairs (fun pair => M * (pair.1 + 256 * pair.2) ≤ e.toNat * (2 ^ 16 - 1)),
     card_draw_byte_pairs _ _ positive balance]
   rw [Fintype.card_prod]
   simp only [← FinEnum.card_eq_fintypeCard (α := UInt8), FinEnum.card_UInt8,

@@ -46,19 +46,16 @@ theorem BeaconState.names_nodup : (BeaconState.names fork).Nodup := by
       "builders", "next_withdrawal_builder_index", "execution_payload_availability",
       "builder_pending_payments", "builder_pending_withdrawals", "latest_execution_payload_bid",
       "payload_expected_withdrawals", "ptc_window", "validator_pq_registrations",
-      "builder_pq_registrations", "validator_preregistrations", "builder_preregistrations",
-      "attesting_sets",
-      "core_entry_balance"] :
+      "builder_pq_registrations", "attesting_sets", "core_entry_balance"] :
       List String).Nodup := by decide
   refine all.sublist ?_
   unfold BeaconState.names
-  exact ((((((((((((((((((List.Sublist.refl _).append (untilNames_sublist _)).append
+  exact (((((((((((((((((List.Sublist.refl _).append (untilNames_sublist _)).append
     (List.Sublist.refl _)).append (untilNames_sublist _)).append (sinceNames_sublist _)).append
     (List.Sublist.refl _)).append (sinceNames_sublist _)).append (duringNames_sublist _)).append
     (duringNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _)).append
     (duringNames_sublist _)).append (sinceNames_sublist _)).append (sinceNames_sublist _)).append
-    (sinceNames_sublist _)).append (duringNames_sublist _)).append (sinceNames_sublist _)).append
-    (sinceNames_sublist _))
+    (sinceNames_sublist _)).append (duringNames_sublist _)).append (sinceNames_sublist _))
 
 /-- At Fulu, the fields of a state are those of Electra and the proposer lookahead. -/
 theorem BeaconState.names_fusaka :
@@ -161,6 +158,38 @@ theorem BeaconState.fieldPlace_added_hegota :
       [some 46, some 47] ∧ (BeaconState.activeFields .hegota).length = 48 := by
   decide
 
+/-- At PQ, the layout has fifty places.
+
+The attesting sets and the core entry balance sit at places 48 and 49, its last two. -/
+theorem BeaconState.fieldPlace_added_pq :
+    ["attesting_sets", "core_entry_balance"].map
+        (fieldPlace (BeaconState.activeFields .pq) (BeaconState.names .pq)) =
+      [some 48, some 49] ∧ (BeaconState.activeFields .pq).length = 50 := by
+  decide
+
+/-- At PQ, the state has forty-two named fields, of which the last two are the new ones.
+
+The layout's eight other places are the gaps of the fields that earlier forks removed. -/
+theorem BeaconState.names_pq :
+    (BeaconState.names .pq).length = 42 ∧
+      (BeaconState.names .pq).drop 40 = ["attesting_sets", "core_entry_balance"] := by
+  decide
+
+/-- At PQ, the state has neither PQ registration list nor sync committee. -/
+theorem BeaconState.names_pq_removed :
+    ["validator_pq_registrations", "builder_pq_registrations", "current_sync_committee",
+        "next_sync_committee"].all (· ∉ BeaconState.names .pq) := by
+  decide
+
+/-- At Izar, the layout has forty-six places, with no attesting sets and no core entry balance.
+
+So `fieldPlace_added_pq` depends on the fork. -/
+theorem BeaconState.fieldPlace_absent_izar :
+    ["attesting_sets", "core_entry_balance"].map
+        (fieldPlace (BeaconState.activeFields .izar) (BeaconState.names .izar)) =
+      [none, none] ∧ (BeaconState.activeFields .izar).length = 46 := by
+  decide
+
 /-- Before Gloas, the registry holds at most the number of validators that the preset allows. -/
 theorem BeaconState.registryWithinLimit_of_lt (before : fork < .glamsterdam)
     (state : BeaconState preset fork) : state.RegistryWithinLimit :=
@@ -234,7 +263,7 @@ theorem BeaconState.sized_of_lt [LawfulSszProjection (BeaconState preset fork)]
     by_cases fulu : Fork.fusaka ≤ fork <;>
     simp [SszType.desc, SszType.container, SszFields.descs, Desc.countsBounded,
       Desc.allCountsBounded, altair, bellatrix, capella, electra, fulu, gloas, heze, before,
-      beforeHeze, pq, beforeIzar, izar, bound, product, Desc.uint64, not_lt_of_switch,
+      beforeHeze, pq, beforeIzar, bound, product, Desc.uint64, not_lt_of_switch,
       lt_of_not_switch]
   -- The blob gas fields of the header of the latest payload are integers.
   all_goals by_cases deneb : Fork.dencun ≤ fork <;>

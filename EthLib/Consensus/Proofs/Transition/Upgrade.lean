@@ -78,8 +78,10 @@ structure UpgradeFrame (config : Config) {fork post : Fork} (pre : BeaconState p
   -- Let the largest effective balances of the preset be whole numbers of increments.
   --
   -- When each effective balance is a whole number of increments before it, the same holds after it.
-  aligned : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned pre →
-    EffectiveBalancesAligned after
+  --
+  -- From Izar on, so is each stored maximum, which the upgrade to Izar writes for the first time.
+  aligned : MaxEffectiveBalancesAligned preset → IzarAlignment preset post →
+    RegistryAligned pre → RegistryAligned after
   -- From Altair, a target flag after it was a target flag at its position before.
   flags : ∀ (altair : .altair ≤ fork) (current : Bool) (position : Nat),
     TargetFlagAt (recentParticipation after (Nat.le_trans altair forward) current) position →
@@ -99,10 +101,13 @@ structure UpgradeFrame (config : Config) {fork post : Fork} (pre : BeaconState p
 
 It also keeps the number of balances.
 
+It must not cross into Izar, since equal validators say nothing about maxima stored there first.
+
 The starts of both sweeps and the queue of partial withdrawals must stay inside their registries.
 -/
 theorem UpgradeFrame.of_carried {fork post : Fork} {pre : BeaconState preset fork}
-    {after : BeaconState preset post} (forward : fork ≤ post) (slot : after.slot = pre.slot)
+    {after : BeaconState preset post} (forward : fork ≤ post)
+    (uncrossed : .izar ≤ post → .izar ≤ fork) (slot : after.slot = pre.slot)
     (finalized : after.finalizedCheckpoint = pre.finalizedCheckpoint)
     (previousJustified : after.previousJustifiedCheckpoint = pre.previousJustifiedCheckpoint)
     (currentJustified : after.currentJustifiedCheckpoint = pre.currentJustifiedCheckpoint)
@@ -150,10 +155,10 @@ theorem UpgradeFrame.of_carried {fork post : Fork} {pre : BeaconState preset for
     unfold ExitsOrdered at holds ⊢
     rw [validators]
     exact holds
-  aligned _ holds := by
-    unfold EffectiveBalancesAligned at holds ⊢
+  aligned _ _ holds := by
+    unfold RegistryAligned EffectiveBalancesAligned StoredCapsAligned at holds ⊢
     rw [validators]
-    exact holds
+    exact ⟨holds.1, fun izar => holds.2 (uncrossed izar)⟩
   flags altair current position flagged := by
     obtain ⟨flags, found, set⟩ := flagged
     exact ⟨flags, by rw [← participation altair current]; exact found, set⟩
@@ -202,7 +207,7 @@ theorem UpgradeFrame.trans_blockFrame {fork post : Fork} {pre : BeaconState pres
   pubkeysDistinct early := two.pubkeysDistinct ∘ one.pubkeysDistinct early
   balancesMatch := two.balancesMatch ∘ one.balancesMatch
   exitsOrdered := two.exitsOrdered ∘ one.exitsOrdered
-  aligned maxAligned := two.aligned maxAligned ∘ one.aligned maxAligned
+  aligned maxAligned params := two.aligned maxAligned params ∘ one.aligned maxAligned params
   flags altair current position flagged :=
     one.flags altair current position (flagged.of_flagsKeptOrZero two.flags)
   slashed position := (slashed position).trans (one.slashed position)
@@ -227,7 +232,9 @@ theorem UpgradeFrame.invariant {fork post : Fork} {pre : BeaconState preset fork
     unfold JustifiedSettled getPreviousEpoch getCurrentEpoch at this ⊢
     rw [frame.currentJustified, frame.slot]
     exact this
-  aligned maxAligned := frame.aligned maxAligned (holds.aligned maxAligned)
+  -- The bounds at the fork after also hold at the fork before, which is no later.
+  aligned maxAligned params := frame.aligned maxAligned params
+    (holds.aligned maxAligned fun izar => params (Nat.le_trans izar frame.forward))
   sweepStartInside := frame.sweepStartInside holds.sweepStartInside
   builderSweepStartInside := frame.builderSweepStartInside holds.builderSweepStartInside
   partialWithdrawalsInside := frame.partialWithdrawalsInside holds.partialWithdrawalsInside
@@ -333,7 +340,8 @@ private theorem upgradeToAltair_frame_spec {pre : BeaconState preset .phase0}
   obtain ⟨previous, current, scores⟩ := carryFields_of_lt_altair (config := config)
     (post := .altair) pre (by decide) (by decide) (by decide) (by decide)
   refine ⟨?_, rfl, rfl, ?_, ?_, ?_, rfl, rfl⟩
-  · exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  · exact UpgradeFrame.of_carried (by decide) (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      rfl rfl
       (fun altair => absurd altair (by decide)) (fun capella => absurd capella (by decide))
       (fun gloas => absurd gloas (by decide)) fun electra => absurd electra (by decide)
   · show participation.data.size = _
@@ -424,7 +432,10 @@ theorem EpochFrameLaws.queuePreActivation {fork : Fork}
   obtain ⟨_, rfl⟩ := setBalance_ok set₁
   exact laws.trans (keep (BlockFrame.of_validators sizes) rfl) <|
     laws.trans (laws.setValidator (old := validator) set₂ found rfl rfl
-      (fun ordered => ordered validator (mem_of_getValidator found)) fun _ _ => UInt64.zero_mod)
+      (fun ordered => ordered validator (mem_of_getValidator found))
+      -- The effective balance becomes zero, and the stored maximum stays.
+      fun _ holds => ⟨UInt64.zero_mod, fun izar =>
+        holds.2 izar validator (mem_of_getValidator found)⟩)
       (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
 
 theorem EpochFrameLaws.queueCompoundingExcess {fork : Fork}
@@ -483,7 +494,8 @@ private theorem upgradeToElectra_frame_spec {pre : BeaconState preset .dencun}
       ((BlockFrame.foldlM (fun _ _ _ ok => frame_queuePreActivation ok) queued).trans
         (BlockFrame.foldlM (fun _ _ _ ok => frame_queueCompoundingExcess ok) compounded)) flags
     have altair : Fork.altair ≤ Fork.dencun := by decide
-    exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    exact UpgradeFrame.of_carried (by decide) (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      rfl rfl
       (fun _ current => by cases current <;>
         simp [recentParticipation, carryFields, carryList, altair]) (fun _ => rfl)
       (fun gloas => absurd gloas (by decide)) fun _ => rfl
@@ -511,7 +523,7 @@ private theorem upgradeToFulu_frame_spec {pre : BeaconState preset .pectra}
   obtain ⟨_, -, rfl⟩ := computed
   have altair : Fork.altair ≤ Fork.pectra := by decide
   refine ⟨?_, rfl, rfl, rfl⟩
-  exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  exact UpgradeFrame.of_carried (by decide) (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     (fun _ current => by
       cases current <;> simp [recentParticipation, carryFields, carryList, altair]) (fun _ => rfl)
     (fun gloas => absurd gloas (by decide)) fun _ => rfl
@@ -734,7 +746,7 @@ private theorem upgradeToGloas_frame_spec {pre : BeaconState preset .fusaka}
   obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
   obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
   refine ⟨?_, rfl, rfl, rfl, rfl, rfl⟩
-  exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  exact UpgradeFrame.of_carried (by decide) (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     (fun _ current => by cases current <;> rfl) (fun _ => rfl) (fun _ => .inl rfl) fun _ => rfl
 
 /-- The upgrade of a Fulu state keeps its registry and balances, and the hash of its payload.
@@ -915,7 +927,9 @@ theorem upgradeToHeze_ok_iff {pre : BeaconState preset .glamsterdam}
 theorem upgradeFrame_carryFields {fork post : Fork} (pre : BeaconState preset fork)
     (upgrade : fork < post) (before : post < .glamsterdam) :
     UpgradeFrame config pre (carryFields config post pre upgrade before) :=
-  UpgradeFrame.of_carried (Nat.le_of_lt upgrade) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  UpgradeFrame.of_carried (Nat.le_of_lt upgrade)
+    (fun izar => absurd (Nat.lt_of_le_of_lt izar before) (by decide))
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     (fun altair current => by
       cases current <;> simp [recentParticipation, carryFields, altair, carryList]) (fun _ => rfl)
     (fun gloas => absurd gloas (Nat.not_le_of_lt before)) fun _ => by
@@ -951,7 +965,7 @@ theorem upgradeFrame_upgradeToHeze {pre : BeaconState preset .glamsterdam}
     {after : BeaconState preset .hegota} (computed : upgradeToHeze config pre = .ok after) :
     UpgradeFrame config pre after := by
   obtain rfl := upgradeToHeze_ok_iff.mp computed
-  exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  exact UpgradeFrame.of_carried (by decide) (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     (fun _ current => by cases current <;> rfl) (fun _ => rfl)
     (fun _ => .inr ⟨by decide, rfl, Nat.le_refl _⟩) fun _ => rfl
 
@@ -1011,42 +1025,29 @@ theorem upgradeToHeze_invariant {pre : BeaconState preset .glamsterdam}
 
 /-! ## Hysteresis across an upgrade -/
 
-/-- The bands of hysteresis together with the largest effective balances before PQ. -/
+/-- The bands of hysteresis together with the largest effective balances before Izar. -/
 private def Banded (forked : ForkedBeaconState preset) : Prop :=
   Hysteresis forked.state ∧ (forked.fork < .izar → ∀ validator ∈ forked.state.validators.data,
     validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset forked.fork validator)
 
 /-- The bands and the caps carry over an upgrade before Izar that keeps validators and balances.
 
-Both forks must be on the same side of Electra, so that the largest effective balances agree. -/
+Both forks must be on the same side of Electra, so that the largest effective balances agree.
+
+Both must be before Izar, since from Izar each validator stores its own maximum. -/
 private theorem banded_carry {fork other : Fork} {state : BeaconState preset fork}
     {next : BeaconState preset other} (validators : next.validators.data = state.validators.data)
     (balances : next.balances.data = state.balances.data)
     (side : Fork.pectra ≤ other ↔ Fork.pectra ≤ fork) (before : fork < .izar)
-    (holds : Banded ⟨fork, state⟩) : Banded ⟨other, next⟩ := by
+    (after : other < .izar) (holds : Banded ⟨fork, state⟩) : Banded ⟨other, next⟩ := by
+  have early : ¬Fork.izar ≤ fork := Nat.not_le_of_lt before
+  have late : ¬Fork.izar ≤ other := Nat.not_le_of_lt after
   have largest (validator : Validator) : withdrawalMaxEffectiveBalance preset other validator =
       withdrawalMaxEffectiveBalance preset fork validator := by
-    simp only [withdrawalMaxEffectiveBalance, side]
+    simp only [withdrawalMaxEffectiveBalance, early, late, ↓reduceIte, side]
   refine ⟨holds.1.of_data validators balances largest, fun _ validator member => ?_⟩
   rw [largest]
   exact holds.2 before validator (validators ▸ member)
-
-/-- The largest effective balance reads only the withdrawal credentials. -/
-private theorem cap_of_credentials {fork : Fork} {validator other : Validator}
-    (same : validator.withdrawalCredentials = other.withdrawalCredentials) :
-    withdrawalMaxEffectiveBalance preset fork validator =
-        withdrawalMaxEffectiveBalance preset fork other := by
-  have compounding : hasCompoundingWithdrawalCredential validator =
-      hasCompoundingWithdrawalCredential other := by
-    simp only [hasCompoundingWithdrawalCredential, same]
-  simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, compounding]
-
-/-- From Electra the largest effective balance is the same at every fork, PQ included. -/
-private theorem cap_eq_of_electra {fork other : Fork} (electra : Fork.pectra ≤ fork)
-    (later : Fork.pectra ≤ other) (validator : Validator) :
-    withdrawalMaxEffectiveBalance preset other validator =
-      withdrawalMaxEffectiveBalance preset fork validator := by
-  simp only [withdrawalMaxEffectiveBalance, electra, later, ↓reduceIte]
 
 /-- Before the queues of the Electra upgrade, a balance is within the bands of its validator.
 
@@ -1224,9 +1225,11 @@ private theorem upgradeToElectra_banded {pre : BeaconState preset .dencun}
     Banded ⟨.pectra, after⟩ := by
   have early : ¬Fork.pectra ≤ Fork.dencun := by decide
   have dencunEarly : Fork.dencun < Fork.izar := by decide
+  have dencunCaps : ¬Fork.izar ≤ Fork.dencun := by decide
+  have pectraCaps : ¬Fork.izar ≤ Fork.pectra := by decide
   have floor (validator : Validator) :
       withdrawalMaxEffectiveBalance preset .dencun validator = preset.MIN_ACTIVATION_BALANCE := by
-    simp only [withdrawalMaxEffectiveBalance, early, ↓reduceIte, electraFloor]
+    simp only [withdrawalMaxEffectiveBalance, dencunCaps, early, ↓reduceIte, electraFloor]
   simp only [upgradeToElectra, bind_ok_iff] at computed
   obtain ⟨_, -, _, -, _, -, _, -, middle, queued, compounded⟩ := computed
   have started := foldlM_ok_invariant (fun state => ElectraBelow state ∧ ElectraBands state)
@@ -1258,7 +1261,8 @@ private theorem upgradeToElectra_banded {pre : BeaconState preset .dencun}
   refine ⟨⟨fun position validator balance seen read under => ?_,
     fun position validator balance seen read => (banded position validator balance seen read).1⟩,
     fun _ validator member => ?_⟩
-  · simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, electra, ↓reduceIte] at under
+  · simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, pectraCaps, electra,
+      ↓reduceIte] at under
     by_cases compounding : hasCompoundingWithdrawalCredential validator = true
     · by_cases low : validator.effectiveBalance < preset.MIN_ACTIVATION_BALANCE
       · exact (banded position validator balance seen read).2 low
@@ -1268,72 +1272,58 @@ private theorem upgradeToElectra_banded {pre : BeaconState preset .dencun}
         omega
     · simp only [compounding, Bool.false_eq_true, ↓reduceIte] at under
       exact (banded position validator balance seen read).2 under
-  · simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, electra, ↓reduceIte]
+  · simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, pectraCaps, electra,
+      ↓reduceIte]
     split
     · exact UInt64.le_trans (below validator member) electraCap
     · exact below validator member
 
 /-! ## The bands at the Izar upgrade -/
 
-/-- The upgrade to Izar keeps the bands.
+/-- The upgrade to Izar ends within the bands, whatever the bands before it.
 
-The registration filter keeps every position, so each keeps its bands, as at the other upgrades.
+It moves balances between validators and gives each one its own maximum.
 
-The upgrade keeps the effective balances, credentials and balances, and Izar keeps Electra's caps.
--/
-private theorem banded_upgradeToIzar {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar}
-    (holds : Banded ⟨.hegota, pre⟩) (ok : upgradeToIzar config pre = .ok post) :
-    Banded ⟨.izar, post⟩ := by
-  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToIzar_merged ok
-  have assigned := upgradeToIzar_validators ok mergedOk
-  obtain ⟨size, -⟩ := computeValidators_spec assigned
-  have balances := upgradeToIzar_balances ok mergedOk
-  -- A validator of `post` reads the one at the same position of `merged`.
-  have old {position : Nat} {validator : Validator}
-      (found : post.validators.data[position]? = some validator) :
-      ∃ (inMerged : position < merged.validators.data.size),
-        validator.effectiveBalance = merged.validators.data[position].effectiveBalance ∧
-        validator.withdrawalCredentials =
-          merged.validators.data[position].withdrawalCredentials := by
-    obtain ⟨inPost, rfl⟩ := Array.getElem?_eq_some_iff.mp found
-    have inMerged : position < merged.validators.data.size := size ▸ inPost
-    have kept := computeValidators_kept assigned position inMerged inPost
-    exact ⟨inMerged, kept.2.1, kept.1⟩
-  -- The filter keeps every position of `pre`.
-  have filtered (position : Nat) : merged.validators.data[position]? =
-        pre.validators.data[position]? ∧
-      merged.balances.data[position]? = pre.balances.data[position]? := by
-    subst mergedOk
-    exact ⟨rfl, rfl⟩
-  refine ⟨⟨fun position validator balance found read below => ?_,
-    fun position validator balance found read => ?_⟩,
-    fun early => absurd early (Nat.lt_irrefl _)⟩
-  · obtain ⟨inMerged, effective, credentials⟩ := old found
-    rw [balances, (filtered position).2] at read
-    have seen : pre.validators.data[position]? = some merged.validators.data[position] :=
-      (filtered position).1 ▸ Array.getElem?_eq_getElem inMerged
-    rw [cap_of_credentials (preset := preset) (fork := .izar) credentials, effective,
-      cap_eq_of_electra (fork := .hegota) (by decide) (by decide)] at below
-    rw [effective]
-    exact holds.1.up position _ balance seen read below
-  · obtain ⟨inMerged, effective, -⟩ := old found
-    rw [balances, (filtered position).2] at read
-    have seen : pre.validators.data[position]? = some merged.validators.data[position] :=
-      (filtered position).1 ▸ Array.getElem?_eq_getElem inMerged
-    rw [effective]
-    exact holds.1.down position _ balance seen read
+It then updates every effective balance, and no later step changes a validator or a balance. -/
+private theorem hysteresis_upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (bands : preset.IncrementWithinUpwardBand)
+    (ok : upgradeToIzar1880 config pre = .ok post) : Hysteresis post := by
+  unfold upgradeToIzar1880 at ok
+  -- The steps before the update: the epoch, the validators, the builders and the first state.
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨⟨_, _, _⟩, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  -- The transfers, the two queues and the exits.
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨updated, balances, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨sets, drawn, ok⟩ := bind_ok_iff.mp ok
+  -- The proposers and the payload committees.
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, result⟩ := bind_ok_iff.mp ok
+  cases result
+  have kept := upgradeAttestingSets_frame (liftAccessor_ok.mp drawn)
+  have validators : sets.validators.data = updated.validators.data := by rw [kept]
+  have amounts : sets.balances.data = updated.balances.data := by rw [kept]
+  exact (processEffectiveBalanceUpdates_hysteresis bands balances).of_data validators amounts
+    fun _ => rfl
 
 /-- One upgrade keeps the bands of hysteresis and the largest effective balances.
 
 The upgrade to Electra needs the parameter conditions of `upgradeToElectra_banded`.
+
+The upgrade to Izar needs an increment within the upward band, since it sets the bands anew.
 
 Every other upgrade keeps the balances, effective balances, credentials and side of Electra. -/
 private theorem banded_upgradeNext {forked : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // forked.fork < post.fork}}
     (electraFloor : preset.MAX_EFFECTIVE_BALANCE = preset.MIN_ACTIVATION_BALANCE)
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
-    (holds : Banded forked) (computed : upgradeNext config checks forked = .ok next) :
+    (holds : Banded forked) (computed : upgradeNext config checks forked = .ok next)
+    (bands : .izar ≤ next.val.fork → preset.IncrementWithinUpwardBand) :
     Banded next.val := by
   obtain ⟨fork, state⟩ := forked
   cases fork <;>
@@ -1341,46 +1331,45 @@ private theorem banded_upgradeNext {forked : ForkedBeaconState preset}
       throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨validators, balances, -⟩ := upgradeToAltair_spec upgraded
-    exact banded_carry validators balances (by decide) (by decide) holds
+    exact banded_carry validators balances (by decide) (by decide) (by decide) holds
   · subst computed
-    exact banded_carry (state := state) rfl rfl (by decide) (by decide) holds
+    exact banded_carry (state := state) rfl rfl (by decide) (by decide) (by decide) holds
   · subst computed
-    exact banded_carry (state := state) rfl rfl (by decide) (by decide) holds
+    exact banded_carry (state := state) rfl rfl (by decide) (by decide) (by decide) holds
   · subst computed
-    exact banded_carry (state := state) rfl rfl (by decide) (by decide) holds
+    exact banded_carry (state := state) rfl rfl (by decide) (by decide) (by decide) holds
   · obtain ⟨_, upgraded, rfl⟩ := computed
     exact upgradeToElectra_banded electraFloor electraCap holds upgraded
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨validators, balances, -⟩ := upgradeToFulu_spec upgraded
-    exact banded_carry validators balances (by decide) (by decide) holds
+    exact banded_carry validators balances (by decide) (by decide) (by decide) holds
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨validators, balances, -⟩ := upgradeToGloas_spec upgraded
-    exact banded_carry validators balances (by decide) (by decide) holds
+    exact banded_carry validators balances (by decide) (by decide) (by decide) holds
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     obtain ⟨validators, balances, -⟩ := upgradeHezeFields_lists (config := config) state
-    exact banded_carry validators balances (by decide) (by decide) holds
+    exact banded_carry validators balances (by decide) (by decide) (by decide) holds
   · obtain ⟨_, upgraded, rfl⟩ := computed
-    -- The Izar upgrade filters registrations, then changes only epochs and carries balances.
-    exact banded_upgradeToIzar holds upgraded
-  · obtain ⟨_, upgraded, rfl⟩ := computed
-    -- The PQ upgrade carries the validators and the balances, and both forks read Electra's caps.
-    obtain ⟨validators, balances, -⟩ := upgradeToPq_carry upgraded
-    exact ⟨holds.1.of_data validators balances fun _ => rfl,
-      fun early => absurd early (Nat.lt_asymm (by decide : Fork.izar < Fork.pq))⟩
+    exact ⟨hysteresis_upgradeToIzar1880 (bands (by decide : Fork.izar ≤ Fork.pq)) upgraded,
+      fun early => absurd early (by decide : ¬Fork.pq < Fork.izar)⟩
 
 private theorem banded_processUpgrades {forked after : ForkedBeaconState preset}
     (electraFloor : preset.MAX_EFFECTIVE_BALANCE = preset.MIN_ACTIVATION_BALANCE)
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
-    (holds : Banded forked) (computed : processUpgrades config checks forked = .ok after) :
-    Banded after := by
+    (holds : (.izar ≤ forked.fork → preset.IncrementWithinUpwardBand) → Banded forked)
+    (computed : processUpgrades config checks forked = .ok after)
+    (bands : .izar ≤ after.fork → preset.IncrementWithinUpwardBand) : Banded after := by
   fun_induction processUpgrades config checks forked generalizing after with
   | case1 forked due ih =>
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp computed
-    exact ih next (banded_upgradeNext electraFloor electraCap holds nextOk) rest
+    -- Bands that the later fork gives also serve the fork before it.
+    exact ih next (fun given => banded_upgradeNext electraFloor electraCap
+      (holds fun izar => given (Nat.le_trans izar (Nat.le_of_lt next.property))) nextOk given)
+      rest bands
   | case2 forked notDue =>
     cases computed
-    exact holds
+    exact holds bands
 
 /-- The upgrades due at a slot keep the effective balances within the bands of hysteresis.
 
@@ -1390,9 +1379,9 @@ The largest effective balance before Electra must be the activation balance.
 
 The activation balance must be at most the Electra cap (`CapOrder.compounding`).
 
-Izar and PQ keep Electra's caps, so no cap rises at their upgrades and the upward band carries over.
+The upgrade to Izar raises caps and moves balances, then updates every effective balance.
 
-The upgrade to Izar needs no premise on the registration owners.
+That update sets the bands anew, when the increment is within the upward band.
 
 Each effective balance must be at most its largest value before the upgrades. -/
 theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}
@@ -1406,9 +1395,14 @@ theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}
     -- Each effective balance must be at most its largest value before the upgrades.
     (capped : ∀ validator ∈ forked.state.validators.data,
       validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset forked.fork validator)
-    (computed : processUpgrades config checks forked = .ok after) :
+    (computed : processUpgrades config checks forked = .ok after)
+    -- Upgrades that end at Izar need the increment to be positive and within the upward band.
+    --
+    -- Otherwise an effective balance that the upgrade rounds down can fall below the band.
+    (bands : .izar ≤ after.fork → preset.IncrementWithinUpwardBand) :
     Hysteresis after.state :=
-  -- The other upgrades keep the balances, effective balances and credentials.
-  (banded_processUpgrades electraFloor electraCap ⟨holds, fun _ => capped⟩ computed).1
+  -- The upgrades before Izar keep the balances, effective balances and credentials.
+  (banded_processUpgrades electraFloor electraCap (fun _ => ⟨holds, fun _ => capped⟩)
+    computed bands).1
 
 end EthLib.Consensus
