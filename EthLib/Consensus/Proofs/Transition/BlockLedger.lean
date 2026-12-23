@@ -1981,7 +1981,6 @@ theorem indexKeptLaws : EpochFrameLaws (@IndexKept preset fork) where
   -- From PQ, the attester record writes touch only the attester records.
   coreEntryBalance _ _ := rfl
   attestingSets _ _ := rfl
-  preregistrationExpiry _ _ := rfl
 
 private theorem indexKept_slashValidator {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}
