@@ -550,7 +550,7 @@ theorem pinBalanceDriftWithin_of_transport {anchor : Store preset fork}
     (genesis : Genesis config checks g)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (initial : ∀ x ∈ J, e.start x = anchor)
-    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (long : 1 < preset.SLOTS_PER_EPOCH) (exitWindow : preset.SeedLookaheadAtLeastThree)
