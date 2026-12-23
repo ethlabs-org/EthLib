@@ -179,7 +179,11 @@ def Funded (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop
 
 /-! ## Candidates for each seat -/
 
-/-- The candidates for each seat of the held orbit of an epoch, rounded up. -/
+/-- A bound on the candidates for each seat of the held orbit of an epoch.
+
+It is the quotient rounded down, plus one.
+
+So it is one above the exact ratio when the count is a multiple of the seats. -/
 def upliftAt (x : ForkedBeaconState preset) (pq : .pq ≤ x.fork) (epoch : Epoch) : Nat :=
   match getAttestingSet x.state pq epoch with
   | .ok set => (set.orbitCandidateCount.toNat + set.orbit.data.size) / set.orbit.data.size
@@ -191,6 +195,8 @@ def heldUplift (x : ForkedBeaconState preset) (pq : .pq ≤ x.fork) : Nat :=
     (max (upliftAt x pq (getCurrentEpoch x.state)) (upliftAt x pq (getCurrentEpoch x.state + 1)))
 
 /-- The candidates for each orbit seat in the window, at most.
+
+As in `upliftAt`, a count that is a multiple of `ORBIT_SIZE` gives one above the exact ratio.
 
 A later candidate can still be drawn at `x`, or is new.
 
