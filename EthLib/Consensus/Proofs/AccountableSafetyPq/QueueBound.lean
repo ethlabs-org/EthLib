@@ -535,7 +535,8 @@ theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : 
   have startLe : (getCurrentEpoch ns).toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
   obtain ⟨openE, openC⟩ := inherited toM step rest split.symm mEarly nPq
-  obtain ⟨booked, priced, bound⟩ := Run.windowBookings_le_carry genesis caps pq (toM.snoc step) rest
+  obtain ⟨booked, priced, bound⟩ := Run.windowBookings_le_carry genesis caps raised pq (toM.snoc
+    step) rest
     exitCap consolidationCap
     (fun st member rate ok => exitRates st (inShared st member) (restPq st member) rate ok)
     (fun st member _ rate ok => consolidationRates st (inShared st member) (restPq st member)
