@@ -1638,11 +1638,7 @@ private theorem AttestingSetsWellFormed.of_processUpgrades
       by_cases crossed : Fork.pq ≤ post.val.fork
       · obtain ⟨_, _, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
         rw [reached]
-        refine ⟨?_, upgradeToIzar1880_sizes ok⟩
-        obtain ⟨_, _, setsOk, empty, writes⟩ := upgradeToIzar1880_attestingSets ok
-        rw [writes]
-        have held := upgradeAttestingSets_attestingSetsWellFormed setsOk (fun _ => empty)
-        exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
+        exact ⟨upgradeToIzar1880_attestingSetsWellFormed ok, upgradeToIzar1880_sizes ok⟩
       · exact ⟨.of_lt (Nat.lt_of_not_le crossed) _, fun late => (crossed late).elim⟩)
     sets computed
 
