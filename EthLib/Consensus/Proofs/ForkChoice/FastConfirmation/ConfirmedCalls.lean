@@ -1433,6 +1433,8 @@ structure StepCtx {g : ForkedBeaconState preset}
   admitted : BlocksAdmitted e 0 Δ limit
   half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100
   maxAligned : MaxEffectiveBalancesAligned preset
+  -- The alignment of the Izar maximum and the increment bound, empty before Izar.
+  params : IzarAlignment preset fork
   incrementPositive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat
   votes : ValidatedDutyVotes (e := e) limit
   fits : DelayFits fork config genesisTimeMs Δ
@@ -1570,7 +1572,7 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
       rw [(window pq).1, UInt64.toNat_one]
       omega
     exact Execution.honestTargetVotes_of_byzantineStakeAtMost ctx.anchored ctx.start
-      (UInt64.le_of_eq ctx.anchorSlot) ctx.sound ctx.maxAligned ctx.slots
+      (UInt64.le_of_eq ctx.anchorSlot) ctx.sound ctx.maxAligned ctx.params ctx.slots
       (fun pq => ⟨ctx.bls, window pq,
         AttestingSetsWellFormed.of_run_of_lt (lookahead pq) pre
           (by rw [ctx.genesis.phase0]; decide), lookahead pq⟩)
@@ -1854,7 +1856,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
     ctx.caller (source_within ctx nBound sourceOk parentOk
       (onChainAll _ rootMem block parent blockOk parentOk).1) slotOk blockOk
     parentOk boostOk firstOk lastOk maximumOk discountOk adversaryOk rangeOk participantsOk
-    confirmed inside (reached.checkpointState_aligned ctx.sound ctx.maxAligned sourceOk)
+    confirmed inside (reached.checkpointState_aligned ctx.sound ctx.maxAligned ctx.params sourceOk)
     ctx.increment byzantine
   obtain ⟨readSlot, readSlotOk, blocksLe, -⟩ :=
     forwardWith.forwardReachable.slots_le_current ctx.slots anchorLe
@@ -2228,7 +2230,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       ⟨head, headOk, rfl⟩ slotOk beginOk timeEq blockOk parentOk sourceOk boostOk firstOk lastOk
       beforeOk maximumOk participantsOk within
       (Store.Reachable.checkpointState_aligned ctx.sound (reach n u ctx.caller) ctx.maxAligned
-        sourceOk)
+        ctx.params sourceOk)
       ctx.increment supportOk discountOk adversaryOk margin callerTime
       sourceReads
       (drift.of_le hT)

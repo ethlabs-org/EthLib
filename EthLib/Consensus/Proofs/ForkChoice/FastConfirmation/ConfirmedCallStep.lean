@@ -885,6 +885,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (long : 1 < preset.SLOTS_PER_EPOCH)
     (maxAligned : MaxEffectiveBalancesAligned preset)
+    (params : IzarAlignment preset fork)
     (votes : ValidatedDutyVotes (e := e) limit) (fits : DelayFits fork config genesisTimeMs Δ)
     (prompt : Prompt e limit) (windows : AssignmentWindowAgreement (e := e) limit)
     (fit : config.CommitteeWindowsFit preset)
@@ -958,7 +959,7 @@ private theorem Execution.callInvariant_step [DecidablePred (· ∈ J)] {Δ : �
   have ctx : StepCtx (e := e) pre Δ anchor limit horizon anchorEpoch u events firstSlot :=
     { bls, anchorGenesis, sync, slots, positive, minLookahead, exitWindow, ring, room, weights,
       caps, pqFits, supply, ringWindow, windowsRead, callerWindows, counts,
-      admitted, half, long, window, maxAligned, incrementPositive, votes, fits, prompt,
+      admitted, half, long, window, maxAligned, params, incrementPositive, votes, fits, prompt,
       windows, fit, anchored, sound, anchorSlot, anchorBoundary, start,
       anchorEpochOk, increment, bounded, roots, unslashed, ceiling, scoreFits, parameters,
       genesis, heldEarly, enough, terminal, absent, signedAll,
@@ -1153,6 +1154,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     (long : 1 < preset.SLOTS_PER_EPOCH)
     -- The maximum effective balances of the preset are aligned, as they are on mainnet and minimal.
     (maxAligned : MaxEffectiveBalancesAligned preset)
+    (params : IzarAlignment preset fork)
     (votes : ValidatedDutyVotes (e := e) limit) (fits : DelayFits fork config genesisTimeMs Δ)
     (prompt : Prompt e limit) (windows : AssignmentWindowAgreement (e := e) limit)
     (fit : config.CommitteeWindowsFit preset)
@@ -1311,7 +1313,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     rcases e.callInvariant_step pre keys bls anchorGenesis sync slots minLookahead
       exitWindow ring
       room weights supply ringWindow windowsRead callerWindows counts
-      admitted half long maxAligned votes fits prompt windows fit anchored
+      admitted half long maxAligned params votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis heldEarly enough terminal absent
       (pinnedRun i within n calls.1) signedAll
@@ -1380,6 +1382,7 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     (long : 1 < preset.SLOTS_PER_EPOCH)
     -- The maximum effective balances of the preset are aligned, as they are on mainnet and minimal.
     (maxAligned : MaxEffectiveBalancesAligned preset)
+    (params : IzarAlignment preset fork)
     (votes : ValidatedDutyVotes (e := e) limit) (fits : DelayFits fork config genesisTimeMs Δ)
     (prompt : Prompt e limit) (windows : AssignmentWindowAgreement (e := e) limit)
     (fit : config.CommitteeWindowsFit preset)
@@ -1511,7 +1514,7 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
     -- The cover of the last root is the first clause of the call invariant at the last call.
     rcases e.callInvariant_of_run pre bls anchorGenesis sync slots minLookahead exitWindow ring
       room weights supply ringWindow windowsRead callerWindows counts
-      admitted half long maxAligned votes fits prompt windows fit anchored
+      admitted half long maxAligned params votes fits prompt windows fit anchored
       anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
       scoreFits parameters genesis enough terminal absent
       (fun window => (pinned window).walk caller _ _) pinOrGuard anchorHeader
@@ -1569,6 +1572,7 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
     (long : 1 < preset.SLOTS_PER_EPOCH)
     -- The maximum effective balances of the preset are aligned, as they are on mainnet and minimal.
     (maxAligned : MaxEffectiveBalancesAligned preset)
+    (params : IzarAlignment preset fork)
     (votes : ValidatedDutyVotes (e := e) limit) (fits : DelayFits fork config genesisTimeMs Δ)
     (prompt : Prompt e limit) (windows : AssignmentWindowAgreement (e := e) limit)
     (fit : config.CommitteeWindowsFit preset)
@@ -1676,7 +1680,7 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
     -- The windows and the counts are given for every parent, those from the anchor on among them.
     (fun gloas parentRoot parent n _ => windowsRead gloas parentRoot parent n) callerWindows
     (fun pq parentRoot parent n callerHead _ => counts pq parentRoot parent n callerHead)
-    admitted half long maxAligned votes fits prompt windows fit anchored
+    admitted half long maxAligned params votes fits prompt windows fit anchored
     anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed ceiling
     scoreFits parameters genesis enough terminal absent pinned pinOrGuard anchorHeader
     anchorZero delay byzantine beforeAltair (fun pq => absurd pq (Nat.not_le_of_lt early))
@@ -1732,6 +1736,7 @@ theorem Execution.confirmedRoot_covers_of_lt_pq_of_no_izar [DecidablePred (· �
     (long : 1 < preset.SLOTS_PER_EPOCH)
     -- The maximum effective balances of the preset are aligned, as they are on mainnet and minimal.
     (maxAligned : MaxEffectiveBalancesAligned preset)
+    (params : IzarAlignment preset fork)
     (votes : ValidatedDutyVotes (e := e) limit) (fits : DelayFits fork config genesisTimeMs Δ)
     (prompt : Prompt e limit) (windows : AssignmentWindowAgreement (e := e) limit)
     (fit : config.CommitteeWindowsFit preset)
@@ -1832,7 +1837,8 @@ theorem Execution.confirmedRoot_covers_of_lt_pq_of_no_izar [DecidablePred (· �
     pre.pq_le_of_izar_le genesis izar
   exact e.confirmedRoot_covers_of_lt_pq
     pre bls anchorGenesis sync slots minLookahead exitWindow ring room weights supply ringWindow
-    windowsRead callerWindows counts admitted half long maxAligned votes fits prompt windows fit
+    windowsRead callerWindows counts admitted half long maxAligned params votes fits prompt windows
+    fit
     anchored anchorSlot anchorBoundary start anchorEpochOk increment bounded roots unslashed
     ceiling scoreFits parameters genesis enough terminal absent pinned pinOrGuard anchorHeader
     anchorZero delay byzantine beforeAltair early band withdrawDelay
