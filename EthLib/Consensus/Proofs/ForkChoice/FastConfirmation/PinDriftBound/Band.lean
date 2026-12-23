@@ -55,13 +55,15 @@ private theorem slashingEvidence_key {x y : ForkedBeaconState preset} (st : Step
 /-- A validator that first appears in a step that does not cross into PQ is unslashed. -/
 private theorem fresh_unslashed_of_uncrossed {g m n : ForkedBeaconState preset}
     (toM : Run config checks g m) (step : Step config checks m n)
-    (genesis : Genesis config checks g) (keys : NoLegacyKeyCollision toM)
+    (genesis : Genesis config checks g) (possessed : toM.RegistrationsPossessed)
+    (keys : NoLegacyKeyCollision toM)
     (within : IzarUncrossed m.fork n.fork) {i : ℕ} (fresh : m.state.validators.data.size ≤ i)
     {w : Validator} (found : n.state.validators.data[i]? = some w) : w.slashed = false := by
   by_contra not
   have slashed : w.slashed = true := by simpa using not
   -- The keys of a run from genesis are distinct.
   have unique : PubkeysDistinct n.state := (toM.snoc step).pubkeysDistinct_of_keys genesis
+    (possessed.append ((Run.nil.snoc step).registrationsPossessed_of_uncrossed within))
     (keys.append (Run.nil.snoc step) within)
   have kept := (validatorKeys_prefix_and_distinct_of_chainSteps
     (Relation.ReflTransGen.single step.chainStep) within).1
@@ -95,7 +97,8 @@ private theorem fresh_unslashed_of_uncrossed {g m n : ForkedBeaconState preset}
 The step may cross into PQ. -/
 theorem fresh_unslashed {g m n : ForkedBeaconState preset}
     (toM : Run config checks g m) (step : Step config checks m n)
-    (genesis : Genesis config checks g) (keys : NoLegacyKeyCollision toM)
+    (genesis : Genesis config checks g) (possessed : toM.RegistrationsPossessed)
+    (keys : NoLegacyKeyCollision toM)
     {i : ℕ} (fresh : m.state.validators.data.size ≤ i)
     {w : Validator} (found : n.state.validators.data[i]? = some w) : w.slashed = false := by
   cases step with
@@ -105,7 +108,7 @@ theorem fresh_unslashed {g m n : ForkedBeaconState preset}
     simpa [slashedFlagAt, found, Array.getElem?_eq_none fresh] using kept
   | block engine signed due ok =>
     -- A block keeps the fork.
-    exact fresh_unslashed_of_uncrossed toM (.block engine signed due ok) genesis keys
+    exact fresh_unslashed_of_uncrossed toM (.block engine signed due ok) genesis possessed keys
       (.refl _) fresh found
 
 /-- A state reached from genesis has its slashed keys activated.
@@ -121,7 +124,7 @@ theorem slashedStart {g x : ForkedBeaconState preset} (run : Run config checks g
 theorem slashed_waits {g : ForkedBeaconState preset}
     {split pulled counted : BeaconState preset fork}
     (toSplit : Run config checks g ⟨fork, split⟩) (genesis : Genesis config checks g)
-    (keys : NoLegacyKeyCollision toSplit)
+    (possessed : toSplit.RegistrationsPossessed) (keys : NoLegacyKeyCollision toSplit)
     (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
     (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩)
     (caps : CapOrder preset)
@@ -157,8 +160,10 @@ theorem slashed_waits {g : ForkedBeaconState preset}
       ⟨_, Array.getElem?_eq_getElem arrived⟩
     have nLe : n.fork ≤ fork := fork_le_of_chainSteps post.chainSteps
     have mLe : m.fork ≤ n.fork := step.chainStep.fork_le
+    have within : IzarUncrossed fork m.fork :=
+      (IzarUncrossed.refl fork).prefix (Nat.le_trans mLe nLe)
     have unslashedAtN := PinDrift.Internal.fresh_unslashed (toSplit.append pre) step genesis
-      (keys.append pre ((IzarUncrossed.refl fork).prefix (Nat.le_trans mLe nLe)))
+      (possessed.append (pre.registrationsPossessed_of_uncrossed within)) (keys.append pre within)
       (Nat.le_of_not_lt notYet) arrivedFound
     have delayed := (post.newly_slashed_withdrawableEpoch caps withdrawDelay
       (slashedStart ((toSplit.append pre).snoc step) genesis caps withdrawDelay) i w validator
