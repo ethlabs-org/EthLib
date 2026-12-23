@@ -743,7 +743,7 @@ theorem coreDisplacedSum_le_corePoppedSum (config : Config) (pq : .pq ≤ fork)
     (updates : List (BeaconState preset fork)) :
     coreDisplacedSum config pq updates ≤ corePoppedSum config pq updates := by
   induction updates with
-  | nil => simp
+  | nil => simp [coreDisplacedSum, corePoppedSum]
   | cons u rest ih =>
     have one : coreDisplacedAt config pq u ≤ corePoppedAt config pq u :=
       stake_mono (updateDisplaced_subset_updatePopped config pq u)
