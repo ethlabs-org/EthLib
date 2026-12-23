@@ -202,7 +202,7 @@ theorem not_held_of_exit_fork {g m : ForkedBeaconState preset}
 
 The run starts at genesis.
 
-Its exit waits the withdrawal delay, of at least one epoch; the upgrade's exit is never held. -/
+Every assigned exit waits at least the withdrawal delay, which is at least one epoch. -/
 theorem unwithdrawn_of_held {g R m : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (seg : Run config checks R m) (pq : .pq ≤ R.fork)
@@ -238,8 +238,6 @@ theorem unwithdrawn_of_held {g R m : ForkedBeaconState preset}
   obtain ⟨e, activeE, lateE⟩ := active_late_of_held pqM sets.active unique twoSlots listed held
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeE
   have exitLate := UInt64.lt_iff_toNat_lt.mp activeE.2
-  have activationE := UInt64.le_iff_toNat_le.mp activeE.1
-  have exitBound := v.exitEpoch.toNat_lt
   -- The record at `R` is the record at `m`, up to an exit set later in the epoch.
   have kept := seg.registryKept_of_sides (.inr (Nat.le_trans (by decide) pq))
   obtain ⟨later, laterFound, life⟩ := kept.life.validators i w foundR
@@ -264,19 +262,9 @@ theorem unwithdrawn_of_held {g R m : ForkedBeaconState preset}
       have wdEq : later.withdrawableEpoch = w.withdrawableEpoch :=
         moved.resolve_left (by rw [unslashedV]; decide)
       rw [← wdEq, same]
-      rcases reach.withdrawable_eq_exit_delay genesis fits i later found unslashedV with
-        ⟨laterFar, -⟩ | delayed | ⟨-, unqueued⟩
-      · exact absurd (exitEq ▸ laterFar) wFar
-      · exact UInt64.lt_iff_toNat_lt.mpr (by omega)
-      · rcases unqueued with activationFar | atFork | before
-        · -- An activation at the far future is never reached.
-          have := congrArg UInt64.toNat activationFar
-          omega
-        · exact (not_held_of_exit_fork genesis reach pqM sets.active unique twoSlots listed held
-            atFork).elim
-        · -- An exit before entry is never active.
-          have := UInt64.lt_iff_toNat_lt.mp before.1
-          omega
+      have assigned : later.exitEpoch ≠ FAR_FUTURE_EPOCH := by rwa [exitEq]
+      have delayed := reach.exit_withdrawable_delay_all genesis fits i later found assigned
+      exact UInt64.lt_iff_toNat_lt.mpr (by omega)
   · -- A slash at `R` persists to `m`, where the key is unslashed.
     obtain ⟨w', read', marked⟩ := kept.slashed i w foundR flag
     rw [found, Option.some.injEq] at read'
