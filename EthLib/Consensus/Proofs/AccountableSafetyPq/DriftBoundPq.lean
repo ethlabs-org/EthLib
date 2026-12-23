@@ -233,10 +233,10 @@ def openingDeficitAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
 /-- The opening deficit of `x`: each reference key's deficit at its first position. -/
 noncomputable def openingDeficit (x : ForkedBeaconState preset) : Nat :=
   ∑ k ∈ refKeys x.state, openingDeficitAt x (keyPosition x.state k)
+
 /-- Each reference key pays its opening sweep excess once, at its first position. -/
 noncomputable def openingSweepExcess (x : ForkedBeaconState preset) : Nat :=
   ∑ k ∈ refKeys x.state, StakeFall.openingSweepExcessAt x (keyPosition x.state k)
-
 
 /-- The opening surplus of `x`: the surplus of every position of its registry.
 

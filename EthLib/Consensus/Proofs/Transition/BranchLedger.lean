@@ -21,6 +21,7 @@ import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.PayloadInputs
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
+import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 import EthLib.Consensus.Proofs.Transition.Withdrawals
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
@@ -285,7 +286,7 @@ private theorem syncAt_le {s t : BeaconState preset fork} (frame : Frame s t)
 /-- What the blocks of one epoch so far did to the balances.
 
 It is read from the start `a` of the epoch at a later state `s` after `n` blocks. -/
-private structure Tally (a s : BeaconState preset fork) (n : ℕ)
+private structure Tally (config : Config) (a s : BeaconState preset fork) (n : ℕ)
     (deb conv props sl : Finset ValidatorIndex) (pc : ValidatorIndex → ℕ)
     (credits shares : ℕ) (keys : Finset ValidatorIndex) (dep : ValidatorIndex → ℕ) : Prop where
   within : Within a s
@@ -335,10 +336,19 @@ private structure Tally (a s : BeaconState preset fork) (n : ℕ)
   early : ¬.altair ≤ fork → credits = 0 ∧ shares = 0
   -- From Izar no sync aggregate pays a proposer share.
   late : .izar ≤ fork → shares = 0
+  -- From Izar a stored maximum falls only to a value at or above the first balance.
+  stored : .izar ≤ fork → CapOrder preset →
+    0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
+    ∀ (v : ValidatorIndex) validator, v ∉ deb → a.validators.data[v.toNat]? = some validator →
+      ∃ later, s.validators.data[v.toNat]? = some later ∧
+        (later.exitEpoch = FAR_FUTURE_EPOCH →
+          actualBalanceAt ⟨fork, a⟩ v.toNat ≤ actualBalanceAt ⟨fork, s⟩ v.toNat) ∧
+        (validator.maxEffectiveBalance ≤ later.maxEffectiveBalance ∨
+          actualBalanceAt ⟨fork, a⟩ v.toNat ≤ later.maxEffectiveBalance.toNat)
 
 /-- Before any block, the tally is empty. -/
 private theorem Tally.start (a : BeaconState preset fork) (matched : BalancesMatch a)
-    (inRange : AttestingSetsInRange a) : Tally a a 0 ∅ ∅ ∅ ∅ 0 0 0 ∅ 0 where
+    (inRange : AttestingSetsInRange a) : Tally config a a 0 ∅ ∅ ∅ ∅ 0 0 0 ∅ 0 where
   within := Within.refl a inRange
   matched := matched
   persist v validator found flag := by simp [slashedAt, found, flag]
@@ -366,16 +376,18 @@ private theorem Tally.start (a : BeaconState preset fork) (matched : BalancesMat
   depIndex _ := by simp
   early _ := ⟨rfl, rfl⟩
   late _ := rfl
+  stored _ _ _ _ validator _ found :=
+    ⟨validator, found, fun _ => Nat.le_refl _, .inl (UInt64.le_refl _)⟩
 
 /-- A slot step inside the epoch keeps the tally. -/
 private theorem Tally.slot {a s cached : BeaconState preset fork} {next : Slot} {n : ℕ}
     {deb conv props sl : Finset ValidatorIndex} {pc : ValidatorIndex → ℕ}
     {credits shares : ℕ} {keys : Finset ValidatorIndex} {dep : ValidatorIndex → ℕ}
-    (tally : Tally a s n deb conv props sl pc credits shares keys dep)
+    (tally : Tally config a s n deb conv props sl pc credits shares keys dep)
     (computed : processSlot s = .ok cached)
     (epoch : getCurrentEpoch ({ cached with slot := next } : BeaconState preset fork) =
       getCurrentEpoch s) :
-    Tally a { cached with slot := next } n deb conv props sl pc credits shares keys dep := by
+    Tally config a { cached with slot := next } n deb conv props sl pc credits shares keys dep := by
   obtain ⟨_, rfl⟩ := processSlot_ok computed
   exact { tally with
     within := { tally.within with epoch := epoch.trans tally.within.epoch
@@ -384,6 +396,121 @@ private theorem Tally.slot {a s cached : BeaconState preset fork} {next : Slot} 
     life := tally.life.trans (.of_data rfl)
     persists := tally.persists.trans (.of_data rfl) }
 
+/-- A later registry keeps each exit, and lowers a stored maximum only for an unexited validator.
+
+The new maximum is then at least the balance in the first state. -/
+private def MaximaFollow (s t : BeaconState preset fork) : Prop :=
+  ∀ (i : ℕ) (v : Validator), s.validators.data[i]? = some v →
+    ∃ w, t.validators.data[i]? = some w ∧ w.exitEpoch = v.exitEpoch ∧
+      (v.maxEffectiveBalance ≤ w.maxEffectiveBalance ∨
+        (v.exitEpoch = FAR_FUTURE_EPOCH ∧
+          actualBalanceAt ⟨fork, s⟩ i ≤ w.maxEffectiveBalance.toNat))
+
+/-- Two later registries make one, when the first step keeps the balances. -/
+private theorem MaximaFollow.trans {s u t : BeaconState preset fork} (one : MaximaFollow s u)
+    (balances : u.balances = s.balances) (two : MaximaFollow u t) : MaximaFollow s t := by
+  intro i v found
+  obtain ⟨w, atU, exit, cap⟩ := one i v found
+  obtain ⟨z, atT, exit', cap'⟩ := two i w atU
+  refine ⟨z, atT, exit'.trans exit, ?_⟩
+  rcases cap' with rises | ⟨unset, above⟩
+  · rcases cap with low | ⟨unset, above⟩
+    · exact .inl (UInt64.le_trans low rises)
+    · exact .inr ⟨unset, Nat.le_trans above (UInt64.le_iff_toNat_le.mp rises)⟩
+  · exact .inr ⟨exit.symm.trans unset, by simpa only [actualBalanceAt, balances] using above⟩
+
+/-- A sweep threshold request sets no maximum below the balance, and none after an exit. -/
+private theorem maximaFollow_threshold {s t : BeaconState preset fork} {izar : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest s izar request = .ok t) :
+    t.balances = s.balances ∧ MaximaFollow s t := by
+  have same : t = s → t.balances = s.balances ∧ MaximaFollow s t := by
+    rintro rfl
+    exact ⟨rfl, fun _ v found => ⟨v, found, rfl, .inl (UInt64.le_refl _)⟩⟩
+  unfold processSetSweepThresholdRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' first | split at computed | contradiction | (cases computed; exact same rfl)
+  rename_i position _ _ index converted _ unexited _ _ balance balanceOk above _ _ _ _
+  simp only [liftAccessor, liftArith, mapError_ok_iff, ofNatChecked_ok_iff] at converted
+  rw [liftAccessor, mapError_ok_iff, getBalance_eq_ok_iff] at balanceOk
+  rw [liftAccessor, mapError_ok_iff] at computed
+  obtain ⟨_, rfl⟩ := setValidator_ok computed
+  refine ⟨rfl, fun i v found => ?_⟩
+  by_cases here : position.val = i
+  · subst here
+    obtain rfl : s.validators.data[position] = v :=
+      Option.some.inj ((Array.getElem?_eq_getElem position.isLt).symm.trans found)
+    refine ⟨{ s.validators.data[position] with maxEffectiveBalance := request.threshold },
+      by simp [BeaconState.putValidator, converted.2], rfl, .inr ⟨by simpa using unexited, ?_⟩⟩
+    have read : actualBalanceAt ⟨fork, s⟩ position.val = balance.toNat := by
+      rw [converted.2] at balanceOk
+      simp [actualBalanceAt, balanceOk]
+    rw [read]
+    exact UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp above)
+  · exact ⟨v, by simpa [BeaconState.putValidator, converted.2, here] using found, rfl,
+      .inl (UInt64.le_refl _)⟩
+
+/-- From Izar a block lowers a stored maximum only to a value at or above the balance before it.
+
+The validator then had no exit before the block. -/
+private theorem maximaFollow_block {s t : BeaconState preset fork}
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    (izar : .izar ≤ fork)
+    (computed : processBlock config checks engine s block = .ok t)
+    {i : ℕ} {v : Validator} (found : s.validators.data[i]? = some v) :
+    ∃ w, t.validators.data[i]? = some w ∧
+      (v.maxEffectiveBalance ≤ w.maxEffectiveBalance ∨
+        (v.exitEpoch = FAR_FUTURE_EPOCH ∧
+          actualBalanceAt ⟨fork, s⟩ i ≤ w.maxEffectiveBalance.toNat)) := by
+  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
+  obtain ⟨run, rfl⟩ := started.exists_run
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) izar
+  have paidOk := run.parentedOk gloas
+  obtain ⟨m, requests, balances, maxima, r, folded, validators, -⟩ :=
+    processParentExecutionPayload_before_thresholds izar paidOk
+  -- The threshold requests of the parent payload are the only steps that write a maximum.
+  have follow : r.balances = m.balances ∧ MaximaFollow m r :=
+    foldlM_ok_rel (fun a b : BeaconState preset fork =>
+        b.balances = a.balances ∧ MaximaFollow a b)
+      (fun _ => ⟨rfl, fun _ v found => ⟨v, found, rfl, .inl (UInt64.le_refl _)⟩⟩)
+      (fun {a b c} (one : b.balances = a.balances ∧ MaximaFollow a b)
+        (two : c.balances = b.balances ∧ MaximaFollow b c) =>
+          ⟨two.1.trans one.1, one.2.trans one.1 two.2⟩)
+      (fun _ _ _ ok => maximaFollow_threshold ok) folded
+  obtain ⟨u, atM, same⟩ := maxima i v found
+  obtain ⟨w, atR, exit, cap⟩ := follow.2 i u atM
+  have atParented : run.parented.validators.data[i]? = some w := by rw [validators]; exact atR
+  -- The later steps before the operations keep the registry.
+  have registry : run.result.validators = run.parented.validators := by
+    have headed : run.headed.validators = run.parented.validators := by
+      obtain ⟨_, _, eq⟩ := processBlockHeader_eq run.headedOk
+      rw [eq]
+    have executed := processBlockExecution_validators
+      (run.executedOk (Nat.le_trans (by decide) izar))
+    have revealed : run.revealed.validators = run.executed.validators := by
+      obtain ⟨_, eq⟩ := processRandao_eq run.revealedOk
+      rw [eq]
+    have voted := run.votedSkipped (Nat.le_trans (by decide) izar)
+    show run.voted.validators = _
+    rw [voted, revealed, executed, headed]
+  obtain ⟨z, atLast, kept⟩ := processOperations_maxEffectiveBalance gloas operated
+    (i := i) (v := w) (by rw [registry]; exact atParented)
+  have ended : t = last := by
+    rw [dite_eq_right fun during => Nat.not_lt.mpr izar during.2] at synced
+    exact (Except.ok.inj synced).symm
+  refine ⟨z, by rw [ended]; exact atLast, ?_⟩
+  rw [kept, ← same]
+  rcases cap with rises | ⟨unset, above⟩
+  · exact .inl rises
+  · refine .inr ⟨?_, ?_⟩
+    · -- The exits only gain a date, so an unset exit after the requests was unset before.
+      by_contra set
+      obtain ⟨w', atW, life⟩ :=
+        (livesLifecycle_processParentExecutionPayload paidOk).2.validators i v found
+      obtain rfl : w' = w := Option.some.inj (atW.symm.trans atParented)
+      exact set ((life.exitEpoch set).symm.trans (exit.trans unset))
+    · simpa only [actualBalanceAt, balances] using above
+
 /-- A block extends the tally by one block.
 
 From PQ the attesting sets of the state before it must be well formed. -/
@@ -391,12 +518,12 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     {block : BeaconBlock preset fork} {n : ℕ} {deb conv props sl : Finset ValidatorIndex}
     {pc : ValidatorIndex → ℕ} {credits shares : ℕ} {keys : Finset ValidatorIndex}
     {dep : ValidatorIndex → ℕ}
-    (tally : Tally a s n deb conv props sl pc credits shares keys dep)
+    (tally : Tally config a s n deb conv props sl pc credits shares keys dep)
     (wellFormed : AttestingSetsWellFormed s)
     (computed : processBlock config checks engine s block = .ok t) :
     ∃ (deb' conv' props' sl' : Finset ValidatorIndex) (pc' : ValidatorIndex → ℕ)
       (credits' shares' : ℕ) (keys' : Finset ValidatorIndex) (dep' : ValidatorIndex → ℕ),
-      Tally a t (n + 1) deb' conv' props' sl' pc' credits' shares' keys' dep' := by
+      Tally config a t (n + 1) deb' conv' props' sl' pc' credits' shares' keys' dep' := by
   obtain ⟨paid, cv, slashed, blockKeys, sync, other, slash, blockDep, proposer, credit, share,
     ledger, paidCard, convCard, credited, depositedB, keysCard, indexB, penalized, newly, rewards,
     earlyB, lateB, syncRead, potential, livesB, lifeB, eligibleB⟩ :=
@@ -489,7 +616,8 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
       depCard := ?_
       depIndex := ?_
       early := ?_
-      late := fun pq => by rw [tally.late pq, lateB pq] }⟩
+      late := fun pq => by rw [tally.late pq, lateB pq]
+      stored := ?_ }⟩
   · have one := Finset.card_union_le deb (paid ∪ cv)
     have two := Finset.card_union_le paid cv
     have three := tally.debCard
@@ -640,6 +768,40 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     obtain ⟨creditsZero, sharesZero⟩ := tally.early notAltair
     obtain ⟨-, shareZero, creditZero⟩ := earlyB notAltair
     omega
+  · intro izar caps delay v validator notIn found
+    simp only [Finset.mem_union, not_or] at notIn
+    obtain ⟨middle, middleFound, balance, cap⟩ := tally.stored izar caps delay v validator
+      notIn.1 found
+    obtain ⟨later, laterFound, follows⟩ := maximaFollow_block izar computed middleFound
+    obtain ⟨later', laterFound', kept⟩ := lifeB.validators v.toNat middle middleFound
+    obtain rfl : later' = later := Option.some.inj (laterFound'.symm.trans laterFound)
+    refine ⟨later', laterFound, fun far => ?_, ?_⟩
+    · -- An unset exit was unset before the block, and the block did not slash the validator.
+      have before : middle.exitEpoch = FAR_FUTURE_EPOCH := by
+        by_contra set
+        exact set ((kept.exitEpoch set).symm.trans far)
+      have clean : v ∉ slashed := by
+        intro member
+        obtain ⟨w, wFound, marked⟩ := (newly v member).2
+        obtain rfl : w = later' := Option.some.inj (wFound.symm.trans laterFound)
+        have step := Internal.CapStep.processBlock caps computed
+        exact ((step.withdrawal _ _ _ middleFound laterFound).2 delay
+          ((newly v member).1 middle middleFound) marked).1 far
+      have fallen := ledger.down v notIn.2.1 notIn.2.2
+      have penalty := penalized v
+      rw [ite_eq_right clean] at penalty
+      have seats := (rewards (Nat.le_trans (by decide) izar)).1 v
+      -- From Izar no validator has a sync committee seat.
+      have none : syncSeats t (Nat.le_trans (by decide) izar) v.toNat = 0 :=
+        dite_eq_right (Nat.not_lt.mpr izar)
+      rw [none, Nat.zero_mul] at seats
+      have := balance before
+      omega
+    · rcases follows with rises | ⟨before, above⟩
+      · rcases cap with low | low
+        · exact .inl (UInt64.le_trans low rises)
+        · exact .inr (Nat.le_trans low (UInt64.le_iff_toNat_le.mp rises))
+      · exact .inr (Nat.le_trans (balance before) above)
 
 /-- Two participation lists cost at most twice the flag weight of the fork. -/
 private theorem recentFlagSum_le (s : BeaconState preset fork) (altair : .altair ≤ fork)
@@ -780,11 +942,11 @@ private theorem Run.tally {F : Fork} {a : BeaconState preset F} {y : ForkedBeaco
     ∃ b : BeaconState preset F, y = ⟨F, b⟩ ∧
       ∃ (deb conv props sl : Finset ValidatorIndex) (pc : ValidatorIndex → ℕ)
         (credits shares : ℕ) (keys : Finset ValidatorIndex) (dep : ValidatorIndex → ℕ),
-        Tally a b tail.blockCount deb conv props sl pc credits shares keys dep :=
+        Tally config a b tail.blockCount deb conv props sl pc credits shares keys dep :=
     Run.induction_of_same_epoch (fun z pre => ∃ s : BeaconState preset F, z = ⟨F, s⟩ ∧
       ∃ (deb conv props sl : Finset ValidatorIndex) (pc : ValidatorIndex → ℕ)
         (credits shares : ℕ) (keys : Finset ValidatorIndex) (dep : ValidatorIndex → ℕ),
-        Tally a s pre.blockCount deb conv props sl pc credits shares keys dep)
+        Tally config a s pre.blockCount deb conv props sl pc credits shares keys dep)
       ⟨a, rfl, _, _, _, _, _, _, _, _, _,
         by simpa [Run.blockCount] using Tally.start a matched wellFormed.inRange⟩
       (fun engine signed due ok pre prior => by
@@ -860,7 +1022,8 @@ Read at the last state of the run:
 
 - Off the debited validators, a balance falls by at most its slashing and sync penalties.
 - Withdrawals and conversions debit validators, at most the payload limits in each block.
-- Off the debited validators, the largest effective balance stays.
+- Before Izar, off the debited validators, the largest effective balance stays.
+- From Izar, off them, it falls at most to the balance at the first state.
 - A balance rises by at most the sync rewards of the blocks and its other credits.
 - The other credits go only to the proposers and the recipients of deposits.
 - From Electra, a block credits no deposit to a balance.
@@ -869,7 +1032,7 @@ Read at the last state of the run:
 - The whistleblower rewards are those of the validators slashed at the last state.
 - The bound also holds with only the validators slashed within the run.
 - Those validators were slashable at the first state, whose exits must be ordered.
-- A validator whose largest effective balance changed was converted.
+- Before Izar, a validator whose largest effective balance changed was converted.
 - A converted balance ends within the activation balance above its later credits.
 - Effective balances stay.
 
@@ -878,6 +1041,10 @@ The proposer credit of attestations reads a value for each recent validator.
 It is the larger of its attester rewards at the previous and the current epoch.
 
 Before PQ both are its base reward; from PQ each scales the base reward of an orbit member.
+
+From Izar a sweep threshold request sets no maximum below the balance, and none after an exit.
+
+Before that request only a debit or a slashing can lower the balance, and a slashing sets an exit.
 
 From PQ the attesting sets of the first state must be well formed.
 
@@ -983,6 +1150,14 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
         ∃ later, y.state.validators.data[v.toNat]? = some later ∧
           withdrawalMaxEffectiveBalance preset y.fork later =
             withdrawalMaxEffectiveBalance preset x.fork validator) ∧
+      -- From Izar, off the debited validators, a request lowers the maximum at most to the balance.
+      --
+      -- The balance is the one at the first state.
+      (.izar ≤ x.fork → CapOrder preset →
+        0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
+        ∀ v : ValidatorIndex, v ∉ debitedKeys →
+          capAt x v.toNat ≤ capAt y v.toNat ∨
+            actualBalanceAt x v.toNat ≤ capAt y v.toNat) ∧
       -- Effective balances stay.
       x.fork = y.fork ∧ EffectiveKept x.state y.state := by
   obtain ⟨F, a⟩ := x
@@ -1187,7 +1362,7 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     fun electra v => ?_,
     by rw [sumProps]
        exact Nat.le_trans budget (Nat.add_le_add_left (Nat.div_le_div_right slashedSub) _),
-    ?_, ?_, ⟨props, keys, rfl, propsCard, keysCard, tally.pcZero, tally.depZero⟩, ?_, rfl,
+    ?_, ?_, ⟨props, keys, rfl, propsCard, keysCard, tally.pcZero, tally.depZero⟩, ?_, ?_, rfl,
     tally.within.effective⟩
   · have := Finset.card_union_le props keys
     have := propsCard
@@ -1229,5 +1404,12 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     obtain ⟨later, foundB, -, cap⟩ :=
       tally.kept v validator (fun h => notIn (tally.convSub h)) found
     exact ⟨later, foundB, cap early⟩
+  · intro izar caps delay v notIn
+    cases found : a.validators.data[v.toNat]? with
+    | none => exact .inl (by simp [capAt, found])
+    | some validator =>
+      obtain ⟨later, foundB, -, cap⟩ := tally.stored izar caps delay v validator notIn found
+      simpa [capAt, found, foundB,
+        withdrawalMaxEffectiveBalance, izar, ← UInt64.le_iff_toNat_le] using cap
 
 end EthLib.Consensus

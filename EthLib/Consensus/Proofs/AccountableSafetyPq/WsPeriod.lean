@@ -629,58 +629,58 @@ def wsWindowsMainnet : Nat × Nat :=
 
 /-- **The direct reading over the churn epochs, before the observed terms.**
 
-At a capped ring, 860 epochs leave at least 25.17% of the core's 14,680,064 ETH accountable.
+At a capped ring, 860 epochs leave at least 24.97% of the core's 14,680,064 ETH accountable.
 
-With a 32 ETH orbit, 967 epochs leave at least 24.17%.
+With a 32 ETH orbit, 967 epochs leave at least 23.98%.
 
 Both exceed the 23.33% that a 10% decay asks. -/
 theorem directShare_mainnet :
-    2517 * (3 * capCoreMainnet) ≤
+    2497 * (3 * capCoreMainnet) ≤
         10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
           wsWindowsMainnet.1) ∧
       10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.1) < 2518 * (3 * capCoreMainnet) ∧
-      2417 * (3 * capCoreMainnet) ≤
+          wsWindowsMainnet.1) < 2498 * (3 * capCoreMainnet) ∧
+      2398 * (3 * capCoreMainnet) ≤
         10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
           wsWindowsMainnet.2) ∧
       10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.2) < 2418 * (3 * capCoreMainnet) := by
+          wsWindowsMainnet.2) < 2399 * (3 * capCoreMainnet) := by
   decide
 
 /-- **Over the full period the direct reading falls below 23.33%.**
 
-At a capped ring, 1,116 epochs leave 22.79%; with a 32 ETH orbit, 1,223 epochs leave 21.79%.
+At a capped ring, 1,116 epochs leave 22.59%; with a 32 ETH orbit, 1,223 epochs leave 21.60%.
 
 The drift bound charges a key when it leaves the core, not when it becomes withdrawable.
 
 So these are gaps in what is proved, not shown failures. -/
 theorem directShare_fullPeriod_mainnet :
-    2279 * (3 * capCoreMainnet) ≤
+    2259 * (3 * capCoreMainnet) ≤
         10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1116) ∧
       10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1116) <
-        2280 * (3 * capCoreMainnet) ∧
-      2179 * (3 * capCoreMainnet) ≤
+        2260 * (3 * capCoreMainnet) ∧
+      2160 * (3 * capCoreMainnet) ≤
         10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1223) ∧
       10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1223) <
-        2180 * (3 * capCoreMainnet) ∧
+        2161 * (3 * capCoreMainnet) ∧
       3 * (10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1116)) <
         7 * 10000 * capCoreMainnet := by
   decide
 
-/-- **The period theorem's own reading: about 23.17% at a capped ring, below 23.33%.**
+/-- **The period theorem's own reading: about 22.97% at a capped ring, below 23.33%.**
 
 With the churn-variation term at zero, `wsChargesPq` keeps only its fixed charges.
 
-They are those of `directChargesPq` at zero epochs: 71,681 ETH.
+They are those of `directChargesPq` at zero epochs: 157,697 ETH.
 
-`(70 · C − 100 · charges) / (300 · C)` is then 23.17%.
+`(70 · C − 100 · charges) / (300 · C)` is then 22.97%.
 
 The fixed charges keep it below 7/30. -/
 theorem periodShare_mainnet :
-    2317 * (300 * capCoreMainnet) ≤
+    2297 * (300 * capCoreMainnet) ≤
         10000 * (70 * capCoreMainnet - 100 * directChargesPq Config.mainnet Preset.mainnet 0) ∧
       10000 * (70 * capCoreMainnet - 100 * directChargesPq Config.mainnet Preset.mainnet 0) <
-        2318 * (300 * capCoreMainnet) ∧
+        2298 * (300 * capCoreMainnet) ∧
       30 * (70 * capCoreMainnet - 100 * directChargesPq Config.mainnet Preset.mainnet 0) <
         7 * (300 * capCoreMainnet) := by
   decide

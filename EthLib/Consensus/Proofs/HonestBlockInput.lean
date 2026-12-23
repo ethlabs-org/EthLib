@@ -327,20 +327,18 @@ private theorem processParentExecutionPayload_honest (gloas : .glamsterdam ≤ f
     requests
   -- The empty payload passes the count checks, and no PQ fold changes the state.
   --
-  -- From Heze the two registration lists are empty, and from Izar the exits and preregistrations.
+  -- From Heze the two registration lists are empty, and from Izar the exits and thresholds.
   have pqEmpty (heze : .hegota ≤ fork) :
       ((block.body.parentExecutionRequests gloas).validatorPqRegistrations heze).data = #[] ∧
       ((block.body.parentExecutionRequests gloas).builderPqRegistrations heze).data = #[] ∧
       ∀ pq : .izar ≤ fork,
         ((block.body.parentExecutionRequests gloas).voluntaryExits pq).data = #[] ∧
-        ((block.body.parentExecutionRequests gloas).validatorPreregistrations pq).data = #[] ∧
-        ((block.body.parentExecutionRequests gloas).builderPreregistrations pq).data = #[] := by
+        ((block.body.parentExecutionRequests gloas).sweepThresholds pq).data = #[] := by
     simp only [beq_iff_eq, ExecutionRequests.pqCount, heze, ↓reduceDIte] at counted
     refine ⟨Array.eq_empty_of_size_eq_zero (by omega), Array.eq_empty_of_size_eq_zero (by omega),
       fun pq => ?_⟩
     simp only [pq, ↓reduceDIte] at counted
-    exact ⟨Array.eq_empty_of_size_eq_zero (by omega), Array.eq_empty_of_size_eq_zero (by omega),
-      Array.eq_empty_of_size_eq_zero (by omega)⟩
+    exact ⟨Array.eq_empty_of_size_eq_zero (by omega), Array.eq_empty_of_size_eq_zero (by omega)⟩
   have settledEq := settleParentPayment_eq settledOk
   have settledInputs := payloadInputs_settleParentPayment settledOk
   refine ⟨{ settled with
@@ -354,12 +352,11 @@ private theorem processParentExecutionPayload_honest (gloas : .glamsterdam ≤ f
   -- A full parent checks the root of its requests, which are empty, then settles its payment.
   · unfold processParentExecutionPayload applyParentExecutionPayload processParentRequests
     by_cases pq : .izar ≤ fork
-    · -- From Izar the preregistrations and the exits run on empty lists.
+    · -- From Izar the voluntary exits and the threshold changes run on empty lists.
       have heze : .hegota ≤ fork := Nat.le_trans (by decide) pq
       obtain ⟨-, -, later⟩ := pqEmpty heze
-      obtain ⟨exitRequests, preregistrations, builderPreregistrations⟩ := later pq
-      simp [full, honest.parentRequestsRoot gloas full, pq, exitRequests, preregistrations,
-        builderPreregistrations,
+      obtain ⟨exitRequests, thresholds⟩ := later pq
+      simp [full, honest.parentRequestsRoot gloas full, pq, exitRequests, thresholds,
         ensure, deposits, withdrawals, consolidations, builderDeposits, exits, settledOk,
         liftAccessor, writeCircular, sphr, ↓reduceDIte, Except.mapError, bind, Except.bind, pure,
         Except.pure]
