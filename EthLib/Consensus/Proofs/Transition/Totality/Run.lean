@@ -63,6 +63,15 @@ structure RunHolds (config : Config) (start : RunStart) (budget startEpoch : Nat
   orbitSizes : OrbitSizes config state
   /-- From PQ the ring holds exactly the sets of the window around the current epoch. -/
   ring : RingHolds state (getCurrentEpoch state).toNat
+  /-- No run reaches the tag `.izar`, since Heze upgrades straight to the tag `.pq`. -/
+  scheduled : fork ≠ .izar
+
+/-- Before the tag `.pq`, a run is before Izar, since it never reaches the tag `.izar`. -/
+private theorem RunHolds.lt_izar {start : RunStart} {budget startEpoch : Nat} {fork : Fork}
+    {state : BeaconState preset fork} (holds : RunHolds config start budget startEpoch state)
+    (early : fork < .pq) : fork < .izar := by
+  have scheduled := holds.scheduled
+  cases fork <;> first | exact absurd rfl scheduled | exact absurd early (by decide) | decide
 
 /-- Each stored candidate count fits the registry. -/
 theorem RunHolds.setsCounted (holds : RunHolds config start budget startEpoch state) :
@@ -77,7 +86,7 @@ theorem RunHolds.toChainHolds {start : RunStart} {budget startEpoch : Nat} {fork
   refine ⟨holds.started, holds.invariant, holds.shaped, holds.wellFormed, holds.resolved,
     holds.early, holds.voted, Nat.zero_le _, ?_, ⟨0, 0, ?_⟩, holds.exiting, holds.queued,
     holds.flagged, holds.registrations, holds.sets, holds.orbitSizes,
-    holds.ring⟩
+    holds.ring, holds.scheduled⟩
   · rw [RunStart.afterChain_zero]
     exact holds.bounded
   · -- Before any block, the chain has charged nothing.
@@ -112,7 +121,7 @@ private theorem RunHolds.of_chainHolds {start : RunStart} {budget startEpoch blo
   exact ⟨holds.started, holds.invariant, holds.shaped, holds.wellFormed, holds.resolved,
     holds.early, holds.voted, bounded, quietCurrent, quiet, holds.exiting, holds.queued,
     holds.flagged, holds.registrations, holds.sets, holds.orbitSizes,
-    holds.ring⟩
+    holds.ring, holds.scheduled⟩
 
 /-- At the end of each epoch of a run, the signers hold at most the active balance.
 
@@ -193,8 +202,8 @@ theorem RunHolds.advanceSlotAcross_exists_ok
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
           upgrading.fork ≠ .izar →
           UpgradeDrawsEnd upgrading)
-    -- The upgrades to Izar and to PQ, when due, succeed in the context of the run.
-    (pqOk : PqUpgradeOkAt config checks forked)
+    -- At a due upgrade from Heze, enough validators are registered and the draws end.
+    (izarInputs : IzarUpgradeInputsAt config checks forked)
     -- Before Altair, the epoch is within the limit before Altair.
     (limit : forked.fork < .altair →
       (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltair) :
@@ -202,7 +211,8 @@ theorem RunHolds.advanceSlotAcross_exists_ok
   exact ChainHolds.advanceSlotAcross_exists_ok (conditions.toChain consolidation) fits
     (holds.toChainHolds (holds.budgeted conditions within)) sized within
     (holds.signers signers) (fun boundary _ _ pq => absurd pq (Nat.not_le_of_lt (early boundary)))
-    draws upgradeDraws pqOk limit
+    (fun boundary izar => absurd izar (Nat.not_le_of_lt (holds.lt_izar (early boundary))))
+    draws upgradeDraws izarInputs limit
 
 /-- One slot of a bounded run keeps the facts of the run, with the upgrades on the way.
 
@@ -231,7 +241,9 @@ theorem RunHolds.of_advanceSlotAcross {start : RunStart}
   obtain ⟨quietCurrent, quiet⟩ := holds.quiet_of_advanceSlotAcross computed
   exact RunHolds.of_chainHolds (ChainHolds.of_advanceSlotAcross (conditions.toChain consolidation)
     fits (holds.toChainHolds (holds.budgeted conditions within)) within (holds.signers signers)
-    (fun boundary _ _ pq => absurd pq (Nat.not_le_of_lt (early boundary))) (fun _ => delays)
+    (fun boundary _ _ pq => absurd pq (Nat.not_le_of_lt (early boundary)))
+    (fun boundary izar => absurd izar (Nat.not_le_of_lt (holds.lt_izar (early boundary))))
+    (fun _ => delays)
     computed)
     quietCurrent quiet
 
@@ -314,11 +326,11 @@ private theorem advanceSlotsAcross_run
         (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
         ∀ cached, processSlot reached.state = .ok cached → SignersWithinActive cached) →
       DrawsEnd config checks forked count → StatesSized config checks forked count →
-      EpochLimitBeforeAltair forked count → PqUpgradesOk config checks forked count →
+      EpochLimitBeforeAltair forked count → IzarUpgradeInputs config checks forked count →
       EpochsBeforePq config checks forked count →
       ∃ after, advanceSlotsAcross config checks count forked = .ok after ∧
         RunHolds config start budget startEpoch after.state :=
-  fun count _ holds within signers draws sized limit pqOk beforePq =>
+  fun count _ holds within signers draws sized limit izarInputs beforePq =>
   advanceSlotsAcross_of_step
     (Holds := fun f => RunHolds config start budget startEpoch f.state)
     (Ahead := fun f =>
@@ -333,19 +345,19 @@ private theorem advanceSlotsAcross_run
             upgrading.fork ≠ .izar →
             UpgradeDrawsEnd upgrading) ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
-      PqUpgradeOkAt config checks f ∧
+      IzarUpgradeInputsAt config checks f ∧
       ((f.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → f.fork < .pq))
     (fun {forked} holds stepWithin ahead stepLimit => by
-      obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepSized, stepPqOk, stepEarly⟩ := ahead
+      obtain ⟨stepSigners, stepDraws, stepUpgradeDraws, stepSized, stepInputs, stepEarly⟩ := ahead
       obtain ⟨next, nextOk⟩ := RunHolds.advanceSlotAcross_exists_ok conditions fits holds
         stepSized stepWithin stepSigners stepEarly consolidation stepDraws
-        stepUpgradeDraws stepPqOk stepLimit
+        stepUpgradeDraws stepInputs stepLimit
       exact ⟨next, nextOk, RunHolds.of_advanceSlotAcross conditions fits holds stepWithin
         stepSigners stepEarly delays consolidation nextOk⟩)
     count holds within (fun steps below reached reachedOk =>
       ⟨signers steps below reached reachedOk, (draws steps below reached reachedOk).1,
         (draws steps below reached reachedOk).2, sized steps below reached reachedOk,
-        pqOk steps below reached reachedOk, beforePq steps below reached reachedOk⟩) limit
+        izarInputs steps below reached reachedOk, beforePq steps below reached reachedOk⟩) limit
 
 /-! ## The run -/
 
@@ -373,15 +385,13 @@ theorem advanceSlotsAcross_exists_ok_of_run
     (consolidation : epochConsolidationChargeAt preset config budget ≤ start.exitStep preset budget)
     (draws : DrawsEnd config checks forked count) (sized : StatesSized config checks forked count)
     (limit : EpochLimitBeforeAltair forked count)
-    -- Each due upgrade to PQ succeeds in the context of the run:
-    --
-    -- `PqUpgradesTotal.toOk` or `PqUpgradesOk.of_draws` gives it.
-    (pqOk : PqUpgradesOk config checks forked count)
+    -- At each due upgrade from Heze, enough validators are registered and the draws end.
+    (izarInputs : IzarUpgradeInputs config checks forked count)
     (beforePq : EpochsBeforePq config checks forked count) :
     ∃ after, advanceSlotsAcross config checks count forked = .ok after ∧
       RunHolds config start budget (getCurrentEpoch forked.state).toNat after.state :=
   advanceSlotsAcross_run conditions fits delays consolidation count holds within signers
-    draws sized limit pqOk beforePq
+    draws sized limit izarInputs beforePq
 
 /-- Every slot advance within the horizon succeeds from a bounded state.
 
@@ -417,17 +427,15 @@ theorem processSlotsAcross_exists_ok_of_run
     (sized : StatesSized config checks forked (slot.toNat - forked.state.slot.toNat))
     -- Before Altair, the run ends within the epoch limit.
     (limit : EpochLimitBeforeAltair forked (slot.toNat - forked.state.slot.toNat))
-    -- Each due upgrade to PQ succeeds in the context of the run:
-    --
-    -- `PqUpgradesTotal.toOk` or `PqUpgradesOk.of_draws` gives it.
-    (pqOk : PqUpgradesOk config checks forked (slot.toNat - forked.state.slot.toNat))
+    -- At each due upgrade from Heze, enough validators are registered and the draws end.
+    (izarInputs : IzarUpgradeInputs config checks forked (slot.toNat - forked.state.slot.toNat))
     (beforePq : EpochsBeforePq config checks forked (slot.toNat - forked.state.slot.toNat)) :
     ∃ after, processSlotsAcross config checks forked slot = .ok after ∧
       RunHolds config start budget (getCurrentEpoch forked.state).toNat after.state := by
   have ahead := UInt64.lt_iff_toNat_lt.mp later
   obtain ⟨after, afterOk, afterHolds⟩ := advanceSlotsAcross_exists_ok_of_run conditions fits
     holds (by rwa [Nat.add_sub_cancel' ahead.le]) signers delays consolidation draws
-    sized limit pqOk beforePq
+    sized limit izarInputs beforePq
   refine ⟨after, ?_, afterHolds⟩
   have ensured : ensure (forked.state.slot < slot)
       (TransitionError.slotNotAfter slot forked.state.slot) = .ok () := ensure_ok_iff.mpr later
@@ -470,7 +478,7 @@ theorem processSlotsAcross_exists_ok_mainnet {forked : ForkedBeaconState Preset.
         (getCurrentEpoch forked.state).toNat after.state :=
   processSlotsAcross_exists_ok_of_run (runConditions_mainnet early) (Nat.le_refl _) holds later
     within signers Config.upgradeDelayFits_mainnet
-    (consolidationFits_mainnet _) draws sized limit (PqUpgradesOk.mainnet checks forked _)
+    (consolidationFits_mainnet _) draws sized limit (IzarUpgradeInputs.mainnet checks forked _)
     beforePq
 
 /-! ## A start that meets the facts -/
@@ -509,9 +517,11 @@ theorem runHolds_emptyGenesisState {fork : Fork} (before : fork < .altair) (star
       registrations := fun heze => (notAltair (Nat.le_trans (by decide) heze)).elim
       sets := .of_lt (Nat.lt_trans before (by decide)) _
       orbitSizes := fun late => (Nat.not_le_of_lt (Nat.lt_trans before (by decide)) late).elim
-      ring := .of_lt (Nat.lt_trans before (by decide)) _ _ }
+      ring := .of_lt (Nat.lt_trans before (by decide)) _ _
+      scheduled := fun same => absurd (same ▸ before) (by decide) }
   · exact ⟨rfl, fun altair => (notAltair altair).elim, fun altair => (notAltair altair).elim,
       fun _ member => by simp [emptyGenesisState] at member,
+      fun _ _ member => by simp [emptyGenesisState] at member,
       fun electra => (notElectra electra).elim⟩
   · exact fun _ => ⟨fun _ member => by simp [emptyGenesisState] at member,
       fun _ member => by simp [emptyGenesisState] at member⟩
@@ -528,9 +538,7 @@ theorem runHolds_emptyGenesisState {fork : Fork} (before : fork < .altair) (star
     ?_, .of_lt (Nat.lt_trans before (by decide)) _,
     fun gloas => (notElectra (Nat.le_trans (by decide) gloas)).elim,
     fun gloas => (notElectra (Nat.le_trans (by decide) gloas)).elim,
-    fun electra => (notElectra electra).elim,
-    fun pq => (notElectra (Nat.le_trans (by decide) pq)).elim,
-    fun pq => (notElectra (Nat.le_trans (by decide) pq)).elim⟩
+    fun electra => (notElectra electra).elim⟩
   all_goals simp [balanceSum, pendingDepositSum, effectiveBalanceSum, registryLoad,
     slashedBalanceSum, emptyGenesisState, notElectra]
 
@@ -599,7 +607,8 @@ theorem processSlotsAcross_exists_ok_emptyGenesisState {slot : Slot} (later : 0 
     (UInt64.lt_iff_toNat_lt.mpr (by rw [slot0]; exact later))
     (by rw [epoch]; change slot.toNat / 32 ≤ 0 + 2250000; omega)
     (by rw [slot0, Nat.sub_zero]; exact signers)
-    (by rw [slot0, Nat.sub_zero]; exact draws.drawsEnd fun fork => (drawFits_presets fork).1)
+    (by rw [slot0, Nat.sub_zero]; exact draws.drawsEnd fun _ _ _ _ =>
+      ⟨(drawFits_presets _).1, fun _ _ _ _ _ => (drawFits_presets _).1⟩)
     (by rw [slot0, Nat.sub_zero]; exact sized)
     (by rw [slot0, Nat.sub_zero]; exact limit)
     (fun steps short reached reachedOk _ => by

@@ -111,8 +111,6 @@ def altairWitnessState : BeaconState Preset.mainnet .altair where
   ptcWindow := fun since => absurd since (by decide)
   validatorPqRegistrations := fun since => absurd since (by decide)
   builderPqRegistrations := fun since => absurd since (by decide)
-  validatorPreregistrations := fun since => absurd since (by decide)
-  builderPreregistrations := fun since => absurd since (by decide)
   attestingSets := fun since => absurd since (by decide)
   coreEntryBalance := fun since => absurd since (by decide)
 
@@ -181,7 +179,8 @@ theorem runHolds_altairWitnessState :
       registrations := fun heze => absurd heze (by decide)
       sets := .of_lt (by decide) _
       orbitSizes := fun late => absurd late (by decide)
-      ring := .of_lt (by decide) _ _ }
+      ring := .of_lt (by decide) _ _
+      scheduled := by decide }
   · refine ⟨?_, ?_, ?_, ?_, ?_, fun capella => (notCapella capella).elim,
       fun gloas => absurd gloas (by decide), fun electra => (notElectra electra).elim,
       by unfold BeaconState.RegistryIndexable; rw [witness_validators]; decide⟩
@@ -194,11 +193,12 @@ theorem runHolds_altairWitnessState :
       exact UInt64.le_refl _
     · exact ⟨UInt64.le_refl _, UInt64.le_refl _⟩
     · exact UInt64.zero_le
-    · intro _ validator member
+    · refine fun _ _ => ⟨fun validator member => ?_, fun izar => absurd izar (by decide)⟩
       rw [witness_validators, Array.mem_singleton] at member
       subst member
       decide
-  · refine ⟨?_, fun _ => ⟨rfl, rfl⟩, fun _ => rfl, ?_, fun electra => (notElectra electra).elim⟩
+  · refine ⟨?_, fun _ => ⟨rfl, rfl⟩, fun _ => rfl, ?_, fun izar => absurd izar (by decide),
+      fun electra => (notElectra electra).elim⟩
     · unfold BalancesMatch
       rw [witness_balances, witness_validators]
       rfl
@@ -219,9 +219,7 @@ theorem runHolds_altairWitnessState :
       ?_, .of_lt (by decide) _,
       fun gloas => (notElectra (Nat.le_trans (by decide) gloas)).elim,
       fun gloas => (notElectra (Nat.le_trans (by decide) gloas)).elim,
-      fun electra => (notElectra electra).elim,
-      fun pq => (notElectra (Nat.le_trans (by decide) pq)).elim,
-      fun pq => (notElectra (Nat.le_trans (by decide) pq)).elim⟩
+      fun electra => (notElectra electra).elim⟩
     · rw [balanceSum, pendingDepositSum, dite_eq_right_of_eq_false (eq_false notElectra),
         witness_balances, Nat.zero_mul, Nat.add_zero]
       decide
