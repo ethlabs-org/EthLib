@@ -56,7 +56,8 @@ They are the queue at `x`, then the entries that the tail appends.
 The calls book those appended entries, in order. A call's epoch is the exit epoch of its source.
 
 The source can move once the withdrawal delay after that epoch has passed. -/
-theorem _root_.EthLib.Consensus.Run.consolidationsMoved_le {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+theorem _root_.EthLib.Consensus.Run.consolidationsMoved_le
+    {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (pq : .pq ≤ x.fork) {A : Gwei} (ceiling : EarlierCeiling tail A) (W : Nat) :
     ∃ (removed added : List PendingConsolidation)
       (cons : List (IndexedDepartureCall preset config)),
@@ -81,7 +82,8 @@ theorem _root_.EthLib.Consensus.Run.consolidationsMoved_le {x y : ForkedBeaconSt
   by_cases reach : config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
       (getCurrentEpoch x.state).toNat + W
   · -- The calls that count exit the withdrawal delay before the end of the window.
-    have bound := trace.window_le_opened ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
+    have bound := trace.window_le_opened
+      ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
       ((getCurrentEpoch x.state).toNat + W - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
       (consolidationChurnAt config preset A)
       (fun call member => by
