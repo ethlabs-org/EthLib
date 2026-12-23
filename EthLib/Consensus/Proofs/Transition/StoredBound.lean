@@ -634,6 +634,210 @@ private theorem keeps_advanceSlot (izar : .izar ≤ fork)
     exact held
   exact epochStep heldSlotted
 
+/-! ## A slot keeps each existing stored maximum -/
+
+/-- Each validator before a step keeps its position and its stored maximum after it.
+
+Validators that the step adds may store any maximum. -/
+private def Same (state after : BeaconState preset fork) : Prop :=
+  ∀ (i : Nat) (v : Validator), state.validators.data[i]? = some v →
+    ∃ w, after.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance
+
+private theorem Same.refl (state : BeaconState preset fork) : Same state state :=
+  fun _ v found => ⟨v, found, rfl⟩
+
+private theorem Same.trans {first second third : BeaconState preset fork}
+    (one : Same first second) (two : Same second third) : Same first third := by
+  intro i v found
+  obtain ⟨m, middle, cap⟩ := one i v found
+  obtain ⟨w, last, cap'⟩ := two i m middle
+  exact ⟨w, last, cap'.trans cap⟩
+
+/-- A step with the same registry keeps each stored maximum. -/
+private theorem Same.of_data (same : after.validators.data = state.validators.data := by rfl) :
+    Same state after :=
+  fun _ v found => ⟨v, by rw [same]; exact found, rfl⟩
+
+private theorem Same.foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
+    (keeps : ∀ s x s', step s x = .ok s' → Same s s') {items : List α}
+    (computed : items.foldlM step state = .ok after) : Same state after :=
+  foldlM_ok_invariant (Same state) (fun _ _ _ before ok => before.trans (keeps _ _ _ ok))
+    (Same.refl state) computed
+
+/-- A write at a position of the registry that keeps the stored maximum there keeps each one. -/
+private theorem Same.setValidatorAt {index : Nat} {validator old : Validator}
+    (found : getValidatorAt state index = .ok old)
+    (set : state.setValidatorAt index validator = .ok after)
+    (cap : validator.maxEffectiveBalance = old.maxEffectiveBalance) : Same state after := by
+  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+  have oldEq : state.validators.data[index]? = some old := getValidatorAt_eq_ok_iff.mp found
+  intro j v read
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+    Array.getElem?_set]
+  by_cases here : index = j
+  · subst here
+    rw [oldEq, Option.some.injEq] at read
+    subst read
+    exact ⟨validator, by simp, cap⟩
+  · simp only [here, ↓reduceIte]
+    exact ⟨v, read, rfl⟩
+
+private theorem Same.setValidator {index : ValidatorIndex} {validator old : Validator}
+    (found : getValidator state index = .ok old)
+    (set : state.setValidator index validator = .ok after)
+    (cap : validator.maxEffectiveBalance = old.maxEffectiveBalance) : Same state after :=
+  Same.setValidatorAt (by rwa [← getValidator_eq_getValidatorAt])
+    (by rwa [← setValidator_eq_setValidatorAt]) cap
+
+/-- Appending a validator keeps each stored maximum before it. -/
+private theorem Same.push {validator : Validator}
+    (added : after.validators.data = state.validators.data.push validator) : Same state after := by
+  intro j v before
+  have inside := (Array.getElem?_eq_some_iff.mp before).1
+  refine ⟨v, ?_, rfl⟩
+  rw [added, Array.getElem?_push_lt inside, ← Array.getElem?_eq_getElem inside]
+  exact before
+
+private theorem same_initiateValidatorExit {index : ValidatorIndex}
+    (computed : initiateValidatorExit config state index = .ok after) : Same state after := by
+  obtain ⟨old, read, unchanged | ⟨-, queued, exitEpoch, withdrawable, queue, -, set⟩⟩ :=
+    initiateValidatorExit_ok computed
+  · rw [unchanged.2]
+    exact Same.refl _
+  · have same := (exitQueue_validators queue).1
+    have found : getValidator queued index = .ok old :=
+      (getValidator_of_validators_eq same index).trans read
+    exact (Same.of_data (congrArg (·.data) same) : Same state queued).trans
+      (Same.setValidator found set rfl)
+
+/-- Joining the activation queue keeps the stored maximum. -/
+private theorem queueForActivation_maxEffectiveBalance {validator queued : Validator}
+    (computed : queueForActivation state validator = .ok queued) :
+    queued.maxEffectiveBalance = validator.maxEffectiveBalance := by
+  unfold queueForActivation at computed
+  split at computed
+  · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, _, rfl⟩ := computed
+    rfl
+  · simp only [pure, Except.pure, Except.ok.injEq] at computed
+    rw [computed]
+
+/-- The registry updates keep each stored maximum, at every fork: they write only epochs. -/
+private theorem same_processRegistryUpdates
+    (computed : processRegistryUpdates config state = .ok after) : Same state after := by
+  have entry : ∀ {activationEpoch : Epoch} {current next : BeaconState preset fork} {index : Nat},
+      updateRegistryEntryElectra config activationEpoch current index = .ok next →
+        Same current next := by
+    intro _ _ _ _ ok
+    simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at ok
+    obtain ⟨_, found, ok⟩ := ok
+    split at ok
+    · simp only [bind_ok_iff, liftAccessor_ok] at ok
+      obtain ⟨_, _, set⟩ := ok
+      exact Same.setValidatorAt found set rfl
+    split at ok
+    · simp only [bind_ok_iff, liftAccessor_ok] at ok
+      obtain ⟨_, _, exited⟩ := ok
+      exact same_initiateValidatorExit exited
+    split at ok
+    · exact Same.setValidatorAt found (liftAccessor_ok.mp ok) rfl
+    · simp only [pure, Except.pure, Except.ok.injEq] at ok
+      exact ok ▸ Same.refl _
+  by_cases electra : .pectra ≤ fork
+  · exact processRegistryUpdates_invariant_of_electra electra (Same state)
+      (fun _ _ _ _ _ before ok => before.trans (entry ok)) (Same.refl state) computed
+  obtain ⟨_, _, updatedOk, _, activated⟩ :=
+    processRegistryUpdates_ok_of_lt_electra (Nat.lt_of_not_le electra) computed
+  refine (Same.foldlM (fun _ _ _ ok => ?_) updatedOk).trans
+    (Same.foldlM (fun _ _ _ ok => ?_) activated)
+  · simp only [updateRegistryEntry, bind_ok_iff, liftAccessor_ok] at ok
+    obtain ⟨_, found, _, queuedOk, _, markedOk, ok⟩ := ok
+    have set := Same.setValidatorAt found markedOk (queueForActivation_maxEffectiveBalance queuedOk)
+    split at ok
+    · simp only [bind_ok_iff, liftAccessor_ok] at ok
+      obtain ⟨_, _, exited⟩ := ok
+      exact set.trans (same_initiateValidatorExit exited)
+    · simp only [pure, Except.pure, Except.ok.injEq] at ok
+      exact ok ▸ set
+  · simp only [activateValidator, bind_ok_iff, liftAccessor_ok] at ok
+    obtain ⟨_, found, _, _, set⟩ := ok
+    rw [setValidator_eq_setValidatorAt] at set
+    rw [getValidator_eq_getValidatorAt] at found
+    exact Same.setValidatorAt found set rfl
+
+/-- From Electra, the pending deposits keep each stored maximum before them.
+
+A deposit only appends a validator, and its exit at once writes that new validator. -/
+private theorem same_processPendingDeposits {electra : .pectra ≤ fork}
+    (computed : processPendingDepositsAtFork config checks state electra = .ok after) :
+    Same state after := by
+  unfold processPendingDepositsAtFork at computed
+  obtain ⟨run, rfl⟩ := processPendingDeposits_applied computed
+  have step : ∀ (a : BeaconState preset fork) (deposit : PendingDeposit) b,
+      applyPendingDeposit config checks a deposit = .ok b → Same a b := by
+    intro _ _ _ applied
+    rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
+      ⟨_, added, addedOk, rfl | ⟨_, _, _, -, position, read, -, written⟩⟩
+    · exact Same.refl _
+    · exact Same.of_data (congrArg (·.data) (increaseBalance_validators raised))
+    · exact Same.push (addValidatorToRegistry_validators_eq_push addedOk)
+    · exact Same.push (exitAtOnce_spec addedOk position read written).1
+  exact (foldlM_ok_invariant (Same state) (fun _ _ _ before applied => before.trans
+    (step _ _ _ applied)) (Same.refl state) run.applies :)
+
+/-- From PQ, the pending consolidations keep each record but its effective balance. -/
+private theorem same_processPendingConsolidations {electra : .pectra ≤ fork}
+    (computed : processPendingConsolidations state electra = .ok after) : Same state after := by
+  intro i v read
+  obtain ⟨w, found, same⟩ := (processPendingConsolidations_kept computed).1.lookup read
+  have cap := congrArg Validator.maxEffectiveBalance same
+  exact ⟨w, found, cap⟩
+
+/-- Each stage of an epoch keeps each stored maximum before it, at every fork. -/
+private theorem same_epochStage {k : EpochStage}
+    (computed : EpochStage.action config checks k state = .ok after) : Same state after := by
+  have edge := EpochStage.action_cases.mp computed
+  by_cases other : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances ∧
+      (.pq ≤ fork → k ≠ .pendingConsolidations)
+  · exact Same.of_data (congrArg (·.data) (edge.validators_eq other))
+  cases k
+  case registry => exact same_processRegistryUpdates edge
+  case pendingDeposits =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · exact same_processPendingDeposits edge
+    · exact edge ▸ Same.refl _
+  case effectiveBalances =>
+    simp only [EpochStage.Edge] at edge
+    refine processEffectiveBalanceUpdates_induction (Same state)
+      (fun _ _ _ before ok => before.trans ?_) (Same.refl state) edge
+    simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
+    obtain ⟨_, found, _, _, _, _, set⟩ := ok
+    exact Same.setValidatorAt found set rfl
+  case pendingConsolidations =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · exact same_processPendingConsolidations edge
+    · exact edge ▸ Same.refl _
+  all_goals exact absurd ⟨nofun, nofun, nofun, fun _ => nofun⟩ other
+
+/-- A slot keeps each stored maximum before it, at every fork. -/
+private theorem same_advanceSlot (computed : advanceSlot config checks state = .ok after) :
+    Same state after := by
+  simp only [advanceSlot, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+  obtain ⟨next, -, slotted, slottedOk, epoched, epochedOk, rfl⟩ := computed
+  have cached : slotted.validators = state.validators := by
+    obtain ⟨_, rfl⟩ := processSlot_ok slottedOk
+    rfl
+  have epochStep : Same slotted epoched := by
+    unfold epochIfLast at epochedOk
+    split at epochedOk
+    · exact (processEpoch_trace epochedOk).transport Same Same.refl
+        (fun one two => one.trans two) fun _ _ _ _ step => same_epochStage step
+    · simp only [pure, Except.pure, Except.ok.injEq] at epochedOk
+      exact epochedOk ▸ Same.refl _
+  exact (Same.of_data (congrArg (·.data) cached)).trans epochStep
+
 /-! ## Upgrades -/
 
 /-- No upgrade starts at Izar or later: the next fork of PQ is not specified. -/
@@ -673,6 +877,15 @@ theorem maxEffectiveBalance_le_izar_advanceSlot {f : Fork} {s t : BeaconState pr
     (stored : ∀ v ∈ s.validators.data, v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
     ∀ v ∈ t.validators.data, v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR :=
   keeps_advanceSlot izar ok stored
+
+/-- A slot keeps every existing validator's stored maximum, at every fork.
+
+No step of a slot writes a stored maximum; an epoch may append validators after the old ones. -/
+theorem maxEffectiveBalance_advanceSlot {f : Fork} {s t : BeaconState preset f}
+    (ok : advanceSlot config checks s = .ok t) :
+    ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+      ∃ w, t.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance :=
+  same_advanceSlot ok
 
 /-- From Izar, a slot across forks is a slot: no upgrade comes after Izar. -/
 theorem maxEffectiveBalance_le_izar_advanceSlotAcross {s t : ForkedBeaconState preset}
