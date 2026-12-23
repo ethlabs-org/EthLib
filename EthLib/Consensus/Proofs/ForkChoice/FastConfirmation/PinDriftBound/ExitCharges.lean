@@ -1732,7 +1732,8 @@ theorem step_flip_not_slot {m n : ForkedBeaconState preset} (step : Step config 
       (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) found, yes] at flat
     simp at flat
     omega
-  obtain ⟨w', found', same⟩ := slot_compounding_kept ok electra (Nat.lt_trans early (by decide)) found
+  obtain ⟨w', found', same⟩ := slot_compounding_kept ok electra
+    (Nat.lt_trans early (by decide)) found
   have equal := Option.some.inj (found'.symm.trans foundN)
   subst equal
   simp [switched, plain] at same
@@ -1770,7 +1771,8 @@ private theorem step_flip_balance {m n : ForkedBeaconState preset} (step : Step 
         (Nat.lt_trans early (by decide)) i inside flat large ok)
     | @block f s t engine signed due ok =>
       have electraF : .pectra ≤ f := electra
-      obtain ⟨w, foundN, switched⟩ := compounding_of_cap electraF (Nat.lt_trans early (by decide)) large
+      obtain ⟨w, foundN, switched⟩ := compounding_of_cap electraF
+        (Nat.lt_trans early (by decide)) large
       have strict : preset.MIN_ACTIVATION_BALANCE.toNat <
           preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
         rw [Internal.capAt_of_found (z := ⟨f, t⟩) electraF (Nat.lt_trans early (by decide))
