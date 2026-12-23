@@ -109,8 +109,8 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
     (fun _ late => absurd late (Nat.not_le_of_lt wEarly)) i vx fx assigned
   rw [fw] at read
   cases read
-  have wNotPq : ¬ Fork.pq ≤ w.fork := Nat.not_le_of_gt wEarly
-  have xNotPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_gt (Nat.lt_trans xEarly (by decide))
+  have wNotIzar : ¬ Fork.izar ≤ w.fork := Nat.not_le_of_gt wEarly
+  have xNotIzar : ¬ Fork.izar ≤ x.fork := Nat.not_le_of_gt (Nat.lt_trans xEarly (by decide))
   have cap := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps wEarly vw
       (Array.mem_of_getElem? fw)
   -- The cap at `w` is at most the cap at `x`, on either side of Electra.
@@ -120,7 +120,7 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
     · have later : Fork.pectra ≤ w.fork :=
         Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)
       simp only [withdrawalMaxEffectiveBalance,
-        later, electra, ↓reduceIte, getMaxEffectiveBalance]
+        wNotIzar, xNotIzar, later, electra, ↓reduceIte, getMaxEffectiveBalance]
       by_cases compound : hasCompoundingWithdrawalCredential vw = true
       · simp only [compound, credentials compound, ↓reduceIte]
         exact UInt64.le_refl _
@@ -132,7 +132,7 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
       have wNot : ¬ Fork.pectra ≤ w.fork := Nat.not_le_of_gt before
       have xNot : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_gt xBefore
       simp only [withdrawalMaxEffectiveBalance,
-        wNot, xNot, ↓reduceIte]
+        wNotIzar, xNotIzar, wNot, xNot, ↓reduceIte]
       exact UInt64.le_refl _
   exact (UInt64.le_iff_toNat_le.mp cap).trans (UInt64.le_iff_toNat_le.mp kept)
 
@@ -203,19 +203,19 @@ private theorem slashedCaps_le {x : ForkedBeaconState preset} (before : x.fork <
           (mem_getActiveValidatorIndices_of_indexable indexable (.of_lt before _)).mp
             (List.mem_toFinset.mp active)
         have marked : v.slashed = true := by simpa [found] using flag
-        have live := isActiveValidator_of_isAttestingAtFork (AttestingSetsWellFormed.of_lt before _).active
-          found live
+        have live := isActiveValidator_of_isAttestingAtFork
+          (AttestingSetsWellFormed.of_lt before _).active found live
         simp [held, balanceAt, found, marked, live]
 
 /-- The unslashed active indices weigh at most the recent keys of the state. -/
 private theorem unslashed_le_recentKeys {g w : ForkedBeaconState preset}
     (run : Run config checks g w) (genesis : Genesis (config := config) (checks := checks) g)
-    (keys : NoLegacyKeyCollision run) :
+    (before : w.fork < .izar) :
     ∑ i ∈ (getActiveValidatorIndices w.state (getCurrentEpoch w.state)).toFinset with
         ¬ (w.state.validators.data[i.toNat]?).map (·.slashed) = some true,
       balanceAt w.state i.toNat ≤ stake (effectiveWeight w.state) (recentKeys w.state) := by
   classical
-  have dw := run.pubkeysDistinct_of_keys genesis keys
+  have dw := run.pubkeysDistinct genesis before
   have inRange := run.attestingSetsInRange (.of_lt (by rw [genesis.phase0]; decide) _)
   -- Each unslashed active index is charged to its key, which is recent.
   let key : ValidatorIndex → Cryptography.Bls.BLSPubkey := fun i =>
@@ -254,13 +254,13 @@ private theorem unslashed_le_recentKeys {g w : ForkedBeaconState preset}
 /-- The unslashed keys of a state weigh at most its unslashed active indices. -/
 private theorem unslashedKeys_le {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (keys : NoLegacyKeyCollision run) :
+    (before : x.fork < .izar) :
     stake (effectiveWeight x.state) (unslashedKeys x.state) ≤
       ∑ i ∈ (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).toFinset with
         ¬ (x.state.validators.data[i.toNat]?).map (·.slashed) = some true,
       balanceAt x.state i.toNat := by
   classical
-  have dx := run.pubkeysDistinct_of_keys genesis keys
+  have dx := run.pubkeysDistinct genesis before
   have inRange := run.attestingSetsInRange (.of_lt (by rw [genesis.phase0]; decide) _)
   let key : ValidatorIndex → Cryptography.Bls.BLSPubkey := fun i =>
     ((x.state.validators.data[i.toNat]?).map (·.pubkey)).getD default
@@ -315,7 +315,8 @@ No two keys of the run to `x` may derive one legacy key at the Izar upgrade. -/
 theorem stake_le_add_referenceLoss {g x w : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x w)
     (genesis : Genesis (config := config) (checks := checks) g)
-    (within : IzarUncrossed x.fork w.fork) (keys : NoLegacyKeyCollision shared)
+    (within : IzarUncrossed x.fork w.fork) (possessed : shared.RegistrationsPossessed)
+    (keys : NoLegacyKeyCollision shared)
     {honest : Finset ValidatorIndex}
     (active : ∀ i ∈ honest, i ∈ justificationVoters w.state (getCurrentEpoch w.state))
     (unslashed : ∀ i ∈ honest, (w.state.validators.data[i.toNat]?).map (·.slashed) = some false)
@@ -323,8 +324,9 @@ theorem stake_le_add_referenceLoss {g x w : ForkedBeaconState preset}
     stake (fun i => balanceAt x.state i.toNat) honest ≤
       stake (fun i => balanceAt w.state i.toNat) honest + referenceLoss x w := by
   classical
-  have dx := shared.pubkeysDistinct_of_keys genesis keys
-  have dw := (shared.append tail).pubkeysDistinct_of_keys genesis (keys.append tail within)
+  have dx := shared.pubkeysDistinct_of_keys genesis possessed keys
+  have dw := (shared.append tail).pubkeysDistinct_of_keys genesis
+    (possessed.append (tail.registrationsPossessed_of_uncrossed within)) (keys.append tail within)
   have inRangeX := shared.attestingSetsInRange (.of_lt (by rw [genesis.phase0]; decide) _)
   have inRangeW := (shared.append tail).attestingSetsInRange
     (.of_lt (by rw [genesis.phase0]; decide) _)
@@ -423,9 +425,10 @@ theorem activeStake_le_add_referenceGain {g x w : ForkedBeaconState preset}
           ¬ (x.state.validators.data[i.toNat]?).map (·.slashed) = some true,
         balanceAt x.state i.toNat + referenceGain x w := by
     have before : w.fork < .izar := Nat.lt_trans early (by decide)
-    have recent := unslashed_le_recentKeys (shared.append tail) genesis (.of_lt_pq _ before)
-    have keys := unslashedKeys_le shared genesis
-      (.of_lt_pq _ (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before))
+    have recent := unslashed_le_recentKeys (shared.append tail) genesis before
+    have xBefore : x.fork < .izar :=
+      Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before
+    have keys := unslashedKeys_le shared genesis xBefore
     have gained : stake (effectiveWeight w.state) (recentKeys w.state) ≤
         stake (effectiveWeight x.state) (unslashedKeys x.state) + referenceGain x w := by
       unfold stake referenceGain
@@ -537,10 +540,11 @@ theorem quorum_of_stakeMargin {g x w : ForkedBeaconState preset}
   have wPq : ¬ Fork.pq ≤ w.fork := Nat.not_le.mpr (Nat.lt_trans early (by decide))
   have xPq : ¬ Fork.pq ≤ x.fork := Nat.not_le.mpr
     (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) (by decide))
+  have xEarly : x.fork < .izar :=
+    Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) (by decide)
   have lost := stake_le_add_referenceLoss shared tail genesis
     (.of_lt_izar (Nat.lt_trans early (by decide)))
-    (.of_lt_pq _ (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
-      (by decide)))
+    (shared.registrationsPossessed_of_uncrossed (.inl xEarly)) (.of_lt_pq _ xEarly)
     (fun i member => by simpa [justificationVoters, wPq] using active i member) unslashed
     (fun i member => by simpa [justificationVoters, xPq] using activeBefore i member)
   -- The guard keeps the whole window on one side of Electra.
