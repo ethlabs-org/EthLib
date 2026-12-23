@@ -222,10 +222,10 @@ private theorem pqKeys_parent {checks : SignatureChecks} {gloas : .glamsterdam �
   have three := foldlM_ok_invariant (PqKeysDistinct · heze)
     (fun _ _ _ h ok => pqKeys_consolidationRequest ok h) two consolidations
   have four := foldlM_ok_invariant (PqKeysDistinct · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_eq before ok
+    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
     exact h) three builders
   have five := foldlM_ok_invariant (PqKeysDistinct · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
     exact h) four exits
   have preserved := pqKeys_parentPqRegistrations registrations five
   exact preserved
@@ -328,11 +328,6 @@ private theorem pqKeys_epoch {checks : SignatureChecks}
   case registry => exact processRegistryUpdates_pqKeysDistinct edge h
   case slashings => rw [processSlashings_frame edge]; exact h
   case eth1Reset => exact edge ▸ h
-  case preregistrationExpiry =>
-    split at edge
-    · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt before)
-    · exact edge ▸ h
   case attestingSetUpdate =>
     split at edge
     · rename_i pq

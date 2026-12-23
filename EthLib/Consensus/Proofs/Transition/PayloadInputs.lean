@@ -211,8 +211,7 @@ theorem payloadInputs_processDepositRequest {electra : .pectra ≤ fork}
     {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     PayloadInputs state after := by
-  -- At PQ the request can also consume a preregistration, which no input of a payload reads.
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields computed
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem payloadInputs_requestPartialWithdrawal {electra : .pectra ≤ fork}
@@ -257,7 +256,7 @@ theorem payloadInputs_processExecutionRequests {body : BeaconBlockBody preset fo
 theorem payloadInputs_processBuilderDepositRequest {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     PayloadInputs state after := by
-  obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders computed
+  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders computed
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem payloadInputs_processBuilderExitRequest {request : BuilderExitRequest}
@@ -317,24 +316,16 @@ theorem payloadInputs_applyParentExecutionPayload {requests : ExecutionRequests 
   have allKept : PayloadInputs state requested := by
     apply kept.trans
     split at last
-    · obtain ⟨_, pre, rest⟩ := bind_ok_iff.mp last
-      obtain ⟨_, builderPre, voluntary⟩ := bind_ok_iff.mp rest
-      refine (PayloadInputs.foldlM ?_ pre).trans <|
-        (PayloadInputs.foldlM ?_ builderPre).trans (PayloadInputs.foldlM ?_ voluntary)
-      · intro a req b ok
-        unfold processValidatorPreregistrationRequest at ok
-        dsimp only at ok
-        repeat' split at ok
-        all_goals first
-          | cases ok; exact .refl _
-          | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok; cases eq; constructor <;> rfl
-      · intro a req b ok
-        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-        constructor <;> rfl
+    · obtain ⟨_, voluntary, thresholds⟩ := bind_ok_iff.mp last
+      refine (PayloadInputs.foldlM ?_ voluntary).trans (PayloadInputs.foldlM ?_ thresholds)
       · intro a req b ok
         rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
         · exact .refl _
         · exact payloadInputs_initiateValidatorExit exit
+      · intro a req b ok
+        rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩
+        · exact .refl _
+        · constructor <;> rfl
     · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
       constructor <;> rfl
   exact ⟨allKept.slot, allKept.genesisTime, allKept.randaoMixes, allKept.blockRoots,

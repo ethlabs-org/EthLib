@@ -318,11 +318,6 @@ theorem EpochStage.Edge.records {stage : EpochStage} {s t : BeaconState preset f
       obtain ⟨_, _, _, _, rfl⟩ := edge
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩
     · exact edge ▸ ⟨rfl, rfl, rfl, rfl, rfl⟩
-  case preregistrationExpiry =>
-    split at edge
-    · subst edge
-      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-    · exact edge ▸ ⟨rfl, rfl, rfl, rfl, rfl⟩
   case attestingSetUpdate =>
     split at edge
     · -- The update writes only the core entry balance and the sets.
@@ -474,12 +469,6 @@ theorem EpochStage.Edge.exitQueue {stage : EpochStage} {s t : BeaconState preset
         processParticipationRecordUpdates_eq (state := s) (Nat.lt_of_not_le early)
       obtain rfl := Except.ok.inj (computed.symm.trans edge)
       exact ⟨congrArg (·.earliestExitEpoch) restored, congrArg (·.exitBalanceToConsume) restored⟩
-  case preregistrationExpiry =>
-    split at edge
-    · subst edge
-      exact ⟨rfl, rfl⟩
-    · subst edge
-      exact ⟨rfl, rfl⟩
   case pendingDeposits =>
     split at edge
     · exact processPendingDeposits_of ExitQueueKept (fun _ => ⟨rfl, rfl⟩)

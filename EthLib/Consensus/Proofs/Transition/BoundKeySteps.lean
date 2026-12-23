@@ -488,16 +488,16 @@ theorem depositsKept_processVoluntaryExitRequest {state after : BeaconState pres
   · exact .refl _
   · exact depositsKept_initiateValidatorExit exited
 
-theorem depositsKept_processValidatorPreregistrationRequest {state after : BeaconState preset fork}
-    {izar : .izar ≤ fork} {request : ValidatorPreregistrationRequest}
-    (computed : processValidatorPreregistrationRequest state izar request = .ok after) :
+/-- From Izar, a sweep threshold request keeps each record and the queue of pending deposits.
+
+It writes at most the stored maximum effective balance of one validator. -/
+theorem depositsKept_processSetSweepThresholdRequest {state after : BeaconState preset fork}
+    {pq : .izar ≤ fork} {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest state pq request = .ok after) :
     DepositsKept state after := by
-  unfold processValidatorPreregistrationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact .of_validators)
+  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
+  · exact .refl _
+  · exact .of_queue (.putValidator position.isLt rfl (.refl _)) rfl
 
 /-- From Izar, the payload of the parent block keeps each record and only appends to the queue.
 -/
@@ -523,22 +523,18 @@ theorem depositsKept_processParentExecutionPayload (izar : .izar ≤ fork)
   have three := DepositsKept.foldlM
     (fun _ _ _ _ ok => depositsKept_processConsolidationRequest ok) consolidationsOk
   have four := DepositsKept.foldlM (fun _ _ _ _ ok => by
-      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
       exact .of_validators) buildersOk
   have five := DepositsKept.foldlM (fun _ _ _ _ ok => by
-      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       exact .of_validators) exitsOk
   have six : DepositsKept exited requested := by
     simp only [izar, ↓reduceDIte, bind_ok_iff] at rest
-    obtain ⟨_, preregisteredOk, _, builderPre, exitedOk⟩ := rest
-    exact (DepositsKept.foldlM
-        (fun _ _ _ _ ok => depositsKept_processValidatorPreregistrationRequest ok)
-        (by simpa only [← Array.foldlM_toList] using preregisteredOk)).trans <|
-      (DepositsKept.foldlM (fun _ _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-        exact .of_validators) (by simpa only [← Array.foldlM_toList] using builderPre)).trans
-      (DepositsKept.foldlM (fun _ _ _ _ ok => depositsKept_processVoluntaryExitRequest ok)
-        (by simpa only [← Array.foldlM_toList] using exitedOk))
+    obtain ⟨_, exitedOk, thresholdsOk⟩ := rest
+    exact (DepositsKept.foldlM (fun _ _ _ _ ok => depositsKept_processVoluntaryExitRequest ok)
+        (by simpa only [← Array.foldlM_toList] using exitedOk)).trans
+      (DepositsKept.foldlM (fun _ _ _ _ ok => depositsKept_processSetSweepThresholdRequest ok)
+        (by simpa only [← Array.foldlM_toList] using thresholdsOk))
   exact zero.trans (one.trans (two.trans (three.trans (four.trans (five.trans
     (six.trans .of_validators))))))
 

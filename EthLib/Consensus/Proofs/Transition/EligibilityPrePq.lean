@@ -19,7 +19,6 @@ import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.StateTransition
 import EthLib.Consensus.Proofs.Transition.SyncAggregate
 import EthLib.Consensus.Proofs.Transition.Upgrade
-import EthLib.Consensus.Proofs.Transition.UpgradePq
 -- The block proof reads `MarksKept` and its step theorems, private in this module.
 import all EthLib.Consensus.Proofs.Transition.ActiveKept
 import Batteries.Data.UInt
@@ -307,9 +306,6 @@ private theorem activatedEligible_stage_prePq (before : fork < .pq) {k : EpochSt
   case randaoReset =>
     obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact h
   case attestingSetUpdate => subst edge; exact h
-  case preregistrationExpiry =>
-    -- The expiry writes only the preregistrations.
-    split at edge <;> subst edge <;> exact h
   case inactivity =>
     split at edge
     · rw [processInactivityUpdates_frame edge]; exact h
@@ -573,7 +569,7 @@ private theorem checkpoints_ne_far {state : BeaconState preset fork} (holds : In
 
 /-- Under the invariant, every upgrade keeps Q, including the upgrade to PQ.
 
-The upgrade to PQ keeps the activation epochs of registered validators.
+The upgrade to PQ keeps the activation and eligibility epochs of every validator.
 
 Its lemma takes a finalized epoch below `FAR_FUTURE_EPOCH`, which the invariant gives. -/
 theorem activatedEligible_upgradeNext {pre : ForkedBeaconState preset}
@@ -613,11 +609,6 @@ theorem activatedEligible_upgradeNext {pre : ForkedBeaconState preset}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     exact activatedEligible_upgradeToPq (finalized_ne_far holds) upgraded held
-  case izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    -- The upgrade to PQ carries the registry.
-    exact qOfData (upgradeToPq_carry upgraded).1 held
   all_goals
     simp only [upgradeNext] at computed
     cases computed

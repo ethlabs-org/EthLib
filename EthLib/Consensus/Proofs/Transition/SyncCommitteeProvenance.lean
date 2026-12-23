@@ -117,7 +117,7 @@ private theorem processBuilderDepositRequest {gloas : .glamsterdam ≤ fork}
     {request : BuilderDepositRequest}
     (ok : Consensus.processBuilderDepositRequest config checks state gloas request = .ok after) :
     SameSyncCommittees state after := by
-  obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
   exact ⟨rfl, rfl, rfl⟩
 
 private theorem processBuilderExitRequest {gloas : .glamsterdam ≤ fork}
@@ -159,25 +159,15 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     (foldlM (fun _ _ _ ok => processBuilderDepositRequest ok) buildersOk).trans <|
     (foldlM (fun _ _ _ ok => processBuilderExitRequest ok) exitsOk).trans ?_
   split at last
-  · -- From Izar the preregistrations and the voluntary exit requests of the payload run last.
-    obtain ⟨_, preregistered, rest⟩ := bind_ok_iff.mp last
-    obtain ⟨_, builderPre, exited⟩ := bind_ok_iff.mp rest
-    refine (foldlM (fun a _ b ok => ?_) preregistered).trans <|
-      (foldlM (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-        exact ⟨rfl, rfl, rfl⟩) builderPre).trans
-      (foldlM (fun a _ b ok => ?_) exited)
-    · unfold processValidatorPreregistrationRequest at ok
-      dsimp only at ok
-      repeat' split at ok
-      all_goals first
-        | (cases ok; exact .refl _)
-        | (obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok
-           cases eq
-           exact ⟨rfl, rfl, rfl⟩)
+  · -- From Izar the voluntary exits and the sweep thresholds of the payload run last.
+    obtain ⟨_, exited, thresholds⟩ := bind_ok_iff.mp last
+    refine (foldlM (fun a _ b ok => ?_) exited).trans (foldlM (fun a _ b ok => ?_) thresholds)
     · rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
       · exact .refl _
       · exact of_writes (writesRegistry_initiateValidatorExit exit)
+    · rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩
+      · exact .refl _
+      · exact ⟨rfl, rfl, rfl⟩
   · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
     exact ⟨rfl, rfl, rfl⟩
 
@@ -767,8 +757,6 @@ private theorem stage_same (altair : .altair ≤ fork) {k : EpochStage}
       exact ⟨rfl, rfl, rfl⟩
     · subst edge
       exact ⟨rfl, rfl, rfl⟩
-  case preregistrationExpiry =>
-    split at edge <;> (subst edge; exact ⟨rfl, rfl, rfl⟩)
 
 /-- Every epoch stage but the committee update keeps both committees. -/
 private theorem stage_keeps (altair : .altair ≤ fork) {k : EpochStage}
@@ -938,11 +926,6 @@ private theorem processEpochStep
         fun _ => keeps nofun⟩
     · subst edge
       exact CommitteeStep.refl _
-  case preregistrationExpiry =>
-    have frame := mutatorEpochFrameLaws.toEpochStepLaws.epochEdge
-      (stage := .preregistrationExpiry) ⟨nofun, nofun, nofun, nofun⟩ computed
-    exact ⟨fun held => held.transfer (keeps nofun) frame.pubkeysPrefix life, slot,
-      fun _ => keeps nofun⟩
 
 /-- An epoch keeps committee provenance through registry changes, rotation and the new draw.
 
