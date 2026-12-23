@@ -1364,7 +1364,7 @@ theorem kept_attestationsPrefix {engine : ExecutionEngine preset fork}
   let Votes := fun (s t : BeaconState preset fork) =>
     Frame s t ∧ StepKeeps s t ∧ MixesKeptBut (getCurrentEpoch s) s t
   have votesTrans : ∀ {s m t}, Votes s m → Votes m t → Votes s t := fun {s m _} one two => by
-    have epoch : getCurrentEpoch m = getCurrentEpoch s := by simp only [getCurrentEpoch, one.1.slot]
+    have epoch : getCurrentEpoch m = getCurrentEpoch s := one.1.epochs.1
     exact ⟨one.1.trans two.1, one.2.1.trans two.2.1,
       fun other apart => (two.2.2 other (epoch ▸ apart)).trans (one.2.2 other apart)⟩
   have head := beforeVotes_attestationsStart started proposers slashings

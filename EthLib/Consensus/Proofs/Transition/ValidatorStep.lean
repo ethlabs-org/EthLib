@@ -3181,9 +3181,7 @@ private theorem CapStep.consolidate
         (fun _ assigned => False.elim (assigned far))
         (retired := by
           intro assigned _ _
-          have sourceEpoch : getCurrentEpoch churned = getCurrentEpoch s := by
-            rw [getCurrentEpoch, getCurrentEpoch,
-              (frame_computeConsolidationEpochAndUpdateChurn churn).slot]
+          have sourceEpoch := (frame_computeConsolidationEpochAndUpdateChurn churn).epochs.1
           have bound := UInt64.le_iff_toNat_le.mp assigned
           rw [sourceEpoch, far] at bound
           obtain ⟨run, -⟩ := computeConsolidationEpochAndUpdateChurn_steps churn
