@@ -111,8 +111,8 @@ private theorem initiateExit_call {fork : Fork} {s t : BeaconState preset fork}
   obtain ⟨v, found, unchanged | ⟨far, queued, epoch, withdrawable, scheduled, _, set⟩⟩ :=
     initiateValidatorExit_ok ok
   · exact .inl unchanged.2
-  · have called : computeExitEpochAndUpdateChurn config (removeValidatorPqRegistration s index)
-        electra v.effectiveBalance = .ok (queued, epoch) := by
+  · have called : computeExitEpochAndUpdateChurn config s electra v.effectiveBalance =
+        .ok (queued, epoch) := by
       simpa only [exitQueue, electra, ↓reduceDIte] using scheduled
     obtain ⟨call, earliest, available, amount, placed, left, rate, firstOk⟩ :=
       exitQueueCall_of_computed electra called
@@ -130,8 +130,8 @@ private theorem initiateExit_other {fork : Fork} {s t : BeaconState preset fork}
   obtain ⟨v, _, unchanged | ⟨_, queued, epoch, _, scheduled, _, set⟩⟩ :=
     initiateValidatorExit_ok ok
   · rw [unchanged.2]
-  · have called : computeExitEpochAndUpdateChurn config (removeValidatorPqRegistration s index)
-        electra v.effectiveBalance = .ok (queued, epoch) := by
+  · have called : computeExitEpochAndUpdateChurn config s electra v.effectiveBalance =
+        .ok (queued, epoch) := by
       simpa only [exitQueue, electra, ↓reduceDIte] using scheduled
     rw [getValidator_setValidator_of_ne set different]
     exact getValidator_of_validators_eq (computeExitEpochAndUpdateChurn_earliest called).2.1 _
