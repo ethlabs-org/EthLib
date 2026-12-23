@@ -1,34 +1,83 @@
 # PQ known answers
 
 These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-withdrawals`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static`, `pq-xmss-sign`, `pq-signing` and the three `pq-*-signature` families.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-withdrawals`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static`, `pq-xmss-sign`, `pq-signing`, the three `pq-*-signature` families and the five `izar-*` families.
 
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 The fixture sources below record the commits used to generate the bytes.
 
-## XMSS verify cases at ca2ef0242
+## Izar cases at 1880af939
 
-`general/pq/xmss/verify/` comes from pq-orbit `ca2ef0242a08c50e0cca85571d652130858fdae7` (pq-orbit-swarm task 397).
-That commit merges pq-orbit PR 30, which adds fifteen cases to `test/pq/xmss/test_verify.py`, cross-checked there by a second reference implementation.
-They cover a leaf index read with bit 16 or bit 31 dropped, a digit sum above or below the target, a trailing byte, a flipped randomizer, chain value or path node, another public parameter, the leaf after the signed one, and three valid leaves of a key over a range.
-The twelve earlier cases are byte-identical at this commit.
-In a checkout of it, after `make build`, in `tests/core/pyspec/eth_consensus_specs/test`:
+`minimal/izar/` comes from the merged Izar specification, ethlabs-org/consensus-specs `1880af939139059909460d27ee8df15dc38fcb4a`.
+Every fork before Izar is at epoch 0 and Izar is at epoch 2, on the minimal preset.
+Each case starts from the state that `upgrade_to_izar` gives for 64 registered validators at slot 16.
+
+`fork_choice/on_block/izar_block` holds an anchor and one self-built block two epochs later.
+The store of the specification takes the block, with `PTC_SIZE_IZAR` = 8 empty votes of each kind.
+`data.yaml` gives the root of the block, the head after it, the root of its state and the Izar fork digest.
+In `wrong_key` the registry gives the proposer the key of another validator, and in `wrong_message` the proposer signs under the domain of attesters.
+The specification rejects both blocks at the signature.
+The family `izar-on-block` runs the handlers.
+
+`operations/attester_slashing/` holds five slashings of validator 5, for the family `izar-attester-slashing`.
+`last_index` also names index 63, the last of the registry, and is accepted.
+`index_past_registry` names index 64 instead, and the lookup of its key raises an `IndexError`.
+`invalid_signature_before_index_past_registry` has an empty first signature too, so the attestation is invalid before that lookup.
+`wrong_key` gives validator 5 the key of validator 6, and `wrong_message` changes the genesis validators root, so the signing domain differs.
+
+`operations/execution_payload_envelope/` holds the envelope of that block, for the family `izar-envelope`.
+`self_build` is accepted, and `wrong_message` is signed under the domain of proposers and rejected.
+
+`gossip/attester_slashing/` holds a slashing one millisecond before the topic opens, and when it opens, for the family `izar-slashing-gossip`.
+The topic opens at the start of epoch 2, less the 500 ms of `MAXIMUM_GOSSIP_CLOCK_DISPARITY`.
+A slashing with 65 signatures, one over the limit, shows that the epoch is checked first.
+
+The family `izar-digest` decodes the block and its envelope under the Izar digest, as gossip and as response chunks, and reads each payload as Izar's type.
+
+The signatures are those of py-lean-pq 0.26.0, the version that the specification pins at this commit.
+The families check them with EthLib's XMSS verifier.
+Each case also records the calls of `xmss_verify` that the specification made, in `xmss_verify.yaml`.
+A line holds the SHA-256 of the public key, the 40-byte message and the signature, in this order, and the verdict.
+For a rejected signature the families check with these that EthLib rejected the same call.
+
+In a checkout of that commit, with `$ETHLIB` the root of an EthLib checkout and `$OUT` an empty directory:
 
 ```bash
-PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=general --fork=pq \
-  --reftests --reftests-output="$REF" pq/xmss/test_verify.py
+make build
+uv run python "$ETHLIB/tests/consensus/pq/generator/izar_vectors.py" "$OUT"
 ```
 
-23 tests pass; copy the cases of `general/pq/xmss/verify/xmss/` one level up.
-The four `verify_leaf_*` cases come from `test_xmss_verify_any_leaf` of the generator below, run with `--preset=minimal --fork=pq`.
+Then copy `$OUT/minimal/izar` to `minimal/izar`; two runs give the same bytes.
 
-These theorems cover the following properties; the vectors also exercise verification end to end.
-The cases stay as known answers.
+## XMSS cases of py-lean-pq 0.26.0
 
-- `digit_sum_above_target` and `digit_sum_below_target`: `SingleTree.verify_eq_false_of_not_codeword`.
-- `trailing_byte` and `wrong_length`: `SingleTree.decodeSignature_eq_none_of_size_ne`.
-- `leaf_with_bit_16_set`, `leaf_with_bit_31_set` and the valid leaves of a key over a range: `SingleTree.decodeSignature_encodeSignature`; the round trip covers decoding all 32 bits; the vectors exercise their use in verification.
-- The valid cases: `SingleTree.verify_sign`, which is completeness only.
+`general/izar/xmss/` comes from py-lean-pq 0.26.0, which is built from leanVM `5693a0f899bf77f02e59c567e88c8ac22302555a` (`bindings-v0.26.0`).
+A public key is the public parameter and then the root, and the leaf index of a signature is big-endian.
+The signed context is `leanXMSS:160-v1` and 3 zero bytes.
+py-lean-pq 0.24.0b1 wrote the root first, a little-endian index and the context `leanXMSS:h32w4T160`, so neither version accepts the signatures of the other.
+
+`verify/`, for the family `pq-xmss-verify`, holds a public key, a message, a signature and the verdict of the library.
+The key covers the leaves 0 to 1,023.
+The rejected cases change one part of the input, such as one bit, the order of the two halves of the key or the byte order of the leaf index.
+Two of them have the all-zero public key.
+The `reference` cases come from leanVM's `reference.hex`: they reach leaf `2^32 - 1` and have digit sums of 159 and 161.
+
+`sign/`, for the family `pq-xmss-sign`, holds a seed, the leaves of its key, a leaf index, a message and the signature, or `raises: true` for a leaf outside the key.
+`specification_known_answer` is the known answer of the leanXMSS specification for a key of four leaves, from leanVM's `spec.hex`.
+
+leanVM distributes those two files under the MIT licence or the Apache licence 2.0.
+With `$LEANVM` a checkout of that commit, `$ETHLIB` the root of an EthLib checkout and `$OUT` an empty directory:
+
+```bash
+uv run --no-project --with py-lean-pq==0.26.0 python \
+  "$ETHLIB/tests/consensus/pq/generator/xmss_vectors.py" "$OUT" \
+  "$LEANVM/crates/lean_xmss/tests/lean_xmss"
+```
+
+Then copy `$OUT/general/izar` to `general/izar`; two runs give the same bytes.
+
+The older cases of this directory hold signatures of 0.24.0b1.
+The sections below also name XMSS cases under `general/pq/xmss/`, which these cases replace.
 
 ## Heze consolidation registrations at 9950691c4
 
@@ -111,26 +160,9 @@ Their periods are 965, 1,037 and 1,146; 824, 1,037 and 1,065; and 467, 501 and 5
 They come from the same file at pq-orbit `ca2ef0242a08c50e0cca85571d652130858fdae7`, the ring pin, where `make build` needs uv 0.13.4 or later.
 There the two earlier cases come out byte-identical, and two runs give the same bytes.
 
-`general/pq/xmss/verify/` pins that `xmss_verify` accepts a valid signature at any leaf.
-The check reads no leaf, since the specification has no `XMSS_RESERVED_LEAVES`.
-
-- `verify_leaf_32256`, `verify_leaf_32767` and `verify_leaf_32768` hold valid signatures at those leaves, and the output is `true`.
-- `verify_leaf_32768_wrong_message` holds the same signature as `verify_leaf_32768` over another message, and the output is `false`, so the signature still decides.
-
-Each `data.yaml` holds a 40-byte `pubkey`, a 40-byte `message` and a 2264-byte `signature` in hex.
-It also holds the boolean `output` of `xmss_verify`.
-The leaf of a signature is its first four bytes, little-endian.
-
-`general/pq/xmss/sign/` pins `xmss_sign` at `196f71028467b7ca50673f33ed70dee65070a78a`, with the test key pruned to the leaves 32,256 to 33,279.
-Each `data.yaml` holds the 32-byte seed `privkey`, the `leaf_index`, the first and last leaf of the key as `key_first_leaf` and `key_last_leaf`, and a 40-byte `message`.
-It also holds the 2264-byte `signature` that `xmss_sign` returns, or `raises: true` where it raises.
-
-- `sign_leaf_32256`, `sign_leaf_32768` and `sign_leaf_33279` sign at the first, a middle and the last leaf of the key of `privkeys[0]`.
-- `sign_other_key_leaf_32768` signs with the key of `privkeys[1]`.
-- `leaf_below_key` and `leaf_above_key` sign at leaves 32,255 and 33,280, outside the key, and `leaf_index_2_pow_32` at leaf `2^32`; all three raise.
-
 `minimal/pq/signing/<duty>/` pins the six PQ duties that call `xmss_sign`, at the same commit and with the same test keys.
-Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the object that the duty signs in `object.ssz`, both in plain SSZ, and a `data.yaml` as above, without the message.
+Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the object that the duty signs in `object.ssz`, both in plain SSZ, and a `data.yaml`.
+It holds the 32-byte seed `privkey`, the `leaf_index`, the first and last leaf of the key as `key_first_leaf` and `key_last_leaf`, and the signature or `raises: true`.
 Each duty has a case at leaf 32,768 and a case at leaf 33,279, the last leaf of the key.
 
 - `block`: `get_block_signature` of the block of the next slot, by its proposer; `leaf_outside_key` signs at leaf 32,255 and raises.
@@ -419,7 +451,7 @@ At that pin two reference cases have new names: `fork_carries_exit_and_consolida
 For `orbit_flag_deltas_scaled_inactivity_not`, yield `pre` before and `post` after the reward step of the spec test without changing the assertions, then place the case under `rewards_and_penalties`.
 The builder deposit and pending deposit cases are in the Gloas test directory, and run with `--fork=pq`.
 
-The cases of `general/pq/xmss/sign` and `minimal/pq/signing` use `196f71028467b7ca50673f33ed70dee65070a78a`.
+The cases of `minimal/pq/signing` use `196f71028467b7ca50673f33ed70dee65070a78a`.
 `generator/pq_vectors/test_pq_signing_vectors.py` writes them: run the generator command above in a checkout of that commit, with that file as the test path.
 Each expected signature is what the specification returned, and each test asserts that it verifies under the key that the state registers for its signer.
 

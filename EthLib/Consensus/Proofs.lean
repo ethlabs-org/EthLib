@@ -403,6 +403,10 @@ public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoter
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoterRun
 public import EthLib.Consensus.Proofs.Transition.IncludedTargetVotes
 public import EthLib.Consensus.Proofs.Transition.Invariants
+public import EthLib.Consensus.Proofs.Transition.IzarCapAtDeposit
+public import EthLib.Consensus.Proofs.Transition.IzarCapAtSweep
+public import EthLib.Consensus.Proofs.Transition.IzarCapAtUpgrade
+public import EthLib.Consensus.Proofs.Transition.IzarCapChange
 public import EthLib.Consensus.Proofs.Transition.IzarConsolidations
 public import EthLib.Consensus.Proofs.Transition.IzarEffectiveBalance
 public import EthLib.Consensus.Proofs.Transition.IzarPause
@@ -500,6 +504,8 @@ public import EthLib.Consensus.Proofs.Transition.Totality.FlagsAttesting
 public import EthLib.Consensus.Proofs.Transition.Totality.Genesis
 public import EthLib.Consensus.Proofs.Transition.Totality.Horizon
 public import EthLib.Consensus.Proofs.Transition.Totality.Inactivity
+public import EthLib.Consensus.Proofs.Transition.Totality.IzarChurnRoom
+public import EthLib.Consensus.Proofs.Transition.Totality.IzarScoreRoom
 public import EthLib.Consensus.Proofs.Transition.Totality.Justification
 public import EthLib.Consensus.Proofs.Transition.Totality.OrbitRewards
 public import EthLib.Consensus.Proofs.Transition.Totality.OrbitScaleRun
@@ -543,6 +549,8 @@ public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBeforeAltair
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeContinuity
+public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeIzar1880Run
+public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeIzar1880Total
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
 public import EthLib.Consensus.Proofs.Transition.Totality.Upgrades
 public import EthLib.Consensus.Proofs.Transition.Upgrade

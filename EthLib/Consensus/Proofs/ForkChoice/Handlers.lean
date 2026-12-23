@@ -933,12 +933,14 @@ theorem recordBlockPtcVotes_onlyPtcVotes {checks : SignatureChecks}
     (recorded : store.recordBlockPtcVotes config checks signed blockRoot state = .ok after) :
     OnlyPtcVotes store after := by
   unfold recordBlockPtcVotes at recorded
-  -- From PQ a block fails here.
-  by_cases pq : .pq ≤ fork
-  · simp [pq, throw, throwThe, MonadExceptOf.throw] at recorded
-  simp only [pq, ↓reduceIte] at recorded
   split at recorded
-  · exact (OnlyPtcVotes.trans ⟨_, _, rfl⟩ (notifyPtcMessages_onlyPtcVotes recorded))
+  · -- From Gloas the empty votes of the block are recorded.
+    by_cases pq : .pq ≤ fork
+    -- From PQ the block carries no vote, so nothing more is recorded.
+    · simp only [pq, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at recorded
+      exact ⟨_, _, recorded.symm⟩
+    · simp only [pq, ↓reduceIte] at recorded
+      exact (OnlyPtcVotes.trans ⟨_, _, rfl⟩ (notifyPtcMessages_onlyPtcVotes recorded))
   · simp only [pure, Except.pure, Except.ok.injEq] at recorded
     subst recorded
     exact .refl _

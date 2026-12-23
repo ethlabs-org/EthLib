@@ -84,11 +84,19 @@ private theorem isValidIndexedAttestation_single {config : Config} {checks : Sig
   · -- From PQ: the list of one signature, for the one index, verifies.
     simp only [pq, ↓reduceDIte] at verifies
     obtain ⟨xmss, listed, verifies⟩ := verifies
-    have length : attestation.attestingIndices.data.size = 1 := by
-      simpa using congrArg List.length single
-    simp [pq, listed, length, domained, rooted, liftAccessor, liftSsz, Except.mapError, bind,
-      Except.bind, pure, Except.pure, List.finRange]
-    exact verifies
+    -- The index names a validator, so the check reads the registered key of that validator.
+    have key : getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index =
+        validator.xmssPubkey := by
+      unfold getValidator at found
+      unfold getValidatorXmssPubkey
+      split at found <;> simp_all
+    rw [key] at verifies
+    simp [pq, listed, domained, rooted, found, verifies, liftAccessor, liftSsz, Except.mapError,
+      bind, Except.bind, pure, Except.pure]
+    -- Each entry of the list passes.
+    induction List.finRange attestation.attestingIndices.data.size with
+    | nil => simp [pure, Except.pure]
+    | cons _ _ ih => exact List.allM_cons.trans ih
   by_cases izar : .izar ≤ fork
   · -- At Izar: the one index names a validator, and no signature is read.
     have inside : index.toNat < state.validators.data.size := by

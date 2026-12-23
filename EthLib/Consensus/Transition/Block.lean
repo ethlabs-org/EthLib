@@ -164,7 +164,7 @@ def isSlashableAttestationData (data1 data2 : AttestationData) : Bool :=
 
 Before PQ an index that names no validator is an error.
 
-From PQ such an index has the zero key, which no signature verifies against. -/
+From PQ it is an error too, unless the signature of an earlier index fails. -/
 def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (attestation : IndexedAttestation preset fork) :
     Except TransitionError Bool := do
@@ -183,9 +183,14 @@ def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
         (getDomain config state DOMAIN_BEACON_ATTESTER (some attestation.data.target.epoch))
       let signingRoot ← liftSsz (computeSigningRoot attestation.data domain)
       -- Signature `i` verifies under the XMSS key that validator `indices[i]` registered.
-      return (List.finRange indices.length).all fun i =>
-        checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) indices[i])
-          (pqSigningMessage signingRoot) (signatures[i.val]'(Nat.lt_of_lt_of_eq i.isLt size.symm))
+      --
+      -- The pairs are checked in order, and the first signature that fails gives false.
+      --
+      -- An index that the check reaches and that names no validator is an error.
+      (List.finRange indices.length).allM fun i => do
+        let validator ← liftAccessor (getValidator state indices[i])
+        return checks.xmssVerify validator.xmssPubkey (pqSigningMessage signingRoot)
+          (signatures[i.val]'(Nat.lt_of_lt_of_eq i.isLt size.symm))
     else return false
   else if izar : .izar ≤ fork then
     -- At Izar the attestation carries no signature (izar beacon-chain.md:1146–1168).
@@ -286,14 +291,19 @@ def processAttesterSlashing (config : Config) (checks : SignatureChecks)
 def verifyBlockSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (signed : SignedBeaconBlock preset fork) :
     Except TransitionError Bool := do
-  -- The key of the proposer that the block names, and the domain of proposers at the current epoch.
-  let domain ← liftAccessor (getDomain config state DOMAIN_BEACON_PROPOSER)
-  -- The signature of the block verifies under that key.
-  let signingRoot ← liftSsz (computeSigningRoot signed.message domain)
   if izar : .izar ≤ fork then
-    return checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar)
-      signed.message.proposerIndex) (pqSigningMessage signingRoot) (signed.xmssSignature izar)
+    -- The proposer that the block names is read first, and an index with no validator is an error.
+    let proposer ← liftAccessor (getValidator state signed.message.proposerIndex)
+    -- The signature of the block verifies under its XMSS key, in the domain of proposers.
+    let domain ← liftAccessor (getDomain config state DOMAIN_BEACON_PROPOSER)
+    let signingRoot ← liftSsz (computeSigningRoot signed.message domain)
+    return checks.xmssVerify proposer.xmssPubkey (pqSigningMessage signingRoot)
+      (signed.xmssSignature izar)
   else
+    -- The domain of proposers at the current epoch, then the key of the proposer of the block.
+    let domain ← liftAccessor (getDomain config state DOMAIN_BEACON_PROPOSER)
+    -- The signature of the block verifies under that key.
+    let signingRoot ← liftSsz (computeSigningRoot signed.message domain)
     let proposer ← liftAccessor (getValidator state signed.message.proposerIndex)
     return checks.verify proposer.pubkey (packBytes signingRoot)
       (signed.signature (Nat.lt_of_not_le izar))

@@ -42,7 +42,10 @@ def decodeGossipAtTopic (preset : Preset) (config : Config) (genesisValidatorsRo
   -- The topic is `/eth2/D/N/ssz_snappy`, with the fork digest `D` and the name `N`.
   let (digest, name) ← (parseTopic topicString).mapError .topic
   -- The fork of the first epoch with the digest, below the far future epoch, selects the types.
-  let fork ← (forkOfScheduledDigest config genesisValidatorsRoot digest).mapError .bounds
+  --
+  -- Each topic of PQ has a message type, so a PQ digest is allowed.
+  let fork ← (forkOfScheduledDigest config genesisValidatorsRoot digest (allowPq := true)).mapError
+    .bounds
   -- The name must be that of a topic of the fork, and only such a topic has a bound.
   let some topic := GossipTopic.ofName? name | throw (.bounds (.topicNotAtFork name fork))
   let some bound := topicBound preset config fork topic
