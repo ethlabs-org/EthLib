@@ -18,42 +18,61 @@ open Base Uint64 Cryptography.Bls
 
 variable {preset : Preset} {fork : Fork} {credentials : Bytes32}
 
-/-- The deposit maximum is the Izar cap or the bounded product checked before conversion.
+/-- Requests below the activation minimum or above the Izar cap fall back to the cap.
+
+Within the inclusive range the deposit maximum is the exact product, even at the cap.
 
 Credential byte 1 is the low byte and byte 2 the high byte of the increment count. -/
 theorem depositCap_cases :
-    getDepositMaxEffectiveBalance preset credentials = preset.MAX_EFFECTIVE_BALANCE_IZAR ∨
-      ((getDepositMaxEffectiveBalance preset credentials).toNat =
-        (credentials[1].toNat + 256 * credentials[2].toNat) *
-          preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
-        getDepositMaxEffectiveBalance preset credentials ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) := by
+    let requested := (credentials[1].toNat + 256 * credentials[2].toNat) *
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    ((requested < preset.MIN_ACTIVATION_BALANCE.toNat ∨
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < requested) ∧
+      getDepositMaxEffectiveBalance preset credentials = preset.MAX_EFFECTIVE_BALANCE_IZAR) ∨
+    (preset.MIN_ACTIVATION_BALANCE.toNat ≤ requested ∧
+      requested ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat ∧
+      (getDepositMaxEffectiveBalance preset credentials).toNat = requested) := by
   unfold getDepositMaxEffectiveBalance
   dsimp only
   split
-  · exact .inl rfl
+  · rename_i outside
+    simp only [Bool.or_eq_true, decide_eq_true_eq] at outside
+    exact .inl ⟨outside, rfl⟩
   · rename_i valid
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_lt] at valid
     have fits := Nat.lt_of_le_of_lt valid.2 preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat_lt
-    right
-    rw [UInt64.le_iff_toNat_le, UInt64.toNat_ofNat_of_lt' fits]
-    exact ⟨rfl, valid.2⟩
+    exact .inr ⟨valid.1, valid.2, UInt64.toNat_ofNat_of_lt' fits⟩
+
+-- Mainnet requests in ETH, encoded as low and high bytes of the increment count.
+private def mainnetDepositCap (lo hi : UInt8) : Gwei :=
+  getDepositMaxEffectiveBalance Preset.mainnet (((Vector.replicate 32 0).set 1 lo).set 2 hi)
+
+example : mainnetDepositCap 0x00 0x08 = 2048 * 10 ^ 9 := by decide +kernel
+example : mainnetDepositCap 0x1f 0x00 = 8192 * 10 ^ 9 := by decide +kernel
+example : mainnetDepositCap 0x20 0x00 = 32 * 10 ^ 9 := by decide +kernel
+example : mainnetDepositCap 0xff 0x1f = 8191 * 10 ^ 9 := by decide +kernel
+example : mainnetDepositCap 0x00 0x20 = 8192 * 10 ^ 9 := by decide +kernel
+example : mainnetDepositCap 0x01 0x20 = 8192 * 10 ^ 9 := by decide +kernel
 
 /-- The deposit maximum never exceeds the Izar cap. -/
 theorem getDepositMaxEffectiveBalance_le_izar :
     getDepositMaxEffectiveBalance preset credentials ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
-  rcases depositCap_cases (preset := preset) (credentials := credentials) with fallback | valid
+  rcases depositCap_cases (preset := preset) (credentials := credentials) with
+    ⟨_, fallback⟩ | ⟨_, high, product⟩
   · rw [fallback]
     exact UInt64.le_refl _
-  · exact valid.2
+  · rw [UInt64.le_iff_toNat_le, product]
+    exact high
 
 /-- A deposit stores a whole number of increments if the fallback cap is aligned. -/
 theorem getDepositMaxEffectiveBalance_aligned
     (aligned : preset.MAX_EFFECTIVE_BALANCE_IZAR % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     getDepositMaxEffectiveBalance preset credentials % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
-  rcases depositCap_cases (preset := preset) (credentials := credentials) with fallback | valid
+  rcases depositCap_cases (preset := preset) (credentials := credentials) with
+    ⟨_, fallback⟩ | ⟨_, _, product⟩
   · rwa [fallback]
   · apply UInt64.toNat_inj.mp
-    rw [UInt64.toNat_mod, valid.1]
+    rw [UInt64.toNat_mod, product]
     simp
 
 variable {pubkey : BLSPubkey} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
