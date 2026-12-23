@@ -302,6 +302,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     -- From Izar the cap of Izar is at least that of Electra.
     (izarCap : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- Four downward bands fit an increment, as on mainnet and minimal.
+    (quarter : 4 * preset.downwardBand ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- The head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- The horizon precedes the next scheduled fork.
@@ -395,7 +397,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       upgraded forkWindow bounded
       (by have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := exitWindow; omega)
       band (by omega) caps activation ringWindow (UInt64.lt_iff_toNat_lt.mp long) izarCap
-      (by have := pqFits; rw [Nat.mul_assoc] at this; omega) delays
+      (by have := pqFits; rw [Nat.mul_assoc] at this; omega) quarter maxAligned params delays
   -- A receiver after the limit is not asked about, so a late following slot is vacuous.
   by_cases late : limit < following.toNat
   · exact .inl (.inl fun _ _ _ _ low high _ _ =>
@@ -565,6 +567,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     -- From Izar the cap of Izar is at least that of Electra.
     (izarCap : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- Four downward bands fit an increment, as on mainnet and minimal.
+    (quarter : 4 * preset.downwardBand ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- The head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- The horizon precedes the next scheduled fork.
@@ -651,8 +655,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters
     half maxAligned params increment
-    band delay withdrawDelay caps activation ringWindow pqFits izarCap weights forkWindow room
-    bounded roots absent unslashed stakeFits scoreFits enough terminal transport deepBalance order
+    band delay withdrawDelay caps activation ringWindow pqFits izarCap quarter weights forkWindow
+    room bounded roots absent unslashed stakeFits scoreFits enough terminal transport deepBalance order
     byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq ringWindow fit slots pre genesis
       anchored initial anchorSlot bounded room absent)
@@ -818,6 +822,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     half maxAligned (fun _ => ⟨by decide, by decide⟩) increment
     band delay (by dsimp only [Config.withForkEpochs]; decide)
     caps activation RingWindow.mainnet windowVoterStakeFits_mainnet (fun _ => by decide)
+    (by decide)
     ⟨Config.headWeightsFit_mainnet.1, Config.headWeightsFit_mainnet.2⟩ forkWindow room bounded roots
     absent unslashed
     checkpointStakeFits_mainnet
@@ -1126,6 +1131,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     half maxAligned (fun _ => ⟨by decide, by decide⟩) increment
     band delay (by dsimp only [Config.withForkEpochs]; decide)
     caps activation RingWindow.minimal windowVoterStakeFits_minimal (fun _ => by decide)
+    (by decide)
     ⟨Config.headWeightsFit_minimal.1, Config.headWeightsFit_minimal.2⟩ forkWindow room bounded roots
     absent unslashed
     checkpointStakeFits_minimal

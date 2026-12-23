@@ -139,6 +139,31 @@ theorem three_mul_gaps_le {s : ForkedBeaconState preset} (izar : .izar ≤ s.for
   have one := three_mul_gap_le quarter (alignedE i) (alignedC i) (near i)
   simpa only [openingSweepExcessAt, izar, true_and] using one
 
+/-- **Four times the excess pays three times what the maxima can still take from a balance.**
+
+Where the balance is near the effective balance, that is the gap to the maximum.
+
+A block can pay a withdrawal first, and the fall below the balance is then charged apart.
+
+What is left is the balance above the maximum. -/
+theorem three_mul_open_gaps_le {s : ForkedBeaconState preset} (izar : .izar ≤ s.fork)
+    (quarter : 4 * preset.downwardBand ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (alignedE : ∀ i, effectiveAt s i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
+    (alignedC : ∀ i, StakeFall.capAt s i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
+    {positions : Finset ℕ} (inside : positions ⊆ Finset.range s.state.validators.data.size) :
+    3 * ∑ i ∈ positions,
+        (if effectiveAt s i ≤ actualBalanceAt s i + preset.downwardBand then
+          effectiveAt s i - StakeFall.capAt s i
+        else actualBalanceAt s i - StakeFall.capAt s i) ≤ 4 * registrySweepExcess s := by
+  unfold registrySweepExcess
+  rw [Finset.mul_sum, Finset.mul_sum]
+  refine (Finset.sum_le_sum fun i _ => ?_).trans (Finset.sum_le_sum_of_subset inside)
+  simp only [openingSweepExcessAt, izar, true_and]
+  split
+  · rename_i near
+    exact three_mul_gap_le quarter (alignedE i) (alignedC i) near
+  · split <;> omega
+
 /-- **The charge of the raised validators fits the surplus and the raise charge.**
 
 The rise bound charges each raised validator its balance above the upward band, and two bands.
