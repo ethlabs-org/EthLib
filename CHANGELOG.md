@@ -14,6 +14,7 @@ Not yet released.
 - Changed: cases that the Izar specification wrote at 1880af939 replace those of `minimal/pq` and `mainnet/pq`. New families: `izar-fork`, `izar-operations`, `izar-epoch-processing`, `izar-slots-and-blocks`, `izar-block-gossip` and `heze-operations`. The other `pq-*` families except `pq-xmss-verify` and `pq-xmss-sign` are now `izar-*`.
 - Changed: a case whose state or input does not decode fails. Before, a case that expects a rejection counted it as one.
 - Removed: the cases of preregistrations and of the switch to compounding, which Izar does not have.
+- Removed: the review control `HonestKeysWitness.lean`, an example on the older two-step upgrade that no theorem read. `PQ-FORK.md` gives the reason.
 
 ### leanXMSS follows py-lean-pq 0.26.0
 
