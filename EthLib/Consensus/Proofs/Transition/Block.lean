@@ -396,17 +396,51 @@ theorem isValidIndexedAttestation_signature {config : Config} {checks : Signatur
 
 /-- From PQ, the validity of an indexed attestation reads the registry only through XMSS keys.
 
-A registry with the same XMSS key at every index gives the same validity.
+A registry of the same size, with the same XMSS key at every index, gives the same validity.
+
+The size matters because a missing index is an error of the key lookup.
 
 So the BLS facts above need `fork < .izar`. -/
 theorem isValidIndexedAttestation_validators_of_pq {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset fork} {attestation : IndexedAttestation preset fork}
     (pq : .pq ≤ fork) (validators : Validators preset fork)
+    (size : validators.data.size = state.validators.data.size)
     (keys : ∀ index, getValidatorXmssPubkey { state with validators } (Nat.le_trans (by decide) pq)
       index = getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index) :
     isValidIndexedAttestation config checks { state with validators } attestation =
       isValidIndexedAttestation config checks state attestation := by
-  simp only [isValidIndexedAttestation, pq, ↓reduceDIte, getDomain, keys, getCurrentEpoch]
+  -- Each index reads the same key, or fails the same way, in both registries.
+  have lookup : ∀ index : ValidatorIndex,
+      ((getValidator { state with validators } index).map (·.xmssPubkey)) =
+        ((getValidator state index).map (·.xmssPubkey)) := by
+    intro index
+    have same := keys index
+    simp only [getValidatorXmssPubkey] at same
+    unfold getValidator
+    cases found : validators.data[index.toNat]? with
+    | none =>
+      have outside : state.validators.data[index.toNat]? = none := by
+        rw [Array.getElem?_eq_none_iff] at found ⊢
+        omega
+      simp [outside]
+    | some validator =>
+      have inside : index.toNat < state.validators.data.size := by
+        have := (Array.getElem?_eq_some_iff.mp found).1
+        omega
+      rw [found, Array.getElem?_eq_getElem inside] at same
+      simp [Array.getElem?_eq_getElem inside, same, Except.map]
+  simp only [isValidIndexedAttestation, pq, ↓reduceDIte, getDomain, getCurrentEpoch]
+  split
+  · rfl
+  split
+  · congr 1; funext domain; congr 1; funext root; congr 1; funext i
+    -- The signer's key, or the failed lookup, is the same in both registries.
+    have same := lookup (attestation.attestingIndices.data.toList[i])
+    generalize getValidator { state with validators } _ = one at same ⊢
+    generalize getValidator state _ = two at same ⊢
+    cases one <;> cases two <;>
+      simp_all [Except.map, liftAccessor, Except.mapError, bind, Except.bind, pure, Except.pure]
+  · rfl
 
 /-- From PQ, a valid indexed attestation carries exactly one XMSS signature per index.
 
@@ -424,6 +458,22 @@ theorem isValidIndexedAttestation_xmss_size {config : Config} {checks : Signatur
     · assumption
     · simp [pure, Except.pure] at valid
 
+/-- Each item of a list whose checks all pass has a check that passes. -/
+private theorem allM_ok_true_of_mem {ε α : Type} {check : α → Except ε Bool} :
+    ∀ {items : List α}, items.allM check = .ok true → ∀ item ∈ items, check item = .ok true
+  | [], _, _, member => absurd member List.not_mem_nil
+  | first :: rest, passed, item, member => by
+    rw [List.allM_cons] at passed
+    cases checked : check first with
+    | error e => simp [checked, bind, Except.bind] at passed
+    | ok result =>
+      cases result
+      · simp [checked, bind, Except.bind, pure, Except.pure] at passed
+      · rw [checked] at passed
+        rcases List.mem_cons.mp member with rfl | later
+        · exact checked
+        · exact allM_ok_true_of_mem passed item later
+
 /-- From PQ, the signature checks see signature `i` under the key of the `i`-th index.
 
 With checks that reject every XMSS signature, no indexed attestation is valid. -/
@@ -438,15 +488,16 @@ theorem isValidIndexedAttestation_reject_of_pq {config : Config} {checks : Signa
   split at valid
   · simp [pure, Except.pure] at valid
   · split at valid
-    · simp only [bind_ok_iff, liftAccessor_ok, liftSsz_ok, pure, Except.pure,
-        Except.ok.injEq] at valid
+    · simp only [bind_ok_iff, liftAccessor_ok, liftSsz_ok, pure, Except.pure] at valid
       obtain ⟨_, _, _, _, all⟩ := valid
       obtain ⟨first, rest, split⟩ := List.exists_cons_of_ne_nil nonempty
       have zero : 0 < attestation.attestingIndices.data.toList.length := by
         rw [split]; exact Nat.zero_lt_succ _
-      have := List.all_eq_true.mp all ⟨0, zero⟩ (List.mem_finRange _)
-      rw [rejects] at this
-      cases this
+      -- The first signature's check passes, but the checks reject every signature.
+      have passed := allM_ok_true_of_mem all ⟨0, zero⟩ (List.mem_finRange _)
+      generalize getValidator state _ = lookup at passed
+      cases lookup <;>
+        simp [rejects, liftAccessor, Except.mapError, bind, Except.bind] at passed
     · simp [pure, Except.pure] at valid
 
 /-! ## Proposer slashings -/
