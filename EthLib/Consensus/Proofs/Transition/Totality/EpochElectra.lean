@@ -9,6 +9,8 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Supply
 public import EthLib.Consensus.Proofs.Transition.Totality.OrbitRewards
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 import EthLib.Consensus.Proofs.Transition.ActiveTotal
+import EthLib.Consensus.Proofs.Transition.IzarCapAtDeposit
+import EthLib.Consensus.Proofs.Transition.Totality.IzarEpochFrames
 import EthLib.Consensus.Proofs.Transition.Totality.PendingBalancesPq
 import EthLib.Consensus.Proofs.Transition.Totality.PendingDepositsPq
 import EthLib.Consensus.Proofs.Transition.Totality.PqDepositPostconditions
@@ -51,7 +53,7 @@ abbrev readyStages : List EpochStage := prefixStages ++ middleStages ++ [.partic
   At that state the base reward has room.
   See `supply_le_of_head` and `processRewardsAndPenalties_total`.
   The one scenario assumption inside is `PrevSetStakeWithin`.
-- The core entry budget is at most three times the largest PQ effective balance, as on a run.
+- The core entry budget is at most three times `MAX_EFFECTIVE_BALANCE_IZAR`, as on a run.
   That bound is `CoreEntryWithin`.
   Before the attesting-set update, these fit 64 bits together:
   three times that balance and one exit churn ceiling, which counts the effective balances.
@@ -75,11 +77,11 @@ structure PqEpochInputs (config : Config) (checks : SignatureChecks)
   numerator : ∀ scored,
     EpochTrace (action config checks) [.justification, .inactivity] state scored →
       PqFlagNumeratorFits config scored cap
-  coreEntry : (state.coreEntryBalance pq).toNat ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  coreEntry : (state.coreEntryBalance pq).toNat ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
   movedRoom : ∀ moved,
     run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
         .ok moved →
-      3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + exitChurnCeiling config moved < 2 ^ 64
+      3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat + exitChurnCeiling config moved < 2 ^ 64
   ptcEnd : ∀ updated,
     run (action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead, .attestingSetUpdate]) state =
@@ -157,47 +159,11 @@ private theorem sets_of_trace {config : Config} {checks : SignatureChecks}
     (trace : EpochTrace (action config checks) stages s t)
     (inRange : AttestingSetsInRange s) (ring : RingHolds s c) (nodup : AttestingSetsNodup s) :
     AttestingSetsInRange t ∧ RingHolds t c ∧ AttestingSetsNodup t := by
-  have sets : SetsKept s t := trace.transport SetsKept SetsKept.refl (fun one two => one.trans two)
-    fun k member _ _ ok => setsKept_epochStage (absent k member) ok
+  have sets : SetsKept s t := setsKept_epochTrace absent trace
   refine ⟨AttestingSetsInRange.of_kept sets (stepKeeps_epochTrace altair trace).1 inRange,
     ring.of_setsKept sets, fun pq e set ok => ?_⟩
   rw [sets.getAttestingSet_eq] at ok
   exact nodup pq e set ok
-
-/-- Every stage after justification keeps the slot and the finalized checkpoint.
-
-It is a copy of the private `frame_epochStage` of `Transition.PendingTail`. -/
-private theorem slot_finalized_of_action {config : Config} {checks : SignatureChecks}
-    {stage : EpochStage} {source after : BeaconState preset fork}
-    (run : action config checks stage source = .ok after) (other : stage ≠ .justification) :
-    after.slot = source.slot ∧ after.finalizedCheckpoint = source.finalizedCheckpoint := by
-  have edge := action_cases.mp run
-  by_cases deposits : stage = .pendingDeposits
-  · subst stage
-    simp only [Edge] at edge
-    split at edge
-    · have frame := mutatorEpochFrameLaws.processPendingDepositsAtFork edge
-      exact ⟨frame.slot, frame.finalized⟩
-    · exact edge ▸ ⟨rfl, rfl⟩
-  by_cases payments : stage = .payments
-  · subst stage
-    simp only [Edge] at edge
-    split at edge
-    · have frame := frame_processBuilderPendingPayments edge
-      exact ⟨frame.slot, frame.finalized⟩
-    · exact edge ▸ ⟨rfl, rfl⟩
-  by_cases participation : stage = .participation
-  · subst stage
-    simp only [Edge] at edge
-    split at edge
-    · subst edge
-      exact ⟨(frame_processParticipationFlagUpdates _ _).slot,
-        (frame_processParticipationFlagUpdates _ _).finalized⟩
-    · have frame := frame_processParticipationRecordUpdates edge
-      exact ⟨frame.slot, frame.finalized⟩
-  have frame := mutatorEpochFrameLaws.toEpochStepLaws.epochEdge
-    ⟨other, payments, participation, deposits⟩ run
-  exact ⟨frame.slot, frame.finalized⟩
 
 /-- Take a window of a ring at the epoch of another state with the same epoch.
 
@@ -282,14 +248,116 @@ private theorem processPendingDeposits_effectiveBalance_lt {config : Config}
     exact List.le_sum_of_mem (List.mem_map_of_mem inQueue)
   omega
 
-/-- The largest effective balance of a validator is at most the cap of the draws.
+/-- A write of a validator keeps the bound on the stored maxima.
 
-The caps of the preset must be ordered. -/
+The validator written must meet the bound. -/
+private theorem storedBound_setValidatorAt {s t : BeaconState preset fork} {position : Nat}
+    {validator : Validator} (written : s.setValidatorAt position validator = .ok t)
+    (own : validator.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (stored : ∀ v ∈ s.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
+    ∀ v ∈ t.validators.data, v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
+  obtain ⟨_, rfl⟩ := setValidatorAt_ok written
+  intro v member
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
+  rcases Array.mem_or_eq_of_mem_set member with old | rfl
+  · exact stored v old
+  · exact own
+
+/-- From Electra, the registry updates keep the bound on the stored maxima.
+
+They write only the epochs of a validator. -/
+private theorem storedBound_processRegistryUpdates {config : Config} (electra : .pectra ≤ fork)
+    {s t : BeaconState preset fork} (computed : processRegistryUpdates config s = .ok t)
+    (stored : ∀ v ∈ s.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
+    ∀ v ∈ t.validators.data, v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
+  refine processRegistryUpdates_invariant_of_electra electra
+    (fun s : BeaconState preset fork => ∀ v ∈ s.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) ?_ stored computed
+  intro _ _ current index next held step
+  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at step
+  obtain ⟨validator, found, step⟩ := step
+  have own := held validator (Array.mem_of_getElem? (getValidatorAt_eq_ok_iff.mp found))
+  split at step
+  · simp only [bind_ok_iff, liftAccessor_ok] at step
+    obtain ⟨_, _, written⟩ := step
+    exact storedBound_setValidatorAt written own held
+  split at step
+  · simp only [bind_ok_iff, liftAccessor_ok] at step
+    obtain ⟨exiting, _, exited⟩ := step
+    -- An exit writes the exit epochs, after a queue update that keeps the registry.
+    obtain ⟨old, read, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, -, written⟩⟩ :=
+      initiateValidatorExit_ok exited
+    · exact held
+    · have same : queued.validators = current.validators := (exitQueue_validators queue).1
+      obtain ⟨_, rfl⟩ := setValidator_ok written
+      intro v member
+      simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, same]
+        at member
+      rcases Array.mem_or_eq_of_mem_set member with kept | rfl
+      · exact held v kept
+      · exact held old (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp read))
+  split at step
+  · rw [liftAccessor_ok] at step
+    exact storedBound_setValidatorAt step own held
+  · simp only [pure, Except.pure, Except.ok.injEq] at step
+    exact step ▸ held
+
+/-- From Izar, the pending deposits keep the bound on the stored maxima.
+
+A new validator stores at most `MAX_EFFECTIVE_BALANCE_IZAR`. -/
+private theorem storedBound_processPendingDeposits {config : Config} {checks : SignatureChecks}
+    (izar : .izar ≤ fork) {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
+    (computed : processPendingDepositsAtFork config checks s electra = .ok t)
+    (stored : ∀ v ∈ s.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
+    ∀ v ∈ t.validators.data, v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
+  unfold processPendingDepositsAtFork at computed
+  obtain ⟨run, rfl⟩ := processPendingDeposits_applied computed
+  exact (foldlM_ok_invariant (fun s : BeaconState preset fork => ∀ v ∈ s.validators.data,
+    v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (fun _ deposit _ held applied => by
+      have new := getValidatorFromDeposit_maxEffectiveBalance_le_izar (preset := preset) izar
+        (pubkey := validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials)
+        (credentials := deposit.withdrawalCredentials) (amount := deposit.amount)
+        (xmssPubkey := (depositRecordKeys fork deposit).1)
+        (vrfRoot := (depositRecordKeys fork deposit).2)
+      rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |
+        ⟨_, added, addedOk, rfl | ⟨_, _, _, -, position, read, -, written⟩⟩
+      · exact held
+      · rw [increaseBalance_validators raised]
+        exact held
+      · rw [addValidatorToRegistry_validators_eq_push addedOk]
+        intro v member
+        rcases Array.mem_push.mp member with old | rfl
+        · exact held v old
+        · exact new
+      -- An exit at once writes only the exit fields of the validator added.
+      · rw [(exitAtOnce_spec addedOk position read written).1]
+        intro v member
+        rcases Array.mem_push.mp member with old | rfl
+        · exact held v old
+        · exact new)
+    stored run.applies :)
+
+/-- The largest effective balance of a validator of the registry is at most the cap of the draws.
+
+The caps of the preset must be ordered.
+
+From Izar it is the stored maximum, which `stored` bounds for the validators of the registry. -/
 private theorem withdrawalMaxEffectiveBalance_le_drawCap (order : CapOrder preset)
-    (validator : Validator) :
+    {state : BeaconState preset fork}
+    (stored : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {validator : Validator} (member : validator ∈ state.validators.data) :
     (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤ drawCap preset fork := by
-  rw [drawCap_eq_capMaxAt]
-  exact UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt order fork validator)
+  by_cases izar : .izar ≤ fork
+  · simp only [withdrawalMaxEffectiveBalance, drawCap, izar, ↓reduceIte]
+    exact UInt64.le_iff_toNat_le.mp (stored izar validator member)
+  · rw [drawCap_eq_capMaxAt]
+    exact UInt64.le_iff_toNat_le.mp
+      (withdrawalMaxEffectiveBalance_le_capMaxAt order fork (Nat.lt_of_not_le izar) validator)
 
 /-- The cap law of a validator is at most the cap of the draws. -/
 private theorem capBoundAt_le_drawCap (order : CapOrder preset) (validator : Validator) :
@@ -360,17 +428,7 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
       consolidations, fun old => processPendingDeposits_effectiveBalance_lt ok old (by omega),
       (processPendingDeposits_history ok).2.2, processPendingDeposits_effectiveSupply_le ok⟩
 
-/-- From Electra, the cap of the sweep is at most the cap of the draws.
-
-From PQ the cap can be the effective balance itself, which must then be within the cap. -/
-private theorem sweepMaxEffectiveBalance_le_drawCap (order : CapOrder preset)
-    (validator : Validator) (_own : validator.effectiveBalance.toNat ≤ drawCap preset fork) :
-    (sweepMaxEffectiveBalance preset fork validator).toNat ≤ drawCap preset fork := by
-  -- The cap of the sweep is the largest effective balance of the fork, at every fork.
-  unfold sweepMaxEffectiveBalance
-  exact withdrawalMaxEffectiveBalance_le_drawCap order validator
-
-/-- From Electra and before PQ, the epoch transition succeeds under bounds on the state. -/
+/-- From Electra, the epoch transition succeeds under bounds on the state. -/
 private theorem processEpoch_total_core {config : Config} {checks : SignatureChecks}
     {cap budget scoreBound ceiling : Nat}
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
@@ -413,8 +471,13 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     (matched : BalancesMatch state)
     (sized : ParticipationMatches state) (scoresMatch : InactivityScoresMatch state)
     -- Each effective balance is at most the largest one its credentials allow.
+    --
+    -- From Izar it is at most the largest one of the preset instead.
     (capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance ≤ capBoundAt preset fork validator)
+    -- From Izar, each stored maximum is at most the largest one of the preset.
+    (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The sum of the effective balances is at most the budget.
     (summed : effectiveBalanceSum state ≤ budget)
     -- That sum plus one increment, times three, fits in 64 bits.
@@ -871,13 +934,15 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         kept4.exists_of_mem (Nat.le_of_eq load4.1) member
       rw [validators3] at oldMember
       have := capped old oldMember
-      -- The registry keeps the credentials, so it keeps the cap law.
-      rw [same, capBoundAt_congr (v := old)
-        (by
-          unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
-            hasCompoundingWithdrawalCredential
-          rw [credentials])
-        (by unfold hasCompoundingWithdrawalCredential; rw [credentials])]
+      have law : capBoundAt preset fork validator = capBoundAt preset fork old := by
+        by_cases izar : .izar ≤ fork
+        · -- From Izar the cap law reads only the preset.
+          simp only [capBoundAt, izar, ↓reduceIte]
+        · -- Before Izar the registry keeps the credentials, so it keeps the cap law.
+          simp only [capBoundAt, withdrawalMaxEffectiveBalance, izar, ↓reduceIte]
+          unfold getMaxEffectiveBalance hasCompoundingWithdrawalCredential
+          rw [credentials]
+      rw [same, law]
       exact this)
     (by omega) (by rw [sum6]; exact tripled)
     (by
@@ -996,6 +1061,18 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       rw [processPendingConsolidations_validators consolidatedOk] at member
       exact effective7 validator member)
   have frame10 := processEffectiveBalanceUpdates_frame updatedOk
+  -- From Izar the stages so far keep the bound on the stored maxima.
+  have stored9 : .izar ≤ fork → ∀ v ∈ paid.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
+    intro izar
+    rw [validators9, processPendingConsolidations_validators consolidatedOk]
+    have edge := action_cases.mp depositedAction
+    simp only [Edge, electra, ↓reduceDIte] at edge
+    refine storedBound_processPendingDeposits izar edge ?_
+    rw [validators6]
+    refine storedBound_processRegistryUpdates electra registeredOk ?_
+    rw [validators3]
+    exact storedBound izar
   -- Each effective balance stays or moves to at most its largest one, so to the cap of the draws.
   have capped10 : ∀ validator ∈ updated.validators.data,
       validator.effectiveBalance.toNat ≤ drawCap preset fork := by
@@ -1023,7 +1100,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         exact Nat.le_trans (UInt64.le_iff_toNat_le.mp le) old
       · rw [largest] at le
         exact Nat.le_trans (UInt64.le_iff_toNat_le.mp le)
-          (withdrawalMaxEffectiveBalance_le_drawCap order _)
+          (withdrawalMaxEffectiveBalance_le_drawCap order stored9 (Array.getElem_mem insidePaid))
   have size10 : updated.validators.data.size ≤ registryLoad state := by
     rw [(sameSizes_processEffectiveBalanceUpdates updatedOk).1, validators9, size8]
     exact size7Load
@@ -1172,13 +1249,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
           have same : mid = justified :=
             Except.ok.inj ((action_cases.mp first).symm.trans justifiedOk)
           subst same
-          obtain ⟨slot, finalized⟩ := rest.transport
-            (fun s t : BeaconState preset fork =>
-              t.slot = s.slot ∧ t.finalizedCheckpoint = s.finalizedCheckpoint)
-            (fun _ => ⟨rfl, rfl⟩)
-            (fun {_ _ _} one two => ⟨two.1.trans one.1, two.2.trans one.2⟩)
-            fun k member _ _ ok => slot_finalized_of_action ok (by
-              intro same; subst same; exact absurd member (by decide))
+          have slot := slot_epochTrace rest
+          obtain ⟨-, -, finalized, -⟩ := finalityKept_epochTrace (by decide) rest
           unfold FinalizedSettled at finalized1 ⊢
           rw [finalized]
           simpa only [getPreviousEpoch, getCurrentEpoch, slot] using finalized1
@@ -1188,7 +1260,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         omega
       -- No stage before the update writes the core entry budget.
       --
-      -- A run keeps that budget below three times the largest PQ effective balance.
+      -- A run keeps that budget below three times `MAX_EFFECTIVE_BALANCE_IZAR`.
       have bound := inputs.movedRoom moved (run_ok_iff.mpr movedTrace)
       have room : (moved.coreEntryBalance pq).toNat + exitChurnCeiling config moved < 2 ^ 64 := by
         have kept : CoreKept state moved := coreKept_epochTrace (by decide) movedTrace
@@ -1225,7 +1297,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
             (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat :=
           toNat_add_of_lt (by omega)
         rw [toNat_add_of_lt (by rw [first, UInt64.toNat_one]; omega), first, UInt64.toNat_one]
-      refine ⟨upd, setOk, validatorsU, (slot_finalized_of_action setOk (by decide)).1,
+      refine ⟨upd, setOk, validatorsU, slot_epochStage setOk,
         fun early => absurd pq (Nat.not_le_of_lt early), fun _ => ⟨
           AttestingSetsNodup.of_processAttestingSetUpdate updOk nodupMoved,
           AttestingSetsInRange.of_processAttestingSetUpdate updOk inRangeMoved,
@@ -1275,33 +1347,25 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
               committeeFits⟩)
       exact ⟨windowed, action_cases.mpr (by simp only [Edge, gloas, ↓reduceDIte]; exact ok)⟩
     · exact ⟨upd, action_cases.mpr (by simp only [Edge, gloas, ↓reduceDIte])⟩
-  -- From Izar the expired preregistrations are dropped; before Izar the stage keeps the state.
-  obtain ⟨expired, expiredOk⟩ : ∃ expired,
-      action config checks .preregistrationExpiry windowed = .ok expired := by
-    by_cases izar : Fork.izar ≤ fork
-    · exact ⟨processPreregistrationExpiry windowed izar,
-        action_cases.mpr (by simp only [Edge, izar, ↓reduceDIte])⟩
-    · exact ⟨windowed, action_cases.mpr (by simp only [Edge, izar, ↓reduceDIte])⟩
-  refine ⟨expired, ?_⟩
+  refine ⟨windowed, ?_⟩
   have whole : epochStages = readyStages ++
-      [.syncCommittees, .proposerLookahead, .attestingSetUpdate, .ptcWindow,
-        .preregistrationExpiry] := rfl
+      [.syncCommittees, .proposerLookahead, .attestingSetUpdate, .ptcWindow] := rfl
   rw [processEpoch_eq_run, whole]
   obtain ⟨middle, ready, last⟩ := append_iff.mp movedTrace
   obtain _ | ⟨first, rest⟩ := last
   obtain _ | ⟨second, rest⟩ := rest
   cases rest
   exact run_ok_iff.mpr (append_iff.mpr ⟨middle, ready,
-    .cons first (.cons second (.cons setOk (.cons windowedOk (.cons expiredOk .nil))))⟩)
+    .cons first (.cons second (.cons setOk (.cons windowedOk .nil)))⟩)
 
-/-- From Electra, the epoch transition succeeds under bounds on the state.
+/-- From Electra and before Izar, the epoch transition succeeds under bounds on the state.
 
 The vectors of slashed balances and of mixes are not empty. -/
 theorem processEpoch_total_of_electra {config : Config} {checks : SignatureChecks}
     {cap budget scoreBound ceiling : Nat}
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
-    (electra : .pectra ≤ fork) (beforePq : fork < .pq)
+    (electra : .pectra ≤ fork) (beforeIzar : fork < .izar)
     -- The divisors of the preset and the configuration are positive.
     (positive : preset.DivisorsPositive) (configPositive : config.DivisorsPositive)
     -- The block roots reach the previous epoch, and the hysteresis bands fit.
@@ -1454,6 +1518,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
         (ptcSize preset fork).toNat * moved.validators.data.size < 2 ^ 64 →
         PtcDrawsEnd moved (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)) :
     ∃ after, processEpoch config checks state = .ok after := by
+  have beforePq : fork < .pq := Nat.lt_trans beforeIzar (by decide)
   apply processEpoch_total_core electra 0 0 0 (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
     (fit := Or.inl fit)
     (kept := fun _ => kept) (slack := 0)
@@ -1465,9 +1530,10 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     (active := active) (weighed := weighed) (keys := keys)
     (syncEnds := syncEnds) (members := fun _ => members)
     (syncRoom := fun _ => syncRoom) (ptcEnd := fun gloas => ptcEnd gloas.1)
-    (capFits := fun validator => capBoundAt_of_lt_pq beforePq validator ▸ capFits validator)
+    (capFits := fun validator => capBoundAt_of_lt_pq beforeIzar validator ▸ capFits validator)
     (capped := fun validator member =>
-      capBoundAt_of_lt_pq beforePq validator ▸ capped validator member)
+      capBoundAt_of_lt_pq beforeIzar validator ▸ capped validator member)
+    (storedBound := fun izar => absurd izar (Nat.not_le_of_lt beforeIzar))
   all_goals assumption
 
 /-- From PQ, the epoch transition succeeds under bounds on the state and the PQ inputs.
@@ -1511,9 +1577,14 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     -- There is one balance, one flag set and one score per validator.
     (matched : BalancesMatch state)
     (sized : ParticipationMatches state) (scoresMatch : InactivityScoresMatch state)
-    -- Each effective balance is at most the largest one its credentials allow.
+    -- Each effective balance is at most the largest one of the preset.
     (capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance ≤ capBoundAt preset fork validator)
+    -- Each stored maximum is at most the largest one of the preset.
+    --
+    -- An effective balance can exceed its own stored maximum, so this bounds only the maximum.
+    (storedBound : ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- The sum of the effective balances is at most the budget.
     (summed : effectiveBalanceSum state ≤ budget)
     -- That sum plus one increment, times three, fits in 64 bits.
@@ -1604,6 +1675,7 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     ∃ after, processEpoch config checks state = .ok after := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   apply processEpoch_total_core electra scale count bound (fun _ => inputs)
+    (storedBound := fun _ => storedBound)
     (slotRoom := slotRoom.le) (gloasRoom := fun _ => slotRoom)
     (fit := Or.inr fit)
     (kept := fun early => absurd pq (Nat.not_le_of_lt early))
