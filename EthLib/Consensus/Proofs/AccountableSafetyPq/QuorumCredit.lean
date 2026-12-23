@@ -141,6 +141,8 @@ theorem coreBalance_credited {g x u : ForkedBeaconState preset}
   have voterRises := splitV fun k => effectiveWeight u.state k - (minWeight tail k).getD 0
   unfold coreBalanceDrift voterCredit creditedChargesAt riseChargesAt
   rw [tailEv]
+  -- From Izar the opening surplus covers a rise of the cap, so no term counts it.
+  simp only [show .izar ≤ x.fork from Nat.le_trans (by decide) pq, ↓reduceIte, Nat.add_zero]
   dsimp only [V, Vn, Ve] at *
   omega
 
