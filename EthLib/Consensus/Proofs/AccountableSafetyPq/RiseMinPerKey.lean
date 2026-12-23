@@ -187,6 +187,8 @@ That is the rise weight 3 of task 499. -/
 theorem Run.balanceChargesMin_le_perKey {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (short : (getCurrentEpoch u.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
@@ -205,14 +207,14 @@ theorem Run.balanceChargesMin_le_perKey {g x u : ForkedBeaconState preset}
     balanceChargesMin tail high ≤
       2 * (tail.flagsPrice (refKeys x.state).card T U +
           tail.inactivityPenalties ((refKeys x.state).image (keyPosition x.state)) +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf x (refKeys x.state) events) +
         3 * (tail.flagsPrice (recentRefKeys u.state \ C).card T U +
           tail.inactivityPenalties (((recentRefKeys u.state \ C).filter
             (fun k => keyPosition u.state k < x.state.validators.data.size)).image
               (keyPosition u.state)) +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf u (recentRefKeys u.state \ C) events +
           (recentRefKeys u.state \ C).card * StakeFall.windowTerm preset +
@@ -224,7 +226,8 @@ theorem Run.balanceChargesMin_le_perKey {g x u : ForkedBeaconState preset}
   -- The falls: the penalties of `refKeys x` at their positions there, and their partials.
   have presentX : ∀ k ∈ refKeys x.state, ∃ v ∈ x.state.validators.data.toList, v.pubkey = k :=
     fun k member => present_of_recentRefKeys (refKeys_subset_recentRefKeys _ member)
-  have fallPen := Run.penalties_keys_le_inactivity genesis history tail pq caps lookahead delay
+  have fallPen := Run.penalties_keys_le_inactivity genesis history tail pq caps raised lookahead
+    delay
     short replayed (refKeys x.state) (Nat.le_refl _) presentX
     (fun k member => keyPosition_lt (presentX k member))
     (fun k member flagged => by
@@ -267,7 +270,8 @@ theorem Run.balanceChargesMin_le_perKey {g x u : ForkedBeaconState preset}
   have presentU : ∀ k ∈ (recentRefKeys u.state \ C),
       ∃ v ∈ u.state.validators.data.toList, v.pubkey = k :=
     fun k member => present_of_recentRefKeys (Finset.mem_sdiff.mp member).1
-  have risePen := Run.penalties_keys_le_inactivity genesis history tail pq caps lookahead delay
+  have risePen := Run.penalties_keys_le_inactivity genesis history tail pq caps raised lookahead
+    delay
     short replayed ((recentRefKeys u.state \ C).filter
       (fun k => keyPosition u.state k < x.state.validators.data.size))
     ((Finset.card_filter_le _ _).trans (Nat.le_refl (recentRefKeys u.state \ C).card))
@@ -358,8 +362,8 @@ section Rows
 
 /-- One epoch's reward price on mainnet for `c` capped keys, the orbit at the cap. -/
 def rewardRowMainnet (U c : Nat) : Nat :=
-  epochRewardPrice Preset.mainnet (c * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-    (Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+  epochRewardPrice Preset.mainnet (c * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
+    (Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (34000000 * 10 ^ 9) U
 
 /-- **The per-key headline's price on mainnet over `n` epochs, `c` missing recent keys by credits.**
@@ -381,29 +385,10 @@ theorem perKeyMinRow_zero (U n L fall rise D : Nat) :
 theorem depositChurnCap_pq_mainnet : depositChurnCap Config.mainnet .pq = 256 * 10 ^ 9 := by
   decide
 
-/-- **No key by credits gains any tolerance at W = 860: the deposit pool alone fills the room.**
-
-A key by credits pays the deposit credits, priced only as one pool (`Run.depositCredits_le`).
-
-That is 256 ETH an epoch, 220,160 ETH over 860 epochs, at the rise weight 3.
-
-Twice that is 1,320,960 ETH, above the room of 809,778 ETH, at any leak and any `c ≥ 1`.
-
-It prices `D` with the full deposit pool; it bounds no key's deposits.
-
-So the per-key rows are task 499's (`perKeyRow_mainnet`, `perKeyCrossover_mainnet`). -/
-theorem perKeyMinRow_noGain_mainnet (U L fall rise c D : Nat) (some : 0 < c)
-    (pool : 860 * depositChurnCap Config.mainnet .pq ≤ D) :
-    809778 * 10 ^ 9 < 2 * perKeyMinRowMainnet U 860 L fall rise c D := by
-  rw [depositChurnCap_pq_mainnet] at pool
-  have nonzero : c ≠ 0 := Nat.pos_iff_ne_zero.mp some
-  simp only [perKeyMinRowMainnet, nonzero, ↓reduceIte]
-  omega
-
 theorem rewardRowMainnet_values :
-    rewardRowMainnet 10 14336 = 14648943828 ∧ rewardRowMainnet 10 7168 = 10190569618 ∧
-      rewardRowMainnet 10 3584 = 7961382513 ∧ rewardRowMainnet 10 1434 = 6624119044 ∧
-      rewardRowMainnet 10 6248 = 9618345250 ∧ rewardRowMainnet 10 6250 = 9619589216 := by
+    rewardRowMainnet 10 14336 = 58595775321 ∧ rewardRowMainnet 10 7168 = 40762278483 ∧
+      rewardRowMainnet 10 3584 = 31845530064 ∧ rewardRowMainnet 10 1434 = 26496476185 ∧
+      rewardRowMainnet 10 7662 = 41991316909 ∧ rewardRowMainnet 10 7664 = 41996292773 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [rewardRowMainnet, epochRewardPrice, flagRewardPrice, root]
@@ -411,15 +396,21 @@ theorem rewardRowMainnet_values :
 
 /-- The flag rows of the recent keys left in the headroom form, at 10 candidates a seat. -/
 theorem flagRowMainnet_rest_values :
-    flagRowMainnet 10 0 = 4196785923 ∧ flagRowMainnet 10 10752 = 9093036171 ∧
-      flagRowMainnet 10 12902 = 10072104068 ∧ flagRowMainnet 10 8088 = 7879902739 ∧
-      flagRowMainnet 10 8086 = 7878991978 := by
+    flagRowMainnet 10 0 = 16787143701 ∧ flagRowMainnet 10 10752 = 36372144693 ∧
+      flagRowMainnet 10 12902 = 40288416282 ∧ flagRowMainnet 10 6674 = 28943979324 ∧
+      flagRowMainnet 10 6672 = 28940336280 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [flagRowMainnet, flagPenaltyPrice, root]
   decide
 
-/-- **Sensitivity, not a bound: the per-key rows with the pools priced per key at 0.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
+
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**Sensitivity, not a bound: the per-key rows with the pools priced per key at 0.**
 
 There is no per-key deposit bound: deposit churn is one global counter.
 
@@ -427,16 +418,15 @@ So `D` here is 0 by assumption: the deposit, consolidation and slashing pools an
 
 Every missing recent key is by credits.
 
-With every key, a half, a quarter or a tenth missing, it fits up to 488, 705, 860 and 860 epochs.
+With every key missing it fits up to 542 leak epochs, and not 543.
 
-One more epoch exceeds it at every key and at a half. -/
+With a half, a quarter or a tenth missing it fits through the whole window. -/
 theorem perKeyMinRowSensitivity_mainnet :
-    2 * perKeyMinRowMainnet 10 860 488 7168 14336 14336 0 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * perKeyMinRowMainnet 10 860 489 7168 14336 14336 0 ∧
-      2 * perKeyMinRowMainnet 10 860 705 3584 7168 7168 0 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * perKeyMinRowMainnet 10 860 706 3584 7168 7168 0 ∧
-      2 * perKeyMinRowMainnet 10 860 860 1792 3584 3584 0 ≤ 809778 * 10 ^ 9 ∧
-      2 * perKeyMinRowMainnet 10 860 860 717 1434 1434 0 ≤ 809778 * 10 ^ 9 := by
+    2 * perKeyMinRowMainnet 10 860 542 7168 14336 14336 0 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * perKeyMinRowMainnet 10 860 543 7168 14336 14336 0 ∧
+      2 * perKeyMinRowMainnet 10 860 860 3584 7168 7168 0 ≤ 3368139 * 10 ^ 9 ∧
+      2 * perKeyMinRowMainnet 10 860 860 1792 3584 3584 0 ≤ 3368139 * 10 ^ 9 ∧
+      2 * perKeyMinRowMainnet 10 860 860 717 1434 1434 0 ≤ 3368139 * 10 ^ 9 := by
   obtain ⟨one, -, -, -⟩ := flagRowMainnet_values
   obtain ⟨f0, f1, f2, -, -⟩ := flagRowMainnet_rest_values
   obtain ⟨r1, r2, r3, r4, -, -⟩ := rewardRowMainnet_values
@@ -445,21 +435,27 @@ theorem perKeyMinRowSensitivity_mainnet :
     show 14336 - 3584 = 10752 from rfl, show 14336 - 1434 = 12902 from rfl]
   decide +kernel
 
-/-- **Sensitivity, not a bound: with the pools at 0, a window-long leak tolerates about 43.6%.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-Let 3,124 of the 7,168 reference keys and 6,248 of the 14,336 recent keys miss.
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**Sensitivity, not a bound: with the pools at 0, a window-long leak tolerates about 53.4%.**
+
+Let 3,831 of the 7,168 reference keys and 7,662 of the 14,336 recent keys miss.
 
 Then twice the price fits the room through 860 leak epochs.
 
-With 3,125 and 6,250 it does not. -/
+With 3,832 and 7,664 it does not. -/
 theorem perKeyMinCrossoverSensitivity_mainnet :
-    2 * perKeyMinRowMainnet 10 860 860 3124 6248 6248 0 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * perKeyMinRowMainnet 10 860 860 3125 6250 6250 0 := by
+    2 * perKeyMinRowMainnet 10 860 860 3831 7662 7662 0 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * perKeyMinRowMainnet 10 860 860 3832 7664 7664 0 := by
   obtain ⟨one, -, -, -⟩ := flagRowMainnet_values
   obtain ⟨-, -, -, f3, f4⟩ := flagRowMainnet_rest_values
   obtain ⟨-, -, -, -, r5, r6⟩ := rewardRowMainnet_values
   simp only [perKeyMinRowMainnet, one, f3, f4, r5, r6, leakKeyMainnet,
-    show 14336 - 6248 = 8088 from rfl, show 14336 - 6250 = 8086 from rfl]
+    show 14336 - 7662 = 6674 from rfl, show 14336 - 7664 = 6672 from rfl]
   decide +kernel
 
 end Rows
@@ -472,7 +468,7 @@ The per-key minimum does not do that. A key's headroom form pays its own partial
 
 The credit form pays no partials but pays the deposit pool and the consolidation pool.
 
-So with `C` empty the row is task 495's proved row, `tailQueuesRowMainnet`, which fits up to 594.
+So with `C` empty the row is task 495's proved row, `tailQueuesRowMainnet`, which fits up to 608.
 
 With every recent key by credits the rows below are lower bounds on its price.
 
@@ -496,17 +492,23 @@ def perKeyCreditsRowBookedMainnet (W : Nat) : Nat :=
 def perKeyCreditsRowMainnet (W : Nat) : Nat :=
   tailCreditsRowMainnet W + 3 * (W * depositChurnCap Config.mainnet .pq)
 
-/-- **Every key by credits, consolidations at booked churn: no share from 552 epochs.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-This lower bound on the price exceeds the room at W = 552 and at W = 860, so the price does too.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-It fits at 551, which does not show that the price fits there. -/
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**Every key by credits, consolidations at booked churn: no share from 646 epochs.**
+
+This lower bound on the price exceeds the room at W = 646 and at W = 860, so the price does too.
+
+It fits at 645, which does not show that the price fits there. -/
 theorem perKeyCreditsRowBooked_mainnet :
-    10 * (2 * perKeyCreditsRowBookedMainnet 551) ≤
-        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 551 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 552 <
-        10 * (2 * perKeyCreditsRowBookedMainnet 552) ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
+    10 * (2 * perKeyCreditsRowBookedMainnet 645) ≤
+        3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 645 ∧
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 646 <
+        10 * (2 * perKeyCreditsRowBookedMainnet 646) ∧
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
         10 * (2 * perKeyCreditsRowBookedMainnet 860) := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [perKeyCreditsRowBookedMainnet, tailCreditsRowBookedMainnet, tailQueuesJointRowMainnet,
@@ -514,17 +516,23 @@ theorem perKeyCreditsRowBooked_mainnet :
     Models.Network.pinConsolidationChurn_mainnet, depositChurnCap_pq_mainnet]
   decide +kernel
 
-/-- **Every key by credits, consolidations by the entries' cap: no share from 273 epochs.**
+/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
-This lower bound on the price exceeds the room at W = 273 and at W = 860, so the price does too.
+No such ring is expected on mainnet, and this says nothing about a real core.
 
-It fits at 272, which does not show that the price fits there. -/
+At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
+
+**Every key by credits, consolidations by the entries' cap: no share from 264 epochs.**
+
+This lower bound on the price exceeds the room at W = 264 and at W = 860, so the price does too.
+
+It fits at 263, which does not show that the price fits there. -/
 theorem perKeyCreditsRow_mainnet :
-    10 * (2 * perKeyCreditsRowMainnet 272) ≤
-        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 272 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 273 <
-        10 * (2 * perKeyCreditsRowMainnet 273) ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
+    10 * (2 * perKeyCreditsRowMainnet 263) ≤
+        3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 263 ∧
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 264 <
+        10 * (2 * perKeyCreditsRowMainnet 264) ∧
+      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
         10 * (2 * perKeyCreditsRowMainnet 860) := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [perKeyCreditsRowMainnet, tailCreditsRowMainnet, consolidationCreditsPriceMainnet,
