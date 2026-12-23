@@ -376,6 +376,12 @@ private theorem voluntaryRequest {pq : .izar ≤ fork} {request : VoluntaryExitR
   · rfl
   · exact exit exited
 
+/-- From Izar, a sweep threshold request keeps the queue. -/
+private theorem sweepRequest {pq : .izar ≤ fork} {request : SetSweepThresholdRequest}
+    (ok : processSetSweepThresholdRequest state pq request = .ok after) :
+    QueueKept state after := by
+  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩ <;> rfl
+
 private theorem attestation {attestation : Attestation preset fork} {parentSlot : Slot}
     (electra : .pectra ≤ fork)
     (ok : processAttestation config checks state parentSlot attestation = .ok after) :
@@ -415,7 +421,7 @@ Its other parts are block frames that keep the queue and the validators.
 
 So the relation must hold across those, and across the withdrawal and consolidation requests.
 
-From PQ it must also hold across the exit requests that the payload carries. -/
+From PQ it must also hold across the exit and sweep threshold requests that the payload carries. -/
 private theorem parentPayload_of (step : BeaconState preset fork → BeaconState preset fork → Prop)
     (refl : ∀ s, step s s)
     (trans : ∀ {a b c}, step a b → step b c → step a c)
@@ -427,6 +433,8 @@ private theorem parentPayload_of (step : BeaconState preset fork → BeaconState
       processConsolidationRequest config a electra request = .ok b → step a b)
     (voluntary : ∀ {a b} {pq : .izar ≤ fork} {request : VoluntaryExitRequest},
       processVoluntaryExitRequest config a pq request = .ok b → step a b)
+    (sweep : ∀ {a b} {pq : .izar ≤ fork} {request : SetSweepThresholdRequest},
+      processSetSweepThresholdRequest a pq request = .ok b → step a b)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks state gloas body = .ok after) :
     step state after := by
@@ -454,23 +462,10 @@ private theorem parentPayload_of (step : BeaconState preset fork → BeaconState
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       exact keep rfl frame rfl) exitsOk) ?_
   split at last
-  · -- From PQ the preregistrations write their own list, then the exit requests run.
-    obtain ⟨_, pre, rest⟩ := bind_ok_iff.mp last
-    obtain ⟨_, builderPre, exits⟩ := bind_ok_iff.mp rest
-    refine trans (foldlM_ok_rel step refl trans ?_ pre) <|
-      trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-        exact keep rfl (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl) builderPre) <|
-      foldlM_ok_rel step refl trans (fun _ _ _ ok => voluntary ok) exits
-    intro a req b ok
-    unfold processValidatorPreregistrationRequest at ok
-    dsimp only at ok
-    repeat' split at ok
-    all_goals first
-      | cases ok; exact refl _
-      | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok
-        cases eq
-        exact keep rfl (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl
+  · -- From PQ the exit requests run before the sweep threshold requests.
+    obtain ⟨_, exits, thresholds⟩ := bind_ok_iff.mp last
+    exact trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => voluntary ok) exits)
+      (foldlM_ok_rel step refl trans (fun _ _ _ ok => sweep ok) thresholds)
   · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
     exact keep rfl (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl
 
@@ -1344,6 +1339,21 @@ private theorem voluntaryRequest {pq : .izar ≤ fork} {request : VoluntaryExitR
   · exact ⟨of (registryLifecycle_initiateValidatorExit exited).finiteExit
       (WithdrawalKept.exit exited), (frame_initiateValidatorExit exited).slot⟩
 
+/-- From Izar, a sweep threshold request changes at most one stored maximum. -/
+private theorem sweepRequest {pq : .izar ≤ fork} {request : SetSweepThresholdRequest}
+    (ok : processSetSweepThresholdRequest state pq request = .ok after) :
+    SourcesKept state after := by
+  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
+  · exact of_data
+  · have life : RegistryLifecycle state (state.putValidator position.val position.isLt
+        { state.validators.data[position] with maxEffectiveBalance := request.threshold }) :=
+      .putValidator position.isLt ⟨fun _ => rfl, fun _ => rfl⟩
+    exact of life.finiteExit
+      (WithdrawalKept.setAt (i := position.val) (old := state.validators.data[position])
+        (v := { state.validators.data[position] with maxEffectiveBalance := request.threshold })
+        (by simp [getValidatorAt]) (by simp [BeaconState.setValidatorAt])
+        (WithdrawalKept.kept_of_same rfl rfl))
+
 end SourcesKept
 
 /-- A step of a block or an epoch that keeps the pending sources.
@@ -1405,7 +1415,9 @@ private theorem block_of (Held : BeaconState preset fork → Prop)
           (frame_processWithdrawalRequest ok).slot⟩)
         (fun ok => consolidation ok)
         (fun ok => sound ⟨(QueueKept.voluntaryRequest ok).advanced,
-          (SourcesKept.voluntaryRequest ok).1, (SourcesKept.voluntaryRequest ok).2⟩) paid)
+          (SourcesKept.voluntaryRequest ok).1, (SourcesKept.voluntaryRequest ok).2⟩)
+        (fun ok => sound ⟨(QueueKept.sweepRequest ok).advanced, .sweepRequest ok,
+          (frame_processSetSweepThresholdRequest ok).slot⟩) paid)
       (fun headed => by
         obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
         exact sound ⟨QueueAdvanced.refl _, .of_data, rfl⟩)
@@ -3299,6 +3311,16 @@ private theorem appendStep_processVoluntaryExitRequest {pq : .izar ≤ f}
   exact AppendStep.of_activated frame.toFrame (activatedLifecycle_processVoluntaryExitRequest ok)
     (fun _ => (QueueKept.voluntaryRequest ok).queue)
 
+/-- From Izar, a sweep threshold request changes at most one stored maximum. -/
+private theorem appendStep_processSetSweepThresholdRequest {pq : .izar ≤ f}
+    {request : SetSweepThresholdRequest}
+    (ok : processSetSweepThresholdRequest s pq request = .ok t) : AppendStep s t := by
+  refine AppendStep.of_same (frame_processSetSweepThresholdRequest ok).toFrame ?_
+    (fun _ => (QueueKept.sweepRequest ok).queue)
+  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
+  · exact .refl _
+  · exact .putValidator position.isLt ⟨fun _ => rfl, fun _ => rfl⟩
+
 end AppendSteps
 
 section RiseQueue
@@ -3406,7 +3428,8 @@ private theorem appendStep_wholeBlock {engine : ExecutionEngine preset f}
           AppendStep.of_data frame.toFrame (congrArg (·.data) validators) fun _ => queue.queue)
         (fun ok => appendStep_processWithdrawalRequest ok)
         (fun ok => appendStep_processConsolidationRequest delay ok)
-        (fun ok => appendStep_processVoluntaryExitRequest ok) paid)
+        (fun ok => appendStep_processVoluntaryExitRequest ok)
+        (fun ok => appendStep_processSetSweepThresholdRequest ok) paid)
       (fun headed => by
         have frame := (frame_processBlockHeader headed).toFrame
         obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed

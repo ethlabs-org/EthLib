@@ -673,6 +673,22 @@ private theorem voluntaryExitRequest_cases_atFork {pq : .izar ≤ fork}
         initiateValidatorExit config state i = .ok after := by
   exact processVoluntaryExitRequest_exits computed
 
+/-- From Izar, a sweep threshold request keeps activity.
+
+It writes at most the stored maximum effective balance of one validator. -/
+private theorem blockKeeps_processSetSweepThresholdRequest {pq : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest state pq request = .ok after) :
+    BlockKeeps state after := by
+  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
+  · exact BlockKeeps.refl _
+  · exact blockKeeps_setValidatorAt (index := position.val)
+      (old := state.validators.data[position])
+      (validator := { state.validators.data[position] with
+        maxEffectiveBalance := request.threshold })
+      (by simp [getValidatorAt]) (by simp [BeaconState.setValidatorAt])
+      (by exact fun _ _ => rfl) (fun far assigned => absurd far assigned)
+
 /-- A step of the payload of a parent keeps activity, at every fork. -/
 private theorem stepKeeps_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -685,7 +701,8 @@ private theorem stepKeeps_processParentExecutionPayload {gloas : .glamsterdam �
     (fun ok => by
       rcases voluntaryExitRequest_cases_atFork ok with rfl | ⟨_, _, _, _, exited⟩
       · exact StepKeeps.refl _
-      · exact stepKeeps_initiateValidatorExit exited) computed
+      · exact stepKeeps_initiateValidatorExit exited)
+    (fun ok => (blockKeeps_processSetSweepThresholdRequest ok).1) computed
 
 private theorem blockKeeps_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -701,7 +718,8 @@ private theorem blockKeeps_processParentExecutionPayload {gloas : .glamsterdam �
       · refine blockKeeps_initiateValidatorExit (fun v found _ => ?_) exited
         obtain rfl := Except.ok.inj (found.symm.trans read)
         -- An ordinary exit needs a request, so `SHARD_COMMITTEE_PERIOD` epochs of activation.
-        exact activationLe_of_canRequest allowed) computed
+        exact activationLe_of_canRequest allowed)
+    (fun ok => blockKeeps_processSetSweepThresholdRequest ok) computed
 
 private theorem blockKeeps_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
@@ -1135,10 +1153,6 @@ private theorem blockKeeps_stage (altair : .altair ≤ fork) {k : EpochStage}
   · split at edge
     · simp only [processPtcWindow, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
       obtain ⟨_, _, _, _, rfl⟩ := edge
-      exact BlockKeeps.of_validators
-    · exact edge ▸ BlockKeeps.refl _
-  · split at edge
-    · rw [← edge]
       exact BlockKeeps.of_validators
     · exact edge ▸ BlockKeeps.refl _
 
@@ -1578,7 +1592,7 @@ theorem activeKept_upgradeNext {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact ActiveKept.of_validators (upgradeHezeFields_lists _).1 _
-  case hegota | izar =>
+  case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, -, rfl⟩ := computed
     exact absurd beforePq (by dsimp only; decide)
@@ -1896,7 +1910,7 @@ theorem upgradeNext_validators_of_electra {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact (upgradeHezeFields_lists _).1
-  case hegota | izar =>
+  case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, -, rfl⟩ := computed
     exact absurd beforePq (by dsimp only; decide)
@@ -1991,7 +2005,9 @@ private theorem blockExits_processParentExecutionPayload {gloas : .glamsterdam �
     (fun ok => blockExits_processWithdrawalRequest ok)
     (fun ok => BlockExits.of_blockKeeps electra (blockKeeps_processConsolidationRequest ok)
       (marksKept_processConsolidationRequest ok))
-    (fun ok => blockExits_processVoluntaryExitRequest ok) computed
+    (fun ok => blockExits_processVoluntaryExitRequest ok)
+    (fun ok => BlockExits.of_blockKeeps electra (blockKeeps_processSetSweepThresholdRequest ok)
+      (marksKept_processSetSweepThresholdRequest ok)) computed
 
 /-- From Electra, a block assigns exits as `ExitsOr` states, at every fork. -/
 private theorem blockExits_processBlock (electra : .pectra ≤ fork) {block : BeaconBlock preset fork}
@@ -2246,5 +2262,12 @@ theorem activeStep_processVoluntaryExitRequest {pq : .izar ≤ fork} {request : 
   rcases voluntaryExitRequest_cases_atFork computed with rfl | ⟨_, _, _, _, exited⟩
   · exact ActiveStep.refl _
   · exact (stepKeeps_initiateValidatorExit exited).2
+
+/-- From Izar, a sweep threshold request keeps the slot and activity. -/
+theorem activeStep_processSetSweepThresholdRequest {pq : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest state pq request = .ok after) :
+    ActiveStep state after :=
+  (blockKeeps_processSetSweepThresholdRequest computed).1.2
 
 end EthLib.Consensus

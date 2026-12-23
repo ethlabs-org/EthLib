@@ -240,7 +240,7 @@ theorem marksKept_processVoluntaryExitRequest {pq : .izar ≤ fork}
 /-- From Izar, a sweep threshold request keeps the marks.
 
 It writes at most the stored maximum effective balance of one validator. -/
-private theorem marksKept_processSetSweepThresholdRequest {pq : .izar ≤ fork}
+theorem marksKept_processSetSweepThresholdRequest {pq : .izar ≤ fork}
     {request : SetSweepThresholdRequest}
     (computed : processSetSweepThresholdRequest state pq request = .ok after) :
     MarksKept state after := by

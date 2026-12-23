@@ -2410,7 +2410,8 @@ private theorem attestationsStart_same {engine : ExecutionEngine preset fork}
         ActiveStep.trans
         (fun frame validators => ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
         activeStep_processWithdrawalRequest
-        activeStep_processConsolidationRequest activeStep_processVoluntaryExitRequest ok)
+        activeStep_processConsolidationRequest activeStep_processVoluntaryExitRequest
+        activeStep_processSetSweepThresholdRequest ok)
       activeStep_processBlockHeader (fun _ ok => activeStep_processBlockExecution ok)
       activeStep_processRandao (fun _ ok => activeStep_processEth1Data ok)).trans
       (foldlM_ok_rel ActiveStep ActiveStep.refl ActiveStep.trans
