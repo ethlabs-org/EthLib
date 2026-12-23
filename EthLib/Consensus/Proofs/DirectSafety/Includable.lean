@@ -767,7 +767,8 @@ private theorem attesterSlashing_accepted_of_lifetime {config : Config} {checks 
       exact (Array.getElem?_eq_some_iff.mp currentFound).1
     obtain ⟨after, slashed⟩ := slashValidator_total_of_block conditions fits covers withdrawable
       activationIncrement holds (fun pq => absurd pq (Nat.not_le_of_lt before))
-      (fun izar => absurd izar (Nat.not_le_of_lt before)) advancedOk later
+      (fun izar => absurd izar (Nat.not_le_of_lt before))
+      (fun _ izar => absurd izar (Nat.not_le_of_lt before)) advancedOk later
       turned bounded blockWithin signers (pqEpochSupplyOpen_of_lt_pq advancedOk before) atJ (by rfl)
       insideTurn
     refine ⟨after, ?_⟩
