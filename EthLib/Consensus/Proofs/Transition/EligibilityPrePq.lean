@@ -307,9 +307,6 @@ private theorem activatedEligible_stage_prePq (before : fork < .pq) {k : EpochSt
   case randaoReset =>
     obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact h
   case attestingSetUpdate => subst edge; exact h
-  case preregistrationExpiry =>
-    -- The expiry writes only the preregistrations.
-    split at edge <;> subst edge <;> exact h
   case inactivity =>
     split at edge
     · rw [processInactivityUpdates_frame edge]; exact h

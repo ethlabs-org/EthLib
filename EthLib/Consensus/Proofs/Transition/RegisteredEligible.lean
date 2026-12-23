@@ -392,11 +392,6 @@ private theorem reachable_epoch {checks : SignatureChecks}
   case registry => exact processRegistryUpdates_registrationsReachable edge h
   case slashings => rw [processSlashings_frame edge]; exact h
   case eth1Reset => exact edge ▸ h
-  case preregistrationExpiry =>
-    split at edge
-    · rename_i pq
-      exact absurd pq (Nat.not_le_of_lt before)
-    · exact edge ▸ h
   -- The attesting set update runs only from PQ.
   case attestingSetUpdate =>
     split at edge
