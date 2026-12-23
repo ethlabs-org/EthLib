@@ -1454,8 +1454,7 @@ private theorem parentPayload_sitePrefix {fork : Fork} {gloas : .glamsterdam ≤
   ⟨(frame_processParentExecutionPayload ok).registryGrows,
     processParentExecutionPayload_step_of ActiveStep ActiveStep.refl ActiveStep.trans
       (fun frame validators => ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
-      activeStep_processWithdrawalRequest activeStep_processConsolidationRequest
-      activeStep_processVoluntaryExitRequest activeStep_processSetSweepThresholdRequest ok,
+      activeStep_processWithdrawalRequest activeStep_processConsolidationRequest ok,
     (effectiveKept_parentPayload ok).1⟩
 
 /-- The payment of the parent's builder keeps the registry, the slot and both departure queues. -/

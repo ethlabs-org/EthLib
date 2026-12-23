@@ -239,19 +239,13 @@ One branch can break that assumption, and the theorem then says nothing about th
 
 A single proposer reward on one branch can do it, even on an ordinary chain without forks.
 
-At Izar so can an honest validator's threshold raise that only one branch includes.
-
 The rise is `dueFreeRise` before the call's epoch and the full kept rise from then on.
 
 The theorem covers a call whose finalized state is at most two epochs behind it, depth 4.
 
 Past `pinDeepLimit` (4) the reserve is three times the core, so no call passes there.
 
-One case is open there: a member gains stake after the finalized state and then lowers its cap.
-
-A partial withdrawal then pays that stake out, and the member exits, all before the call.
-
-No charge that the call can read pays for that member yet (`pinDeepGuard`).
+The limit stays until the charge past depth 4 is checked again (`pinDeepGuard`).
 
 So the deep balance drift and the deep slashing alternative are empty: they ask for depth over 4.
 
@@ -516,19 +510,13 @@ One branch can break that assumption, and the theorem then says nothing about th
 
 A single proposer reward on one branch can do it, even on an ordinary chain without forks.
 
-At Izar so can an honest validator's threshold raise that only one branch includes.
-
 The rise is `dueFreeRise` before the call's epoch and the full kept rise from then on.
 
 The theorem covers a call whose finalized state is at most two epochs behind it, depth 4.
 
 Past `pinDeepLimit` (4) the reserve is three times the core, so no call passes there.
 
-One case is open there: a member gains stake after the finalized state and then lowers its cap.
-
-A partial withdrawal then pays that stake out, and the member exits, all before the call.
-
-No charge that the call can read pays for that member yet (`pinDeepGuard`).
+The limit stays until the charge past depth 4 is checked again (`pinDeepGuard`).
 
 So the deep balance drift and the deep slashing alternative are empty: they ask for depth over 4.
 

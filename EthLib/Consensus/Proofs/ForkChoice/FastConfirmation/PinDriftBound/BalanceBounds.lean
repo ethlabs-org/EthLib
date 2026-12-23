@@ -1059,7 +1059,7 @@ theorem inducedR_le (config : Config) (pulled anc fin : BeaconState preset fork)
 
 /-- Before Izar a key's cap does not fall along a run.
 
-From Izar a sweep threshold request can lower it.
+From Izar the cap is the stored maximum, which the upgrade writes.
 
 A key absent from the first state has cap zero. -/
 theorem cap_le_cap_of_run (caps : CapOrder preset) {z y : ForkedBeaconState preset}
@@ -1081,7 +1081,7 @@ theorem cap_le_cap_of_run (caps : CapOrder preset) {z y : ForkedBeaconState pres
 
 The cap is the one at that state.
 
-From Izar a sweep threshold request can set the cap below the effective balance. -/
+From Izar, see `Run.effectiveBalance_le_maxEffectiveBalance`. -/
 theorem effective_le_cap_at {g z : ForkedBeaconState preset}
     (shared : Run config checks g z)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)

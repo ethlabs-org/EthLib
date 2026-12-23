@@ -402,15 +402,23 @@ private theorem Tally.slot {a s cached : BeaconState preset fork} {next : Slot} 
     life := tally.life.trans (.of_data rfl)
     persists := tally.persists.trans (.of_data rfl) }
 
+/-- **From Izar, a run keeps the stored maximum at every position of its first registry.**
+
+A validator that joins later has a new position, where `capAt` reads 0 before it joins. -/
+theorem Run.capAt_eq_of_izar {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (izar : .izar ≤ x.fork) {i : ℕ} (inside : i < x.state.validators.data.size) :
+    capAt y i = capAt x i := by
+  have found := Array.getElem?_eq_getElem inside
+  obtain ⟨w, read, same⟩ := run.maxEffectiveBalance_eq izar found
+  have late : Fork.izar ≤ y.fork := Nat.le_trans izar (fork_le_of_chainSteps run.chainSteps)
+  simp [capAt, found, read, withdrawalMaxEffectiveBalance, izar, late, same]
+
 /-- From Izar, a run lowers no stored maximum: it writes one only for a validator that it adds. -/
 theorem Run.capAt_le_of_izar {x y : ForkedBeaconState preset} (run : Run config checks x y)
     (izar : .izar ≤ x.fork) (i : ℕ) : capAt x i ≤ capAt y i := by
-  cases found : x.state.validators.data[i]? with
-  | none => simp [capAt, found]
-  | some v =>
-    obtain ⟨w, read, same⟩ := run.maxEffectiveBalance_eq izar found
-    have late : Fork.izar ≤ y.fork := Nat.le_trans izar (fork_le_of_chainSteps run.chainSteps)
-    simp [capAt, found, read, withdrawalMaxEffectiveBalance, izar, late, same]
+  by_cases inside : i < x.state.validators.data.size
+  · exact Nat.le_of_eq (run.capAt_eq_of_izar izar inside).symm
+  · simp [capAt, Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
 
 /-- A block extends the tally by one block.
 

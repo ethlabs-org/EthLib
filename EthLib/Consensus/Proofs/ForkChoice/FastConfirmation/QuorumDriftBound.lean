@@ -835,41 +835,23 @@ theorem quorumDrift_le_quorumReserve_of_pq
   have split : edge.append tailS = (toZ.snoc (Step.slot atEdge)).append fromZ' := by
     rw [splitS, Run.append_assoc]
     rfl
-  -- At most one epoch's requests move a maximum on the way to `z`.
-  obtain ⟨moved, movedCard, unmoved⟩ := toZ.exists_capsMoved_epoch izar
-    (UInt64.toNat_inj.mp zEpochN) (by omega)
-  --
-  -- The rise bound charges only positions in `moved`, so the count bounds the charge.
-  --
-  -- It asks that a maximum outside `moved` does not rise only for positions at the boundary state.
-  --
-  -- A validator that joins the registry later is no riser: none is active in the next epoch yet.
+  -- No request moves a maximum on the way to `z`, so no position is marked as raised.
+  obtain ⟨moved, noneMoved, unmoved⟩ : ∃ moved : Finset ℕ, moved = ∅ ∧
+      ∀ i < boundary.validators.data.size, i ∉ moved →
+        EthLib.Consensus.capAt z i =
+          EthLib.Consensus.capAt (⟨fork, boundary⟩ : ForkedBeaconState preset) i :=
+    ⟨∅, rfl, fun _ inside _ => toZ.capAt_eq_of_izar izar inside⟩
   let raised (i : ℕ) : Bool := decide (i ∈ moved)
   let marked := moved.filter (· < boundary.validators.data.size)
-  have growsM : boundary.validators.data.size ≤ middle.validators.data.size :=
-    registryGrows_of_chainSteps edge.chainSteps
   have keptMP : EffectiveKept middle pulled := tailP.effectiveKept_of_same_epoch callM
   let raises := ∑ i ∈ marked, ((actualBalanceAt (⟨fork, middle⟩ : ForkedBeaconState preset) i -
     (balanceAt pulled i + preset.upwardBand)) + 2 * preset.upwardBand)
-  have raisesLe : 2 * raises ≤
-      2 * StakeFall.registrySurplus ⟨fork, middle⟩ + sweepRaiseCharge preset := by
-    have charged := raised_charge_le (s := (⟨fork, middle⟩ : ForkedBeaconState preset)) izar
-      (raised := marked) (fun i member => Finset.mem_range.mpr
-        (Nat.lt_of_lt_of_le (Finset.mem_filter.mp member).2 growsM))
-      ((Finset.card_filter_le _ _).trans movedCard)
-    have same : raises = ∑ i ∈ marked,
-        ((actualBalanceAt (⟨fork, middle⟩ : ForkedBeaconState preset) i -
-          (effectiveAt (⟨fork, middle⟩ : ForkedBeaconState preset) i + preset.upwardBand)) +
-            2 * preset.upwardBand) := by
-      refine Finset.sum_congr rfl fun i member => ?_
-      have kept : balanceAt pulled i = effectiveAt (⟨fork, middle⟩ : ForkedBeaconState preset) i :=
-        keptMP i (Nat.lt_of_lt_of_le (Finset.mem_filter.mp member).2 growsM)
-      rw [kept]
-    rw [same]
-    exact charged
+  have raisesLe : 2 * raises ≤ 2 * StakeFall.registrySurplus ⟨fork, middle⟩ := by
+    have none : raises = 0 := by
+      simp only [raises, marked, noneMoved, Finset.filter_empty, Finset.sum_empty]
+    rw [none]
+    exact Nat.zero_le _
   -- Across one epoch transition the next core rises by at most the reserve's crossings.
-  --
-  -- The raised maxima add their own charge.
   have rise : ∑ i ∈ positions with upcoming i = true ∧ i ∈ keys,
       (effectiveAt ⟨fork, state⟩ i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand + debited * creditMax +

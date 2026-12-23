@@ -242,40 +242,6 @@ private theorem IndexedPqExitPartials.withdrawalRequest {fork : Fork} (electra :
     fun called member => read called member⟩,
     (sameSizes_processWithdrawalRequest ok).1.trans_le indexable⟩
 
-/-- A voluntary exit request of a parent payload keeps the state or initiates an exit. -/
-private theorem IndexedPqExitPartials.exitRequest {fork : Fork} (pq : .izar ≤ fork)
-    (electra : .pectra ≤ fork) {s t : BeaconState preset fork} {request : VoluntaryExitRequest}
-    (ok : processVoluntaryExitRequest config s pq request = .ok t) :
-    IndexedPqExitPartials config electra s t := by
-  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-  · exact .refl _
-  · exact fun indexable => ⟨PqExitPartials.exit electra indexable exited,
-      (frame_initiateValidatorExit exited).registryIndexable indexable⟩
-
-/-- From Izar a sweep threshold request makes no call.
-
-It writes at most the stored maximum effective balance of one validator. -/
-private theorem IndexedPqExitPartials.thresholdRequest {fork : Fork} {pq : .izar ≤ fork}
-    (electra : .pectra ≤ fork) {s t : BeaconState preset fork} {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest s pq request = .ok t) :
-    IndexedPqExitPartials config electra s t := by
-  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
-  · exact .refl _
-  have found : getValidatorAt s position.val = .ok s.validators.data[position] := by
-    simp [getValidatorAt]
-  have set : s.setValidatorAt position.val { s.validators.data[position] with
-      maxEffectiveBalance := request.threshold } = .ok (s.putValidator position.val position.isLt
-        { s.validators.data[position] with maxEffectiveBalance := request.threshold }) := by
-    simp [BeaconState.setValidatorAt]
-  exact .of_sites (.of_queues
-      (RegistryLifecycle.setValidatorAt found set ⟨fun _ => rfl, fun _ => rfl⟩)
-      ⟨Nat.le_of_eq (by simp [BeaconState.putValidator]),
-        activeStep_setValidatorAt found (by exact fun _ _ => rfl) set,
-        effectiveKept_setValidatorAt found set rfl⟩
-      ⟨⟨rfl, rfl⟩, by simp [BeaconState.putValidator]⟩
-      (.setValidatorAt found set rfl) rfl)
-    fun indexable => (sameSizes_setValidatorAt set).1.trans_le indexable
-
 private theorem parentPayload_partials_calls_pq {fork : Fork} (pq : .pq ≤ fork)
     (gloas : .glamsterdam ≤ fork) (electra : .pectra ≤ fork) {s parented : BeaconState preset fork}
     {body : BeaconBlockBody preset fork} (indexable : s.RegistryIndexable)
@@ -294,15 +260,12 @@ private theorem parentPayload_partials_calls_pq {fork : Fork} (pq : .pq ≤ fork
       (∀ called ∈ exits, exitChurnLimit config s = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first) ∧
       (∀ called ∈ cons, getConsolidationChurnLimit config s = .ok called.call.rate) := by
-  rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ | ⟨-, early, -⟩ | ⟨-, -, applied⟩
+  rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
+    ⟨-, settled, deposited, withdrawn, consolidated, builderDeposited, exited,
+      validatorRegistrations, builderRegistrations, bits, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
   -- An empty parent runs no request.
   · exact ⟨[], [], .refl _, .of_data rfl, .of_kept rfl, .nil _ _, .nil _ _, by simp, by simp⟩
-  -- The arm before PQ does not occur.
-  · exact absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt early)
-  obtain ⟨settled, deposited, withdrawn, consolidated, builderDeposited, exited, voluntarilyExited,
-    requested, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
-    voluntaryOk, thresholdsOk, -, rfl⟩ :=
-    applyParentExecutionPayload_ok_of_pq (Nat.le_trans (by decide) pq) applied
   -- The payment, the deposit requests and the withdrawal requests.
   have settledSites : IndexedPqExitPartials config electra s settled := by
     obtain ⟨kept, validators, queues⟩ := settle_sitePrefix electra settledOk
@@ -341,7 +304,7 @@ private theorem parentPayload_partials_calls_pq {fork : Fork} (pq : .pq ≤ fork
     foldlM_ok_invariant BeaconState.RegistryIndexable
       (fun _ _ _ bound step => (sameSizes_processConsolidationRequest step).1.trans_le bound)
       withdrawnIndexable consolidationsOk
-  -- The builder requests, the exit requests, the sweep thresholds and the payload record.
+  -- The builder requests and the payload record.
   have builderSites : IndexedPqExitPartials config electra consolidated builderDeposited :=
     .fold (fun _ _ _ step => by
       obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders step
@@ -350,16 +313,13 @@ private theorem parentPayload_partials_calls_pq {fork : Fork} (pq : .pq ≤ fork
     .fold (fun _ _ _ step => by
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders step
       exact .of_same electra rfl rfl rfl ⟨rfl, rfl⟩) exitsOk
-  have voluntarySites : IndexedPqExitPartials config electra exited voluntarilyExited :=
-    .fold (fun _ _ _ step => .exitRequest (Nat.le_trans (by decide) pq) electra step) voluntaryOk
-  have thresholdSites : IndexedPqExitPartials config electra voluntarilyExited requested :=
-    .fold (fun _ _ _ step => .thresholdRequest electra step) thresholdsOk
-  have recordedSites : IndexedPqExitPartials config electra requested { requested with
+  have recordedSites : IndexedPqExitPartials config electra exited { exited with
+      validatorPqRegistrations := validatorRegistrations
+      builderPqRegistrations := builderRegistrations
       executionPayloadAvailability := fun _ => ⟨bits⟩
       latestBlockHash := fun _ => (s.latestExecutionPayloadBid gloas).blockHash } :=
     .of_same electra rfl rfl rfl ⟨rfl, rfl⟩
-  obtain ⟨second, -⟩ := (builderSites.trans (builderExitSites.trans (voluntarySites.trans
-    (thresholdSites.trans recordedSites)))) consIndexable
+  obtain ⟨second, -⟩ := (builderSites.trans (builderExitSites.trans recordedSites)) consIndexable
   obtain ⟨early, earlyTrace, earlyCoverage, earlyAppended, earlyRates⟩ := first.calls
   obtain ⟨late, lateTrace, lateCoverage, lateAppended, lateRates⟩ := second.calls
   have consPartials : (consolidated.pendingPartialWithdrawals electra).data =

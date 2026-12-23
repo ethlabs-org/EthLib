@@ -7,7 +7,6 @@ public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoter
 public import EthLib.Consensus.Proofs.StakeFall.RunPath
 import EthLib.Consensus.Proofs.Transition.SlotCap
 import EthLib.Consensus.Proofs.Transition.BlockLedger
-import EthLib.Consensus.Proofs.Transition.IzarCapChange
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Base.Proofs.Uint64
 import EthLib.Consensus.Proofs.Transition.BalanceCappedBlock
@@ -27,7 +26,7 @@ Three kinds of pass can lower its balance within an epoch.
 - The queue of partial withdrawals, which pays what was booked through the exit churn.
 - The sweep, which leaves at least the stored maximum when it pays an excess.
 
-An accepted threshold request sets the maximum at least as high as the current balance.
+No pass changes the stored maximum of a validator already in the registry.
 
 In a block, the smaller of the balance and the maximum falls by at most the charged debits.
 
@@ -53,48 +52,20 @@ theorem slot_cap_le {s t : ForkedBeaconState preset} (pq : .pq ≤ s.fork)
     obtain ⟨w, read, same⟩ := slot_max_eq pq advancedOk i v found
     simp [capAt, found, read, same]
 
-/-- A sweep threshold request cannot lower the smaller of the balance and the stored maximum.
-
-Even a lower threshold must cover the balance when the request runs. -/
-theorem sweepThreshold_floor {fork : Fork} {izar : .izar ≤ fork}
-    {s t : BeaconState preset fork} {request : SetSweepThresholdRequest}
-    (ok : processSetSweepThresholdRequest s izar request = .ok t) (i : Nat) :
-    min (actualBalanceAt ⟨fork, s⟩ i) (capAt ⟨fork, s⟩ i) ≤
-      min (actualBalanceAt ⟨fork, t⟩ i) (capAt ⟨fork, t⟩ i) := by
-  have same : actualBalanceAt ⟨fork, t⟩ i = actualBalanceAt ⟨fork, s⟩ i := by
-    simp only [actualBalanceAt, IzarCapChange.balances_of_request ok]
-  rcases request_cap ok i with kept | covered <;> omega
-
-/-- A batch preserves the floor even when successive requests change the same validator. -/
-theorem sweepThresholds_floor {fork : Fork} {izar : .izar ≤ fork}
-    {s t : BeaconState preset fork} {requests : List SetSweepThresholdRequest}
-    (ok : requests.foldlM (processSetSweepThresholdRequest · izar ·) s = .ok t) (i : Nat) :
-    min (actualBalanceAt ⟨fork, s⟩ i) (capAt ⟨fork, s⟩ i) ≤
-      min (actualBalanceAt ⟨fork, t⟩ i) (capAt ⟨fork, t⟩ i) := by
-  induction requests generalizing s with
-  | nil => cases ok; exact Nat.le_refl _
-  | cons request rest ih =>
-    rw [List.foldlM_cons, bind_ok_iff] at ok
-    obtain ⟨mid, first, others⟩ := ok
-    exact Nat.le_trans (sweepThreshold_floor first i) (ih others)
-
-/-- From Izar the parent can change a maximum but keeps the balance and preserves its floor. -/
+/-- From Izar the parent keeps the balance and every stored maximum, so it preserves their floor. -/
 theorem parent_floor {fork : Fork} (izar : .izar ≤ fork) {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (paid : processParentExecutionPayload config checks s gloas body = .ok t) (i : Nat) :
     t.balances = s.balances ∧
       min (actualBalanceAt ⟨fork, s⟩ i) (capAt ⟨fork, s⟩ i) ≤
         min (actualBalanceAt ⟨fork, t⟩ i) (capAt ⟨fork, t⟩ i) := by
-  obtain ⟨m, requests, balances, kept, r, batch, validators, result, -⟩ :=
-    BlockLedger.processParentExecutionPayload_before_thresholds izar paid
-  refine ⟨result.trans ((IzarCapChange.balances_of_requests batch).trans balances), ?_⟩
+  obtain ⟨balances, kept⟩ := BlockLedger.processParentExecutionPayload_balances_maxima izar paid
+  refine ⟨balances, ?_⟩
   cases found : s.validators.data[i]? with
   | none => simp [capAt, found]
   | some v =>
     obtain ⟨w, read, same⟩ := kept i v found
-    simpa only [actualBalanceAt, capAt, validators, result, balances, found, read, Option.map_some,
-      Option.getD_some, withdrawalMaxEffectiveBalance, izar, ↓reduceIte, same] using
-      sweepThresholds_floor batch i
+    simp [actualBalanceAt, capAt, balances, found, read, withdrawalMaxEffectiveBalance, izar, same]
 
 /-- What one recorded pass takes from position `i` as a penalty.
 
@@ -282,7 +253,7 @@ theorem block_floor_of_withdrawable {fork : Fork} (pq : .pq ≤ fork)
     processParentExecutionPayload_record_of_later paid found laterAt
   have floorP := (parent_floor izar paid v.toNat).2
   simp only [capAt, found, foundP, Option.map_some, Option.getD_some] at floorP
-  -- The sweep reads the new threshold. The later operations keep it.
+  -- The sweep reads the stored maximum. The later operations keep it.
   obtain ⟨w, foundT, same⟩ := BlockLedger.processOperations_maxEffectiveBalance gloas operatedOk
     (show run.result.validators.data[v.toNat]? = some wp by rw [inputValidators]; exact foundP)
   have capT : capAt ⟨fork, last⟩ v.toNat =

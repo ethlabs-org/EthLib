@@ -446,26 +446,6 @@ private theorem pqKeep_processConsolidationRequest {f : Fork} {s t : BeaconState
     refine PqKeep.trans ?_ (written.trans (.of_data rfl))
     exact .of_data rfl
 
-private theorem pqKeep_processVoluntaryExitRequest {f : Fork} {s t : BeaconState preset f}
-    {izar : .izar ≤ f} {request : VoluntaryExitRequest}
-    (computed : processVoluntaryExitRequest config s izar request = .ok t) :
-    PqKeep config s t := by
-  rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
-  · exact .refl _
-  · exact pqKeep_initiateValidatorExit exited
-
-/-- A sweep threshold request writes one stored maximum and no exit. -/
-private theorem pqKeep_processSetSweepThresholdRequest {f : Fork} {s t : BeaconState preset f}
-    {izar : .izar ≤ f} {request : SetSweepThresholdRequest}
-    (computed : processSetSweepThresholdRequest s izar request = .ok t) :
-    PqKeep config s t := by
-  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
-  · exact .refl _
-  · refine PqKeep.put (inside := position.isLt) fun v found assigned => ?_
-    obtain rfl : s.validators.data[position] = v :=
-      Option.some.inj ((Array.getElem?_eq_getElem position.isLt).symm.trans found)
-    exact ⟨assigned, ⟨rfl⟩⟩
-
 private theorem pqKeep_processParentExecutionPayload {f : Fork} {gloas : .glamsterdam ≤ f}
     {s t : BeaconState preset f} {body : BeaconBlockBody preset f}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
@@ -473,9 +453,7 @@ private theorem pqKeep_processParentExecutionPayload {f : Fork} {gloas : .glamst
   processParentExecutionPayload_step_of (fun a b => PqKeep config a b) .refl
     (fun one two => one.trans two) (fun _ same => .of_data (congrArg (·.data) same))
     (fun ok => pqKeep_processWithdrawalRequest ok)
-    (fun ok => pqKeep_processConsolidationRequest ok)
-    (fun ok => pqKeep_processVoluntaryExitRequest ok)
-    (fun ok => pqKeep_processSetSweepThresholdRequest ok) computed
+    (fun ok => pqKeep_processConsolidationRequest ok) computed
 
 /-- From PQ, every block operation keeps each assigned exit. -/
 private theorem pqKeepBlockLaws {f : Fork} (pq : .pq ≤ f) :

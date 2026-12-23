@@ -1162,23 +1162,15 @@ It has no bound on the number of members.
 
 Each member costs its cap at the call, or its effective balance at the finalized state if larger.
 
-Before Izar the cap is always the larger one.
+On a run from genesis the cap is always the larger one, at every fork.
 
-From Izar an owner can set the cap below the effective balance and then exit.
+Before Izar the cap never falls, and from Izar no request changes the stored maximum.
 
-Take four members with 8,000 ETH effective and a cap of 100 ETH, at depth 4 on mainnet.
+So the finalized balance adds nothing there, and it stays until the proofs are rebuilt without it.
 
-They weigh 32,000 ETH, but the churn allowance and their caps pay 28,672 + 400 = 29,072 ETH.
+A refund record for a legacy key can join late with its exit already set.
 
-Up to depth 4 a core member with an exit in the window booked it before the finalized epoch.
-
-A refund record for a legacy key can join later with its exit already set.
-
-It is never active, so it adds no core weight, and its charge here is only extra.
-
-A validator with an exit keeps its cap (`Run.exited_cap_effective`), so this charge is enough.
-
-Past depth 4 one case stays open, so the reserve stops at that depth (`pinDeepGuard`). -/
+It is never active, so it adds no core weight, and its charge here is only extra. -/
 def pinCohort (state finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range state.validators.data.size with pinCohortMember state finalizedState i,
     max (PinTerms.capAt ⟨fork, state⟩ i) (balanceAt finalizedState i)
@@ -1628,23 +1620,15 @@ def pinCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ
 
 So the finalized state is at most two epochs behind the call's.
 
-Up to depth 4 the finalized state already holds each core member's exit in the pin's window.
+The limit was set when an owner could still lower a cap from Izar on.
 
-A validator with an exit keeps its cap, so `pinCohort` prices each of them.
+A member could then gain stake after the finalized state, lower its cap and exit before the call.
 
-Past depth 4 that fails, because an owner can lower a cap from Izar on.
+From Izar a stored maximum is fixed, so that case cannot happen on a run from genesis.
 
-A member first gains stake after the finalized state, then lowers its cap.
+The limit stays at depth 4 until the deep charge is checked again.
 
-A partial withdrawal pays that stake out, and the member exits before the call.
-
-On the counted branch it leaves at the higher effective balance.
-
-Its cap at the call and its balance at the finalized state are both lower.
-
-No charge that the call can read pays the difference yet.
-
-The proofs of the deep charge stay, for a limit above 4 once such a charge exists. -/
+The proofs of the deep charge stay for that check. -/
 def pinDeepGuard : ℕ := 4
 
 /-- The deepest pin that the deep charge covers on a preset: `pinDeepGuard`.
@@ -1810,9 +1794,9 @@ def pinBridgeExposure (state finalizedState : BeaconState preset fork) (i : ℕ)
 
 From Izar the origin deficit counts twelve times.
 
-A maximum can be lowered to the balance after a payment, before a credit refills it.
+Those extra counts paid for a maximum lowered to the balance after a payment.
 
-The later drop is then as large as that deficit, and it can happen on both branches. -/
+From Izar a stored maximum is fixed, so they are only extra. -/
 def pinBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
   5 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i +
     if .izar ≤ fork then
