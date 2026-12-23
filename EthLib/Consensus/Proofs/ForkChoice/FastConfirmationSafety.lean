@@ -49,7 +49,7 @@ local notation "Ready" i:arg x:arg =>
   UpToDate config .bls sources (T i) ((e.world i).view x) (S i x)
 
 /-- A call at the start of its slot is no later than the start of the following slot. -/
-private theorem callTime_le_following {u : ValidatorIndex} {events : List ℕ} {firstSlot : Slot}
+theorem callTime_le_following {u : ValidatorIndex} {events : List ℕ} {firstSlot : Slot}
     (atSlots : ∀ i n, events[i]? = some n → ∃ slot begin,
       (S n u).getCurrentSlot config = .ok slot ∧ slot.toNat = firstSlot.toNat + i ∧
       computeTimeAtSlotMs config genesisTimeMs slot = .ok begin ∧ T n = begin.toNat)
@@ -215,17 +215,25 @@ It covers heads from the start of the call's following slot through the inclusiv
 
 The alternatives are a collision of two honest stores and four kinds of accountable-safety evidence.
 
-Further alternatives are core stake slashed near a state that an honest store reads.
+A further alternative is that new slashings near a call cost more than its margin.
 
-The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
+The theorem also covers runs with slashed core members, if each call leaves `margin` for them.
 
-The slashing itself can be much older than the run.
+On mainnet a member slashed after the branches split costs at most 152 ETH per branch.
 
-A slashed member stays in the core until its exit epoch, which a long exit queue can delay by weeks.
+So a margin of 304 ETH for each such member always covers it.
 
-It is enough that one state an honest store reads by the limit, the anchor included, still holds it.
+If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
 
-A single member with 32 ETH is enough, whatever the margin of the calls.
+The reserve charges an older slashing for its exit and its correlation penalty, near those only.
+
+It charges that penalty nine times at the member's stored maximum (`pinCorrelation`).
+
+With a slashed core member, `PinEndsTransport` assumes more than it does without one.
+
+Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
+
+This form then still needs `vector`, on the length of the slashings vector.
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
@@ -238,6 +246,8 @@ The anchor is past the Izar fork epoch, and the run gives the quorum drift bound
 The pin of each call's justification follows within depth 4 from one more assumption.
 
 It is that each branch end's rise and falls are at most the call's, `PinEndsTransport`.
+
+A slack for the members that either branch newly slashed is added to the call's.
 
 One branch can break that assumption, and the theorem then says nothing about the run.
 
@@ -255,12 +265,13 @@ So the deep balance drift and the deep slashing alternative are empty: they ask 
 
 The core ledger and the exit envelope of each branch follow from the run.
 
-Within depth 4 the drift of each branch also follows from the run.
+Within depth 4 the drift of each branch follows from the run and `PinEndsTransport`.
 
 It assumes that each near honest receiver reads its committee window (`windowsRead`).
 -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [DecidablePred (· ∈ J)]
-    {Δ limit : ℕ} {horizon : Epoch} {anchor : Store preset fork} {g : ForkedBeaconState preset}
+    {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store preset fork}
+    {g : ForkedBeaconState preset}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
     -- An assumption on the anchor: its epoch is after the Izar fork epoch.
@@ -314,6 +325,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     -- From Izar the cap of Izar is at least that of Electra.
     (izarCap : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- A new slashing's correlation penalty comes after the pin's window, as on both presets.
+    (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
     -- The head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- The horizon precedes the next scheduled fork.
@@ -379,7 +392,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     -- Only the calls up to this one are read, so the run may end at this call.
     (obligations : ∀ j m input out,
       CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) j m input out →
-      CallObligations (e := e) 0 limit u optimistic m input out)
+      CallObligations (e := e) margin limit u optimistic m input out)
     -- The call's slot has a checked successor, whose start time is representable.
     {slot next : Slot} {following : UInt64}
     (slotOk : (S n u).getCurrentSlot config = .ok slot) (nextOk : addChecked slot 1 = .ok next)
@@ -391,8 +404,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       CrossStoreDirectSafetyEvidence (e := e) pre limit ∨
       CrossStoreJustifiedEvidence (e := e) pre limit ∨
         HeldStateFinalityEvidence (e := e) pre limit) ∨
-    -- Otherwise core stake was slashed near a state that an honest store reads.
-    PinCoreSlashed (e := e) g limit ∨
+    -- Otherwise the new slashings near a call cost more than the margin.
+    PinSlashOver (e := e) g limit margin u events i ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
     -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
@@ -424,8 +437,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     finality | evidence
   swap
   · exact .inl (.inr (.inr (.inr (.inl evidence))))
-  -- The pin follows from the core laws and the balance drift, unless core stake was slashed.
-  rcases walkPinned_of_pq_setting (margin := 0) (first := 0) rfl pq ringWindow anchored
+  -- The pin follows from the core laws and the balance drift.
+  --
+  -- Otherwise new slashings cost more than the margin.
+  rcases walkPinned_of_pq_setting (margin := margin) (first := 0) rfl pq ringWindow anchored
       initial anchorSlot rfl anchorHeader anchorZero parameters delay long genesis pre
       possessed roots absent bounded enough terminal unslashed
       (fun a ha b hb i j ti tj => finality a ha b hb i j ti tj _ (.inl rfl)) forkWindow
@@ -437,7 +452,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
         (by exact UInt64.lt_iff_toNat_lt.mp long))
       (PinJointRun.pinBalanceDriftWithin_of_transport pq genesis anchored initial upgraded
         room bounded long exitWindow ring band withdrawDelay caps activation ringWindow delays
-        (izarCap (Nat.le_trans (by decide) pq)) transport)
+        (izarCap (Nat.le_trans (by decide) pq)) vector transport)
       (pinRunLedgerLaw_of_genesis caps izarCap ringWindow (by
         have := UInt64.lt_iff_toNat_lt.mp long
         simp only [UInt64.toNat_one] at this
@@ -445,9 +460,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       (pinRunExitLaw_of_run genesis caps order izarCap stakeFits ringWindow.seedRoom
         exitWindow (by exact UInt64.lt_iff_toNat_lt.mp long)) deepBalance caller
         events i with
-    (pinned | slashedCore | deepSlashed) | collision
+    (pinned | over | deepSlashed) | collision
   rotate_left
-  · exact .inr (.inl slashedCore)
+  · exact .inr (.inl over)
   · exact .inr (.inr (.inl deepSlashed))
   · exact .inr (.inr (.inr collision))
   -- From PQ the run caps the active stake of honest checkpoint states.
@@ -487,17 +502,25 @@ It covers heads from the start of the call's following slot through the inclusiv
 
 The alternatives are a collision of two honest stores and four kinds of accountable-safety evidence.
 
-Further alternatives are core stake slashed near a state that an honest store reads.
+A further alternative is that new slashings near a call cost more than its margin.
 
-The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
+The theorem also covers runs with slashed core members, if each call leaves `margin` for them.
 
-The slashing itself can be much older than the run.
+On mainnet a member slashed after the branches split costs at most 152 ETH per branch.
 
-A slashed member stays in the core until its exit epoch, which a long exit queue can delay by weeks.
+So a margin of 304 ETH for each such member always covers it.
 
-It is enough that one state an honest store reads by the limit, the anchor included, still holds it.
+If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
 
-A single member with 32 ETH is enough, whatever the margin of the calls.
+The reserve charges an older slashing for its exit and its correlation penalty, near those only.
+
+It charges that penalty nine times at the member's stored maximum (`pinCorrelation`).
+
+With a slashed core member, `PinEndsTransport` assumes more than it does without one.
+
+Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
+
+This form then still needs `vector`, on the length of the slashings vector.
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
@@ -510,6 +533,8 @@ The anchor is past the Izar fork epoch, and the run gives the quorum drift bound
 The pin of each call's justification follows within depth 4 from one more assumption.
 
 It is that each branch end's rise and falls are at most the call's, `PinEndsTransport`.
+
+A slack for the members that either branch newly slashed is added to the call's.
 
 One branch can break that assumption, and the theorem then says nothing about the run.
 
@@ -527,12 +552,13 @@ So the deep balance drift and the deep slashing alternative are empty: they ask 
 
 The core ledger and the exit envelope of each branch follow from the run.
 
-Within depth 4 the drift of each branch also follows from the run.
+Within depth 4 the drift of each branch follows from the run and `PinEndsTransport`.
 
 The held-head advance gives each near receiver's window read and the caller's advance through it.
 -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)]
-    {Δ limit : ℕ} {horizon : Epoch} {anchor : Store preset fork} {g : ForkedBeaconState preset}
+    {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store preset fork}
+    {g : ForkedBeaconState preset}
     {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
@@ -587,6 +613,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     -- From Izar the cap of Izar is at least that of Electra.
     (izarCap : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- A new slashing's correlation penalty comes after the pin's window, as on both presets.
+    (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
     -- The head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- The horizon precedes the next scheduled fork.
@@ -645,7 +673,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     -- Only the calls up to this one are read, so the run may end at this call.
     (obligations : ∀ j m input out,
       CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) j m input out →
-      CallObligations (e := e) 0 limit u optimistic m input out)
+      CallObligations (e := e) margin limit u optimistic m input out)
     -- The call's slot has a checked successor, whose start time is representable.
     {slot next : Slot} {following : UInt64}
     (slotOk : (S n u).getCurrentSlot config = .ok slot) (nextOk : addChecked slot 1 = .ok next)
@@ -657,8 +685,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
       CrossStoreDirectSafetyEvidence (e := e) pre limit ∨
       CrossStoreJustifiedEvidence (e := e) pre limit ∨
         HeldStateFinalityEvidence (e := e) pre limit) ∨
-    -- Otherwise core stake was slashed near a state that an honest store reads.
-    PinCoreSlashed (e := e) g limit ∨
+    -- Otherwise the new slashings near a call cost more than the margin.
+    PinSlashOver (e := e) g limit margin u events i ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
     -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
@@ -671,8 +699,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters
     half maxAligned params increment
-    band delay withdrawDelay caps activation ringWindow pqFits izarCap weights forkWindow
-    room bounded roots absent unslashed stakeFits scoreFits enough terminal transport deepBalance order
+    band delay withdrawDelay caps activation ringWindow pqFits izarCap vector weights forkWindow
+    room bounded roots absent unslashed stakeFits scoreFits enough terminal transport deepBalance
+    order
     byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq ringWindow fit slots pre genesis
       anchored initial anchorSlot bounded room absent)
@@ -703,20 +732,28 @@ The preset gives the ring window and the fit of four attesting sets at the PQ ca
 
 The configuration gives the fit of the head weights.
 
-The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
+The theorem also covers runs with slashed core members, if each call leaves `margin` for them.
 
-The slashing itself can be much older than the run.
+On mainnet a member slashed after the branches split costs at most 152 ETH per branch.
 
-A slashed member stays in the core until its exit epoch, which a long exit queue can delay by weeks.
+So a margin of 304 ETH for each such member always covers it.
 
-It is enough that one state an honest store reads by the limit, the anchor included, still holds it.
+If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
 
-A single member with 32 ETH is enough, whatever the margin of the calls.
+The reserve charges an older slashing for its exit and its correlation penalty, near those only.
+
+It charges that penalty nine times at the member's stored maximum (`pinCorrelation`).
+
+With a slashed core member, `PinEndsTransport` assumes more than it does without one.
+
+Without one, margin `0` gives the uncharged statement, with `PinCoreSlashed` as its alternative.
+
+That is `confirmedWalk_mainnet_windowsRead_uncharged`.
 
 The other premises and the alternatives are those of the `windowsRead` form at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     [DecidablePred (· ∈ J)]
-    {Δ limit : ℕ} {horizon : Epoch} {anchor : Store Preset.mainnet fork}
+    {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.mainnet fork}
     {g : ForkedBeaconState Preset.mainnet}
     -- A configuration that is mainnet with a finite, ordered fork schedule.
     (scheduled : config.ScheduledFrom Config.mainnet)
@@ -815,7 +852,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     -- Only the calls up to this one are read, so the run may end at this call.
     (obligations : ∀ j m input out,
       CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) j m input out →
-      CallObligations (e := e) 0 limit u optimistic m input out)
+      CallObligations (e := e) margin limit u optimistic m input out)
     -- The call's slot has a checked successor, whose start time is representable.
     {slot next : Slot} {following : UInt64}
     (slotOk : (S n u).getCurrentSlot config = .ok slot)
@@ -828,8 +865,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
       CrossStoreDirectSafetyEvidence (e := e) pre limit ∨
       CrossStoreJustifiedEvidence (e := e) pre limit ∨
         HeldStateFinalityEvidence (e := e) pre limit) ∨
-    -- Otherwise core stake was slashed near a state that an honest store reads.
-    PinCoreSlashed (e := e) g limit ∨
+    -- Otherwise the new slashings near a call cost more than the margin.
+    PinSlashOver (e := e) g limit margin u events i ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
     -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
@@ -846,6 +883,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     half maxAligned (fun _ => ⟨by decide, by decide⟩) increment
     band delay (by dsimp only [Config.withForkEpochs]; decide)
     caps activation RingWindow.mainnet windowVoterStakeFits_mainnet (fun _ => by decide)
+    (by decide)
     ⟨Config.headWeightsFit_mainnet.1, Config.headWeightsFit_mainnet.2⟩ forkWindow room bounded roots
     absent unslashed
     checkpointStakeFits_mainnet
@@ -864,19 +902,27 @@ The configuration gives the fit of the head weights.
 
 Each near honest receiver reads its committee window, by the held-head advance.
 
-The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
+The theorem also covers runs with slashed core members, if each call leaves `margin` for them.
 
-The slashing itself can be much older than the run.
+On mainnet a member slashed after the branches split costs at most 152 ETH per branch.
 
-A slashed member stays in the core until its exit epoch, which a long exit queue can delay by weeks.
+So a margin of 304 ETH for each such member always covers it.
 
-It is enough that one state an honest store reads by the limit, the anchor included, still holds it.
+If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
 
-A single member with 32 ETH is enough, whatever the margin of the calls.
+The reserve charges an older slashing for its exit and its correlation penalty, near those only.
+
+It charges that penalty nine times at the member's stored maximum (`pinCorrelation`).
+
+With a slashed core member, `PinEndsTransport` assumes more than it does without one.
+
+Without one, margin `0` gives the uncharged statement, with `PinCoreSlashed` as its alternative.
+
+That is `confirmedWalk_mainnet_uncharged`.
 
 The other premises and the alternatives are those of the theorem at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (· ∈ J)]
-    {Δ limit : ℕ} {horizon : Epoch} {anchor : Store Preset.mainnet fork}
+    {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.mainnet fork}
     {g : ForkedBeaconState Preset.mainnet}
     {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- A configuration that is mainnet with a finite, ordered fork schedule.
@@ -969,7 +1015,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     -- Only the calls up to this one are read, so the run may end at this call.
     (obligations : ∀ j m input out,
       CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) j m input out →
-      CallObligations (e := e) 0 limit u optimistic m input out)
+      CallObligations (e := e) margin limit u optimistic m input out)
     -- The call's slot has a checked successor, whose start time is representable.
     {slot next : Slot} {following : UInt64}
     (slotOk : (S n u).getCurrentSlot config = .ok slot)
@@ -982,8 +1028,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
       CrossStoreDirectSafetyEvidence (e := e) pre limit ∨
       CrossStoreJustifiedEvidence (e := e) pre limit ∨
         HeldStateFinalityEvidence (e := e) pre limit) ∨
-    -- Otherwise core stake was slashed near a state that an honest store reads.
-    PinCoreSlashed (e := e) g limit ∨
+    -- Otherwise the new slashings near a call cost more than the margin.
+    PinSlashOver (e := e) g limit margin u events i ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
     -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
@@ -1027,20 +1073,28 @@ The preset gives the ring window and the fit of four attesting sets at the PQ ca
 
 The configuration gives the fit of the head weights.
 
-The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
+The theorem also covers runs with slashed core members, if each call leaves `margin` for them.
 
-The slashing itself can be much older than the run.
+On mainnet a member slashed after the branches split costs at most 152 ETH per branch.
 
-A slashed member stays in the core until its exit epoch, which a long exit queue can delay by weeks.
+So a margin of 304 ETH for each such member always covers it.
 
-It is enough that one state an honest store reads by the limit, the anchor included, still holds it.
+If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
 
-A single member with 32 ETH is enough, whatever the margin of the calls.
+The reserve charges an older slashing for its exit and its correlation penalty, near those only.
+
+It charges that penalty nine times at the member's stored maximum (`pinCorrelation`).
+
+With a slashed core member, `PinEndsTransport` assumes more than it does without one.
+
+Without one, margin `0` gives the uncharged statement, with `PinCoreSlashed` as its alternative.
+
+That is `confirmedWalk_minimal_windowsRead_uncharged`.
 
 The other premises and the alternatives are those of the `windowsRead` form at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     [DecidablePred (· ∈ J)]
-    {Δ limit : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
+    {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
     {g : ForkedBeaconState Preset.minimal}
     -- A configuration that is minimal with a finite, ordered fork schedule.
     (scheduled : config.ScheduledFrom Config.minimal)
@@ -1139,7 +1193,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     -- Only the calls up to this one are read, so the run may end at this call.
     (obligations : ∀ j m input out,
       CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) j m input out →
-      CallObligations (e := e) 0 limit u optimistic m input out)
+      CallObligations (e := e) margin limit u optimistic m input out)
     -- The call's slot has a checked successor, whose start time is representable.
     {slot next : Slot} {following : UInt64}
     (slotOk : (S n u).getCurrentSlot config = .ok slot)
@@ -1152,8 +1206,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
       CrossStoreDirectSafetyEvidence (e := e) pre limit ∨
       CrossStoreJustifiedEvidence (e := e) pre limit ∨
         HeldStateFinalityEvidence (e := e) pre limit) ∨
-    -- Otherwise core stake was slashed near a state that an honest store reads.
-    PinCoreSlashed (e := e) g limit ∨
+    -- Otherwise the new slashings near a call cost more than the margin.
+    PinSlashOver (e := e) g limit margin u events i ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
     -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
@@ -1170,6 +1224,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     half maxAligned (fun _ => ⟨by decide, by decide⟩) increment
     band delay (by dsimp only [Config.withForkEpochs]; decide)
     caps activation RingWindow.minimal windowVoterStakeFits_minimal (fun _ => by decide)
+    (by decide)
     ⟨Config.headWeightsFit_minimal.1, Config.headWeightsFit_minimal.2⟩ forkWindow room bounded roots
     absent unslashed
     checkpointStakeFits_minimal
@@ -1188,19 +1243,27 @@ The configuration gives the fit of the head weights.
 
 Each near honest receiver reads its committee window, by the held-head advance.
 
-The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
+The theorem also covers runs with slashed core members, if each call leaves `margin` for them.
 
-The slashing itself can be much older than the run.
+On mainnet a member slashed after the branches split costs at most 152 ETH per branch.
 
-A slashed member stays in the core until its exit epoch, which a long exit queue can delay by weeks.
+So a margin of 304 ETH for each such member always covers it.
 
-It is enough that one state an honest store reads by the limit, the anchor included, still holds it.
+If the new slashings near a call cost more than `margin`, the theorem says nothing (`PinSlashOver`).
 
-A single member with 32 ETH is enough, whatever the margin of the calls.
+The reserve charges an older slashing for its exit and its correlation penalty, near those only.
+
+It charges that penalty nine times at the member's stored maximum (`pinCorrelation`).
+
+With a slashed core member, `PinEndsTransport` assumes more than it does without one.
+
+Without one, margin `0` gives the uncharged statement, with `PinCoreSlashed` as its alternative.
+
+That is `confirmedWalk_minimal_uncharged`.
 
 The other premises and the alternatives are those of the theorem at every preset. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (· ∈ J)]
-    {Δ limit : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
+    {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
     {g : ForkedBeaconState Preset.minimal}
     {start : RunStart} {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch : ℕ}
     -- A configuration that is minimal with a finite, ordered fork schedule.
@@ -1293,7 +1356,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     -- Only the calls up to this one are read, so the run may end at this call.
     (obligations : ∀ j m input out,
       CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) j m input out →
-      CallObligations (e := e) 0 limit u optimistic m input out)
+      CallObligations (e := e) margin limit u optimistic m input out)
     -- The call's slot has a checked successor, whose start time is representable.
     {slot next : Slot} {following : UInt64}
     (slotOk : (S n u).getCurrentSlot config = .ok slot)
@@ -1306,8 +1369,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
       CrossStoreDirectSafetyEvidence (e := e) pre limit ∨
       CrossStoreJustifiedEvidence (e := e) pre limit ∨
         HeldStateFinalityEvidence (e := e) pre limit) ∨
-    -- Otherwise core stake was slashed near a state that an honest store reads.
-    PinCoreSlashed (e := e) g limit ∨
+    -- Otherwise the new slashings near a call cost more than the margin.
+    PinSlashOver (e := e) g limit margin u events i ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
     -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.

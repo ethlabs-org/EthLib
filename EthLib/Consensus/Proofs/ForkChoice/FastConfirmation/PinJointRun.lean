@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointEnds
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointMembership
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinSlashCharge
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDriftBound.ExitCharges
 import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
@@ -176,21 +177,17 @@ end PinBranchDrift
 
 namespace PinJointRun
 
-/-- A key's bridge events of three kinds on one branch, as one weight per update.
+/-- A key's bridge events of two kinds on one branch, as one weight per update.
 
-The admission and displacement events price the key at the pin's price less the update's.
-
-The credits price it the other way round. -/
-theorem events_eq (adm disp cred : BeaconState preset fork → Finset ValidatorIndex)
-    (kA kD kC : ℤ) (price : ValidatorIndex → ℕ) (updates : List (BeaconState preset fork))
+The admissions and the pops price the key at the pin's price less the update's. -/
+theorem events_eq (adm pop : BeaconState preset fork → Finset ValidatorIndex) (kA kP : ℤ)
+    (price : ValidatorIndex → ℕ) (updates : List (BeaconState preset fork))
     (v : ValidatorIndex) :
     kA * PinJointKeys.eventSum adm (fun x v => (price v : ℤ) - effectiveBalanceNat x v) updates v +
-        kD * PinJointKeys.eventSum disp
-          (fun x v => (price v : ℤ) - effectiveBalanceNat x v) updates v +
-        kC * PinJointKeys.eventSum cred
-          (fun x v => (effectiveBalanceNat x v : ℤ) - price v) updates v =
+        kP * PinJointKeys.eventSum pop
+          (fun x v => (price v : ℤ) - effectiveBalanceNat x v) updates v =
       (updates.map fun x => (-kA * PinJoint.bit (decide (v ∈ adm x)) -
-        kD * PinJoint.bit (decide (v ∈ disp x)) + kC * PinJoint.bit (decide (v ∈ cred x))) *
+        kP * PinJoint.bit (decide (v ∈ pop x))) *
           ((effectiveBalanceNat x v : ℤ) - price v)).sum := by
   have ite_bit : ∀ (b : Prop) [Decidable b] (f : ℤ),
       (if b then f else 0) = PinJoint.bit (decide b) * f := by
@@ -213,12 +210,12 @@ Without either it is the weighted kept rises and falls.
 
 Each key `v` weighs its move at an end of offset `k` from the split by `c v k`.
 
-A key with a nonzero weight there is a riser of the pin at the end's input, unslashed after it.
+A key with a nonzero weight there is a riser of the pin at the end's input, and it is in `H`.
 
 The weights are at most `αR k` on rises and `αF k` on falls. -/
 theorem branchEnds_le {split last fin : BeaconState preset .pq} {windowEnd : Epoch}
     (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
-    (U : Finset ValidatorIndex) (c : ValidatorIndex → ℕ → ℤ) (αR αF : ℕ → ℕ)
+    (U H : Finset ValidatorIndex) (c : ValidatorIndex → ℕ → ℤ) (αR αF : ℕ → ℕ)
     (restPart : BeaconState preset .pq → ReserveParts → ℕ)
     (a lost : ValidatorIndex → ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
     (ends : ∀ (z : BeaconState preset .pq) (w : ForkedBeaconState preset)
@@ -228,13 +225,11 @@ theorem branchEnds_le {split last fin : BeaconState preset .pq} {windowEnd : Epo
           ∑ v ∈ V, (effectiveAt w v.toNat - balanceAt z v.toNat - a v ⟨.pq, z⟩ w) ≤
             restPart z (pinEndGainLoss config z fin windowEnd)) ∧
         (∀ C : Finset ValidatorIndex, (∀ v ∈ C, pinUpcomingAt z windowEnd v.toNat = true) →
-          (∀ v ∈ C,
-            ((w.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false) →
+          (∀ v ∈ C, v ∈ H) →
           ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat - lost v ⟨.pq, z⟩ w) ≤
             (pinEndGainLoss config z fin windowEnd).falls) ∧
         ∀ v ∈ U, (c v (getCurrentEpoch z).toNat ≠ 0 →
-          pinUpcomingAt z windowEnd v.toNat = true ∧
-            ((w.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false) ∧
+          pinUpcomingAt z windowEnd v.toNat = true ∧ v ∈ H) ∧
           c v (getCurrentEpoch z).toNat ≤
             αR ((getCurrentEpoch z).toNat - (getCurrentEpoch split).toNat) ∧
           -c v (getCurrentEpoch z).toNat ≤
@@ -279,8 +274,7 @@ theorem branchEnds_le {split last fin : BeaconState preset .pq} {windowEnd : Epo
       subst zPq
       obtain ⟨riseB, fallB, keys⟩ := ends zs w computed member crossing
       have selected : ∀ v ∈ U.filter (fun v => sel v ⟨.pq, zs⟩ = true),
-          pinUpcomingAt zs windowEnd v.toNat = true ∧
-            ((w.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false := by
+          pinUpcomingAt zs windowEnd v.toNat = true ∧ v ∈ H := by
         intro v member
         obtain ⟨inside, nonzero⟩ := Finset.mem_filter.mp member
         exact (keys v inside).1 (by simpa [sel] using nonzero)
@@ -350,7 +344,9 @@ def jointFallA (n k : ℕ) : ℕ := if n = 2 ∧ k = 0 then 5 else 4
 
 /-- Branch B's weight on rises at its end of offset `k`, when it crosses `m` ends.
 
-An end followed by one of B's updates weighs `6`, the last end `3`. -/
+An end followed by one of B's updates weighs `6`, the last end `3`.
+
+The coefficients need only `3` (`coefB_first`); the call's allowance pays for `6`. -/
 def jointRiseB (m k : ℕ) : ℕ := if k + 1 < m then 6 else 3
 
 /-- Branch B's weight on falls at its end of offset `k`, when it crosses `m` ends.
@@ -358,27 +354,18 @@ def jointRiseB (m k : ℕ) : ℕ := if k + 1 < m then 6 else 3
 With three ends they weigh `5`, `3` and `2`; with two, `3` and `2`; with one, `2`. -/
 def jointFallB (m k : ℕ) : ℕ := if k + 1 < m then (if m = 3 ∧ k = 0 then 5 else 3) else 2
 
-/-- A's event weight at its update: admitted at `-2`, credited at `2`. -/
-def eventA (read written credited : Bool) : ℤ :=
-  -2 * PinJoint.bit (written && !read) + 2 * PinJoint.bit credited
+/-- A's event weight at its update: admitted at `-2`. -/
+def eventA (read written : Bool) : ℤ := -2 * PinJoint.bit (written && !read)
 
-/-- B's event weight at an update: admitted at `-1`, displaced at `-2`, credited at `3`. -/
-def eventB (read written credited : Bool) : ℤ :=
-  -PinJoint.bit (written && !read) - 2 * PinJoint.bit (read && !written && !credited) +
-    3 * PinJoint.bit credited
+/-- B's event weight at an update: admitted at `-1`, popped while still active at `-2`. -/
+def eventB (read written active : Bool) : ℤ :=
+  -PinJoint.bit (written && !read) - 2 * PinJoint.bit (read && !written && active)
 
-/-- A key's weight on branch A at an end followed by A's update (`ends_depth4`). -/
-theorem coefA_update (prev cur next voter credited : Bool) (voterCur : (!voter || cur) = true)
-    (left : (!credited || (prev && !cur && !next)) = true) :
-    -(5 : ℤ) ≤ PinJoint.weightA prev cur next voter + eventA prev cur credited ∧
-      PinJoint.weightA prev cur next voter + eventA prev cur credited ≤ 2 := by
-  have same : PinJoint.weightA prev cur next voter + eventA prev cur credited =
-      PinJoint.endA4 prev cur next voter credited := by
-    revert left; decide +revert
-  obtain ⟨lo, hi, -⟩ := PinJoint.ends_depth4 prev cur next voter false false false credited false
-    false (by revert voterCur left; decide +revert)
-  rw [same]
-  exact ⟨lo, hi⟩
+/-- A key's weight on branch A at an end followed by A's update. -/
+theorem coefA_update (prev cur next voter : Bool) (voterCur : (!voter || cur) = true) :
+    -(5 : ℤ) ≤ PinJoint.weightA prev cur next voter + eventA prev cur ∧
+      PinJoint.weightA prev cur next voter + eventA prev cur ≤ 2 := by
+  revert voterCur; decide +revert
 
 /-- A key's weight on branch A at an end with no update after it (`ends_depth4`). -/
 theorem coefA_last (prev cur next voter : Bool) (voterCur : (!voter || cur) = true) :
@@ -396,120 +383,54 @@ theorem coefB_last (other counted : Bool) :
   · exact ⟨lo, hi⟩
   · revert lo hi; decide +revert
 
-/-- A key's weight on branch B at an end followed by one update of B (`ends_depth3`).
+/-- A key's weight on branch B at an end followed by one update of B.
 
-The update reads `read` and writes `written`.
-
-A counted quorum voter outside the call's voters is in one of them. -/
-theorem coefB_one (read written other credited : Bool)
-    (otherIn : (!other || (written || read)) = true)
-    (left : (!credited || (read && !written)) = true) :
-    -(3 : ℤ) ≤ PinJoint.weightB other written + eventB read written credited ∧
-      PinJoint.weightB other written + eventB read written credited ≤ 6 := by
-  have same : PinJoint.weightB other written + eventB read written credited =
-      PinJoint.endB3 read written other credited := by
-    revert left; decide +revert
-  obtain ⟨lo, hi, -⟩ := PinJoint.ends_depth3 false read false false written other credited
-    (by revert otherIn left; decide +revert)
-  rw [same]
-  exact ⟨lo, hi⟩
+The update reads `read` and writes `written`. -/
+theorem coefB_one (read written other active : Bool) :
+    -(3 : ℤ) ≤ PinJoint.weightB other written + eventB read written active ∧
+      PinJoint.weightB other written + eventB read written active ≤ 3 := by
+  decide +revert
 
 /-- A key's weight on branch B at the first of three ends, followed by both of B's updates.
 
-The first update reads `prev` and writes `atB` (`ends_depth4`).
+The first update reads `prev` and writes `atB`.
 
 The second reads `atB` and writes `counted`. -/
-theorem coefB_first (prev atB counted other credited credited' : Bool)
-    (otherIn : (!other || (counted || atB)) = true)
-    (left : (!credited || (prev && !atB && !counted)) = true)
-    (left' : (!credited' || (atB && !counted)) = true) :
-    -(5 : ℤ) ≤ PinJoint.weightB other counted + eventB prev atB credited +
-        eventB atB counted credited' ∧
-      PinJoint.weightB other counted + eventB prev atB credited +
-        eventB atB counted credited' ≤ 6 := by
-  have same : PinJoint.weightB other counted + eventB prev atB credited +
-      eventB atB counted credited' =
-      PinJoint.endB4First prev atB counted other credited credited' := by
-    revert left left'; decide +revert
-  obtain ⟨-, -, -, -, lo, hi, -⟩ := PinJoint.ends_depth4 prev false false false atB counted other
-    false credited credited' (by
-      revert otherIn left left'; decide +revert)
-  rw [same]
-  exact ⟨lo, hi⟩
+theorem coefB_first (prev atB counted other active active' : Bool) :
+    -(5 : ℤ) ≤ PinJoint.weightB other counted + eventB prev atB active +
+        eventB atB counted active' ∧
+      PinJoint.weightB other counted + eventB prev atB active +
+        eventB atB counted active' ≤ 3 := by
+  decide +revert
 
-/-- A key's weight on branch B at the second of three ends, before B's second update.
-
-The weights are those of `ends_depth4`. -/
-theorem coefB_second (atB counted other credited' : Bool)
-    (otherIn : (!other || (counted || atB)) = true)
-    (left' : (!credited' || (atB && !counted)) = true) :
-    -(3 : ℤ) ≤ PinJoint.weightB other counted + eventB atB counted credited' ∧
-      PinJoint.weightB other counted + eventB atB counted credited' ≤ 6 := by
-  have same : PinJoint.weightB other counted + eventB atB counted credited' =
-      PinJoint.endB4Second atB counted other credited' := by
-    revert left'; decide +revert
-  obtain ⟨-, -, -, -, -, -, lo, hi, -⟩ := PinJoint.ends_depth4 false false false false atB
-    counted other false false credited' (by
-      revert otherIn left'; decide +revert)
-  rw [same]
-  exact ⟨lo, hi⟩
-
-/-! ## The uplift's weight per key, from the `PinJoint` tables
+/-! ## The uplift's weight per key
 
 A key's uplift `u` enters its readings with the negated sum of its weights. -/
 
-/-- At depth 4 with the counted state after the call, a cohort key weighs at most `8`.
-
-This is `cohort_coefficients` on reached memberships. -/
-theorem uplift_depth4 (prev cur voter atB counted other credA credB credB' : Bool)
-    (voterCur : (!voter || cur) = true) (leftA : (!credA || (prev && !cur)) = true)
-    (otherIn : (!other || (!voter && (counted || atB))) = true)
-    (leftB : (!credB || (prev && !atB && !counted)) = true)
-    (leftB' : (!credB' || (atB && !counted)) = true) :
-    -(PinJoint.weightA prev cur false voter + eventA prev cur credA +
-        (PinJoint.weightB other counted + eventB prev atB credB + eventB atB counted credB')) ≤
-      8 := by
-  have same : -(PinJoint.weightA prev cur false voter + eventA prev cur credA +
-      (PinJoint.weightB other counted + eventB prev atB credB + eventB atB counted credB')) =
-      PinJoint.uplift4 prev cur false voter atB counted other credA credB credB' := by
-    revert leftA leftB leftB'; decide +revert
-  rw [same]
-  exact PinJoint.cohort_coefficients.1 prev cur voter atB counted other credA credB credB'
-    (by revert voterCur leftA otherIn leftB leftB'; decide +revert)
-
-/-- At depth 4 with the counted state in the call's epoch, a cohort key weighs at most `8`.
-
-This is `coefficients_same` on reached memberships. -/
-theorem uplift_depth4_same (prev cur voter counted other credA credB : Bool)
-    (voterCur : (!voter || cur) = true) (leftA : (!credA || (prev && !cur)) = true)
-    (otherIn : (!other || (!voter && (counted || prev))) = true)
-    (leftB : (!credB || (prev && !counted)) = true) :
-    -(PinJoint.weightA prev cur false voter + eventA prev cur credA +
-        (PinJoint.weightB other counted + eventB prev counted credB)) ≤ 8 := by
-  have same : -(PinJoint.weightA prev cur false voter + eventA prev cur credA +
-      (PinJoint.weightB other counted + eventB prev counted credB)) =
-      PinJoint.upliftSame4 prev cur false voter counted other credA credB := by
-    revert leftA leftB; decide +revert
-  rw [same]
-  exact (PinJoint.coefficients_same.1 prev cur false voter counted other credA credB
-    (by revert voterCur leftA otherIn leftB; decide +revert)).2.2
-
-/-- At depth 3 with the counted state after the call, a cohort key weighs at most `6`.
-
-This is `cohort_coefficients` on reached memberships. -/
-theorem uplift_depth3 (prev cur voter counted other credB : Bool)
+/-- At depth 4 with the counted state after the call, a cohort key weighs at most `8`. -/
+theorem uplift_depth4 (prev cur voter atB counted other activeB activeB' : Bool)
     (voterCur : (!voter || cur) = true)
-    (otherIn : (!other || (!voter && (counted || cur))) = true)
-    (leftB : (!credB || (cur && !counted)) = true) :
+    (otherIn : (!other || (!voter && (counted || atB))) = true) :
+    -(PinJoint.weightA prev cur false voter + eventA prev cur +
+        (PinJoint.weightB other counted + eventB prev atB activeB +
+          eventB atB counted activeB')) ≤ 8 := by
+  revert voterCur otherIn; decide +revert
+
+/-- At depth 4 with the counted state in the call's epoch, a cohort key weighs at most `8`. -/
+theorem uplift_depth4_same (prev cur voter counted other activeB : Bool)
+    (voterCur : (!voter || cur) = true)
+    (otherIn : (!other || (!voter && (counted || prev))) = true) :
+    -(PinJoint.weightA prev cur false voter + eventA prev cur +
+        (PinJoint.weightB other counted + eventB prev counted activeB)) ≤ 8 := by
+  revert voterCur otherIn; decide +revert
+
+/-- At depth 3 with the counted state after the call, a cohort key weighs at most `6`. -/
+theorem uplift_depth3 (prev cur voter counted other activeB : Bool)
+    (voterCur : (!voter || cur) = true)
+    (otherIn : (!other || (!voter && (counted || cur))) = true) :
     -(PinJoint.weightA prev cur false voter +
-        (PinJoint.weightB other counted + eventB cur counted credB)) ≤ 6 := by
-  have same : -(PinJoint.weightA prev cur false voter +
-      (PinJoint.weightB other counted + eventB cur counted credB)) =
-      PinJoint.uplift3 prev cur false voter counted other credB := by
-    revert leftB; decide +revert
-  rw [same]
-  exact PinJoint.cohort_coefficients.2.1 prev cur voter counted other credB
-    (by revert voterCur otherIn leftB; decide +revert)
+        (PinJoint.weightB other counted + eventB cur counted activeB)) ≤ 6 := by
+  revert voterCur otherIn; decide +revert
 
 /-- With no update on either branch, a cohort key weighs at most `5`.
 
@@ -549,7 +470,7 @@ theorem branch_witness (pq : .pq ≤ fork) {split last : BeaconState preset fork
 
 The key's drift weighs `w` against its price at the branch's last state.
 
-Its admissions and displacements weigh `kA` and `kD`, and its credits `kC`, at each update.
+Its admissions weigh `kA` and its pops `kP` at each update.
 
 The run's ends before the last state's epoch carry the drift weight.
 
@@ -562,20 +483,17 @@ theorem branchKey_eq {split last : BeaconState preset fork}
         if (getCurrentEpoch z.state).toNat < (getCurrentEpoch x).toNat + 1 then
           keyEndMove i z w
         else 0)
-    (adm disp cred : BeaconState preset fork → Finset ValidatorIndex) (w kA kD kC : ℤ)
+    (adm pop : BeaconState preset fork → Finset ValidatorIndex) (w kA kP : ℤ)
     (v : ValidatorIndex) (u : ℕ) :
     let p := balanceAt split v.toNat + u
     let ev := fun x => -kA * PinJoint.bit (decide (v ∈ adm x)) -
-      kD * PinJoint.bit (decide (v ∈ disp x)) + kC * PinJoint.bit (decide (v ∈ cred x))
+      kP * PinJoint.bit (decide (v ∈ pop x))
     w * ((balanceAt last v.toNat : ℤ) - p) +
         (kA * PinJointKeys.eventSum adm
           (fun x v => ((balanceAt split v.toNat + u : ℕ) : ℤ) - effectiveBalanceNat x v)
           updates v +
-        kD * PinJointKeys.eventSum disp
+        kP * PinJointKeys.eventSum pop
           (fun x v => ((balanceAt split v.toNat + u : ℕ) : ℤ) - effectiveBalanceNat x v)
-          updates v +
-        kC * PinJointKeys.eventSum cred
-          (fun x v => (effectiveBalanceNat x v : ℤ) - ((balanceAt split v.toNat + u : ℕ) : ℤ))
           updates v) =
       run.endAmount (fun z z' =>
         ((if (getCurrentEpoch z.state).toNat < (getCurrentEpoch last).toNat then w else 0) +
@@ -583,7 +501,7 @@ theorem branchKey_eq {split last : BeaconState preset fork}
             (getCurrentEpoch x).toNat + 1 then ev x else 0).sum) *
           keyEndMove v.toNat z z') - (w + (updates.map ev).sum) * u := by
   intro p ev
-  have events := events_eq adm disp cred kA kD kC (fun v => balanceAt split v.toNat + u)
+  have events := events_eq adm pop kA kP (fun v => balanceAt split v.toNat + u)
     updates v
   rw [events]
   have lastRead : (balanceAt last v.toNat : ℤ) - balanceAt split v.toNat =
@@ -610,7 +528,7 @@ theorem branchKey_eq {split last : BeaconState preset fork}
   push_cast
   ring
 
-/-! ## Risers and clean keys on a branch run -/
+/-! ## Risers on a branch run -/
 
 /-- A key of a core that a branch state holds is a riser of the pin at `z`.
 
@@ -635,17 +553,6 @@ theorem riser_of_core {g : ForkedBeaconState preset} {split z X : BeaconState pr
     ← activeKept_of_chainSteps_of_pq toZ.chainSteps (show Fork.izar ≤ Fork.pq by decide) t
       fixedT v.toNat] at act
   exact PinBranchDrift.pinUpcomingAt_of_active_between act low high reach
-
-/-- A key unslashed at the end of a run is unslashed at its start. -/
-theorem clean_before {x y : ForkedBeaconState preset} (run : Run config checks x y) {i : ℕ}
-    (clean : (slashedFlagAt y.state i).getD false = false) :
-    ((x.state.validators.data[i]?).map (·.slashed)).getD false = false := by
-  cases found : x.state.validators.data[i]? with
-  | none => rfl
-  | some a =>
-    have flat := PinDrift.Internal.unslashed_of_run run found fun w read => by
-      simpa [slashedFlagAt, read] using clean
-    simp [flat]
 
 /-- A run's end amounts depend only on the amounts read from its first epoch on. -/
 theorem endAmount_congr_of_ge (f f' : ForkedBeaconState preset → ForkedBeaconState preset → ℤ)
@@ -675,10 +582,9 @@ def branchCoef (L : ℕ) (w : ℤ) (updates : List (BeaconState preset fork))
     (updates.map fun x => if e < (getCurrentEpoch x).toNat + 1 then ev x else 0).sum
 
 /-- A's event weight of a key at one of A's updates, as `branchKey_eq` reads it. -/
-def evA (pq : .pq ≤ fork) (v : ValidatorIndex) (x : BeaconState preset fork) : ℤ :=
+noncomputable def evA (pq : .pq ≤ fork) (v : ValidatorIndex) (x : BeaconState preset fork) : ℤ :=
   -2 * PinJoint.bit (decide (v ∈ updateWritten config pq x \ updateRead pq x)) -
-    0 * PinJoint.bit (decide (v ∈ updateDisplaced config pq x)) +
-    2 * PinJoint.bit (decide (v ∈ PinJointKeys.creditedAt pq x))
+    0 * PinJoint.bit (decide (v ∈ updatePopped config pq x))
 
 /-- A's drift weight of a key at the call's state. -/
 def wA (pq : .pq ≤ fork) (pulled : BeaconState preset fork) (voters : Finset ValidatorIndex)
@@ -726,7 +632,7 @@ theorem branchA_ends {g : ForkedBeaconState preset} {split pulled fin : BeaconSt
       runA.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch w.state →
       ∀ C : Finset ValidatorIndex,
         (∀ v ∈ C, pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true) →
-        (∀ v ∈ C, ((w.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false) →
+        (∀ v ∈ C, v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq) →
         ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat - lost v ⟨.pq, z⟩ w) ≤
           (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls)
     (voting : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled))
@@ -737,10 +643,7 @@ theorem branchA_ends {g : ForkedBeaconState preset} {split pulled fin : BeaconSt
         (getCurrentEpoch pulled).toNat = (getCurrentEpoch split).toNat + 2 ∧
         (getCurrentEpoch a0).toNat = (getCurrentEpoch split).toNat ∧
         updateRead pq a0 = coreSetAt pulled pq (getPreviousEpoch pulled) ∧
-        updateWritten config pq a0 = coreSetAt pulled pq (getCurrentEpoch pulled) ∧
-        ∀ v ∈ PinJointKeys.creditedAt pq a0, v ∉ coreSetAt pulled pq (getCurrentEpoch pulled) ∧
-          v ∉ coreSetAt pulled pq (getCurrentEpoch pulled + 1))
-    (clean : ∀ v ∈ heldCoreSets pulled pq, (slashedFlagAt pulled v.toNat).getD false = false) :
+        updateWritten config pq a0 = coreSetAt pulled pq (getCurrentEpoch pulled)) :
     runA.endAmount (fun z z' => ∑ v ∈ U,
         branchCoef (getCurrentEpoch pulled).toNat (wA pq pulled voters v) updates
           (evA (config := config) pq v) (getCurrentEpoch z.state).toNat *
@@ -767,7 +670,8 @@ theorem branchA_ends {g : ForkedBeaconState preset} {split pulled fin : BeaconSt
   have voterHeld : ∀ v ∈ voters, v ∈ heldCoreSets pulled pq := fun v member => by
     simp only [heldCoreSets, Finset.mem_union]
     exact .inl (.inr (voting member))
-  refine branchEnds_le runA U _ _ _ restPart a lost fun z w computed member crossing => ?_
+  refine branchEnds_le runA U (heldCoreSets split pq ∪ heldCoreSets pulled pq) _ _ _
+    restPart a lost fun z w computed member crossing => ?_
   have riseEnd := rise z w computed member crossing
   have fallEnd := fall z w computed member crossing
   obtain ⟨pre, post, -⟩ := Run.contains_split runA (Step.slot computed) member
@@ -789,9 +693,9 @@ theorem branchA_ends {g : ForkedBeaconState preset} {split pulled fin : BeaconSt
   -- Support: a key with a weight is in a core of the call, or a voter.
   have support : v ∈ heldCoreSets pulled pq →
       pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true ∧
-        ((ws.validators.data[v.toNat]?).map (·.slashed)).getD false = false := by
+        v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq := by
     intro held
-    refine ⟨?_, clean_before post (clean v held)⟩
+    refine ⟨?_, Finset.mem_union_right _ held⟩
     simp only [heldCoreSets, Finset.mem_union] at held
     have reach : (getCurrentEpoch z).toNat + 1 ≤ (getCurrentEpoch pulled + 1).toNat := by
       rw [WNat]; omega
@@ -809,7 +713,7 @@ theorem branchA_ends {g : ForkedBeaconState preset} {split pulled fin : BeaconSt
     by_cases h : v ∈ voters
     · simp [h, voting h]
     · simp [h]
-  rcases shape with ⟨rfl, short⟩ | ⟨a0, rfl, two, epochA, readEq, writtenEq, credited⟩
+  rcases shape with ⟨rfl, short⟩ | ⟨a0, rfl, two, epochA, readEq, writtenEq⟩
   · -- No update: A's drift weight alone, at its one end.
     have value : branchCoef (preset := preset) P (wA pq pulled voters v) []
         (evA (config := config) pq v) (k + c0) =
@@ -829,22 +733,11 @@ theorem branchA_ends {g : ForkedBeaconState preset} {split pulled fin : BeaconSt
     · have : jointFallA (P - c0) k = 4 := by simp [jointFallA]; omega
       rw [this]; push_cast; unfold wA; linarith [bounds.1]
   · -- One update, at the split's epoch: the first end carries its event weight too.
-    have creditRead : ∀ v ∈ PinJointKeys.creditedAt pq a0,
-        v ∈ coreSetAt pulled pq (getPreviousEpoch pulled) := fun v member => by
-      rw [← readEq]; exact (Finset.mem_filter.mp member).1
     have evEq : evA (config := config) pq v a0 =
         eventA (decide (v ∈ coreSetAt pulled pq (getPreviousEpoch pulled)))
-          (decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled)))
-          (decide (v ∈ PinJointKeys.creditedAt pq a0)) := by
+          (decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled))) := by
       simp only [evA, eventA, readEq, writtenEq, Finset.mem_sdiff, Bool.decide_and, decide_not]
       ring
-    have leftFacts : (!decide (v ∈ PinJointKeys.creditedAt pq a0) ||
-        (decide (v ∈ coreSetAt pulled pq (getPreviousEpoch pulled)) &&
-          !decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled)) &&
-          !decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled + 1)))) = true := by
-      by_cases h : v ∈ PinJointKeys.creditedAt pq a0
-      · simp [h, creditRead v h, (credited v h).1, (credited v h).2]
-      · simp [h]
     -- A key with an event is in the call's previous or current core.
     have eventHeld : evA (config := config) pq v a0 ≠ 0 → v ∈ heldCoreSets pulled pq := by
       intro nonzero
@@ -852,8 +745,7 @@ theorem branchA_ends {g : ForkedBeaconState preset} {split pulled fin : BeaconSt
       simp only [heldCoreSets, Finset.mem_union, not_or] at out
       obtain ⟨⟨a, b⟩, -⟩ := out
       apply nonzero
-      have notCredit : v ∉ PinJointKeys.creditedAt pq a0 := fun h => a (creditRead v h)
-      simp [evEq, eventA, a, b, notCredit, PinJoint.bit]
+      simp [evEq, eventA, a, b, PinJoint.bit]
     by_cases first : k = 0
     · have value : branchCoef P (wA pq pulled voters v) [a0] (evA (config := config) pq v)
           (k + c0) = wA pq pulled voters v + evA (config := config) pq v a0 := by
@@ -863,7 +755,7 @@ theorem branchA_ends {g : ForkedBeaconState preset} {split pulled fin : BeaconSt
       have bounds := coefA_update (decide (v ∈ coreSetAt pulled pq (getPreviousEpoch pulled)))
         (decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled)))
         (decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled + 1))) (decide (v ∈ voters))
-        (decide (v ∈ PinJointKeys.creditedAt pq a0)) voterCur leftFacts
+        voterCur
       refine ⟨fun nonzero => support ?_, ?_, ?_⟩
       · by_cases w0 : wA pq pulled voters v = 0
         · exact eventHeld (by rw [w0] at nonzero; simpa using nonzero)
@@ -896,10 +788,9 @@ theorem branchA_ends {g : ForkedBeaconState preset} {split pulled fin : BeaconSt
 /-! ## Branch B at its ends -/
 
 /-- B's event weight of a key at one of B's updates, as `branchKey_eq` reads it. -/
-def evB (pq : .pq ≤ fork) (v : ValidatorIndex) (x : BeaconState preset fork) : ℤ :=
+noncomputable def evB (pq : .pq ≤ fork) (v : ValidatorIndex) (x : BeaconState preset fork) : ℤ :=
   -1 * PinJoint.bit (decide (v ∈ updateWritten config pq x \ updateRead pq x)) -
-    2 * PinJoint.bit (decide (v ∈ updateDisplaced config pq x)) +
-    3 * PinJoint.bit (decide (v ∈ PinJointKeys.creditedAt pq x))
+    2 * PinJoint.bit (decide (v ∈ updatePopped config pq x))
 
 /-- B's drift weight of a key at the counted state. -/
 def wB (pq : .pq ≤ fork) (counted : BeaconState preset fork) (voters : Finset ValidatorIndex)
@@ -907,34 +798,24 @@ def wB (pq : .pq ≤ fork) (counted : BeaconState preset fork) (voters : Finset 
   PinJoint.weightB (decide (v ∈ quorumVoters counted \ voters))
     (decide (v ∈ coreSetAt counted pq (getCurrentEpoch counted)))
 
-/-- B's event weight at an update that reads `read` and writes `written`, in `eventB`'s bits. -/
+/-- B's event weight at an update that reads `read` and writes `written`, in `eventB`'s bits.
+
+The last bit says whether the key is still active two epochs after the update's. -/
 private theorem evB_eq {pq : .pq ≤ fork} {x : BeaconState preset fork} {v : ValidatorIndex}
     {read written : Finset ValidatorIndex} (readEq : updateRead pq x = read)
     (writtenEq : updateWritten config pq x = written) :
     evB (config := config) pq v x = eventB (decide (v ∈ read)) (decide (v ∈ written))
-      (decide (v ∈ PinJointKeys.creditedAt pq x)) := by
-  have credit : decide (v ∈ PinJointKeys.creditedAt pq x) =
-      (decide (v ∈ read) && leftCandidates x (getCurrentEpoch x + 2) v) := by
-    simp only [PinJointKeys.creditedAt, Finset.mem_filter, readEq, Bool.decide_and]
-    cases leftCandidates x (getCurrentEpoch x + 2) v <;> simp
-  have displaced : decide (v ∈ updateDisplaced config pq x) =
-      (decide (v ∈ read) && !decide (v ∈ written) &&
-        !leftCandidates x (getCurrentEpoch x + 2) v) := by
-    simp only [updateDisplaced, Finset.mem_filter, readEq, writtenEq, Bool.decide_and,
-      decide_not]
-    cases leftCandidates x (getCurrentEpoch x + 2) v <;> simp
+      (isActiveAt x (getCurrentEpoch x + 2) v.toNat) := by
+  have pops := PinJointKeys.mem_updatePopped (config := config) (pq := pq) (x := x) (v := v)
+  rw [readEq, writtenEq] at pops
+  have popped : decide (v ∈ updatePopped config pq x) = (decide (v ∈ read) &&
+      !decide (v ∈ written) && isActiveAt x (getCurrentEpoch x + 2) v.toNat) := by
+    by_cases a : v ∈ read <;> by_cases b : v ∈ written <;>
+      cases active : isActiveAt x (getCurrentEpoch x + 2) v.toNat <;>
+      simp [pops, a, b, active]
   simp only [evB, eventB, readEq, writtenEq, Finset.mem_sdiff, Bool.decide_and, decide_not,
-    displaced, credit]
-  cases decide (v ∈ read) <;> cases decide (v ∈ written) <;>
-    cases leftCandidates x (getCurrentEpoch x + 2) v <;> simp [PinJoint.bit]
-
-/-- A quorum voter of a state is unslashed there. -/
-private theorem quorumVoters_clean {state : BeaconState preset fork} {v : ValidatorIndex}
-    (member : v ∈ quorumVoters state) : (slashedFlagAt state v.toNat).getD false = false := by
-  have flag := (Finset.mem_filter.mp member).2
-  cases found : state.validators.data[v.toNat]? with
-  | none => simp [found] at flag
-  | some w => simpa [slashedFlagAt, found] using flag
+    popped]
+  ring
 
 /-- A key outside the counted current core and the counted quorum weighs nothing on B. -/
 private theorem wB_eq_zero {pq : .pq ≤ fork} {counted : BeaconState preset fork}
@@ -952,9 +833,9 @@ private theorem evB_eq_zero {pq : .pq ≤ fork} {x : BeaconState preset fork} {v
     evB (config := config) pq v x = 0 := by
   simp only [Finset.mem_union, not_or] at out
   obtain ⟨a, b⟩ := out
-  have notDisp : v ∉ updateDisplaced config pq x := fun h => a (Finset.mem_filter.mp h).1
-  have notCred : v ∉ PinJointKeys.creditedAt pq x := fun h => a (Finset.mem_filter.mp h).1
-  simp [evB, Finset.mem_sdiff, b, notDisp, notCred, PinJoint.bit]
+  have notPop : v ∉ updatePopped config pq x := fun h =>
+    a (PinJointKeys.mem_updatePopped.mp h).1.1
+  simp [evB, Finset.mem_sdiff, b, notPop, PinJoint.bit]
 
 /-- **Branch B: the keys' weighted moves at its ends are at most its weighted rises and falls.**
 
@@ -987,7 +868,9 @@ theorem branchB_ends {g : ForkedBeaconState preset}
       runB.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch w.state →
       ∀ C : Finset ValidatorIndex,
         (∀ v ∈ C, pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true) →
-        (∀ v ∈ C, ((w.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false) →
+        (∀ v ∈ C, v ∈ heldCoreSets split pq ∪
+          (coreSetAt counted pq (getPreviousEpoch counted) ∪
+            coreSetAt counted pq (getCurrentEpoch counted))) →
         ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat - lost v ⟨.pq, z⟩ w) ≤
           (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls)
     (updates : List (BeaconState preset .pq))
@@ -997,8 +880,7 @@ theorem branchB_ends {g : ForkedBeaconState preset}
         (getCurrentEpoch counted).toNat = (getCurrentEpoch split).toNat + 2 ∧
         (getCurrentEpoch b0).toNat = (getCurrentEpoch split).toNat ∧
         updateRead pq b0 = coreSetAt counted pq (getPreviousEpoch counted) ∧
-        updateWritten config pq b0 = coreSetAt counted pq (getCurrentEpoch counted) ∧
-        ∀ v ∈ PinJointKeys.creditedAt pq b0, v ∉ coreSetAt counted pq (getCurrentEpoch counted)) ∨
+        updateWritten config pq b0 = coreSetAt counted pq (getCurrentEpoch counted)) ∨
       ∃ b0 b1, updates = [b0, b1] ∧
         (getCurrentEpoch counted).toNat = (getCurrentEpoch split).toNat + 3 ∧
         (getCurrentEpoch b0).toNat = (getCurrentEpoch split).toNat ∧
@@ -1006,13 +888,7 @@ theorem branchB_ends {g : ForkedBeaconState preset}
         updateRead pq b0 = coreSetAt split pq (getCurrentEpoch split + 1) ∧
         updateWritten config pq b0 = coreSetAt counted pq (getPreviousEpoch counted) ∧
         updateRead pq b1 = coreSetAt counted pq (getPreviousEpoch counted) ∧
-        updateWritten config pq b1 = coreSetAt counted pq (getCurrentEpoch counted) ∧
-        (∀ v ∈ PinJointKeys.creditedAt pq b0,
-          v ∉ coreSetAt counted pq (getPreviousEpoch counted) ∧
-            v ∉ coreSetAt counted pq (getCurrentEpoch counted)) ∧
-        ∀ v ∈ PinJointKeys.creditedAt pq b1, v ∉ coreSetAt counted pq (getCurrentEpoch counted))
-    (clean : ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq,
-      (slashedFlagAt counted v.toNat).getD false = false) :
+        updateWritten config pq b1 = coreSetAt counted pq (getCurrentEpoch counted)) :
     runB.endAmount (fun z z' => ∑ v ∈ U,
         branchCoef (getCurrentEpoch counted).toNat (wB pq counted voters v) updates
           (evB (config := config) pq v) (getCurrentEpoch z.state).toNat *
@@ -1046,7 +922,8 @@ theorem branchB_ends {g : ForkedBeaconState preset}
   have otherIn : ∀ v ∈ O, v ∈ Cc ∨ v ∈ prevC := fun v member => by
     have := quorumVoters_subset_pq pq counted (Finset.mem_sdiff.mp member).1
     simpa [Finset.mem_union] using this
-  refine branchEnds_le runB U _ _ _ restPart a lost fun z w computed member crossing => ?_
+  refine branchEnds_le runB U (heldCoreSets split pq ∪ (prevC ∪ Cc)) _ _ _
+    restPart a lost fun z w computed member crossing => ?_
   have riseEnd := rise z w computed member crossing
   have fallEnd := fall z w computed member crossing
   obtain ⟨pre, post, -⟩ := Run.contains_split runB (Step.slot computed) member
@@ -1067,20 +944,11 @@ theorem branchB_ends {g : ForkedBeaconState preset}
   have reach : (getCurrentEpoch z).toNat + 1 ≤ (getCurrentEpoch pulled + 1).toNat := by
     rw [WNat]; omega
   -- Support: the counted cores of `Q - 1` and `Q`, the counted quorum, and at the first end `K`.
-  have cleanAt : ∀ v : ValidatorIndex, (slashedFlagAt counted v.toNat).getD false = false →
-      ((ws.validators.data[v.toNat]?).map (·.slashed)).getD false = false :=
-    fun v flag => clean_before post flag
-  have heldC : ∀ v ∈ prevC ∪ Cc, v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq := by
-    intro v member
-    simp only [heldCoreSets, Finset.mem_union] at member ⊢
-    rcases member with a | a
-    · exact .inr (.inl (.inl a))
-    · exact .inr (.inl (.inr a))
   have supportC : v ∈ prevC ∪ Cc →
       pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true ∧
-        ((ws.validators.data[v.toNat]?).map (·.slashed)).getD false = false := by
+        v ∈ heldCoreSets split pq ∪ (prevC ∪ Cc) := by
     intro member
-    refine ⟨?_, cleanAt v (clean v (heldC v member))⟩
+    refine ⟨?_, Finset.mem_union_right _ member⟩
     rcases Finset.mem_union.mp member with a | a
     · exact riser_of_core genesis window toG pre runB fixedS
         (UInt64.le_iff_toNat_le.mpr (by rw [prevNat]; omega))
@@ -1090,38 +958,33 @@ theorem branchB_ends {g : ForkedBeaconState preset}
         (UInt64.le_iff_toNat_le.mpr (by rw [WNat]; omega)) reach a
   have supportO : v ∈ O →
       pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true ∧
-        ((ws.validators.data[v.toNat]?).map (·.slashed)).getD false = false := by
+        v ∈ heldCoreSets split pq ∪ (prevC ∪ Cc) := by
     intro member
-    refine ⟨(supportC ?_).1, cleanAt v (quorumVoters_clean (Finset.mem_sdiff.mp member).1)⟩
+    refine supportC ?_
     rcases otherIn v member with a | a
     · exact Finset.mem_union_right _ a
     · exact Finset.mem_union_left _ a
   have supportK : k = 0 → v ∈ K →
       pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true ∧
-        ((ws.validators.data[v.toNat]?).map (·.slashed)).getD false = false := by
+        v ∈ heldCoreSets split pq ∪ (prevC ∪ Cc) := by
     intro first member
     refine ⟨riser_of_core genesis window toG pre .nil fixedS
       (UInt64.le_iff_toNat_le.mpr (by rw [KNat]; omega))
-      (UInt64.le_iff_toNat_le.mpr (by rw [KNat, WNat]; omega)) reach member,
-      cleanAt v (clean v ?_)⟩
+      (UInt64.le_iff_toNat_le.mpr (by rw [KNat, WNat]; omega)) reach member, ?_⟩
     simp only [heldCoreSets, Finset.mem_union]
     exact .inl (.inr member)
   -- A key with a drift weight is in the counted quorum or the counted core.
   have driftSupport : wB pq counted voters v ≠ 0 →
       pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true ∧
-        ((ws.validators.data[v.toNat]?).map (·.slashed)).getD false = false := by
+        v ∈ heldCoreSets split pq ∪ (prevC ∪ Cc) := by
     intro nonzero
     by_cases o : v ∈ O
     · exact supportO o
     · by_cases c : v ∈ Cc
       · exact supportC (Finset.mem_union_right _ c)
       · exact absurd (wB_eq_zero (by simp only [Finset.mem_union, not_or]; exact ⟨o, c⟩)) nonzero
-  have otherBits : (!decide (v ∈ O) || (decide (v ∈ Cc) || decide (v ∈ prevC))) = true := by
-    by_cases o : v ∈ O
-    · rcases otherIn v o with a | a <;> simp [o, a]
-    · simp [o]
-  rcases shape with ⟨rfl, short⟩ | ⟨b0, rfl, two, epoch0, read0, written0, cred0⟩ |
-      ⟨b0, b1, rfl, three, epoch0, epoch1, read0, written0, read1, written1, cred0, cred1⟩
+  rcases shape with ⟨rfl, short⟩ | ⟨b0, rfl, two, epoch0, read0, written0⟩ |
+      ⟨b0, b1, rfl, three, epoch0, epoch1, read0, written0, read1, written1⟩
   · -- No update: B's drift weight alone, at its one end.
     have value : branchCoef (preset := preset) Q (wB pq counted voters v) []
         (evB (config := config) pq v) (k + c0) = wB pq counted voters v := by
@@ -1135,12 +998,6 @@ theorem branchB_ends {g : ForkedBeaconState preset}
       rw [this]; unfold wB; push_cast; linarith [bounds.1]
   · -- One update: the first end carries its event weight too.
     have evEq := evB_eq (v := v) read0 written0 (config := config)
-    have leftBits : (!decide (v ∈ PinJointKeys.creditedAt pq b0) ||
-        (decide (v ∈ prevC) && !decide (v ∈ Cc))) = true := by
-      by_cases h : v ∈ PinJointKeys.creditedAt pq b0
-      · have r : v ∈ prevC := by rw [← read0]; exact (Finset.mem_filter.mp h).1
-        simp [h, r, cred0 v h]
-      · simp [h]
     have eventSupport : evB (config := config) pq v b0 ≠ 0 → v ∈ prevC ∪ Cc := by
       intro nonzero
       by_contra out
@@ -1154,8 +1011,7 @@ theorem branchB_ends {g : ForkedBeaconState preset}
           show k + c0 < (getCurrentEpoch b0).toNat + 1 by omega]
       simp only [value]
       have bounds := coefB_one (decide (v ∈ prevC)) (decide (v ∈ Cc)) (decide (v ∈ O))
-        (decide (v ∈ PinJointKeys.creditedAt pq b0)) otherBits
-        leftBits
+        (isActiveAt b0 (getCurrentEpoch b0 + 2) v.toNat)
       refine ⟨fun nonzero => ?_, ?_, ?_⟩
       · by_cases w0 : wB pq counted voters v = 0
         · exact supportC (eventSupport (by rw [w0] at nonzero; simpa using nonzero))
@@ -1178,18 +1034,6 @@ theorem branchB_ends {g : ForkedBeaconState preset}
   · -- Two updates: the first end carries both event weights, the second end the second's.
     have evEq0 := evB_eq (v := v) read0 written0 (config := config)
     have evEq1 := evB_eq (v := v) read1 written1 (config := config)
-    have left0 : (!decide (v ∈ PinJointKeys.creditedAt pq b0) ||
-        (decide (v ∈ K) && !decide (v ∈ prevC) && !decide (v ∈ Cc))) = true := by
-      by_cases h : v ∈ PinJointKeys.creditedAt pq b0
-      · have r : v ∈ K := by rw [← read0]; exact (Finset.mem_filter.mp h).1
-        simp [h, r, (cred0 v h).1, (cred0 v h).2]
-      · simp [h]
-    have left1 : (!decide (v ∈ PinJointKeys.creditedAt pq b1) ||
-        (decide (v ∈ prevC) && !decide (v ∈ Cc))) = true := by
-      by_cases h : v ∈ PinJointKeys.creditedAt pq b1
-      · have r : v ∈ prevC := by rw [← read1]; exact (Finset.mem_filter.mp h).1
-        simp [h, r, cred1 v h]
-      · simp [h]
     have eventSupport1 : evB (config := config) pq v b1 ≠ 0 → v ∈ prevC ∪ Cc := by
       intro nonzero
       by_contra out
@@ -1200,8 +1044,6 @@ theorem branchB_ends {g : ForkedBeaconState preset}
       by_contra out
       apply nonzero
       exact evB_eq_zero (by rw [read0, written0]; simpa [Finset.mem_union] using out)
-    have otherBits' : (!decide (v ∈ O) || (decide (v ∈ Cc) || decide (v ∈ prevC))) = true :=
-      otherBits
     rcases (show k = 0 ∨ k = 1 ∨ k = 2 by omega) with first | second | third
     · have value : branchCoef (preset := preset) Q (wB pq counted voters v) [b0, b1]
           (evB (config := config) pq v) (k + c0) = wB pq counted voters v +
@@ -1212,9 +1054,8 @@ theorem branchB_ends {g : ForkedBeaconState preset}
         ring
       simp only [value]
       have bounds := coefB_first (decide (v ∈ K)) (decide (v ∈ prevC)) (decide (v ∈ Cc))
-        (decide (v ∈ O)) (decide (v ∈ PinJointKeys.creditedAt pq b0))
-        (decide (v ∈ PinJointKeys.creditedAt pq b1)) otherBits'
-        left0 left1
+        (decide (v ∈ O)) (isActiveAt b0 (getCurrentEpoch b0 + 2) v.toNat)
+        (isActiveAt b1 (getCurrentEpoch b1 + 2) v.toNat)
       refine ⟨fun nonzero => ?_, ?_, ?_⟩
       · by_cases w0 : wB pq counted voters v = 0
         · by_cases e1 : evB (config := config) pq v b1 = 0
@@ -1234,9 +1075,8 @@ theorem branchB_ends {g : ForkedBeaconState preset}
           show ¬ k + c0 < (getCurrentEpoch b0).toNat + 1 by omega,
           show k + c0 < (getCurrentEpoch b1).toNat + 1 by omega]
       simp only [value]
-      have bounds := coefB_second (decide (v ∈ prevC)) (decide (v ∈ Cc)) (decide (v ∈ O))
-        (decide (v ∈ PinJointKeys.creditedAt pq b1)) otherBits'
-        left1
+      have bounds := coefB_one (decide (v ∈ prevC)) (decide (v ∈ Cc)) (decide (v ∈ O))
+        (isActiveAt b1 (getCurrentEpoch b1 + 2) v.toNat)
       refine ⟨fun nonzero => ?_, ?_, ?_⟩
       · by_cases w0 : wB pq counted voters v = 0
         · exact supportC (eventSupport1 (by rw [w0] at nonzero; simpa using nonzero))
@@ -1285,28 +1125,22 @@ theorem not_mem_of_left (window : RingWindow preset) {g : ForkedBeaconState pres
 /-- **Branch A's shape: no update, or one update at the split's epoch.**
 
 The one update reads the call's previous core, the split's next core, and writes its current core.
-
-A key it credits is in neither the call's current core nor its next. -/
+-/
 theorem shapeA (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {g : ForkedBeaconState preset}
     {split pulled : BeaconState preset .pq} (toG : Run config checks g ⟨.pq, split⟩)
     (runA : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩) (pq : .pq ≤ Fork.pq)
     {updates : List (BeaconState preset .pq)}
     (branch : PinBranchUpdates config checks pq split pulled updates)
-    (shallow : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch split).toNat + 2)
-    (clean : ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq,
-      (slashedFlagAt pulled v.toNat).getD false = false) :
+    (shallow : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch split).toNat + 2) :
     (updates = [] ∧
         (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch split).toNat + 1) ∨
       ∃ a0, updates = [a0] ∧
         (getCurrentEpoch pulled).toNat = (getCurrentEpoch split).toNat + 2 ∧
         (getCurrentEpoch a0).toNat = (getCurrentEpoch split).toNat ∧
         updateRead pq a0 = coreSetAt pulled pq (getPreviousEpoch pulled) ∧
-        updateWritten config pq a0 = coreSetAt pulled pq (getCurrentEpoch pulled) ∧
-        ∀ v ∈ PinJointKeys.creditedAt pq a0, v ∉ coreSetAt pulled pq (getCurrentEpoch pulled) ∧
-          v ∉ coreSetAt pulled pq (getCurrentEpoch pulled + 1) := by
+        updateWritten config pq a0 = coreSetAt pulled pq (getCurrentEpoch pulled) := by
   have lengthEq := branch.length_eq
-  have farP := getCurrentEpoch_succ_lt_farFuture twoSlots pulled
   have farS := getCurrentEpoch_succ_lt_farFuture twoSlots split
   have far : FAR_FUTURE_EPOCH.toNat < 2 ^ 64 := UInt64.toNat_lt _
   have low := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps runA.chainSteps)
@@ -1334,40 +1168,27 @@ theorem shapeA (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_E
     rw [coreSetAt_congr pq (t' := getCurrentEpoch split + 1) (by rw [prevNat, nextNat]; omega)]
     exact coreSetAt_kept window pq runA (hi := (getCurrentEpoch pulled).toNat)
       (fun E lo hi => by rw [nextNat]; omega) le_rfl
-  refine ⟨a0, rfl, two, epochA, by rw [read, prevEq], written.symm, fun v credited => ?_⟩
-  have inK : v ∈ coreSetAt split pq (getCurrentEpoch split + 1) := by
-    rw [← read]; exact (Finset.mem_filter.mp credited).1
-  have cleanV := clean v (Finset.mem_union_left _ (by
-    simp only [heldCoreSets, Finset.mem_union]; exact .inr inK))
-  have credited0 : v ∈ PinJointKeys.creditedAt pq [a0][0] := credited
-  refine ⟨not_mem_of_left window genesis toG runA pq branch 0 h0 credited0 cleanV _
-    (by omega), not_mem_of_left window genesis toG runA pq branch 0 h0 credited0 cleanV _ ?_⟩
-  have : (getCurrentEpoch pulled + 1).toNat = (getCurrentEpoch pulled).toNat + 1 := by
-    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
-  omega
+  exact ⟨a0, rfl, two, epochA, by rw [read, prevEq], written.symm⟩
 
 /-- **Branch B's shape: no update, one update, or two, from the split's epoch on.**
 
 Each update reads the core written before it, the first the split's next core.
 
-The last writes the counted state's current core, and a key credited is in no later core. -/
+The last writes the counted state's current core. -/
 theorem shapeB (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {g : ForkedBeaconState preset}
     {split counted : BeaconState preset .pq} (toG : Run config checks g ⟨.pq, split⟩)
     (runB : Run config checks ⟨.pq, split⟩ ⟨.pq, counted⟩) (pq : .pq ≤ Fork.pq)
     {updates : List (BeaconState preset .pq)}
     (branch : PinBranchUpdates config checks pq split counted updates)
-    (shallow : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch split).toNat + 3)
-    (clean : ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq,
-      (slashedFlagAt counted v.toNat).getD false = false) :
+    (shallow : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch split).toNat + 3) :
     (updates = [] ∧
         (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch split).toNat + 1) ∨
       (∃ b0, updates = [b0] ∧
         (getCurrentEpoch counted).toNat = (getCurrentEpoch split).toNat + 2 ∧
         (getCurrentEpoch b0).toNat = (getCurrentEpoch split).toNat ∧
         updateRead pq b0 = coreSetAt counted pq (getPreviousEpoch counted) ∧
-        updateWritten config pq b0 = coreSetAt counted pq (getCurrentEpoch counted) ∧
-        ∀ v ∈ PinJointKeys.creditedAt pq b0, v ∉ coreSetAt counted pq (getCurrentEpoch counted)) ∨
+        updateWritten config pq b0 = coreSetAt counted pq (getCurrentEpoch counted)) ∨
       ∃ b0 b1, updates = [b0, b1] ∧
         (getCurrentEpoch counted).toNat = (getCurrentEpoch split).toNat + 3 ∧
         (getCurrentEpoch b0).toNat = (getCurrentEpoch split).toNat ∧
@@ -1375,14 +1196,8 @@ theorem shapeB (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_E
         updateRead pq b0 = coreSetAt split pq (getCurrentEpoch split + 1) ∧
         updateWritten config pq b0 = coreSetAt counted pq (getPreviousEpoch counted) ∧
         updateRead pq b1 = coreSetAt counted pq (getPreviousEpoch counted) ∧
-        updateWritten config pq b1 = coreSetAt counted pq (getCurrentEpoch counted) ∧
-        (∀ v ∈ PinJointKeys.creditedAt pq b0,
-          v ∉ coreSetAt counted pq (getPreviousEpoch counted) ∧
-            v ∉ coreSetAt counted pq (getCurrentEpoch counted)) ∧
-        ∀ v ∈ PinJointKeys.creditedAt pq b1,
-          v ∉ coreSetAt counted pq (getCurrentEpoch counted) := by
+        updateWritten config pq b1 = coreSetAt counted pq (getCurrentEpoch counted) := by
   have lengthEq := branch.length_eq
-  have farQ := getCurrentEpoch_succ_lt_farFuture twoSlots counted
   have farS := getCurrentEpoch_succ_lt_farFuture twoSlots split
   have far : FAR_FUTURE_EPOCH.toNat < 2 ^ 64 := UInt64.toNat_lt _
   have low := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps runB.chainSteps)
@@ -1390,16 +1205,6 @@ theorem shapeB (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_E
   have prevNat := getPreviousEpoch_toNat counted
   have nextNat : (getCurrentEpoch split + 1).toNat = (getCurrentEpoch split).toNat + 1 := by
     rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
-  -- A key credited at an update reads a core held at the split or the counted state.
-  have cleanOf : ∀ v, v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq →
-      (slashedFlagAt counted v.toNat).getD false = false := clean
-  have splitNext : ∀ v ∈ coreSetAt split pq (getCurrentEpoch split + 1),
-      v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq := fun v member => by
-    simp only [heldCoreSets, Finset.mem_union]; exact .inl (.inr member)
-  have countedPrev : ∀ v ∈ coreSetAt counted pq (getPreviousEpoch counted),
-      v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq := fun v member => by
-    simp only [heldCoreSets, Finset.mem_union]
-    exact .inr (.inl (.inl member))
   by_cases none : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch split).toNat + 1
   · left
     refine ⟨List.length_eq_zero_iff.mp ?_, none⟩
@@ -1410,26 +1215,18 @@ theorem shapeB (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_E
   have h0 : 0 < updates.length := by omega
   have epoch0 := branch.epoch_eq 0 h0
   have read0 := branch.read_zero h0
-  have credited0 : ∀ v ∈ PinJointKeys.creditedAt pq updates[0],
-      ∀ t : Epoch, (getCurrentEpoch split).toNat + 2 ≤ t.toNat → v ∉ coreSetAt counted pq t := by
-    intro v credited t lo
-    have inK : v ∈ coreSetAt split pq (getCurrentEpoch split + 1) := by
-      rw [← read0]; exact (Finset.mem_filter.mp credited).1
-    exact not_mem_of_left window genesis toG runB pq branch 0 h0 credited
-      (cleanOf v (splitNext v inK)) t (by omega)
   by_cases one : (getCurrentEpoch counted).toNat = (getCurrentEpoch split).toNat + 2
   · left
     obtain ⟨b0, rfl⟩ := List.length_eq_one_iff.mp (by omega : updates.length = 1)
     have written := branch.coreSetAt_eq_written window twoSlots toG shallow 0 h0
       (getCurrentEpoch counted) (by omega)
-    simp only [List.getElem_cons_zero, Nat.add_zero] at epoch0 read0 written credited0
+    simp only [List.getElem_cons_zero, Nat.add_zero] at epoch0 read0 written
     have prevEq : coreSetAt counted pq (getPreviousEpoch counted) =
         coreSetAt split pq (getCurrentEpoch split + 1) := by
       rw [coreSetAt_congr pq (t' := getCurrentEpoch split + 1) (by rw [prevNat, nextNat]; omega)]
       exact coreSetAt_kept window pq runB (hi := (getCurrentEpoch counted).toNat)
         (fun E lo hi => by rw [nextNat]; omega) le_rfl
-    exact ⟨b0, rfl, one, epoch0, by rw [read0, prevEq], written.symm,
-      fun v credited => credited0 v credited _ (by omega)⟩
+    exact ⟨b0, rfl, one, epoch0, by rw [read0, prevEq], written.symm⟩
   · right
     have three : (getCurrentEpoch counted).toNat = (getCurrentEpoch split).toNat + 3 := by omega
     obtain ⟨b0, b1, rfl⟩ := List.length_eq_two.mp (by omega : updates.length = 2)
@@ -1442,16 +1239,8 @@ theorem shapeB (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_E
       (getCurrentEpoch counted) (by omega)
     simp only [List.getElem_cons_zero, List.getElem_cons_succ, Nat.add_zero] at epoch0 epoch1
     simp only [List.getElem_cons_zero, List.getElem_cons_succ] at read0 read1 written0 written1
-    simp only [List.getElem_cons_zero] at credited0
-    refine ⟨b0, b1, rfl, three, epoch0, epoch1, read0, written0.symm,
-      by rw [read1, written0], written1.symm,
-      fun v credited => ⟨credited0 v credited _ (by rw [prevNat]; omega),
-        credited0 v credited _ (by omega)⟩, fun v credited => ?_⟩
-    have inPrev : v ∈ coreSetAt counted pq (getPreviousEpoch counted) := by
-      rw [written0, ← read1]; exact (Finset.mem_filter.mp credited).1
-    have credited1 : v ∈ PinJointKeys.creditedAt pq [b0, b1][1] := credited
-    exact not_mem_of_left window genesis toG runB pq branch 1 h1 credited1
-      (cleanOf v (countedPrev v inPrev)) _ (by omega)
+    exact ⟨b0, b1, rfl, three, epoch0, epoch1, read0, written0.symm,
+      by rw [read1, written0], written1.symm⟩
 
 /-! ## The joint inequality of one call -/
 
@@ -1459,8 +1248,7 @@ theorem shapeB (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_E
 private theorem evA_eq {pq : .pq ≤ fork} {x : BeaconState preset fork} {v : ValidatorIndex}
     {read written : Finset ValidatorIndex} (readEq : updateRead pq x = read)
     (writtenEq : updateWritten config pq x = written) :
-    evA (config := config) pq v x = eventA (decide (v ∈ read)) (decide (v ∈ written))
-      (decide (v ∈ PinJointKeys.creditedAt pq x)) := by
+    evA (config := config) pq v x = eventA (decide (v ∈ read)) (decide (v ∈ written)) := by
   simp only [evA, eventA, readEq, writtenEq, Finset.mem_sdiff, Bool.decide_and, decide_not]
   ring
 
@@ -1498,37 +1286,34 @@ theorem weightB_eq (other counted : Bool) :
 /-- At depth 4 with the counted state after the call, a key's inflow weights sum to at most `6`.
 
 The weights are the largest on each branch's first two ends. -/
-theorem inflow_depth4 (prev cur next voter atB counted other credA credB credB' : Bool)
-    (voterCur : (!voter || cur) = true) (leftA : (!credA || (prev && !cur && !next)) = true)
-    (otherIn : (!other || (!voter && (counted || atB))) = true)
-    (leftB : (!credB || (prev && !atB && !counted)) = true)
-    (leftB' : (!credB' || (atB && !counted)) = true) :
-    max (max (PinJoint.weightA prev cur next voter + eventA prev cur credA)
+theorem inflow_depth4 (prev cur next voter atB counted other activeB activeB' : Bool)
+    (voterCur : (!voter || cur) = true)
+    (otherIn : (!other || (!voter && (counted || atB))) = true) :
+    max (max (PinJoint.weightA prev cur next voter + eventA prev cur)
       (PinJoint.weightA prev cur next voter)) 0 +
-    max (max (PinJoint.weightB other counted + eventB prev atB credB + eventB atB counted credB')
-      (PinJoint.weightB other counted + eventB atB counted credB')) 0 ≤ 6 := by
-  revert voterCur leftA otherIn leftB leftB'; decide +revert
+    max (max (PinJoint.weightB other counted + eventB prev atB activeB +
+        eventB atB counted activeB')
+      (PinJoint.weightB other counted + eventB atB counted activeB')) 0 ≤ 6 := by
+  revert voterCur otherIn; decide +revert
 
 /-- At depth 4 with the counted state in the call's epoch, the same sum is at most `6`. -/
-theorem inflow_depth4_same (prev cur next voter counted other credA credB : Bool)
-    (voterCur : (!voter || cur) = true) (leftA : (!credA || (prev && !cur && !next)) = true)
-    (otherIn : (!other || (!voter && (counted || prev))) = true)
-    (leftB : (!credB || (prev && !counted)) = true) :
-    max (max (PinJoint.weightA prev cur next voter + eventA prev cur credA)
+theorem inflow_depth4_same (prev cur next voter counted other activeB : Bool)
+    (voterCur : (!voter || cur) = true)
+    (otherIn : (!other || (!voter && (counted || prev))) = true) :
+    max (max (PinJoint.weightA prev cur next voter + eventA prev cur)
       (PinJoint.weightA prev cur next voter)) 0 +
-    max (max (PinJoint.weightB other counted + eventB prev counted credB)
+    max (max (PinJoint.weightB other counted + eventB prev counted activeB)
       (PinJoint.weightB other counted)) 0 ≤ 6 := by
-  revert voterCur leftA otherIn leftB; decide +revert
+  revert voterCur otherIn; decide +revert
 
 /-- At depth 3 with the counted state after the call, the same sum is at most `6`. -/
-theorem inflow_depth3 (prev cur next voter counted other credB : Bool)
+theorem inflow_depth3 (prev cur next voter counted other activeB : Bool)
     (voterCur : (!voter || cur) = true)
-    (otherIn : (!other || (!voter && (counted || cur))) = true)
-    (leftB : (!credB || (cur && !counted)) = true) :
+    (otherIn : (!other || (!voter && (counted || cur))) = true) :
     max (max (PinJoint.weightA prev cur next voter) 0) 0 +
-    max (max (PinJoint.weightB other counted + eventB cur counted credB)
+    max (max (PinJoint.weightB other counted + eventB cur counted activeB)
       (PinJoint.weightB other counted)) 0 ≤ 6 := by
-  revert voterCur otherIn leftB; decide +revert
+  revert voterCur otherIn; decide +revert
 
 /-- With no update on either branch, the same sum is at most `6`. -/
 theorem inflow_no_update (prev cur next voter other counted : Bool)
@@ -1540,38 +1325,35 @@ theorem inflow_no_update (prev cur next voter other counted : Bool)
 /-- At depth 4 with the counted state after the call, a key's fall weights sum to at most `9`.
 
 The weights are the largest on A's two ends and on B's three. -/
-theorem fall_depth4 (prev cur next voter atB counted other credA credB credB' : Bool)
-    (voterCur : (!voter || cur) = true) (leftA : (!credA || (prev && !cur && !next)) = true)
-    (otherIn : (!other || (!voter && (counted || atB))) = true)
-    (leftB : (!credB || (prev && !atB && !counted)) = true)
-    (leftB' : (!credB' || (atB && !counted)) = true) :
-    max (max (-(PinJoint.weightA prev cur next voter + eventA prev cur credA))
+theorem fall_depth4 (prev cur next voter atB counted other activeB activeB' : Bool)
+    (voterCur : (!voter || cur) = true)
+    (otherIn : (!other || (!voter && (counted || atB))) = true) :
+    max (max (-(PinJoint.weightA prev cur next voter + eventA prev cur))
       (-PinJoint.weightA prev cur next voter)) 0 +
-    max (max (max (-(PinJoint.weightB other counted + eventB prev atB credB +
-        eventB atB counted credB')) (-(PinJoint.weightB other counted + eventB atB counted credB')))
+    max (max (max (-(PinJoint.weightB other counted + eventB prev atB activeB +
+        eventB atB counted activeB')) (-(PinJoint.weightB other counted +
+          eventB atB counted activeB')))
       (-PinJoint.weightB other counted)) 0 ≤ 9 := by
-  revert voterCur leftA otherIn leftB leftB'; decide +revert
+  revert voterCur otherIn; decide +revert
 
 /-- At depth 4 with the counted state in the call's epoch, the same sum is at most `9`. -/
-theorem fall_depth4_same (prev cur next voter counted other credA credB : Bool)
-    (voterCur : (!voter || cur) = true) (leftA : (!credA || (prev && !cur && !next)) = true)
-    (otherIn : (!other || (!voter && (counted || prev))) = true)
-    (leftB : (!credB || (prev && !counted)) = true) :
-    max (max (-(PinJoint.weightA prev cur next voter + eventA prev cur credA))
+theorem fall_depth4_same (prev cur next voter counted other activeB : Bool)
+    (voterCur : (!voter || cur) = true)
+    (otherIn : (!other || (!voter && (counted || prev))) = true) :
+    max (max (-(PinJoint.weightA prev cur next voter + eventA prev cur))
       (-PinJoint.weightA prev cur next voter)) 0 +
-    max (max (-(PinJoint.weightB other counted + eventB prev counted credB))
+    max (max (-(PinJoint.weightB other counted + eventB prev counted activeB))
       (-PinJoint.weightB other counted)) 0 ≤ 9 := by
-  revert voterCur leftA otherIn leftB; decide +revert
+  revert voterCur otherIn; decide +revert
 
 /-- At depth 3 with the counted state after the call, the same sum is at most `9`. -/
-theorem fall_depth3 (prev cur next voter counted other credB : Bool)
+theorem fall_depth3 (prev cur next voter counted other activeB : Bool)
     (voterCur : (!voter || cur) = true)
-    (otherIn : (!other || (!voter && (counted || cur))) = true)
-    (leftB : (!credB || (cur && !counted)) = true) :
+    (otherIn : (!other || (!voter && (counted || cur))) = true) :
     max (-PinJoint.weightA prev cur next voter) 0 +
-    max (max (-(PinJoint.weightB other counted + eventB cur counted credB))
+    max (max (-(PinJoint.weightB other counted + eventB cur counted activeB))
       (-PinJoint.weightB other counted)) 0 ≤ 9 := by
-  revert voterCur otherIn leftB; decide +revert
+  revert voterCur otherIn; decide +revert
 
 /-- With no update on either branch, the same sum is at most `9`. -/
 theorem fall_no_update (prev cur next voter other counted : Bool)
@@ -1584,10 +1366,10 @@ theorem fall_no_update (prev cur next voter other counted : Bool)
 
 It is outside the call's current core, so branch A weighs it `4`, and B's first end `5`. -/
 theorem fall_depth4_tight :
-    max (max (-(PinJoint.weightA true false true false + eventA true false false))
+    max (max (-(PinJoint.weightA true false true false + eventA true false))
       (-PinJoint.weightA true false true false)) 0 +
-    max (max (max (-(PinJoint.weightB false true + eventB true false false +
-        eventB false true false)) (-(PinJoint.weightB false true + eventB false true false)))
+    max (max (max (-(PinJoint.weightB false true + eventB true false true +
+        eventB false true true)) (-(PinJoint.weightB false true + eventB false true true)))
       (-PinJoint.weightB false true)) 0 = 9 := by decide
 
 /-- A run's weighted end amounts are at most a bound on the weights times the run's amounts.
@@ -1669,7 +1451,7 @@ A drop to a lowered maximum can fall on any end, the counted branch's third incl
 The two branches' largest fall weights over their ends sum to at most `9`. -/
 theorem jointKeyWeights_le (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {g : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) {split pulled counted : BeaconState preset .pq}
+    {split pulled counted : BeaconState preset .pq}
     (toG : Run config checks g ⟨.pq, split⟩) (runA : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩)
     (runB : Run config checks ⟨.pq, split⟩ ⟨.pq, counted⟩) (pq : .pq ≤ Fork.pq)
     {updatesA updatesB : List (BeaconState preset .pq)}
@@ -1680,10 +1462,7 @@ theorem jointKeyWeights_le (window : RingWindow preset)
     (shallow : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch split).toNat + 2)
     (voters : Finset ValidatorIndex)
     (voting : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled))
-    (cleanA : ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq,
-      (slashedFlagAt pulled v.toNat).getD false = false)
-    (cleanB : ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq,
-      (slashedFlagAt counted v.toNat).getD false = false) (v : ValidatorIndex) :
+    (v : ValidatorIndex) :
     max (max (branchCoef (getCurrentEpoch pulled).toNat (wA pq pulled voters v) updatesA
         (evA (config := config) pq v) (getCurrentEpoch split).toNat)
       (branchCoef (getCurrentEpoch pulled).toNat (wA pq pulled voters v) updatesA
@@ -1702,8 +1481,8 @@ theorem jointKeyWeights_le (window : RingWindow preset)
         (evB (config := config) pq v) ((getCurrentEpoch split).toNat + 1)))
       (-branchCoef (getCurrentEpoch counted).toNat (wB pq counted voters v) updatesB
         (evB (config := config) pq v) ((getCurrentEpoch split).toNat + 2))) 0 ≤ 9 := by
-  have shA := shapeA window twoSlots genesis toG runA pq branchA shallow cleanA
-  have shB := shapeB window twoSlots genesis toG runB pq branchB (by omega) cleanB
+  have shA := shapeA window twoSlots toG runA pq branchA shallow
+  have shB := shapeB window twoSlots toG runB pq branchB (by omega)
   set c0 := (getCurrentEpoch split).toNat with hc0
   set Pp := coreSetAt pulled pq (getPreviousEpoch pulled) with hPp
   set Pc := coreSetAt pulled pq (getCurrentEpoch pulled) with hPc
@@ -1725,10 +1504,9 @@ theorem jointKeyWeights_le (window : RingWindow preset)
     have := quorumVoters_subset_pq pq counted (Finset.mem_sdiff.mp member).1
     simpa [Finset.mem_union] using this
   rw [hwA, hwB]
-  rcases shA with ⟨rfl, shortA⟩ | ⟨a0, rfl, twoA, epochA, readA0, writtenA0, credA0⟩ <;>
-    rcases shB with ⟨rfl, shortB⟩ | ⟨b0, rfl, twoB, epochB, readB0, writtenB0, credB0⟩ |
-      ⟨b0, b1, rfl, threeB, epochB0, epochB1, readB0, writtenB0, readB1, writtenB1, credB0,
-        credB1⟩
+  rcases shA with ⟨rfl, shortA⟩ | ⟨a0, rfl, twoA, epochA, readA0, writtenA0⟩ <;>
+    rcases shB with ⟨rfl, shortB⟩ | ⟨b0, rfl, twoB, epochB, readB0, writtenB0⟩ |
+      ⟨b0, b1, rfl, threeB, epochB0, epochB1, readB0, writtenB0, readB1, writtenB1⟩
   · -- No update on either branch.
     simp only [branchCoef_nil,
       show ¬ c0 + 1 < (getCurrentEpoch pulled).toNat by omega,
@@ -1757,8 +1535,6 @@ theorem jointKeyWeights_le (window : RingWindow preset)
         exact coreSetAt_kept window pq runA (hi := (getCurrentEpoch pulled).toNat)
           (fun E lo hi => by rw [nextNat]; omega) le_rfl
       rw [k1, k2]
-    have credIn : ∀ w ∈ PinJointKeys.creditedAt pq b0, w ∈ Pc := fun w h => by
-      rw [← kept, ← readB0]; exact (Finset.mem_filter.mp h).1
     simp only [branchCoef_nil, branchCoef_one,
       show ¬ c0 + 1 < (getCurrentEpoch pulled).toNat by omega,
       show c0 < (getCurrentEpoch counted).toNat by omega,
@@ -1775,17 +1551,12 @@ theorem jointKeyWeights_le (window : RingWindow preset)
           rw [kept] at inC
           rcases inC with x | x <;> simp [o, nv, x]
         · simp [o])
-    have leftB : (!decide (v ∈ PinJointKeys.creditedAt pq b0) ||
-        (decide (v ∈ Pc) && !decide (v ∈ Cc))) = true := (by
-        by_cases h : v ∈ PinJointKeys.creditedAt pq b0
-        · simp [h, credIn v h, credB0 v h]
-        · simp [h])
     have bound := inflow_depth3 (decide (v ∈ Pp)) (decide (v ∈ Pc)) (decide (v ∈ Pn))
       (decide (v ∈ voters)) (decide (v ∈ Cc)) (decide (v ∈ O))
-      (decide (v ∈ PinJointKeys.creditedAt pq b0)) vc others leftB
+      (isActiveAt b0 (getCurrentEpoch b0 + 2) v.toNat) vc others
     have fall := fall_depth3 (decide (v ∈ Pp)) (decide (v ∈ Pc)) (decide (v ∈ Pn))
       (decide (v ∈ voters)) (decide (v ∈ Cc)) (decide (v ∈ O))
-      (decide (v ∈ PinJointKeys.creditedAt pq b0)) vc others leftB
+      (isActiveAt b0 (getCurrentEpoch b0 + 2) v.toNat) vc others
     constructor <;> split_ifs <;> omega
   · omega
   · omega
@@ -1795,10 +1566,6 @@ theorem jointKeyWeights_le (window : RingWindow preset)
     simp only [List.getElem_cons_zero] at kA kB
     have same : coreSetAt counted pq (getPreviousEpoch counted) = Pp := by
       rw [← readB0, kB, ← kA, readA0]
-    have credInA : ∀ w ∈ PinJointKeys.creditedAt pq a0, w ∈ Pp := fun w h => by
-      rw [← readA0]; exact (Finset.mem_filter.mp h).1
-    have credInB : ∀ w ∈ PinJointKeys.creditedAt pq b0, w ∈ Pp := fun w h => by
-      rw [← same, ← readB0]; exact (Finset.mem_filter.mp h).1
     simp only [branchCoef_one,
       show c0 < (getCurrentEpoch pulled).toNat by omega,
       show c0 + 1 < (getCurrentEpoch pulled).toNat by omega,
@@ -1811,11 +1578,6 @@ theorem jointKeyWeights_le (window : RingWindow preset)
       show ¬ c0 + 1 < (getCurrentEpoch b0).toNat + 1 by omega,
       show ¬ c0 + 2 < (getCurrentEpoch b0).toNat + 1 by omega, ↓reduceIte, add_zero,
       evA_eq (v := v) readA0 writtenA0, evB_eq (v := v) (readB0.trans same) writtenB0]
-    have leftA : (!decide (v ∈ PinJointKeys.creditedAt pq a0) ||
-        (decide (v ∈ Pp) && !decide (v ∈ Pc) && !decide (v ∈ Pn))) = true := (by
-        by_cases h : v ∈ PinJointKeys.creditedAt pq a0
-        · simp [h, credInA v h, (credA0 v h).1, (credA0 v h).2]
-        · simp [h])
     have others : (!decide (v ∈ O) || (!decide (v ∈ voters) &&
         (decide (v ∈ Cc) || decide (v ∈ Pp)))) = true := (by
         by_cases o : v ∈ O
@@ -1823,19 +1585,12 @@ theorem jointKeyWeights_le (window : RingWindow preset)
           rw [same] at inC
           rcases inC with x | x <;> simp [o, nv, x]
         · simp [o])
-    have leftB : (!decide (v ∈ PinJointKeys.creditedAt pq b0) ||
-        (decide (v ∈ Pp) && !decide (v ∈ Cc))) = true := (by
-        by_cases h : v ∈ PinJointKeys.creditedAt pq b0
-        · simp [h, credInB v h, credB0 v h]
-        · simp [h])
     have bound := inflow_depth4_same (decide (v ∈ Pp)) (decide (v ∈ Pc)) (decide (v ∈ Pn))
       (decide (v ∈ voters)) (decide (v ∈ Cc)) (decide (v ∈ O))
-      (decide (v ∈ PinJointKeys.creditedAt pq a0)) (decide (v ∈ PinJointKeys.creditedAt pq b0))
-      vc leftA others leftB
+      (isActiveAt b0 (getCurrentEpoch b0 + 2) v.toNat) vc others
     have fall := fall_depth4_same (decide (v ∈ Pp)) (decide (v ∈ Pc)) (decide (v ∈ Pn))
       (decide (v ∈ voters)) (decide (v ∈ Cc)) (decide (v ∈ O))
-      (decide (v ∈ PinJointKeys.creditedAt pq a0)) (decide (v ∈ PinJointKeys.creditedAt pq b0))
-      vc leftA others leftB
+      (isActiveAt b0 (getCurrentEpoch b0 + 2) v.toNat) vc others
     constructor <;> omega
   · -- Depth 4, the counted state after the call.
     have kA := branchA.read_zero (by simp)
@@ -1843,13 +1598,6 @@ theorem jointKeyWeights_le (window : RingWindow preset)
     simp only [List.getElem_cons_zero] at kA kB
     have sameK : coreSetAt split pq (getCurrentEpoch split + 1) = Pp := by
       rw [← kA, readA0]
-    have credInA : ∀ w ∈ PinJointKeys.creditedAt pq a0, w ∈ Pp := fun w h => by
-      rw [← readA0]; exact (Finset.mem_filter.mp h).1
-    have credInB0 : ∀ w ∈ PinJointKeys.creditedAt pq b0, w ∈ Pp := fun w h => by
-      rw [← sameK, ← readB0]; exact (Finset.mem_filter.mp h).1
-    have credInB1 : ∀ w ∈ PinJointKeys.creditedAt pq b1,
-        w ∈ coreSetAt counted pq (getPreviousEpoch counted) := fun w h => by
-      rw [← readB1]; exact (Finset.mem_filter.mp h).1
     simp only [branchCoef_one, branchCoef_two,
       show c0 < (getCurrentEpoch pulled).toNat by omega,
       show c0 + 1 < (getCurrentEpoch pulled).toNat by omega,
@@ -1867,35 +1615,20 @@ theorem jointKeyWeights_le (window : RingWindow preset)
       evA_eq (v := v) readA0 writtenA0, evB_eq (v := v) (readB0.trans sameK) writtenB0,
       evB_eq (v := v) readB1 writtenB1]
     set prevB := coreSetAt counted pq (getPreviousEpoch counted) with hprevB
-    have leftA : (!decide (v ∈ PinJointKeys.creditedAt pq a0) ||
-        (decide (v ∈ Pp) && !decide (v ∈ Pc) && !decide (v ∈ Pn))) = true := by
-      by_cases h : v ∈ PinJointKeys.creditedAt pq a0
-      · simp [h, credInA v h, (credA0 v h).1, (credA0 v h).2]
-      · simp [h]
     have others : (!decide (v ∈ O) || (!decide (v ∈ voters) &&
         (decide (v ∈ Cc) || decide (v ∈ prevB)))) = true := by
       by_cases o : v ∈ O
       · obtain ⟨nv, inC⟩ := otherIn o
         rcases inC with x | x <;> simp [o, nv, x]
       · simp [o]
-    have leftB : (!decide (v ∈ PinJointKeys.creditedAt pq b0) ||
-        (decide (v ∈ Pp) && !decide (v ∈ prevB) && !decide (v ∈ Cc))) = true := by
-      by_cases h : v ∈ PinJointKeys.creditedAt pq b0
-      · simp [h, credInB0 v h, (credB0 v h).1, (credB0 v h).2]
-      · simp [h]
-    have leftB' : (!decide (v ∈ PinJointKeys.creditedAt pq b1) ||
-        (decide (v ∈ prevB) && !decide (v ∈ Cc))) = true := by
-      by_cases h : v ∈ PinJointKeys.creditedAt pq b1
-      · simp [h, credInB1 v h, credB1 v h]
-      · simp [h]
     have bound := inflow_depth4 (decide (v ∈ Pp)) (decide (v ∈ Pc)) (decide (v ∈ Pn))
       (decide (v ∈ voters)) (decide (v ∈ prevB)) (decide (v ∈ Cc)) (decide (v ∈ O))
-      (decide (v ∈ PinJointKeys.creditedAt pq a0)) (decide (v ∈ PinJointKeys.creditedAt pq b0))
-      (decide (v ∈ PinJointKeys.creditedAt pq b1)) vc leftA others leftB leftB'
+      (isActiveAt b0 (getCurrentEpoch b0 + 2) v.toNat)
+      (isActiveAt b1 (getCurrentEpoch b1 + 2) v.toNat) vc others
     have fall := fall_depth4 (decide (v ∈ Pp)) (decide (v ∈ Pc)) (decide (v ∈ Pn))
       (decide (v ∈ voters)) (decide (v ∈ prevB)) (decide (v ∈ Cc)) (decide (v ∈ O))
-      (decide (v ∈ PinJointKeys.creditedAt pq a0)) (decide (v ∈ PinJointKeys.creditedAt pq b0))
-      (decide (v ∈ PinJointKeys.creditedAt pq b1)) vc leftA others leftB leftB'
+      (isActiveAt b0 (getCurrentEpoch b0 + 2) v.toNat)
+      (isActiveAt b1 (getCurrentEpoch b1 + 2) v.toNat) vc others
     constructor <;> omega
 
 /-- The keys that the joint inequality weighs for one call.
@@ -1903,8 +1636,9 @@ theorem jointKeyWeights_le (window : RingWindow preset)
 They are the call's voters and cores, and the counted quorum outside the voters.
 
 They also take the counted current core, the near-exit cohort and the updates' event keys. -/
-def jointKeys (config : Config) (pq : .pq ≤ fork) (pulled counted fin : BeaconState preset fork)
-    (voters : Finset ValidatorIndex) (updatesA updatesB : List (BeaconState preset fork)) :
+noncomputable def jointKeys (config : Config) (pq : .pq ≤ fork)
+    (pulled counted fin : BeaconState preset fork) (voters : Finset ValidatorIndex)
+    (updatesA updatesB : List (BeaconState preset fork)) :
     Finset ValidatorIndex :=
   voters ∪ (quorumVoters counted \ voters) ∪ coreSetAt counted pq (getCurrentEpoch counted) ∪
     coreSetAt pulled pq (getPreviousEpoch pulled) ∪ coreSetAt pulled pq (getCurrentEpoch pulled) ∪
@@ -1912,10 +1646,8 @@ def jointKeys (config : Config) (pq : .pq ≤ fork) (pulled counted fin : Beacon
     ((Finset.range pulled.validators.data.size).filter
       fun i => pinCohortMember pulled fin i = true).image UInt64.ofNat ∪
     (PinJointKeys.unionOf (fun x => updateWritten config pq x \ updateRead pq x) updatesA ∪
-      PinJointKeys.unionOf (PinJointKeys.creditedAt pq) updatesA ∪
       PinJointKeys.unionOf (fun x => updateWritten config pq x \ updateRead pq x) updatesB ∪
-      PinJointKeys.unionOf (updateDisplaced config pq) updatesB ∪
-      PinJointKeys.unionOf (PinJointKeys.creditedAt pq) updatesB)
+      PinJointKeys.unionOf (updatePopped config pq) updatesB)
 
 /-- **One call's drift and ledger bridge, jointly, at most its branches' weighted ends.**
 
@@ -1941,16 +1673,9 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
     (shallow : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch split).toNat + 2)
     (pq : .pq ≤ Fork.pq) (voters : Finset ValidatorIndex)
     (voting : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled))
-    (cleanA : ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq,
-      (slashedFlagAt pulled v.toNat).getD false = false)
-    (cleanB : ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq,
-      (slashedFlagAt counted v.toNat).getD false = false)
     {updatesA updatesB : List (BeaconState preset .pq)}
-    {departedA slashedA departedB slashedB : Finset ValidatorIndex}
     (branchA : PinBranchUpdates config checks pq split pulled updatesA)
     (branchB : PinBranchUpdates config checks pq split counted updatesB)
-    (creditsA : PinCreditsClassified pq split pulled updatesA departedA slashedA)
-    (creditsB : PinCreditsClassified pq split counted updatesB departedB slashedB)
     (restPart : BeaconState preset .pq → ReserveParts → ℕ)
     (a lost : ValidatorIndex → ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
     (guard : ∀ v z w, (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch z.state).toNat →
@@ -1974,7 +1699,7 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
       run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch w.state →
       ∀ C : Finset ValidatorIndex,
         (∀ v ∈ C, pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true) →
-        (∀ v ∈ C, ((w.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false) →
+        (∀ v ∈ C, v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq) →
         ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat - lost v ⟨.pq, z⟩ w) ≤
           (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls)
     (fallB : ∀ (run : Run config checks ⟨.pq, split⟩ ⟨.pq, counted⟩) (z : BeaconState preset .pq)
@@ -1982,7 +1707,9 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
       run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch w.state →
       ∀ C : Finset ValidatorIndex,
         (∀ v ∈ C, pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true) →
-        (∀ v ∈ C, ((w.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false) →
+        (∀ v ∈ C, v ∈ heldCoreSets split pq ∪
+          (coreSetAt counted pq (getPreviousEpoch counted) ∪
+            coreSetAt counted pq (getCurrentEpoch counted))) →
         ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat - lost v ⟨.pq, z⟩ w) ≤
           (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls) :
     ∃ (runA : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩)
@@ -1992,8 +1719,7 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
           2 * stake (pinPrice split pulled fin) (coreSetAt counted pq (getCurrentEpoch counted)) +
           stake (pinPrice split pulled fin) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
           coreTurnoverAt (pinPrice split pulled fin) pulled pq : ℕ) : ℤ) +
-        pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
-          (departedA ∪ slashedA) (departedB ∪ slashedB) ≤
+        pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB ≤
       ((2 * stake (fun v => balanceAt counted v.toNat)
             (coreSetAt counted pq (getCurrentEpoch counted)) +
           stake (fun v => balanceAt pulled v.toNat) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
@@ -2017,8 +1743,8 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
   obtain ⟨runA, readA⟩ := branch_witness pq branchA
   obtain ⟨runB, readB⟩ := branch_witness pq branchB
   refine ⟨runA, runB, ?_⟩
-  have shA := shapeA window twoSlots genesis toG runA pq branchA shallow cleanA
-  have shB := shapeB window twoSlots genesis toG runB pq branchB (by omega) cleanB
+  have shA := shapeA window twoSlots toG runA pq branchA shallow
+  have shB := shapeB window twoSlots toG runB pq branchB (by omega)
   have genesisBefore : g.fork < .pq := by rw [genesis.phase0]; decide
   have wfP : AttestingSetsWellFormed pulled :=
     AttestingSetsWellFormed.of_run_of_lt window.seedRoom (toG.append runA) genesisBefore
@@ -2030,13 +1756,11 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
   set O := quorumVoters counted \ voters with hO
   set Cc := coreSetAt counted pq (getCurrentEpoch counted) with hCc
   let admS := fun x : BeaconState preset .pq => updateWritten config pq x \ updateRead pq x
-  let dispS : BeaconState preset .pq → Finset ValidatorIndex := updateDisplaced config pq
-  let credS : BeaconState preset .pq → Finset ValidatorIndex := PinJointKeys.creditedAt pq
+  let popS : BeaconState preset .pq → Finset ValidatorIndex := updatePopped config pq
   let Kc := ((Finset.range pulled.validators.data.size).filter
     fun i => pinCohortMember pulled fin i = true).image UInt64.ofNat
-  let E := PinJointKeys.unionOf admS updatesA ∪ PinJointKeys.unionOf credS updatesA ∪
-    PinJointKeys.unionOf admS updatesB ∪ PinJointKeys.unionOf dispS updatesB ∪
-    PinJointKeys.unionOf credS updatesB
+  let E := PinJointKeys.unionOf admS updatesA ∪ PinJointKeys.unionOf admS updatesB ∪
+    PinJointKeys.unionOf popS updatesB
   let U := jointKeys config pq pulled counted fin voters updatesA updatesB
   have inU : ∀ {S : Finset ValidatorIndex}, (S ⊆ voters ∪ O ∪ Cc ∪ Pp ∪ Pc ∪ Pn ∪ Kc ∪ E) →
       S ⊆ U := fun h => h
@@ -2056,44 +1780,13 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
       PinJointKeys.unionOf S us ⊆ E → ∀ x ∈ us, S x ⊆ U :=
     fun S us sub x member => hEA ((subset_unionOf S member).trans sub)
   have eA1 : PinJointKeys.unionOf admS updatesA ⊆ E := fun v m => by
-    simp only [E, Finset.mem_union]; exact .inl (.inl (.inl (.inl m)))
-  have eA2 : PinJointKeys.unionOf credS updatesA ⊆ E := fun v m => by
-    simp only [E, Finset.mem_union]; exact .inl (.inl (.inl (.inr m)))
+    simp only [E, Finset.mem_union]; exact .inl (.inl m)
   have eB1 : PinJointKeys.unionOf admS updatesB ⊆ E := fun v m => by
-    simp only [E, Finset.mem_union]; exact .inl (.inl (.inr m))
-  have eB2 : PinJointKeys.unionOf dispS updatesB ⊆ E := fun v m => by
     simp only [E, Finset.mem_union]; exact .inl (.inr m)
-  have eB3 : PinJointKeys.unionOf credS updatesB ⊆ E := fun v m => by
+  have eB2 : PinJointKeys.unionOf popS updatesB ⊆ E := fun v m => by
     simp only [E, Finset.mem_union]; exact .inr m
-  have paid : ∀ {last : BeaconState preset .pq} {us : List (BeaconState preset .pq)}
-      {dep sl : Finset ValidatorIndex}, PinCreditsClassified pq split last us dep sl →
-      ∀ x ∈ us, credS x ⊆ dep ∪ sl := by
-    intro last us dep sl classified x member v credited
-    obtain ⟨read, left⟩ := Finset.mem_filter.mp credited
-    rcases classified.1 x member v read left with a | a
-    · exact Finset.mem_union_left _ a
-    · exact Finset.mem_union_right _ a
-  have onceA : ∀ v ∈ U, (updatesA.map fun x => if v ∈ credS x then 1 else 0).sum ≤ 1 := by
-    intro v _
-    rcases shA with ⟨rfl, -⟩ | ⟨a0, rfl, -⟩
-    · simp
-    · simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; split <;> omega
-  have onceB : ∀ v ∈ U, (updatesB.map fun x => if v ∈ credS x then 1 else 0).sum ≤ 1 := by
-    intro v _
-    rcases shB with ⟨rfl, -⟩ | ⟨b0, rfl, -⟩ |
-        ⟨b0, b1, rfl, -, -, -, -, -, read1, -, cred0, -⟩
-    · simp
-    · simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; split <;> omega
-    · simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
-      by_cases first : v ∈ credS b0
-      · have notRead : v ∉ updateRead pq b1 := by rw [read1]; exact (cred0 v first).1
-        have notSecond : v ∉ credS b1 := fun h => notRead (Finset.mem_filter.mp h).1
-        simp [first, notSecond]
-      · simp only [first, ↓reduceIte]; split <;> omega
-  have bridge := PinJointKeys.pinLedgerBridge_le pq p updatesA updatesB (departedA ∪ slashedA)
-    (departedB ∪ slashedB) U (inE admS updatesA eA1) (inE admS updatesB eB1)
-    (inE dispS updatesB eB2) (inE credS updatesA eA2) (inE credS updatesB eB3) (paid creditsA)
-    (paid creditsB) onceA onceB
+  have bridge := PinJointKeys.pinLedgerBridge_le pq p updatesA updatesB U
+    (inE admS updatesA eA1) (inE admS updatesB eB1) (inE popS updatesB eB2)
   -- Each key's drift and events, as its moves at the two branches' ends.
   let u := fun v : ValidatorIndex => p v - balanceAt split v.toNat
   have priceEq : ∀ v, balanceAt split v.toNat + u v = p v := fun v =>
@@ -2116,44 +1809,35 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
       (PinJointKeys.eventSum admS (fun x v => (p v : ℤ) - effectiveBalanceNat x v) updatesB v +
         2 * PinJointKeys.eventSum admS (fun x v => (p v : ℤ) - effectiveBalanceNat x v)
           updatesA v +
-        2 * PinJointKeys.eventSum dispS (fun x v => (p v : ℤ) - effectiveBalanceNat x v)
-          updatesB v +
-        2 * PinJointKeys.eventSum credS (fun x v => (effectiveBalanceNat x v : ℤ) - p v)
-          updatesA v +
-        3 * PinJointKeys.eventSum credS (fun x v => (effectiveBalanceNat x v : ℤ) - p v)
+        2 * PinJointKeys.eventSum popS (fun x v => (p v : ℤ) - effectiveBalanceNat x v)
           updatesB v) =
       (runA.endAmount (fA v) - cA v * u v) + (runB.endAmount (fB v) - cB v * u v) := by
     intro v
-    have keyA := branchKey_eq runA pq updatesA readA admS dispS credS (wA pq pulled voters v)
-      2 0 2 v (u v)
-    have keyB := branchKey_eq runB pq updatesB readB admS dispS credS (wB pq counted voters v)
-      1 2 3 v (u v)
+    have keyA := branchKey_eq runA pq updatesA readA admS popS (wA pq pulled voters v)
+      2 0 v (u v)
+    have keyB := branchKey_eq runB pq updatesB readB admS popS (wB pq counted voters v)
+      1 2 v (u v)
     dsimp only at keyA keyB
     have pv : ((balanceAt split v.toNat + u v : ℕ) : ℤ) = p v := by rw [priceEq]
     have congrAdm := fun us => eventSum_congr admS
       (f := fun x w => ((balanceAt split w.toNat + u v : ℕ) : ℤ) - effectiveBalanceNat x w)
       (f' := fun x w => (p w : ℤ) - effectiveBalanceNat x w) us v (fun x => by rw [pv])
-    have congrDisp := fun us => eventSum_congr dispS
+    have congrPop := fun us => eventSum_congr popS
       (f := fun x w => ((balanceAt split w.toNat + u v : ℕ) : ℤ) - effectiveBalanceNat x w)
       (f' := fun x w => (p w : ℤ) - effectiveBalanceNat x w) us v (fun x => by rw [pv])
-    have congrCred := fun us => eventSum_congr credS
-      (f := fun x w => (effectiveBalanceNat x w : ℤ) - ((balanceAt split w.toNat + u v : ℕ) : ℤ))
-      (f' := fun x w => (effectiveBalanceNat x w : ℤ) - p w) us v (fun x => by rw [pv])
-    rw [congrAdm, congrDisp, congrCred] at keyA keyB
+    rw [congrAdm, congrPop] at keyA keyB
     rw [pv] at keyA keyB
-    have dispA0 : (0 : ℤ) * PinJointKeys.eventSum dispS
+    have popA0 : (0 : ℤ) * PinJointKeys.eventSum popS
         (fun x v => (p v : ℤ) - effectiveBalanceNat x v) updatesA v = 0 := zero_mul _
-    simp only [wA, wB, admS, dispS, credS] at keyA keyB
-    simp only [fA, fB, cA, cB, wA, wB, branchCoef, evA, evB, weightA_eq, weightB_eq, admS, dispS,
-      credS]
+    simp only [wA, wB, admS, popS] at keyA keyB
+    simp only [fA, fB, cA, cB, wA, wB, branchCoef, evA, evB, weightA_eq, weightB_eq, admS, popS]
     simp only [← hPp, ← hPc, ← hPn, ← hO, ← hCc] at keyA keyB ⊢
     linarith
   -- The ends of each branch, at the joint weights.
   have endsA := branchA_ends (fin := fin) genesis window twoSlots toG fixedS runA U voters pq
     restPart a lost (riseA runA) (fallA runA) voting updatesA shA
-    fun v held => cleanA v (Finset.mem_union_right _ held)
   have endsB := branchB_ends (fin := fin) genesis window twoSlots toG fixedS near runB U voters pq
-    restPart a lost (riseB runB) (fallB runB) updatesB shB cleanB
+    restPart a lost (riseB runB) (fallB runB) updatesB shB
   have inflowLe : runA.endAmount (fun z z' => ∑ v ∈ U,
         max (branchCoef (getCurrentEpoch pulled).toNat
           (wA pq pulled voters v) updatesA (evA (config := config) pq v)
@@ -2164,8 +1848,8 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
       6 * ∑ v ∈ U, max (runA.endAmount fun z w => (a v z w : ℤ))
         (runB.endAmount fun z w => (a v z w : ℤ)) := by
     set c0 := (getCurrentEpoch split).toNat with hc0
-    have weights := fun v => (jointKeyWeights_le window twoSlots genesis toG runA runB pq branchA
-      branchB later near shallow voters voting cleanA cleanB v).1
+    have weights := fun v => (jointKeyWeights_le window twoSlots toG runA runB pq branchA
+      branchB later near shallow voters voting v).1
     -- A nonzero inflow reaches only the ends of the split's epoch and the next.
     have guarded : ∀ (v : ValidatorIndex) (z w : ForkedBeaconState preset),
         getCurrentEpoch (ForkedBeaconState.state ⟨.pq, split⟩) ≤ getCurrentEpoch z.state →
@@ -2228,8 +1912,8 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
       9 * ∑ v ∈ U, max (runA.endAmount fun z w => (lost v z w : ℤ))
         (runB.endAmount fun z w => (lost v z w : ℤ)) := by
     set c0 := (getCurrentEpoch split).toNat with hc0
-    have weights := fun v => (jointKeyWeights_le window twoSlots genesis toG runA runB pq branchA
-      branchB later near shallow voters voting cleanA cleanB v).2
+    have weights := fun v => (jointKeyWeights_le window twoSlots toG runA runB pq branchA
+      branchB later near shallow voters voting v).2
     -- Past its last end a branch weighs nothing.
     have lateA : ∀ (v : ValidatorIndex) (e : ℕ), c0 + 2 ≤ e →
         branchCoef (getCurrentEpoch pulled).toNat (wA pq pulled voters v) updatesA
@@ -2350,10 +2034,9 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
       refine Int.mul_le_mul_of_nonneg_right ?_ (Int.natCast_nonneg _)
       have next : decide (v ∈ Pn) = false := by simpa using notNext v positive
       have vc := voterCur v
-      rcases shA with ⟨rfl, shortA⟩ | ⟨a0, rfl, twoA, epochA, readA0, writtenA0, credA0⟩ <;>
-        rcases shB with ⟨rfl, shortB⟩ | ⟨b0, rfl, twoB, epochB, readB0, writtenB0, credB0⟩ |
-          ⟨b0, b1, rfl, threeB, epochB0, epochB1, readB0, writtenB0, readB1, writtenB1, credB0,
-            credB1⟩
+      rcases shA with ⟨rfl, shortA⟩ | ⟨a0, rfl, twoA, epochA, readA0, writtenA0⟩ <;>
+        rcases shB with ⟨rfl, shortB⟩ | ⟨b0, rfl, twoB, epochB, readB0, writtenB0⟩ |
+          ⟨b0, b1, rfl, threeB, epochB0, epochB1, readB0, writtenB0, readB1, writtenB1⟩
       · -- No update on either branch.
         have bound := uplift_no_update (decide (v ∈ Pp)) (decide (v ∈ Pc)) (decide (v ∈ voters))
           (decide (v ∈ O)) (decide (v ∈ Cc)) vc
@@ -2374,21 +2057,15 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
             exact coreSetAt_kept window pq runA (hi := (getCurrentEpoch pulled).toNat)
               (fun E lo hi => by rw [nextNat]; omega) le_rfl
           rw [k1, k2]
-        have credIn : ∀ w ∈ PinJointKeys.creditedAt pq b0, w ∈ Pc := fun w h => by
-          rw [← kept, ← readB0]; exact (Finset.mem_filter.mp h).1
         have evEq := evB_eq (v := v) (readB0.trans kept) writtenB0 (config := config)
         have bound := uplift_depth3 (decide (v ∈ Pp)) (decide (v ∈ Pc)) (decide (v ∈ voters))
-          (decide (v ∈ Cc)) (decide (v ∈ O)) (decide (v ∈ PinJointKeys.creditedAt pq b0)) vc
+          (decide (v ∈ Cc)) (decide (v ∈ O)) (isActiveAt b0 (getCurrentEpoch b0 + 2) v.toNat) vc
           (by
             by_cases o : v ∈ O
             · obtain ⟨nv, inC⟩ := otherIn v o
               rw [kept] at inC
               rcases inC with a | a <;> simp [o, nv, a]
             · simp [o])
-          (by
-            by_cases h : v ∈ PinJointKeys.creditedAt pq b0
-            · simp [h, credIn v h, credB0 v h]
-            · simp [h])
         have three : 6 ≤ pinCohortCoeff (pinDepth pulled fin) := by
           unfold pinCohortCoeff; split_ifs <;> omega
         simp only [cA, cB, wA, wB, List.map_nil, List.sum_nil, add_zero, List.map_cons,
@@ -2403,30 +2080,17 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
         simp only [List.getElem_cons_zero] at kA kB
         have same : coreSetAt counted pq (getPreviousEpoch counted) = Pp := by
           rw [← readB0, kB, ← kA, readA0]
-        have credInA : ∀ w ∈ PinJointKeys.creditedAt pq a0, w ∈ Pp := fun w h => by
-          rw [← readA0]; exact (Finset.mem_filter.mp h).1
-        have credInB : ∀ w ∈ PinJointKeys.creditedAt pq b0, w ∈ Pp := fun w h => by
-          rw [← same, ← readB0]; exact (Finset.mem_filter.mp h).1
         have evEqA := evA_eq (v := v) readA0 writtenA0 (config := config)
         have evEqB := evB_eq (v := v) (readB0.trans same) writtenB0 (config := config)
         have bound := uplift_depth4_same (decide (v ∈ Pp)) (decide (v ∈ Pc))
           (decide (v ∈ voters)) (decide (v ∈ Cc)) (decide (v ∈ O))
-          (decide (v ∈ PinJointKeys.creditedAt pq a0)) (decide (v ∈ PinJointKeys.creditedAt pq b0))
-          vc
-          (by
-            by_cases h : v ∈ PinJointKeys.creditedAt pq a0
-            · simp [h, credInA v h, (credA0 v h).1]
-            · simp [h])
+          (isActiveAt b0 (getCurrentEpoch b0 + 2) v.toNat) vc
           (by
             by_cases o : v ∈ O
             · obtain ⟨nv, inC⟩ := otherIn v o
               rw [same] at inC
               rcases inC with a | a <;> simp [o, nv, a]
             · simp [o])
-          (by
-            by_cases h : v ∈ PinJointKeys.creditedAt pq b0
-            · simp [h, credInB v h, credB0 v h]
-            · simp [h])
         have four : pinCohortCoeff (pinDepth pulled fin) = 8 := by
           unfold pinCohortCoeff; split_ifs <;> omega
         simp only [cA, cB, wA, wB, List.map_nil, List.sum_nil, add_zero, List.map_cons,
@@ -2441,38 +2105,18 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
         simp only [List.getElem_cons_zero] at kA kB
         have sameK : coreSetAt split pq (getCurrentEpoch split + 1) = Pp := by
           rw [← kA, readA0]
-        have credInA : ∀ w ∈ PinJointKeys.creditedAt pq a0, w ∈ Pp := fun w h => by
-          rw [← readA0]; exact (Finset.mem_filter.mp h).1
-        have credInB0 : ∀ w ∈ PinJointKeys.creditedAt pq b0, w ∈ Pp := fun w h => by
-          rw [← sameK, ← readB0]; exact (Finset.mem_filter.mp h).1
-        have credInB1 : ∀ w ∈ PinJointKeys.creditedAt pq b1,
-            w ∈ coreSetAt counted pq (getPreviousEpoch counted) := fun w h => by
-          rw [← readB1]; exact (Finset.mem_filter.mp h).1
         have evEqA := evA_eq (v := v) readA0 writtenA0 (config := config)
         have evEqB0 := evB_eq (v := v) (readB0.trans sameK) writtenB0 (config := config)
         have evEqB1 := evB_eq (v := v) readB1 writtenB1 (config := config)
         have bound := uplift_depth4 (decide (v ∈ Pp)) (decide (v ∈ Pc)) (decide (v ∈ voters))
           (decide (v ∈ coreSetAt counted pq (getPreviousEpoch counted))) (decide (v ∈ Cc))
-          (decide (v ∈ O)) (decide (v ∈ PinJointKeys.creditedAt pq a0))
-          (decide (v ∈ PinJointKeys.creditedAt pq b0)) (decide (v ∈ PinJointKeys.creditedAt pq b1))
-          vc
-          (by
-            by_cases h : v ∈ PinJointKeys.creditedAt pq a0
-            · simp [h, credInA v h, (credA0 v h).1]
-            · simp [h])
+          (decide (v ∈ O)) (isActiveAt b0 (getCurrentEpoch b0 + 2) v.toNat)
+          (isActiveAt b1 (getCurrentEpoch b1 + 2) v.toNat) vc
           (by
             by_cases o : v ∈ O
             · obtain ⟨nv, inC⟩ := otherIn v o
               rcases inC with a | a <;> simp [o, nv, a]
             · simp [o])
-          (by
-            by_cases h : v ∈ PinJointKeys.creditedAt pq b0
-            · simp [h, credInB0 v h, (credB0 v h).1, (credB0 v h).2]
-            · simp [h])
-          (by
-            by_cases h : v ∈ PinJointKeys.creditedAt pq b1
-            · simp [h, credInB1 v h, credB1 v h]
-            · simp [h])
         have four : pinCohortCoeff (pinDepth pulled fin) = 8 := by
           unfold pinCohortCoeff; split_ifs <;> omega
         simp only [cA, cB, wA, wB, List.map_nil, List.sum_nil, add_zero, List.map_cons,
@@ -2513,7 +2157,7 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
         ((runB.endAmount fun z z' => ∑ v ∈ U, fB v z z') - ∑ v ∈ U, cB v * u v) := by
     rw [Finset.sum_add_distrib, Finset.sum_sub_distrib, Finset.sum_sub_distrib, sumA, sumB]
   rw [rhs, Finset.sum_add_distrib] at keys
-  simp only [admS, dispS, credS, fA, fB] at keys
+  simp only [admS, popS, fA, fB] at keys
   have turnP : coreTurnoverAt p pulled pq =
       3 * stake p (Pp \ Pc) + 2 * stake p (Pc \ Pn) + stake p (Pn \ Pc) := rfl
   have turnB : pinTurnover pulled pq =
@@ -2540,33 +2184,30 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (seed : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- A new slashing's penalty comes after the pin's window.
+    (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
     (hysteresis : Hysteresis b)
     (startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat)
     (splitEpoch : getCurrentEpoch split = getCurrentEpoch b)
     (fixedB : getCurrentEpoch pulled + 1 ≤ activityFixedEpoch b)
     (fixedS : getCurrentEpoch pulled + 1 ≤ activityFixedEpoch split)
-    (fromFin : Run config checks ⟨.pq, fin⟩ ⟨.pq, split⟩)
+    (history : Run config checks g ⟨.pq, fin⟩) (fromFin : Run config checks ⟨.pq, fin⟩ ⟨.pq, split⟩)
+    (positive : 0 < (getCurrentEpoch fin).toNat)
     (finSplit : (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch split).toNat)
     (later : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch counted).toNat)
     (near : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
     (shallow : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch split).toNat + 2)
+    (shallowFin : (getCurrentEpoch pulled).toNat ≤ (getCurrentEpoch fin).toNat + 2)
     (within : ∀ z : ForkedBeaconState preset, Nonempty (Run config checks ⟨.pq, fin⟩ z) →
       (getCurrentEpoch z.state).toNat ≤ (getCurrentEpoch pulled).toNat →
         z.state.RegistryWithinLimit)
     (pq : .pq ≤ Fork.pq) (voters : Finset ValidatorIndex)
     (voting : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled))
-    (cleanA : ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq,
-      (slashedFlagAt pulled v.toNat).getD false = false)
-    (cleanB : ∀ v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq,
-      (slashedFlagAt counted v.toNat).getD false = false)
     {updatesA updatesB : List (BeaconState preset .pq)}
-    {departedA slashedA departedB slashedB : Finset ValidatorIndex}
     (branchA : PinBranchUpdates config checks pq split pulled updatesA)
-    (branchB : PinBranchUpdates config checks pq split counted updatesB)
-    (creditsA : PinCreditsClassified pq split pulled updatesA departedA slashedA)
-    (creditsB : PinCreditsClassified pq split counted updatesB departedB slashedB) :
+    (branchB : PinBranchUpdates config checks pq split counted updatesB) :
     ∃ (runA : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩)
       (runB : Run config checks ⟨.pq, split⟩ ⟨.pq, counted⟩),
       ((3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
@@ -2574,8 +2215,7 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
           2 * stake (pinPrice split pulled fin) (coreSetAt counted pq (getCurrentEpoch counted)) +
           stake (pinPrice split pulled fin) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
           coreTurnoverAt (pinPrice split pulled fin) pulled pq : ℕ) : ℤ) +
-        pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
-          (departedA ∪ slashedA) (departedB ∪ slashedB) ≤
+        pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB ≤
       ((2 * stake (fun v => balanceAt counted v.toNat)
             (coreSetAt counted pq (getCurrentEpoch counted)) +
           stake (fun v => balanceAt pulled v.toNat) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
@@ -2589,7 +2229,8 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
             (jointRiseB ((getCurrentEpoch counted).toNat - (getCurrentEpoch split).toNat)) runB +
           PinBranchDrift.runEndPartWeighted config fin (getCurrentEpoch pulled + 1) (·.falls)
             (jointFallB ((getCurrentEpoch counted).toNat - (getCurrentEpoch split).toNat)) runB +
-          pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin : ℕ) : ℤ) := by
+          pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin : ℕ) : ℤ) +
+        9 * (pinCorrelation pulled fin : ℤ) := by
   -- Each risers' rise at an end of a branch is at most the end's kept rise.
   have rise : ∀ {last : BeaconState preset .pq}, (getCurrentEpoch last).toNat ≤
       (getCurrentEpoch pulled).toNat + 1 → ∀ (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
@@ -2610,35 +2251,56 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
       activation window delays order toB toSplit hysteresis startSlot
       splitEpoch fixedB run computed member crossing registry (anc := fin)).1 V risers
   -- The fallers' falls at an end of a branch are at most the end's falls.
-  have fall : ∀ {last : BeaconState preset .pq}, (getCurrentEpoch last).toNat ≤
-      (getCurrentEpoch pulled).toNat + 1 → ∀ (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
+  --
+  -- What a due slashing penalty takes is left out of them, as `slashLost`.
+  have fall : ∀ {last : BeaconState preset .pq},
+      (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
+      ∀ (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
       (z : BeaconState preset .pq) (w : ForkedBeaconState preset)
       (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w),
       run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch w.state →
       ∀ C : Finset ValidatorIndex,
         (∀ v ∈ C, pinUpcomingAt z (getCurrentEpoch pulled + 1) v.toNat = true) →
-        (∀ v ∈ C, ((w.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false) →
-        ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat - 0) ≤
+        (∀ v ∈ C, v ∈ PinSlashCharge.slashSupport pq split pulled counted) →
+        ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat -
+            PinSlashCharge.slashLost (PinSlashCharge.slashSupport pq split pulled counted) v
+              ⟨.pq, z⟩ w) ≤
           (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls := by
-    intro last high run z w computed member crossing C risers clean
+    intro last high run z w computed member crossing C risers held
     obtain ⟨pre, post, -⟩ := Run.contains_split run (Step.slot computed) member
     have wLe := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps post.chainSteps)
     have zLt := UInt64.lt_iff_toNat_lt.mp crossing
     dsimp only at wLe
     have registry := within ⟨.pq, z⟩ ⟨fromFin.append pre⟩ (by dsimp only; omega)
-    simpa only [Nat.sub_zero] using (PinBranchDrift.end_bounds genesis bands withdrawDelay caps
-      activation window delays order toB toSplit hysteresis startSlot
-      splitEpoch fixedB run computed member crossing registry (anc := fin)).2 C risers clean
+    have bound := (PinBranchDrift.end_bounds genesis bands withdrawDelay caps activation window
+      delays order toB toSplit hysteresis startSlot splitEpoch fixedB run computed member crossing
+      registry (anc := fin)).2 C risers
+    refine le_trans (le_of_eq (Finset.sum_congr rfl fun v inside => ?_)) bound
+    simp only [PinSlashCharge.slashLost, held v inside, ↓reduceIte]
   obtain ⟨runA, runB, joint⟩ := jointDrift_le_ends genesis window twoSlots (toB.append toSplit)
-    fixedS finSplit later near shallow pq voters voting cleanA cleanB branchA branchB creditsA
-    creditsB (fun _ => (·.keptRise)) (fun _ _ _ => 0) (fun _ _ _ => 0) (fun _ _ _ _ => rfl)
-    (rise (by omega)) (rise near) (fall (by omega)) (fall near)
+    fixedS finSplit later near shallow pq voters voting branchA branchB
+    (fun _ => (·.keptRise)) (fun _ _ _ => 0)
+    (PinSlashCharge.slashLost (PinSlashCharge.slashSupport pq split pulled counted))
+    (fun _ _ _ _ => rfl) (rise (by omega)) (rise near)
+    (fun run z w computed member crossing C risers held =>
+      fall (by omega) run z w computed member crossing C risers fun v inside =>
+        Finset.mem_union_left _ (held v inside))
+    (fun run z w computed member crossing C risers held =>
+      fall near run z w computed member crossing C risers fun v inside => by
+        have member := held v inside
+        simp only [PinSlashCharge.slashSupport, Finset.mem_union] at member ⊢
+        rcases member with atSplit | counted
+        · exact .inl (.inl atSplit)
+        · exact .inr counted)
   refine ⟨runA, runB, ?_⟩
   have zero : ∀ {x y : ForkedBeaconState preset} (run : Run config checks x y),
       run.endAmount (fun _ _ => (0 : ℤ)) = 0 := fun run => by
     simpa using run.endAmount_const_mul 0 (fun _ _ => 0)
   simp only [PinBranchDrift.runEndPartWeightedAt_const, Nat.cast_zero, zero, max_self,
     Finset.sum_const_zero, mul_zero, add_zero] at joint
+  have penalties := PinSlashCharge.slashLost_le_correlation pq genesis caps order window twoSlots
+    withdrawDelay seed vector history fromFin runA runB positive shallowFin near
+    (jointKeys config pq pulled counted fin voters updatesA updatesB)
   linarith
 
 end PinJointRun

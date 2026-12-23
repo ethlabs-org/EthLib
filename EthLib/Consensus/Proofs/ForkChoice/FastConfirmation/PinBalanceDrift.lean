@@ -222,18 +222,10 @@ def BridgeFits (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
     getCurrentEpoch pulled ≤ getCurrentEpoch counted →
     (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
     pinDepth pulled fin ≤ 4 →
-    (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq,
-      (slashedFlagAt pulled v.toNat).getD false = false) →
-    (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq,
-      (slashedFlagAt counted v.toNat).getD false = false) →
-    ∀ (updatesA updatesB : List (BeaconState preset fork))
-      (departedA slashedA departedB slashedB : Finset ValidatorIndex),
+    ∀ updatesA updatesB : List (BeaconState preset fork),
     PinBranchUpdates config checks pq split pulled updatesA →
     PinBranchUpdates config checks pq split counted updatesB →
-    PinCreditsClassified pq split pulled updatesA departedA slashedA →
-    PinCreditsClassified pq split counted updatesB departedB slashedB →
-    pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
-        (departedA ∪ slashedA) (departedB ∪ slashedB) +
+    pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB +
       ((pinBranchEnds config fin split pulled counted toPulled toCounted +
         pinUpliftCharge split pulled fin : ℕ) : ℤ) ≤
     ((pinCallAllowance config pulled anc fin : ℕ) : ℤ)
@@ -269,18 +261,10 @@ def BridgeFitsJoint (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
     getCurrentEpoch pulled ≤ getCurrentEpoch counted →
     (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
     pinDepth pulled fin ≤ 4 →
-    (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq,
-      (slashedFlagAt pulled v.toNat).getD false = false) →
-    (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq,
-      (slashedFlagAt counted v.toNat).getD false = false) →
-    ∀ (updatesA updatesB : List (BeaconState preset fork))
-      (departedA slashedA departedB slashedB : Finset ValidatorIndex),
+    ∀ updatesA updatesB : List (BeaconState preset fork),
     PinBranchUpdates config checks pq split pulled updatesA →
     PinBranchUpdates config checks pq split counted updatesB →
-    PinCreditsClassified pq split pulled updatesA departedA slashedA →
-    PinCreditsClassified pq split counted updatesB departedB slashedB →
-    pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
-        (departedA ∪ slashedA) (departedB ∪ slashedB) +
+    pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB +
       ((pinBranchEnds config fin split pulled counted toPulled toCounted +
         pinBranchExtras config fin split pulled counted toPulled toCounted +
         pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin : ℕ) : ℤ) ≤
@@ -319,10 +303,6 @@ def PinBranchDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
     getCurrentEpoch pulled ≤ getCurrentEpoch counted →
     (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
     pinDepth pulled fin ≤ 4 →
-    (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq,
-      (slashedFlagAt pulled v.toNat).getD false = false) →
-    (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq,
-      (slashedFlagAt counted v.toNat).getD false = false) →
     ∀ voters : Finset ValidatorIndex,
     (∀ v ∈ voters, v ∈ J ∧ v ∈ coreSetAt pulled pq (getCurrentEpoch pulled) ∧
       (slashedFlagAt counted v.toNat).getD false = false) →
@@ -348,17 +328,16 @@ theorem pinBalanceDriftWithin_of_bridgeFits {g : ForkedBeaconState preset} {last
     PinBalanceDriftWithin (e := e) g last := by
   intro pq u caller n node pulled anc fin target time headOk pulledOk targetOk ancOk finHeld
     finAnchor w receiver k root base counted split timeK held reach toFin fromFin toPulled
-    toCounted finalized later near shallow voters voting cleanA cleanB updatesA updatesB
-    departedA slashedA departedB slashedB tieA tieB creditsA creditsB
+    toCounted finalized later near shallow voters voting updatesA updatesB
+    tieA tieB
   obtain ⟨runA⟩ := toPulled
   obtain ⟨runB⟩ := toCounted
   have drift := branches pq u caller n node pulled anc fin target time headOk pulledOk targetOk
     ancOk finHeld finAnchor w receiver k root base counted split timeK held reach toFin fromFin
-    runA runB finalized later near shallow cleanA cleanB voters voting
+    runA runB finalized later near shallow voters voting
   have fit := fits pq u caller n node pulled anc fin target time headOk pulledOk targetOk ancOk
     finHeld finAnchor w receiver k root base counted split timeK held reach toFin fromFin runA
-    runB finalized later near shallow cleanA cleanB updatesA updatesB departedA slashedA
-    departedB slashedB tieA tieB creditsA creditsB
+    runB finalized later near shallow updatesA updatesB tieA tieB
   push_cast at drift fit ⊢
   omega
 
@@ -369,12 +348,10 @@ theorem BridgeFits.of_joint {g : ForkedBeaconState preset} {last : ℕ}
     (joint : BridgeFitsJoint (e := e) g last) : BridgeFits (e := e) g last := by
   intro pq u caller n node pulled anc fin target time headOk pulledOk targetOk ancOk finHeld
     finAnchor w receiver k root base counted split timeK held reach toFin fromFin toPulled
-    toCounted finalized later near shallow cleanA cleanB updatesA updatesB departedA slashedA
-    departedB slashedB tieA tieB creditsA creditsB
+    toCounted finalized later near shallow updatesA updatesB tieA tieB
   have fit := joint pq u caller n node pulled anc fin target time headOk pulledOk targetOk ancOk
     finHeld finAnchor w receiver k root base counted split timeK held reach toFin fromFin toPulled
-    toCounted finalized later near shallow cleanA cleanB updatesA updatesB departedA slashedA
-    departedB slashedB tieA tieB creditsA creditsB
+    toCounted finalized later near shallow updatesA updatesB tieA tieB
   have coeff := five_le_pinCohortCoeff (pinDepth pulled fin)
   have uplift : 5 * pinUplift split pulled fin ≤
       pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin :=

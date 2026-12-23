@@ -1522,6 +1522,9 @@ private theorem source_within {Δ : ℕ} {anchor : Store preset fork} {limit : �
 
 /-! ## The walk of a call -/
 
+-- What each call leaves on top of its pin reserve.
+variable {margin : ℕ}
+
 /-- The checkpoint inputs of a call that confirms a walked root. -/
 theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset fork}
     {limit : ℕ} {horizon anchorEpoch : Epoch} {g : ForkedBeaconState preset}
@@ -1548,9 +1551,9 @@ theorem walk_inputs [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
         (((e.world n).state u).tallyVotes source) member = .ok true)
-    (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after)
-    (startInv : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start) :
-    CallCheckpointInputs (e := e) 0 anchor.finalizedCheckpoint.root u n after head start
+    (obligations : CallObligations (e := e) margin limit u optimistic n fcr after)
+    (startInv : CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n start) :
+    CallCheckpointInputs (e := e) margin anchor.finalizedCheckpoint.root u n after head start
       after.confirmedRoot := by
   obtain ⟨rootBlock, -, rootFound, -, -⟩ :=
     Store.slot_lt_of_mem_getAncestorRoots (member := after.confirmedRoot) walked (by simp)
@@ -1639,11 +1642,12 @@ theorem walk_invariant [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store pre
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
         (((e.world n).state u).tallyVotes source) member = .ok true)
-    (startInv : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start)
-    (inputs : CallCheckpointInputs (e := e) 0 anchor.finalizedCheckpoint.root u n after head
+    (startInv : CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n start)
+    (inputs : CallCheckpointInputs (e := e) margin anchor.finalizedCheckpoint.root u n after head
       start after.confirmedRoot)
     (rootCovers : HonestHeadsCover (e := e) after.confirmedRoot (e.world n).time (limit + 1)) :
-    CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n after.confirmedRoot := by
+    CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n
+      after.confirmedRoot := by
   obtain ⟨epoch, slot', rootEpoch, startEpoch, epochOk, slotOk', rootEpochOk, startEpochOk,
     recent, cases⟩ := checked
   have sameSlot : slot' = slot := Except.ok.inj (slotOk'.symm.trans slotOk)
@@ -1742,7 +1746,7 @@ theorem walk_holds [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store preset 
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
         (((e.world n).state u).tallyVotes source) member = .ok true)
-    (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after) :
+    (obligations : CallObligations (e := e) margin limit u optimistic n fcr after) :
     (HonestHoldsFrom (e := e) after.confirmedRoot (e.world n).time limit ∨
       Bad (e := e) pre limit) ∨
     LegacyKeyCollision pre.legacyKeys := by
@@ -2284,7 +2288,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
     (calls : CallAt (e := e) u optimistic events (getFastConfirmationStore anchor) i n fcr after)
     (nBound : (e.world n).time ≤ limit)
     -- The pin of this call.
-    (pinned : JustifiedPinnedAt (e := e) anchorEpoch 0 0 limit u n)
+    (pinned : JustifiedPinnedAt (e := e) anchorEpoch margin 0 limit u n)
     {head : ForkChoiceNode} {slot : Slot} {start : Root} {source : BeaconState preset fork}
     {chain later : List Root}
     (headOk : ((e.world n).state u).getHead config = .ok head)
@@ -2300,10 +2304,10 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Store 
     (confirmedAll : ∀ member ∈ chain ++ [after.confirmedRoot],
       ((e.world n).state u).isOneConfirmed config (optimistic n) head.root source
         (((e.world n).state u).tallyVotes source) member = .ok true)
-    (obligations : CallObligations (e := e) 0 limit u optimistic n fcr after)
-    (startInv : CallInvariant (e := e) 0 limit anchor.finalizedCheckpoint.root u n start)
+    (obligations : CallObligations (e := e) margin limit u optimistic n fcr after)
+    (startInv : CallInvariant (e := e) margin limit anchor.finalizedCheckpoint.root u n start)
     (startCovers : HonestHeadsCover (e := e) start (e.world n).time (limit + 1))
-    (inputs : CallCheckpointInputs (e := e) 0 anchor.finalizedCheckpoint.root u n after head
+    (inputs : CallCheckpointInputs (e := e) margin anchor.finalizedCheckpoint.root u n after head
       start after.confirmedRoot)
     (holds : HonestHoldsFrom (e := e) after.confirmedRoot (e.world n).time limit)
     (onChainAll : ∀ member ∈ chain ++ [after.confirmedRoot],

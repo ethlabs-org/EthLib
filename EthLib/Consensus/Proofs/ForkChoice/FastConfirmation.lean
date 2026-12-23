@@ -49,6 +49,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointCoeffi
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointKeys
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointEnds
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointMembership
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinSlashCharge
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointRun
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointWithin
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepKeyPath
@@ -80,6 +81,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetCount
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetVotes
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowCapacity
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmationSafety
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmationUncharged
 
 /-!
 # Proofs: the fast confirmation rule

@@ -62,6 +62,40 @@ From Izar no stored maximum changes, so no epoch end drops an effective balance 
 - Changed: `pinBalanceDriftWithin_of_transport`, `pinJointWithin_of_run`, `PinBranchDrift.end_bounds` and `PinBranchDrift.pinEndFall_le_falls` lose `quarter`, `aligned` and `params`. The last two also lose the gap and the premise `known`.
 - Removed: the files `PinCapGap.lean` and `StakeFall/CapDrop.lean`, with `PinJointRun.gapTerm_le` and `PinJointRun.gap_fall`.
 
+### Breaking change: fast confirmation charges for slashed core members
+
+The six PQ headlines used to say nothing about a run with one slashed core member near an honest store's state. Now each call can leave a margin for such members. On mainnet and minimal nothing is lost: `Execution.confirmedWalk_mainnet_uncharged`, `confirmedWalk_minimal_uncharged` and their `windowsRead` forms keep the earlier statements.
+
+- Changed: the six `confirmedWalk_end_on_honest_heads_pq` forms take the implicit argument `margin`, and `obligations` reads it in place of 0. In the conclusion, `PinSlashOver g limit margin u events i` replaces `PinCoreSlashed g limit`.
+- Changed: `confirmedWalk_end_on_honest_heads_pq` and its `_of_windowsRead` form take `vector : 5 ≤ EPOCHS_PER_SLASHINGS_VECTOR` after `izarCap`. They need it even for a run without a slashing, so this is the one place where a caller gets less than before. Mainnet has 8,192 and minimal 64, and the four preset forms do not take it.
+- Changed: `PinEndsTransport` also covers branches with slashed core members, and its three bounds gain `pinSlashSlack`. `PinEndsTransportUnslashed` is the earlier text.
+- Changed: `PinBalanceDriftWithin`, `BridgeFits`, `BridgeFitsJoint` and `PinBranchDriftWithin` no longer ask that core members are unslashed. The first gains `38 * pinSlashSlack`.
+- Changed: `pinCallAllowance` gains `9 * pinCorrelation`: nine times the stored maximum of each slashed core member whose slashing penalty can fall in the window. It is zero unless the exit queue is longer than half the slashings vector, 4,096 epochs on mainnet.
+- Changed: `justifiedPinnedAt_of_pq_setting` and `walkPinned_of_pq_setting` conclude `PinSlashOverAt` and `PinSlashOver`. `quorum_outside_lt_of_pin` takes `covered`.
+- Changed: `pinBalanceDriftWithin_of_transport` takes `vector`.
+- Changed: the call invariant and its readers in `ConfirmedCalls` and `ConfirmedCallStep` take any `margin`.
+- Moved: `heldCoreSets` from `PinJustifiedPq` to `QuorumReserve`.
+- Added: `PinSlashCharge.lean`, `PinCommonSplit` and `FastConfirmationUncharged.lean`. The latter derives the earlier preset statements from the new ones at margin 0, with the earlier reserve (`pinReserveUncharged`) and obligations (`CallObligationsUncharged`).
+
+### Breaking change: the pin's ledger bridge has no departure credits
+
+No departure funds an entrant, slashed or not, so within depth 4 the bridge now counts the admitted and the popped stake only. No headline changes.
+
+- Changed: `pinLedgerBridge` loses the two removed sets, and counts popped members (`corePoppedSet`) in place of displaced ones.
+- Changed: `PinBalanceDriftWithin`, `PinJointWithin`, `BridgeFits` and `BridgeFitsJoint` no longer quantify over departed and slashed sets or take `PinCreditsClassified`.
+- Changed: `quorum_outside_lt_of_pin` loses `cleanA` and `cleanB`, and `PinJointRun.jointDrift_le_ends` no longer asks that core members are unslashed.
+- Changed: `PinJointRun.eventA` takes no credit bit. The last bit of `PinJointRun.eventB` now says whether the member is still active.
+- Removed: `PinJointRun.coefB_second`; use `coefB_one`.
+
+### The fall and exit bounds of the pin cover slashed validators
+
+A slashed core member keeps its seat until its exit epoch, so the pin's bounds now count it. No headline changes.
+
+- Changed: `effectiveFall_at_crossing_of_pq` takes `quiet` in place of `unslashed`. A slashed validator needs an assigned exit and no slashing penalty due at that epoch end. For an unslashed one pass `fun flag => absurd flag (by simp [unslashed])`.
+- Changed: `PinBranchDrift.pinEndFall_le_falls` and `PinBranchDrift.end_bounds` lose the premise that each validator is unslashed. They subtract `pinSlashDue`, the balance of a validator whose slashing penalty the end charges.
+- Changed: `PinExitEnvelopeLaw` bounds every exit of a core member (`PinExited`), slashed or not.
+- Added: `PinBranchUpdates.inactive_of_exited`.
+
 ### The core ledger counts slashed members that keep their seats
 
 A slashed core member keeps its seat until its exit epoch, and no departure funds an entrant. The core ledgers now state this rule for slashed members too. No headline changes.
