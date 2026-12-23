@@ -64,7 +64,7 @@ The new term `12 · registrySweepExcess fin` pays the excess, and `pinBridgeBoun
 |---|---|---|
 | `pinBalanceDriftWithin_of_transport` | | adds `MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_IZAR`, `4 · downwardBand ≤ EFFECTIVE_BALANCE_INCREMENT`, `MaxEffectiveBalancesAligned` and `IzarAlignment preset .pq`; same conclusion |
 | `effectiveFall_at_crossing_of_pq` | the fall read at `balance − pen`, plus the gap to the maximum | the fall read at `min (balance − pen) maximum`; adds `downwardBand < EFFECTIVE_BALANCE_INCREMENT` and the two alignment premises |
-| `effectiveRise_le_pq_risers_split`, `effectiveRise_le_pq_risers_inside` | an unmarked validator has `capAt z ≤ capAt R` | or `capAt z ≤ capAt P` and its balance at `z` is at most that at `P`; a weaker premise |
+| `effectiveRise_le_pq` and its `_risers`, `_risers_inside`, `_risers_split` and `_credits` forms | a charge for each validator marked `raised`, and premises on the marks and on the maximum at `P` | no charge, no marks and no premise on the maximum: from Izar a run keeps the maximum of every validator already in the registry |
 | `PinJointWithin` | the joint weighted ends | adds `12 · registrySweepExcess fin + pinBridgeBound`, so the bound is weaker |
 | `pinJointWithin_of_run` | withdrawal delay at least 1 | withdrawal delay at least 3, and the four preset premises |
 

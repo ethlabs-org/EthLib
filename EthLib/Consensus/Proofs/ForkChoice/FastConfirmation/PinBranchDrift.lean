@@ -158,11 +158,6 @@ theorem pinUpcomingAt_active {state : BeaconState preset fork} {windowEnd : Epoc
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨UInt64.le_refl _, order⟩
 
-/-- A run's first state is on its balance path. -/
-private theorem start_mem_balancePath {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) : x ∈ run.balancePath :=
-  List.mem_of_mem_head? (Run.balancePath_ends run).1
-
 /-- From PQ, the pin's risers rise over one epoch end by at most the end's kept rise.
 
 A riser may still be pending, which covers a key that departs a core it enters later.
@@ -199,8 +194,7 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
   have wfS : AttestingSetsWellFormed start :=
     AttestingSetsWellFormed.of_run_of_lt window.seedRoom history genesisBefore
   have invS := Run.invariant genesis.invariant history
-  obtain ⟨debitedKeys, -, -, -, debitedCard, -, gainSide, -, -, -, -, -, -, -, capsKept, stored,
-    -, -⟩ :=
+  obtain ⟨debitedKeys, -, -, -, debitedCard, -, gainSide, -, -, -, -, -, -, -, capsKept, -⟩ :=
     toZ.balanceCorrections_of_same_epoch zEpoch invS.balancesMatch invS.exitsOrdered
       (fun _ => window.seedRoom) wfS
   -- The pin's orbit factor covers every member of the previous orbit.
@@ -232,9 +226,6 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
       obtain ⟨ep, low, high, active⟩ := pinUpcomingAt_active
         (by have := (getCurrentEpoch y.state).toNat_lt; rw [zEpoch]; omega) riser
       exact ⟨ep, low, UInt64.le_trans high fixed, active⟩)
-    -- The call's state is `z` itself, so no maximum rises between them and none is charged.
-    (fun _ => false) ⟨fork, start⟩ (fun _ => start_mem_balancePath toZ)
-    (fun _ _ _ _ => .inr ⟨Nat.le_refl _, Nat.le_refl _⟩)
     (debitedCard.trans (Nat.mul_le_mul_left _ counted))
     (fun v off => by
       -- From PQ no validator has a sync seat.
@@ -243,14 +234,13 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
       simp only [altair, notIzar, and_false, ↓reduceIte, ↓reduceDIte, syncSeats,
         Nat.mul_zero, Nat.zero_mul] at gain ⊢
       exact gain)
-    capsKept fun late => stored late caps withdrawDelay
+    capsKept
   have maxOrbit : ∀ i, max 1 (pinOrbitScaleAt z i) = pinOrbitScaleAt z i :=
     fun i => Nat.max_eq_right (one_le_pinOrbitScaleAt z i)
   have maxAttester : ∀ i, max 1 (attesterScaleAt z i) = attesterScaleAt z i :=
     fun i => Nat.max_eq_right (one_le_attesterScaleAt z i)
-  simp only [Nat.add_zero, pq, altair, electra, capella, izar, notIzar, Bool.false_eq_true,
-    false_and, and_false, Finset.filter_false, Finset.sum_empty, ↓reduceIte, ↓reduceDIte, maxOrbit,
-    maxAttester, capMaxAt, Nat.zero_mul, Nat.mul_zero] at bound
+  simp only [Nat.add_zero, pq, altair, electra, capella, izar, notIzar, and_false, ↓reduceIte,
+    ↓reduceDIte, maxOrbit, maxAttester, capMaxAt, Nat.zero_mul, Nat.mul_zero] at bound
   unfold pinEndGainLoss reserveGainLoss reserveCredit
   simp (config := { zetaDelta := true }) only [pq, altair, electra, capella, izar,
     notIzar, and_false, ↓reduceIte, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero, Nat.add_zero]
@@ -300,8 +290,7 @@ theorem pinEndRise_sub_inflow_le {g y : ForkedBeaconState preset}
   have wfS : AttestingSetsWellFormed start :=
     AttestingSetsWellFormed.of_run_of_lt window.seedRoom history genesisBefore
   have invS := Run.invariant genesis.invariant history
-  obtain ⟨debitedKeys, -, -, -, debitedCard, -, gainSide, -, -, -, -, -, -, -, capsKept, stored,
-    -, -⟩ :=
+  obtain ⟨debitedKeys, -, -, -, debitedCard, -, gainSide, -, -, -, -, -, -, -, capsKept, -⟩ :=
     toZ.balanceCorrections_of_same_epoch zEpoch invS.balancesMatch invS.exitsOrdered
       (fun _ => window.seedRoom) wfS
   -- The pin's orbit factor covers every member of the previous orbit.
@@ -333,9 +322,6 @@ theorem pinEndRise_sub_inflow_le {g y : ForkedBeaconState preset}
       obtain ⟨ep, low, high, active⟩ := pinUpcomingAt_active
         (by have := (getCurrentEpoch y.state).toNat_lt; rw [zEpoch]; omega) riser
       exact ⟨ep, low, UInt64.le_trans high fixed, active⟩)
-    -- The call's state is `z` itself, so no maximum rises between them and none is charged.
-    (fun _ => false) ⟨fork, start⟩ (fun _ => start_mem_balancePath toZ)
-    (fun _ _ _ _ => .inr ⟨Nat.le_refl _, Nat.le_refl _⟩)
     (debitedCard.trans (Nat.mul_le_mul_left _ counted))
     (fun v off => by
       -- From PQ no validator has a sync seat.
@@ -344,14 +330,13 @@ theorem pinEndRise_sub_inflow_le {g y : ForkedBeaconState preset}
       simp only [altair, notIzar, and_false, ↓reduceIte, ↓reduceDIte, syncSeats,
         Nat.mul_zero, Nat.zero_mul] at gain ⊢
       exact gain)
-    capsKept fun late => stored late caps withdrawDelay).2
+    capsKept).2
   have maxOrbit : ∀ i, max 1 (pinOrbitScaleAt z i) = pinOrbitScaleAt z i :=
     fun i => Nat.max_eq_right (one_le_pinOrbitScaleAt z i)
   have maxAttester : ∀ i, max 1 (attesterScaleAt z i) = attesterScaleAt z i :=
     fun i => Nat.max_eq_right (one_le_attesterScaleAt z i)
-  simp only [Nat.add_zero, pq, altair, electra, capella, izar, notIzar, Bool.false_eq_true,
-    false_and, and_false, Finset.filter_false, Finset.sum_empty, ↓reduceIte, ↓reduceDIte, maxOrbit,
-    maxAttester, capMaxAt, Nat.zero_mul, Nat.mul_zero] at bound
+  simp only [Nat.add_zero, pq, altair, electra, capella, izar, notIzar, and_false, ↓reduceIte,
+    ↓reduceDIte, maxOrbit, maxAttester, capMaxAt, Nat.zero_mul, Nat.mul_zero] at bound
   unfold pinEndGainLoss reserveGainLoss reserveCredit
   simp (config := { zetaDelta := true }) only [pq, altair, electra, capella, izar,
     notIzar, and_false, ↓reduceIte, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero, Nat.add_zero]
