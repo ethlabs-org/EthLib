@@ -1656,6 +1656,126 @@ theorem CapStep.trans {f h k : Fork} {s : BeaconState preset f}
     obtain ⟨w, middle, _⟩ := one.monotone i v before
     exact two.unqueued i w z middle after (one.unqueued i v w before middle assigned)
 
+/-- The part of a `CapStep` that reads no cap.
+
+The registry only grows, the epoch only rises, and the slashing and exit dates follow.
+
+The crossing into Izar needs the order of the Electra and Izar caps only for the cap fields.
+
+So this part holds across the crossing without that order. -/
+structure DateStep (config : Config) {f h : Fork} (s : BeaconState preset f)
+    (t : BeaconState preset h) : Prop where
+  persists : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+    ∃ w, t.validators.data[i]? = some w
+  forward : getCurrentEpoch s ≤ getCurrentEpoch t
+  forks : f ≤ h
+  retired : (.izar ≤ h → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) ∧
+      IzarUncrossed f h →
+    ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
+    t.validators.data[i]? = some w → v.exitEpoch ≤ getCurrentEpoch s →
+    v.slashed = false → v.withdrawableEpoch ≤ getCurrentEpoch s →
+    w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch
+  withdrawal : ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
+    t.validators.data[i]? = some w →
+    (v.slashed = true → v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+      w.slashed = true ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+        w.withdrawableEpoch = v.withdrawableEpoch) ∧
+    (0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
+      v.slashed = false → w.slashed = true →
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+        ((getCurrentEpoch s).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat ≤
+          w.withdrawableEpoch.toNat))
+  appended : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
+    ∀ j w, s.validators.data.size ≤ j → t.validators.data[j]? = some w →
+      w.slashed = true → w.exitEpoch ≠ FAR_FUTURE_EPOCH
+  frozen : ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
+    t.validators.data[i]? = some w → v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+    (w.exitEpoch = v.exitEpoch ∨ (.izar ≤ h ∧ w.exitEpoch = config.IZAR_FORK_EPOCH)) ∧
+      (hasCompoundingWithdrawalCredential w = true →
+        hasCompoundingWithdrawalCredential v = true)
+  unqueued : ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
+    t.validators.data[i]? = some w → v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+    w.exitEpoch ≠ FAR_FUTURE_EPOCH
+
+/-- A cap step is a date step. -/
+theorem CapStep.toDate {f h : Fork} {s : BeaconState preset f} {t : BeaconState preset h}
+    (step : CapStep config s t) : DateStep config s t where
+  persists i v found := by
+    obtain ⟨w, read, -⟩ := step.monotone i v found
+    exact ⟨w, read⟩
+  forward := step.forward
+  forks := step.forks
+  retired := step.retired
+  withdrawal := step.withdrawal
+  appended := step.appended
+  frozen := step.frozen
+  unqueued := step.unqueued
+
+theorem DateStep.trans {f h k : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} {u : BeaconState preset k}
+    (one : DateStep config s t) (two : DateStep config t u) : DateStep config s u where
+  persists i v found := by
+    obtain ⟨w, read⟩ := one.persists i v found
+    exact two.persists i w read
+  forward := UInt64.le_trans one.forward two.forward
+  forks := Nat.le_trans one.forks two.forks
+  retired delay i v z before after assigned flag withdrawn := by
+    obtain ⟨w, middle⟩ := one.persists i v before
+    obtain ⟨flag', exit, withdrawal⟩ :=
+      one.retired ⟨fun pq => delay.1 (Nat.le_trans pq two.forks), delay.2.prefix two.forks⟩
+        i v w before middle assigned flag withdrawn
+    obtain ⟨flag'', exit', withdrawal'⟩ :=
+      two.retired ⟨delay.1, delay.2.suffix one.forks⟩ i w z middle after
+      (exit ▸ UInt64.le_trans assigned one.forward) flag'
+      (withdrawal ▸ UInt64.le_trans withdrawn one.forward)
+    exact ⟨flag'', exit'.trans exit, withdrawal'.trans withdrawal⟩
+  withdrawal i v z before after := by
+    obtain ⟨w, middle⟩ := one.persists i v before
+    obtain ⟨kept, newly⟩ := one.withdrawal i v w before middle
+    obtain ⟨kept', newly'⟩ := two.withdrawal i w z middle after
+    constructor
+    · intro slashed assigned
+      obtain ⟨flag, assigned', bound⟩ := kept slashed assigned
+      obtain ⟨flag', assigned'', bound'⟩ := kept' flag assigned'
+      exact ⟨flag', assigned'', bound'.trans bound⟩
+    · intro delay unslashed slashed
+      cases flag : w.slashed with
+      | false =>
+        obtain ⟨assigned, bound⟩ := newly' delay flag slashed
+        have forward := UInt64.le_iff_toNat_le.mp one.forward
+        exact ⟨assigned, by omega⟩
+      | true =>
+        obtain ⟨assigned, bound⟩ := newly delay unslashed flag
+        obtain ⟨_, assigned', bound'⟩ := kept' flag assigned
+        exact ⟨assigned', by rw [bound']; exact bound⟩
+  appended delay j z outside after slashed := by
+    by_cases inside : j < t.validators.data.size
+    · have middle : t.validators.data[j]? = some t.validators.data[j] :=
+        Array.getElem?_eq_some_iff.mpr ⟨inside, rfl⟩
+      generalize t.validators.data[j] = w at middle
+      cases flag : w.slashed with
+      | false => exact ((two.withdrawal j w z middle after).2 delay flag slashed).1
+      | true =>
+        exact ((two.withdrawal j w z middle after).1 flag
+          (one.appended delay j w outside middle flag)).2.1
+    · exact two.appended delay j z (by omega) after slashed
+  frozen i v z before after assigned := by
+    obtain ⟨w, middle⟩ := one.persists i v before
+    obtain ⟨exit, credentials⟩ := one.frozen i v w before middle assigned
+    have assigned' := one.unqueued i v w before middle assigned
+    obtain ⟨exit', credentials'⟩ := two.frozen i w z middle after assigned'
+    refine ⟨?_, credentials ∘ credentials'⟩
+    rcases exit with same | ⟨pq, escaped⟩
+    · rcases exit' with same' | escaped'
+      · exact .inl (same'.trans same)
+      · exact .inr escaped'
+    · rcases exit' with same' | ⟨_, escaped'⟩
+      · exact .inr ⟨Nat.le_trans pq two.forks, same'.trans escaped⟩
+      · exact .inr ⟨Nat.le_trans pq two.forks, escaped'⟩
+  unqueued i v z before after assigned := by
+    obtain ⟨w, middle⟩ := one.persists i v before
+    exact two.unqueued i w z middle after (one.unqueued i v w before middle assigned)
+
 theorem CapStep.data {f : Fork} {s t : BeaconState preset f}
     (same : t.validators.data = s.validators.data := by rfl)
     (slot : t.slot = s.slot := by rfl)
@@ -5209,9 +5329,8 @@ It needs `MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_IZAR`.
 A legacy exit is lowered to the fork epoch.
 
 A legacy withdrawal due at the fork epoch can move later at this step. -/
-private theorem CapStepR.upgradeToIzar1880 {pre : BeaconState preset .hegota}
+private theorem CapStepR.upgradeToIzar1880_parts {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (caps : CapOrder preset)
-    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ok : upgradeToIzar1880 config pre = .ok post)
     (due : getCurrentEpoch pre = config.IZAR_FORK_EPOCH) (slot : post.slot = pre.slot)
     (size : post.validators.data.size = pre.validators.data.size)
@@ -5225,18 +5344,10 @@ private theorem CapStepR.upgradeToIzar1880 {pre : BeaconState preset .hegota}
         w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
         w.activationEpoch = v.activationEpoch ∧
         w.exitEpoch = dates.exitEpoch ∧ w.withdrawableEpoch = dates.withdrawableEpoch) :
-    CapStepR config pre post := by
+    DateStep config pre post ∧
+      (preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR →
+        CapStepR config pre post) := by
   have early : Fork.hegota < .izar := by decide
-  -- A Heze effective balance within its bound is at most `MAX_EFFECTIVE_BALANCE_IZAR`.
-  have lift (capped : ∀ v ∈ pre.validators.data,
-      v.effectiveBalance ≤ capBoundAt preset .hegota v) :
-      ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR :=
-    fun v member => UInt64.le_trans (capped v member) (by
-      rw [capBoundAt_of_lt_izar early]
-      exact UInt64.le_trans (withdrawalMaxEffectiveBalance_le_electra caps early v) order)
-  have storedPost (capped : ∀ v ∈ pre.validators.data,
-      v.effectiveBalance ≤ capBoundAt preset .hegota v) :=
-    upgradeToIzar1880_capsBounded caps.compounding order (lift capped) ok
   have records := upgradeToIzar1880_credentials_effective ok
   -- Every position of the Heze registry has a validator after the upgrade.
   have read (i : Nat) (v : Validator) (found : pre.validators.data[i]? = some v) :
@@ -5305,53 +5416,115 @@ private theorem CapStepR.upgradeToIzar1880 {pre : BeaconState preset .hegota}
         change v.exitEpoch.toNat = 18446744073709551615
         change _ < 18446744073709551616 at top
         omega
-  refine {
-    capped := ?_
-    stored := ?_
-    monotone := ?_
-    forward := ?_
-    forks := by decide
+  have date : DateStep config pre post := by
+    refine {
+      persists := read
+      forward := ?_
+      forks := by decide
+      retired := fun delay => by
+        rcases delay.2 with crossed | crossed <;> exact absurd crossed (by decide)
+      withdrawal := ?_
+      appended := ?_
+      frozen := ?_
+      unqueued := ?_ }
+    · rw [getCurrentEpoch, getCurrentEpoch, slot]
+      exact UInt64.le_refl _
+    · intro i v w before after
+      obtain ⟨slashed, -, kept⟩ := dates i v w before after
+      refine ⟨fun flag assigned => ?_, fun _ unslashed flag => ?_⟩
+      · obtain ⟨exit, withdraw⟩ := kept flag
+        exact ⟨slashed.trans flag, exit ▸ assigned, withdraw⟩
+      · exact absurd (slashed.symm.trans flag) (by simp [unslashed])
+    · intro _ j w outside after _
+      have inside := (Array.getElem?_eq_some_iff.mp after).1
+      omega
+    · intro i v w before after assigned
+      obtain ⟨-, exits, -⟩ := dates i v w before after
+      refine ⟨?_, fun compounding => ?_⟩
+      · rcases (exits assigned).1 with same | lowered
+        · exact .inl same
+        · exact .inr ⟨by decide, lowered⟩
+      · -- After the upgrade every validator has zero credentials, which do not compound.
+        have zero := (records w (Array.mem_of_getElem? after)).1
+        simp only [hasCompoundingWithdrawalCredential, zero] at compounding
+        exact absurd compounding (by decide)
+    · intro i v w before after assigned
+      exact ((dates i v w before after).2.1 assigned).2
+
+  refine ⟨date, fun order => ?_⟩
+  -- A Heze effective balance within its bound is at most `MAX_EFFECTIVE_BALANCE_IZAR`.
+  have lift (capped : ∀ v ∈ pre.validators.data,
+      v.effectiveBalance ≤ capBoundAt preset .hegota v) :
+      ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR :=
+    fun v member => UInt64.le_trans (capped v member) (by
+      rw [capBoundAt_of_lt_izar early]
+      exact UInt64.le_trans (withdrawalMaxEffectiveBalance_le_electra caps early v) order)
+  have storedPost (capped : ∀ v ∈ pre.validators.data,
+      v.effectiveBalance ≤ capBoundAt preset .hegota v) :=
+    upgradeToIzar1880_capsBounded caps.compounding order (lift capped) ok
+  exact {
+    capped := fun _ capped => capped_upgradeToIzar1880 caps order ok capped
+    stored := fun capped _ _ => storedPost (capped (by decide))
+    monotone := fun i v found => by
+      obtain ⟨w, after⟩ := read i v found
+      refine ⟨w, after, ?_⟩
+      rw [capBoundAt_of_izar (fork := .pq) (by decide), capBoundAt_of_lt_izar early]
+      exact UInt64.le_trans (withdrawalMaxEffectiveBalance_le_electra caps early v) order
+    forward := date.forward
+    forks := date.forks
     proposers := fun early => absurd early (by decide)
     targetsAt := fun early => absurd early (by decide)
     capRises := fun back => absurd back (by decide)
-    retired := fun delay => by
-      rcases delay.2 with crossed | crossed <;> exact absurd crossed (by decide)
-    withdrawal := ?_
-    appended := ?_
-    frozen := ?_
-    unqueued := ?_ }
-  · intro _ capped
-    exact capped_upgradeToIzar1880 caps order ok capped
-  · intro capped _ _
-    exact storedPost (capped (by decide))
-  · intro i v found
-    obtain ⟨w, after⟩ := read i v found
-    refine ⟨w, after, ?_⟩
-    rw [capBoundAt_of_izar (fork := .pq) (by decide), capBoundAt_of_lt_izar early]
-    exact UInt64.le_trans (withdrawalMaxEffectiveBalance_le_electra caps early v) order
-  · rw [getCurrentEpoch, getCurrentEpoch, slot]
-    exact UInt64.le_refl _
-  · intro i v w before after
-    obtain ⟨slashed, -, kept⟩ := dates i v w before after
-    refine ⟨fun flag assigned => ?_, fun _ unslashed flag => ?_⟩
-    · obtain ⟨exit, withdraw⟩ := kept flag
-      exact ⟨slashed.trans flag, exit ▸ assigned, withdraw⟩
-    · exact absurd (slashed.symm.trans flag) (by simp [unslashed])
-  · intro _ j w outside after _
-    have inside := (Array.getElem?_eq_some_iff.mp after).1
-    omega
-  · intro i v w before after assigned
-    obtain ⟨-, exits, -⟩ := dates i v w before after
-    refine ⟨?_, fun compounding => ?_⟩
-    · rcases (exits assigned).1 with same | lowered
-      · exact .inl same
-      · exact .inr ⟨by decide, lowered⟩
-    · -- After the upgrade every validator has zero credentials, which do not compound.
-      have zero := (records w (Array.mem_of_getElem? after)).1
-      simp only [hasCompoundingWithdrawalCredential, zero] at compounding
-      exact absurd compounding (by decide)
-  · intro i v w before after assigned
-    exact ((dates i v w before after).2.1 assigned).2
+    retired := date.retired
+    withdrawal := date.withdrawal
+    appended := date.appended
+    frozen := date.frozen
+    unqueued := date.unqueued }
+
+/-- The direct upgrade from Heze to Izar, at the Izar fork epoch, is a cap step.
+
+It needs `MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_IZAR`. -/
+private theorem CapStepR.upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (caps : CapOrder preset)
+    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (ok : upgradeToIzar1880 config pre = .ok post)
+    (due : getCurrentEpoch pre = config.IZAR_FORK_EPOCH) (slot : post.slot = pre.slot)
+    (size : post.validators.data.size = pre.validators.data.size)
+    (each : ∀ (i : Nat) (v w : Validator), pre.validators.data[i]? = some v →
+      post.validators.data[i]? = some w →
+      let dates := if IzarUpgrade.legacy v w then
+        legacyValidatorExit (getCurrentEpoch pre)
+          (getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) v v
+        else v
+      w.slashed = v.slashed ∧
+        w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
+        w.activationEpoch = v.activationEpoch ∧
+        w.exitEpoch = dates.exitEpoch ∧ w.withdrawableEpoch = dates.withdrawableEpoch) :
+    CapStepR config pre post :=
+  (CapStepR.upgradeToIzar1880_parts caps ok due slot size each).2 order
+
+/-- The direct upgrade from Heze to Izar keeps the slashing and exit dates, with no cap order.
+
+A legacy exit is lowered to the fork epoch.
+
+A legacy withdrawal due at the fork epoch can move later at this step. -/
+private theorem DateStep.upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (caps : CapOrder preset)
+    (ok : upgradeToIzar1880 config pre = .ok post)
+    (due : getCurrentEpoch pre = config.IZAR_FORK_EPOCH) (slot : post.slot = pre.slot)
+    (size : post.validators.data.size = pre.validators.data.size)
+    (each : ∀ (i : Nat) (v w : Validator), pre.validators.data[i]? = some v →
+      post.validators.data[i]? = some w →
+      let dates := if IzarUpgrade.legacy v w then
+        legacyValidatorExit (getCurrentEpoch pre)
+          (getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) v v
+        else v
+      w.slashed = v.slashed ∧
+        w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
+        w.activationEpoch = v.activationEpoch ∧
+        w.exitEpoch = dates.exitEpoch ∧ w.withdrawableEpoch = dates.withdrawableEpoch) :
+    DateStep config pre post :=
+  (CapStepR.upgradeToIzar1880_parts caps ok due slot size each).1
 
 private theorem CapStepR.upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
@@ -6566,6 +6739,62 @@ theorem CapStep.run {s t : ForkedBeaconState preset}
     fun early held => ((CapStepR.run run caps early).2.1 False held.at).old,
     fun held => Run.invariant held run,
     fun early => (CapStepR.run run caps early).2.2.2⟩
+
+/-- An upgrade keeps the slashing and exit dates, whether or not it crosses into Izar.
+
+It needs no order of the Electra and Izar caps. -/
+private theorem DateStep.upgrade {s : ForkedBeaconState preset}
+    {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
+    (caps : CapOrder preset) (ok : upgradeNext config checks s = .ok t)
+    (due : s.fork < .izar → .izar ≤ t.val.fork →
+      getCurrentEpoch s.state = config.IZAR_FORK_EPOCH) :
+    DateStep config s.state t.val.state := by
+  by_cases cross : s.fork < .izar ∧ .izar ≤ t.val.fork
+  · have frame := upgradeFrame_upgradeNext ok
+    have pqDates := fun (pq : Fork.pq ≤ t.val.fork) => upgradeNext_validators_of_pq ok pq
+    obtain ⟨fork, state⟩ := s
+    cases fork <;>
+      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+        throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
+    all_goals first
+      | (obtain ⟨_, upgraded, rfl⟩ := ok
+         first
+           | (obtain ⟨st, same, -, size, each⟩ := pqDates (by simp +decide)
+              obtain rfl := eq_of_heq (ForkedBeaconState.mk.inj same).2
+              exact DateStep.upgradeToIzar1880 caps upgraded (due cross.1 cross.2) frame.slot
+                size each)
+           | simp +decide at cross)
+  · have none : s.fork < .izar → .izar ≤ t.val.fork → False := fun early late => cross ⟨early, late⟩
+    exact (CapStep.upgrade caps (fun early late => (none early late).elim) ok due).1.toDate
+
+private theorem DateStep.upgrades {s t : ForkedBeaconState preset} (caps : CapOrder preset)
+    (ok : processUpgrades config checks s = .ok t) : DateStep config s.state t.state := by
+  fun_induction processUpgrades config checks s generalizing t with
+  | case1 s due ih =>
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    exact (DateStep.upgrade caps nextOk (upgradeDue_pq_epoch due nextOk)).trans (ih next rest)
+  | case2 s notDue =>
+    cases ok
+    exact (CapStep.refl (config := config) _).toDate
+
+/-- Along a run, each step keeps the slashing and exit dates.
+
+It needs no order of the Electra and Izar caps, so a run that crosses into Izar is covered. -/
+theorem DateStep.run {s t : ForkedBeaconState preset}
+    (run : Run config checks s t) (caps : CapOrder preset) :
+    DateStep config s.state t.state := by
+  induction run with
+  | nil => exact (CapStep.refl (config := config) _).toDate
+  | snoc pre step ih =>
+    refine ih.trans ?_
+    cases step with
+    | block engine signed due ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      exact (CapStepR.block caps blockRun.processedOk).1.toCapStep.toDate
+    | slot ok =>
+      obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+      exact (CapStepR.slot slotOk).1.toCapStep.toDate.trans
+        (DateStep.upgrades (s := ⟨_, advanced⟩) caps upgrades)
 
 /-- Every stage of an epoch trace is a cap step. -/
 theorem CapStep.epochTrace {f : Fork} {s t : BeaconState preset f}

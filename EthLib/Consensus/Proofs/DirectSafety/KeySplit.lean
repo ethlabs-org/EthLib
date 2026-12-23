@@ -506,6 +506,8 @@ private theorem call_pair_bound {g x a b : ForkedBeaconState preset}
     (withinOne : one.target.epoch.toNat ≤ high) (withinTwo : two.target.epoch.toNat ≤ high)
     (links : LinksConflict one.source one.target two.source two.target)
     -- No two keys of a run derive one legacy key, so the keys of each of its states are distinct.
+    (possessedA : (shared.append left).RegistrationsPossessed)
+    (possessedB : (shared.append right).RegistrationsPossessed)
     (keysA : NoLegacyKeyCollision (shared.append left))
     (keysB : NoLegacyKeyCollision (shared.append right)) :
     Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
@@ -513,13 +515,15 @@ private theorem call_pair_bound {g x a b : ForkedBeaconState preset}
         Models.stake (effectiveWeight x.state) (keySplitKeys shared left right)) +
       positionDrift x ⟨one.before.fork, one.cached⟩ +
       positionDrift x ⟨two.before.fork, two.cached⟩ := by
-  have uniqueX : PubkeysDistinct x.state := shared.pubkeysDistinct_of_keys genesis keysA.of_append
+  have uniqueX : PubkeysDistinct x.state := shared.pubkeysDistinct_of_keys genesis
+    possessedA.of_append
+    keysA.of_append
   have uniqueA : PubkeysDistinct one.cached :=
-    one.toEpochCall.pubkeysDistinct_of_keys genesis keysA
+    one.toEpochCall.pubkeysDistinct_of_keys genesis possessedA keysA
   have uniqueB : PubkeysDistinct two.cached :=
-    two.toEpochCall.pubkeysDistinct_of_keys genesis keysB
-  have recentA := quorum_voters_recent _ parameters genesis one keysA
-  have recentB := quorum_voters_recent _ parameters genesis two keysB
+    two.toEpochCall.pubkeysDistinct_of_keys genesis possessedB keysB
+  have recentA := quorum_voters_recent _ parameters genesis one possessedA keysA
+  have recentB := quorum_voters_recent _ parameters genesis two possessedB keysB
   -- Removing slashed keys from the denominator keeps a quorum, and positions weigh as their keys.
   have quorumA : 2 * Models.stake (positionWeight one.cached)
       (positionsOf one.cached (refKeys one.cached)) ≤
@@ -529,7 +533,7 @@ private theorem call_pair_bound {g x a b : ForkedBeaconState preset}
       stake_positionsOf uniqueA (keys := one.voters) fun key member =>
         present_of_mem_keysAt member]
     exact (Nat.mul_le_mul_left 2 (Models.stake_mono (refKeys_subset_justificationKeys _))).trans
-      (quorum_count _ genesis enoughA one withinOne keysA)
+      (quorum_count _ genesis enoughA one withinOne possessedA keysA)
   have quorumB : 2 * Models.stake (positionWeight two.cached)
       (positionsOf two.cached (refKeys two.cached)) ≤
       3 * Models.stake (positionWeight two.cached) (positionsOf two.cached two.voters) := by
@@ -538,7 +542,7 @@ private theorem call_pair_bound {g x a b : ForkedBeaconState preset}
       stake_positionsOf uniqueB (keys := two.voters) fun key member =>
         present_of_mem_keysAt member]
     exact (Nat.mul_le_mul_left 2 (Models.stake_mono (refKeys_subset_justificationKeys _))).trans
-      (quorum_count _ genesis enoughB two withinTwo keysB)
+      (quorum_count _ genesis enoughB two withinTwo possessedB keysB)
   -- A position that both calls count cast a vote for each link, and the two links conflict.
   have doubled : ∀ i ∈ positionsOf one.cached one.voters ∩ positionsOf two.cached two.voters,
       EvidenceAt shared left right i ∨ KeySplitAt shared left right i := by
@@ -811,12 +815,17 @@ private theorem collision_append {g x a : ForkedBeaconState preset}
 
 Then the stake form holds up to one epoch past the epoch of that field, at every fork.
 
-Otherwise the hashes of the runs show evidence, or two keys of a run derive one legacy key. -/
+Otherwise the hashes of the runs show evidence, or two keys of a run derive one legacy key.
+
+The registrations of each run are held by their owners. -/
 theorem keySplitStake_of_conflict {g x a b : ForkedBeaconState preset}
     -- The runs start at one genesis built from deposits, and the preset meets the parameters.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
     (j : Checkpoint)
+    -- The registrations of each run are held by their owners.
+    (possessedA : (shared.append left).RegistrationsPossessed)
+    (possessedB : (shared.append right).RegistrationsPossessed)
     -- Each run's FFG voter stake exceeds 1.5 increments at epoch calls after epoch 1.
     --
     -- This holds through epoch `j.epoch + 1`.
@@ -841,7 +850,8 @@ theorem keySplitStake_of_conflict {g x a b : ForkedBeaconState preset}
       field ordered conflict with
     ⟨one, two, lowerOne, upperOne, lowerTwo, upperTwo, links⟩ | hashes
   · have bound := call_pair_bound shared left right parameters genesis starts enoughA enoughB
-      one two lowerOne lowerTwo upperOne upperTwo links collisionA collisionB
+      one two lowerOne lowerTwo upperOne upperTwo links possessedA possessedB collisionA
+      collisionB
     have first := call_positionDrift_le shared left parameters _ _ starts one lowerOne upperOne
     have second := call_positionDrift_le shared right parameters _ _ starts two lowerTwo upperTwo
     exact .inl (by unfold KeySplitStake; omega)
@@ -849,11 +859,16 @@ theorem keySplitStake_of_conflict {g x a b : ForkedBeaconState preset}
 
 /-- Two justified fields of the runs at one epoch are equal, or the stake form holds, at every fork.
 
-Otherwise two keys of a run derive one legacy key at its upgrade to PQ. -/
+Otherwise two keys of a run derive one legacy key at its upgrade to PQ.
+
+The registrations of each run are held by their owners. -/
 theorem keySplitStake_of_justified_ne {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a)
     (right : Run config checks x b) (parameters : Parameters preset)
     (genesis : Genesis config checks g) (j k : Checkpoint)
+    -- The registrations of each run are held by their owners.
+    (possessedA : (shared.append left).RegistrationsPossessed)
+    (possessedB : (shared.append right).RegistrationsPossessed)
     (enoughA : EnoughStake (shared.append left) j.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) j.epoch.toNat)
     (fieldA : j = a.state.previousJustifiedCheckpoint ∨ j = a.state.currentJustifiedCheckpoint)
@@ -905,7 +920,8 @@ theorem keySplitStake_of_justified_ne {g x a b : ForkedBeaconState preset}
   have links : LinksConflict one.source one.target two.source two.target :=
     .inl ⟨by rw [targetA, targetB]; exact epoch, by rw [targetA, targetB]; exact same⟩
   have bound := call_pair_bound shared left right parameters genesis starts enoughA enoughB
-    one two withinA.ge withinB.ge withinA.le withinB.le links collisionA collisionB
+    one two withinA.ge withinB.ge withinA.le withinB.le links possessedA possessedB collisionA
+      collisionB
   have first := call_positionDrift_le shared left parameters _ _ starts one withinA.ge withinA.le
   have second := call_positionDrift_le shared right parameters _ _ starts two withinB.ge
     withinB.le
@@ -915,11 +931,16 @@ theorem keySplitStake_of_justified_ne {g x a b : ForkedBeaconState preset}
 
 /-- Direct accountable safety, with no hypothesis on where the upgrade to PQ lies.
 
-When the branches split before PQ, the stake form holds in place of the bound by key. -/
+When the branches split before PQ, the stake form holds in place of the bound by key.
+
+The registrations of each run are held by their owners. -/
 theorem accountable_safety_or_keySplit {g x a b : ForkedBeaconState preset}
     -- The hypotheses are those of direct accountable safety, less the one on the PQ upgrade.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
+    -- The registrations of each run are held by their owners.
+    (possessedA : (shared.append left).RegistrationsPossessed)
+    (possessedB : (shared.append right).RegistrationsPossessed)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
@@ -932,12 +953,14 @@ theorem accountable_safety_or_keySplit {g x a b : ForkedBeaconState preset}
       -- Or the stake form holds: evidence under one key and votes under two keys reach the bound.
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
   by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
-  · rcases accountable_safety shared left right parameters genesis upgraded enoughA enoughB
+  · rcases accountable_safety shared left right parameters genesis upgraded possessedA.of_append
+      enoughA enoughB
       ordered conflict with result | collision
     · exact .inl result
     · exact .inr (.inl (.inl (collision_append left collision)))
   · -- The branches split before PQ, so the stake form holds at their own upgrades.
-    rcases keySplitStake_of_conflict shared left right parameters genesis _ enoughA enoughB
+    rcases keySplitStake_of_conflict shared left right parameters genesis _ possessedA possessedB
+      enoughA enoughB
       (.inr (.inr rfl)) ordered conflict with split | hashes | collision | collision
     · exact .inr (.inr split)
     · exact .inl (.inr hashes)
@@ -946,11 +969,16 @@ theorem accountable_safety_or_keySplit {g x a b : ForkedBeaconState preset}
 
 /-- The one-third form, with no hypothesis on where the upgrade to PQ lies.
 
-When the branches split before PQ, the stake form holds, with its drift by position. -/
+When the branches split before PQ, the stake form holds, with its drift by position.
+
+The registrations of each run are held by their owners. -/
 theorem accountable_safety_third_or_keySplit {g x a b : ForkedBeaconState preset}
     -- The hypotheses are those of the one-third form, less the one on the PQ upgrade.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
+    -- The registrations of each run are held by their owners.
+    (possessedA : (shared.append left).RegistrationsPossessed)
+    (possessedB : (shared.append right).RegistrationsPossessed)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
@@ -971,13 +999,15 @@ theorem accountable_safety_third_or_keySplit {g x a b : ForkedBeaconState preset
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
   by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
-  · rcases accountable_safety_third shared left right parameters genesis upgraded enoughA enoughB
+  · rcases accountable_safety_third shared left right parameters genesis upgraded
+      possessedA.of_append enoughA enoughB
       ordered conflict stableA stableB with bound | hashes | collision
     · exact .inl bound
     · exact .inr (.inl hashes)
     · exact .inr (.inr (.inl (.inl (collision_append left collision))))
   · -- The branches split before PQ, so the stake form holds at their own upgrades.
-    rcases keySplitStake_of_conflict shared left right parameters genesis _ enoughA enoughB
+    rcases keySplitStake_of_conflict shared left right parameters genesis _ possessedA possessedB
+      enoughA enoughB
       (.inr (.inr rfl)) ordered conflict with split | hashes | collision | collision
     · exact .inr (.inr (.inr split))
     · exact .inr (.inl hashes)
@@ -986,18 +1016,21 @@ theorem accountable_safety_third_or_keySplit {g x a b : ForkedBeaconState preset
 
 /-- The signed form, with no hypothesis on where the upgrade to PQ lies.
 
-When the branches split before PQ, the stake form holds, for votes that the runs accepted. -/
+When the branches split before PQ, the stake form holds, for votes that the runs accepted.
+
+The registrations of each run are held by their owners. -/
 theorem accountable_safety_signed_or_keySplit {g x a b : ForkedBeaconState preset}
     -- The hypotheses are those of the signed form, less the one on the PQ upgrade.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
+    -- The registrations of each run are held by their owners.
+    (possessedA : (shared.append left).RegistrationsPossessed)
+    (possessedB : (shared.append right).RegistrationsPossessed)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
-    -- The shared prefix accepted no vote from Izar to PQ, where a vote carries no signature.
-    (votes : VoteChecksSigned shared)
     {signed : BLSPubkey → ByteArray → Prop}
     (aggregate : checks.AggregateSoundOn
       (· ∈ aggregateCalls (shared.append left) ∪ aggregateCalls (shared.append right)) signed)
@@ -1017,16 +1050,18 @@ theorem accountable_safety_signed_or_keySplit {g x a b : ForkedBeaconState prese
       (LegacyKeyCollision (shared.append left).legacyKeys ∨
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
-  by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
-  · rcases accountable_safety_signed shared left right parameters genesis upgraded enoughA
-      enoughB ordered conflict votes aggregate xmss single pqHeaders with
+  by_cases upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x
+  · rcases accountable_safety_signed shared left right parameters genesis upgraded
+      possessedA.of_append enoughA
+      enoughB ordered conflict aggregate xmss single pqHeaders with
       bound | hashes | signing | collision
     · exact .inl bound
     · exact .inr (.inl hashes)
     · exact .inr (.inr (.inl signing))
     · exact .inr (.inr (.inr (.inl (.inl (collision_append left collision)))))
   · -- The branches split before PQ, so the stake form holds at their own upgrades.
-    rcases keySplitStake_of_conflict shared left right parameters genesis _ enoughA enoughB
+    rcases keySplitStake_of_conflict shared left right parameters genesis _ possessedA possessedB
+      enoughA enoughB
       (.inr (.inr rfl)) ordered conflict with split | hashes | collision | collision
     · exact .inr (.inr (.inr (.inr split)))
     · exact .inr (.inl hashes)
@@ -1035,18 +1070,21 @@ theorem accountable_safety_signed_or_keySplit {g x a b : ForkedBeaconState prese
 
 /-- The signed one-third form, with no hypothesis on where the upgrade to PQ lies.
 
-When the branches split before PQ, the stake form holds, with its drift by position. -/
+When the branches split before PQ, the stake form holds, with its drift by position.
+
+The registrations of each run are held by their owners. -/
 theorem accountable_safety_signed_third_or_keySplit {g x a b : ForkedBeaconState preset}
     -- The hypotheses are those of the signed one-third form, less the one on the PQ upgrade.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
+    -- The registrations of each run are held by their owners.
+    (possessedA : (shared.append left).RegistrationsPossessed)
+    (possessedB : (shared.append right).RegistrationsPossessed)
     (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
-    -- The shared prefix accepted no vote from Izar to PQ, where a vote carries no signature.
-    (votes : VoteChecksSigned shared)
     {signed : BLSPubkey → ByteArray → Prop}
     (aggregate : checks.AggregateSoundOn
       (· ∈ aggregateCalls (shared.append left) ∪ aggregateCalls (shared.append right)) signed)
@@ -1072,16 +1110,18 @@ theorem accountable_safety_signed_third_or_keySplit {g x a b : ForkedBeaconState
       (LegacyKeyCollision (shared.append left).legacyKeys ∨
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
-  by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
-  · rcases accountable_safety_signed_third shared left right parameters genesis upgraded enoughA
-      enoughB ordered conflict votes aggregate xmss single pqHeaders stableA stableB with
+  by_cases upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x
+  · rcases accountable_safety_signed_third shared left right parameters genesis upgraded
+      possessedA.of_append enoughA
+      enoughB ordered conflict aggregate xmss single pqHeaders stableA stableB with
       bound | hashes | signing | collision
     · exact .inl bound
     · exact .inr (.inl hashes)
     · exact .inr (.inr (.inl signing))
     · exact .inr (.inr (.inr (.inl (.inl (collision_append left collision)))))
   · -- The branches split before PQ, so the stake form holds at their own upgrades.
-    rcases keySplitStake_of_conflict shared left right parameters genesis _ enoughA enoughB
+    rcases keySplitStake_of_conflict shared left right parameters genesis _ possessedA possessedB
+      enoughA enoughB
       (.inr (.inr rfl)) ordered conflict with split | hashes | collision | collision
     · exact .inr (.inr (.inr (.inr split)))
     · exact .inr (.inl hashes)
@@ -1090,12 +1130,17 @@ theorem accountable_safety_signed_third_or_keySplit {g x a b : ForkedBeaconState
 
 /-- A finalized field against a justified field, with no hypothesis on the upgrade to PQ.
 
-When the branches split before PQ, the stake form holds in place of the bound by key. -/
+When the branches split before PQ, the stake form holds in place of the bound by key.
+
+The registrations of each run are held by their owners. -/
 theorem accountable_safety_justified_or_keySplit {g x a b : ForkedBeaconState preset}
     -- The hypotheses are those of the justified form, less the one on the PQ upgrade.
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
     (j : Checkpoint)
+    -- The registrations of each run are held by their owners.
+    (possessedA : (shared.append left).RegistrationsPossessed)
+    (possessedB : (shared.append right).RegistrationsPossessed)
     (enoughA : EnoughStake (shared.append left) j.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) j.epoch.toNat)
     (field : j = b.state.previousJustifiedCheckpoint ∨ j = b.state.currentJustifiedCheckpoint)
@@ -1106,12 +1151,14 @@ theorem accountable_safety_justified_or_keySplit {g x a b : ForkedBeaconState pr
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right j.epoch.toNat := by
   by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
-  · rcases accountable_safety_justified shared left right parameters genesis upgraded j enoughA
+  · rcases accountable_safety_justified shared left right parameters genesis upgraded
+      possessedA.of_append j enoughA
       enoughB field ordered conflict with result | collision
     · exact .inl result
     · exact .inr (.inl (.inl (collision_append left collision)))
   · -- The branches split before PQ, so the stake form holds at their own upgrades.
-    rcases keySplitStake_of_conflict shared left right parameters genesis j enoughA enoughB
+    rcases keySplitStake_of_conflict shared left right parameters genesis j possessedA possessedB
+      enoughA enoughB
       (field.imp_right Or.inl) ordered conflict with split | hashes | collision | collision
     · exact .inr (.inr split)
     · exact .inl (.inr hashes)
@@ -1120,12 +1167,17 @@ theorem accountable_safety_justified_or_keySplit {g x a b : ForkedBeaconState pr
 
 /-- Two justified fields at one epoch, with no hypothesis on where the upgrade to PQ lies.
 
-They are equal, or the bound by key holds, or the stake form does. -/
+They are equal, or the bound by key holds, or the stake form does.
+
+The registrations of each run are held by their owners. -/
 theorem accountable_justified_unique_or_keySplit {g x a b : ForkedBeaconState preset}
     -- The hypotheses are those of the uniqueness form, less the one on the PQ upgrade.
     (shared : Run config checks g x) (left : Run config checks x a)
     (right : Run config checks x b) (parameters : Parameters preset)
     (genesis : Genesis config checks g) (j k : Checkpoint)
+    -- The registrations of each run are held by their owners.
+    (possessedA : (shared.append left).RegistrationsPossessed)
+    (possessedB : (shared.append right).RegistrationsPossessed)
     (enoughA : EnoughStake (shared.append left) j.epoch.toNat)
     (enoughB : EnoughStake (shared.append right) j.epoch.toNat)
     (fieldA : j = a.state.previousJustifiedCheckpoint ∨ j = a.state.currentJustifiedCheckpoint)
@@ -1137,13 +1189,15 @@ theorem accountable_justified_unique_or_keySplit {g x a b : ForkedBeaconState pr
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right j.epoch.toNat := by
   by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
-  · rcases accountable_justified_unique shared left right parameters genesis upgraded j k enoughA
+  · rcases accountable_justified_unique shared left right parameters genesis upgraded
+      possessedA.of_append j k enoughA
       enoughB fieldA fieldB epoch starts with same | result | collision
     · exact .inl same
     · exact .inr (.inl result)
     · exact .inr (.inr (.inl (.inl (collision_append left collision))))
   · -- The branches split before PQ, so the stake form holds at their own upgrades.
-    rcases keySplitStake_of_justified_ne shared left right parameters genesis j k enoughA enoughB
+    rcases keySplitStake_of_justified_ne shared left right parameters genesis j k possessedA
+      possessedB enoughA enoughB
       fieldA fieldB epoch starts with same | split | collision | collision
     · exact .inl same
     · exact .inr (.inr (.inr split))

@@ -173,10 +173,19 @@ theorem Run.effectiveBalanceSum_le_of_depositBudget {start : RunStart} {step : B
   obtain ⟨count, u, k, reach, -, adv, sig⟩ :=
     run.chainReaches (budget := budget) consensus fresh early budgeted.1 signers
   have uLe : u.fork ≤ y.fork := fork_le_of_chainSteps (advanceSlotsAcross_chainSteps adv)
+  -- The run ends at a consensus fork, and Izar is not one, so it ends before Izar.
+  have beforeIzar : y.fork < .izar := by
+    have atConsensus := run.consensus consensus
+    have below : ∀ f : Fork, f.consensus = f → f < .pq → f < .izar := by
+      intro f; cases f <;> decide
+    exact below _ atConsensus early
+  have uBefore : u.fork < .izar := Nat.lt_of_le_of_lt uLe beforeIzar
   have slotY := advanceSlotsAcross_slot k adv
   have holdsU := ChainHolds.of_chainReaches conditions fits
     (fun f le => covers f (Nat.le_trans le uLe)) inclusion conditions.run.withdrawable
-    activationIncrement (fun izar => delays (Nat.le_trans izar uLe)) holds reach budgeted.2
+    activationIncrement (fun izar => delays (Nat.le_trans izar uLe))
+    (fun izar => absurd izar (Nat.not_le_of_lt uBefore))
+    (fun _ izar => absurd izar (Nat.not_le_of_lt uBefore)) holds reach budgeted.2
     ((Nat.div_le_div_right (by omega)).trans within)
     (Nat.zero_le _) (Nat.zero_le _)
   have spent := conditions.spend budgeted.2
@@ -184,7 +193,8 @@ theorem Run.effectiveBalanceSum_le_of_depositBudget {start : RunStart} {step : B
     (by rw [← slotY]; exact within) sig
     (fun steps below r rOk _ _ _ pq => absurd pq (Nat.not_le_of_lt
       (fork_lt_pq_of_prefix below.le rOk adv early)))
-    delays adv
+    delays (fun izar => absurd izar (Nat.not_le_of_lt beforeIzar))
+    (fun _ izar => absurd izar (Nat.not_le_of_lt beforeIzar)) adv
   have counted : (getCurrentEpoch y.state).toNat ≤ startEpoch + epochs := by
     rw [getCurrentEpoch_toNat]
     exact within

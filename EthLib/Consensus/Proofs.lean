@@ -313,6 +313,7 @@ public import EthLib.Consensus.Proofs.StakeFall.Attribution
 public import EthLib.Consensus.Proofs.StakeFall.Floor
 public import EthLib.Consensus.Proofs.StakeFall.Ledger
 public import EthLib.Consensus.Proofs.StakeFall.Rise
+public import EthLib.Consensus.Proofs.StakeFall.RunPath
 public import EthLib.Consensus.Proofs.StakeFall.Window
 public import EthLib.Consensus.Proofs.StakeMovement
 public import EthLib.Consensus.Proofs.Time

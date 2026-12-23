@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.Safety
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCarriesDrain
+public import EthLib.Consensus.Proofs.StakeFall.Opening
 public import EthLib.Consensus.Proofs.StakeFall.Window
 public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
 import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
@@ -229,14 +230,6 @@ def keyPosition {fork : Fork} (s : BeaconState preset fork) (k : BLSPubkey) : Na
 def openingDeficitAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
   effectiveAt s i - (actualBalanceAt s i + preset.downwardBand)
 
-/-- How far the balance at a position below its cap lies above its effective balance and the band.
-
-At its cap the position's rise is bounded by its cap's rise, so it counts zero there. -/
-def openingSurplusAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
-  if effectiveAt s i < StakeFall.capAt s i then
-    actualBalanceAt s i - (effectiveAt s i + preset.upwardBand)
-  else 0
-
 /-- The opening deficit of `x`: each reference key's deficit at its first position. -/
 noncomputable def openingDeficit (x : ForkedBeaconState preset) : Nat :=
   ∑ k ∈ refKeys x.state, openingDeficitAt x (keyPosition x.state k)
@@ -245,7 +238,7 @@ noncomputable def openingDeficit (x : ForkedBeaconState preset) : Nat :=
 
 It covers keys that a core holds only after `x`, which the rise charges also read. -/
 noncomputable def openingSurplus (x : ForkedBeaconState preset) : Nat :=
-  ∑ i ∈ Finset.range x.state.validators.data.size, openingSurplusAt x i
+  StakeFall.registrySurplus x
 
 /-- The events of a tail's balance replay to epoch `high + 1`, or none if it fails. -/
 noncomputable def tailEvents {x y : ForkedBeaconState preset} (tail : Run config checks x y)
