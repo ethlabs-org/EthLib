@@ -1,5 +1,15 @@
 # Minimal PQ fork
 
+## Izar results that get weaker
+
+**A registration can outlive a voluntary exit.** Take one active Heze validator who registers, then requests a voluntary exit. The exit sets a finite exit epoch. The validator stays active until that epoch and the registration stays in the registry. Choose a slot before the exit takes effect. Advancing that slot does not restore the far-future exit epoch.
+
+- Retire `Run.registeredValidator` and `Run.registeredValidator_afterSlot`. Neither the registration nor the slot proves that the owner has no assigned exit and is unslashed. `Run.registeredCredentialed` still gives execution credentials. Keep `Run.unassignedExit` and `Run.heze_compounding_balance_le`.
+- Retire the extra eligibility conclusion in `Run.slashedActivated_of`. Keep `SlashedActivated`. The same example invalidates registration eligibility even when no validator is slashed. Remove the eligibility premise from `Run.newly_slashed_withdrawableEpoch`, `Run.slashed_withdrawableEpoch_mono_epoch` and `Run.slashed_withdrawable_eq` without weakening their date conclusions.
+- Retire the old `computeValidators_candidate_iff` and `computeValidators_rankedPrefix` claims. The validator passes the active and registered filter but fails the extra exit check. With this sole candidate and a limit of one, the first prefix has one entry and the second is empty. The active and registered filter still characterizes membership without the extra tests.
+
+**The two accountable safety theorems need an external assumption at the crossing.** In `accountable_safety` and `accountable_safety_signed`, no applied registration may name a key that the upgrade derives for another validator. The transition does not check this. The assumption relies on the registration contract's proof of possession and on nobody being able to sign for a derived key. The existing shared-prefix condition rules out a crossing on either tail. Runs without a crossing discharge the assumption automatically. The alternative for a collision between derived keys stays separate.
+
 ## Equal key reads do not imply equal registry sizes
 
 At Izar, `getValidator` fails on a missing index. `getValidatorXmssPubkey` returns the zero key there.
