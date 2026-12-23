@@ -1581,7 +1581,9 @@ From a low anchor it stays below `FAR_FUTURE_EPOCH` for about `3.9e13` epochs.
 
 That is about 471 million years at 384 seconds an epoch.
 
-There is no uniform horizon from an arbitrary reached anchor, whose queue end may be near FAR. -/
+There is no uniform horizon from an arbitrary reached anchor, whose queue end may be near FAR.
+
+It uses the PQ block charge, 512 epochs on mainnet, so it only means something for PQ runs. -/
 def runCeilingCapped (epochCharge blocks : Nat) (x y : ForkedBeaconState preset) : Nat :=
   max (queueEnd x) (epochOf y + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
     blocks * blockChargeCapped preset + epochCharge * (epochOf y - epochOf x)
