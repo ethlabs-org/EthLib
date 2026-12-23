@@ -75,12 +75,14 @@ structure Ledger {fork : Fork} (s t : BeaconState preset fork)
       preset.MIN_ACTIVATION_BALANCE.toNat ≤ actualBalanceAt ⟨fork, t⟩ v.toNat + sync v + slash v
   -- Off the converted validators, whether the credentials compound stays.
   --
-  -- Off them the largest effective balance stays too.
+  -- Before Izar the largest effective balance stays too, off them.
+  --
+  -- From Izar the validator stores it, and a sweep threshold request changes it.
   kept : ∀ (v : ValidatorIndex) validator, v ∉ conv → s.validators.data[v.toNat]? = some validator →
     ∃ later, t.validators.data[v.toNat]? = some later ∧
       hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator ∧
-      withdrawalMaxEffectiveBalance preset fork later =
-        withdrawalMaxEffectiveBalance preset fork validator
+      (fork < .izar → withdrawalMaxEffectiveBalance preset fork later =
+        withdrawalMaxEffectiveBalance preset fork validator)
   -- A converted validator did not compound before.
   fresh : ∀ v ∈ conv, ∀ validator, s.validators.data[v.toNat]? = some validator →
     hasCompoundingWithdrawalCredential validator = false
@@ -126,7 +128,7 @@ theorem Ledger.trans {fork : Fork} {s u t : BeaconState preset fork}
     simp only [Finset.mem_union, not_or] at notConv
     obtain ⟨middle, middleFound, same, cap⟩ := one.kept v validator notConv.1 found
     obtain ⟨later, laterFound, same', cap'⟩ := two.kept v middle notConv.2 middleFound
-    exact ⟨later, laterFound, same'.trans same, cap'.trans cap⟩
+    exact ⟨later, laterFound, same'.trans same, fun early => (cap' early).trans (cap early)⟩
   fresh v member validator found := by
     rcases Finset.mem_union.mp member with first | second
     · exact one.fresh v first validator found
@@ -146,14 +148,16 @@ theorem Ledger.trans {fork : Fork} {s u t : BeaconState preset fork}
 
 /-- A step that keeps every balance.
 
-It also keeps whether each existing validator compounds, and its largest effective balance. -/
+It also keeps whether each existing validator compounds.
+
+Before Izar it keeps the largest effective balance too. -/
 private theorem Ledger.of_kept {fork : Fork} {s t : BeaconState preset fork}
     (balances : t.balances.data = s.balances.data)
     (kept : ∀ (v : ValidatorIndex) validator, s.validators.data[v.toNat]? = some validator →
       ∃ later, t.validators.data[v.toNat]? = some later ∧
         hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator ∧
-        withdrawalMaxEffectiveBalance preset fork later =
-          withdrawalMaxEffectiveBalance preset fork validator) :
+        (fork < .izar → withdrawalMaxEffectiveBalance preset fork later =
+          withdrawalMaxEffectiveBalance preset fork validator)) :
     Ledger s t ∅ ∅ 0 0 0 where
   up v := by simp [actualBalanceAt, balances]
   down v _ _ := by simp [actualBalanceAt, balances]
@@ -168,7 +172,7 @@ private theorem Ledger.of_eq {fork : Fork} {s t : BeaconState preset fork}
     (balances : t.balances.data = s.balances.data)
     (validators : t.validators.data = s.validators.data) : Ledger s t ∅ ∅ 0 0 0 :=
   Ledger.of_kept balances fun v validator found =>
-    ⟨validator, by rw [validators]; exact found, rfl, rfl⟩
+    ⟨validator, by rw [validators]; exact found, rfl, fun _ => rfl⟩
 
 theorem Ledger.refl {fork : Fork} (s : BeaconState preset fork) : Ledger s s ∅ ∅ 0 0 0 :=
   Ledger.of_eq rfl rfl
@@ -492,7 +496,7 @@ private theorem lives_initiateValidatorExit {index : ValidatorIndex}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨far, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact Lives.refl _
-  · have same := (exitQueue_validators_removed queue).1
+  · have same := (exitQueue_validators queue).1
     exact Lives.of_data_left (by rw [same]) <|
       Lives.setValidator ((getValidator_of_validators_eq same index).trans found) set
         ⟨rfl, fun set => absurd far set⟩
@@ -912,7 +916,8 @@ private theorem ledger_applyExpectedWithdrawals {capella : .shapella ≤ fork}
       simp
     converted := fun v member => absurd member (Finset.notMem_empty v)
     lowered := fun v member => absurd member (Finset.notMem_empty v)
-    kept := fun v validator _ found => ⟨validator, by rw [validators]; exact found, rfl, rfl⟩
+    kept := fun v validator _ found =>
+      ⟨validator, by rw [validators]; exact found, rfl, fun _ => rfl⟩
     fresh := fun v member => absurd member (Finset.notMem_empty v)
     switched := fun v member => absurd member (Finset.notMem_empty v) }
 
@@ -997,7 +1002,7 @@ private theorem credentials_slashValidator {u w : BeaconState preset fork}
       initiateValidatorExit_ok run.exitedOk
     · rw [exited]
       exact ⟨before, getValidator_eq_ok_iff.mpr read, rfl⟩
-    · have same := getValidator_of_validators_eq (exitQueue_validators_removed queue).1
+    · have same := getValidator_of_validators_eq (exitQueue_validators queue).1
       exact credentials_setValidator ((same index).trans found) set rfl j before
         ((same j).trans (getValidator_eq_ok_iff.mpr read))
   obtain ⟨middle, middleRead, middleSame⟩ := exitedRead
@@ -1044,7 +1049,7 @@ private theorem ledger_slashValidator {r u w : BeaconState preset fork} {index :
     · rw [exited]
     · obtain ⟨_, exited⟩ := setValidator_ok set
       rw [exited]
-      exact (exitQueue_validators_removed queue).2
+      exact (exitQueue_validators queue).2
   have markedBalances : run.marked.balances = u.balances := by
     obtain ⟨_, marked⟩ := setValidator_ok run.markedOk
     rw [marked]
@@ -1102,7 +1107,10 @@ private theorem ledger_slashValidator {r u w : BeaconState preset fork} {index :
     kept := fun v before _ read => by
       obtain ⟨later, laterRead, same⟩ := credentials_slashValidator computed v before read
       refine ⟨later, laterRead, by simp only [hasCompoundingWithdrawalCredential, same], ?_⟩
+      intro early
+      have late : ¬ Fork.izar ≤ fork := Nat.not_le.mpr early
       unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
+      simp only [late, ↓reduceIte]
       rw [same]
     fresh := fun v member => absurd member (Finset.notMem_empty v)
     switched := fun v member => absurd member (Finset.notMem_empty v) }
@@ -1279,7 +1287,7 @@ theorem Ledger.of_rise {other : ValidatorIndex → ℕ}
   down v _ _ := by have := (rise v).1; simp only [Pi.zero_apply]; omega
   converted v member := absurd member (Finset.notMem_empty v)
   lowered v member := absurd member (Finset.notMem_empty v)
-  kept v validator _ found := ⟨validator, by rw [validators]; exact found, rfl, rfl⟩
+  kept v validator _ found := ⟨validator, by rw [validators]; exact found, rfl, fun _ => rfl⟩
   fresh v member := absurd member (Finset.notMem_empty v)
   switched v member := absurd member (Finset.notMem_empty v)
 
@@ -1298,7 +1306,7 @@ private theorem Ledger.of_append {credit : ValidatorIndex → ℕ}
   converted v member := absurd member (Finset.notMem_empty v)
   lowered v member := absurd member (Finset.notMem_empty v)
   kept v validator _ found := by
-    refine ⟨validator, ?_, rfl, rfl⟩
+    refine ⟨validator, ?_, rfl, fun _ => rfl⟩
     rcases validators with same | ⟨added, pushed⟩
     · rw [same]; exact found
     · rw [pushed, Array.getElem?_push]
@@ -1406,7 +1414,7 @@ theorem ledger_processDeposit {before : fork < .hegota} {deposit : Deposit}
 private theorem Ledger.setValidator {i : ValidatorIndex} {old new : Validator}
     (found : getValidator s i = .ok old)
     (same : hasCompoundingWithdrawalCredential new = hasCompoundingWithdrawalCredential old)
-    (cap : withdrawalMaxEffectiveBalance preset fork new =
+    (cap : fork < .izar → withdrawalMaxEffectiveBalance preset fork new =
       withdrawalMaxEffectiveBalance preset fork old)
     (set : s.setValidator i new = .ok t) : Ledger s t ∅ ∅ 0 0 0 := by
   obtain ⟨inside, rfl⟩ := setValidator_ok set
@@ -1416,7 +1424,8 @@ private theorem Ledger.setValidator {i : ValidatorIndex} {old new : Validator}
   · rw [eq, read, Option.some.injEq] at located
     subst located
     exact ⟨new, by simp [BeaconState.putValidator, eq], same, cap⟩
-  · exact ⟨validator, by simpa [BeaconState.putValidator, Ne.symm eq] using located, rfl, rfl⟩
+  · exact ⟨validator, by simpa [BeaconState.putValidator, Ne.symm eq] using located, rfl,
+      fun _ => rfl⟩
 
 /-- The start of an exit moves no balance, and keeps the credentials. -/
 private theorem Ledger.exit {i : ValidatorIndex}
@@ -1424,11 +1433,27 @@ private theorem Ledger.exit {i : ValidatorIndex}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact Ledger.refl _
-  · have same := exitQueue_validators_removed queue
+  · have same := exitQueue_validators queue
     have one : Ledger s queued ∅ ∅ 0 0 0 := Ledger.of_eq (by rw [same.2]) (by rw [same.1])
     have two := Ledger.setValidator (old := validator)
-      (by rw [getValidator_of_validators_eq same.1]; exact found) (by rfl) (by rfl) set
+      (by rw [getValidator_of_validators_eq same.1]; exact found) (by rfl) (fun _ => by rfl) set
     simpa only [Finset.empty_union, add_zero] using one.trans two
+
+/-- A sweep threshold request writes only the largest effective balance of one validator. -/
+private theorem Ledger.sweepThreshold {izar : .izar ≤ fork} {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest s izar request = .ok t) :
+    Ledger s t ∅ ∅ 0 0 0 := by
+  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, _, rfl⟩
+  · exact Ledger.refl _
+  · refine Ledger.of_kept rfl fun v validator located => ?_
+    by_cases eq : v.toNat = position.val
+    · rw [eq, Array.getElem?_eq_getElem position.isLt, Option.some.injEq] at located
+      subst located
+      exact ⟨{ s.validators.data[position.val] with maxEffectiveBalance := request.threshold },
+        by simp [BeaconState.putValidator, eq], rfl,
+        fun early => absurd izar (Nat.not_le.mpr early)⟩
+    · exact ⟨validator, by simpa [BeaconState.putValidator, Ne.symm eq] using located, rfl,
+        fun _ => rfl⟩
 
 theorem ledger_processVoluntaryExit {signed : SignedVoluntaryExit}
     (computed : processVoluntaryExit config checks s signed = .ok t) : Ledger s t ∅ ∅ 0 0 0 :=
@@ -1521,7 +1546,8 @@ private theorem Ledger.switch {electra : .pectra ≤ fork} {i : ValidatorIndex}
     simp
   · intro v validator' notConv located
     exact ⟨validator', by
-      simpa [same, BeaconState.putValidator, Ne.symm (apart notConv)] using located, rfl, rfl⟩
+      simpa [same, BeaconState.putValidator, Ne.symm (apart notConv)] using located, rfl,
+        fun _ => rfl⟩
   · intro v member validator' located
     rw [Finset.mem_singleton.mp member, found, Option.some.injEq] at located
     exact located ▸ fresh
@@ -1538,7 +1564,7 @@ private theorem Ledger.consolidate {electra : .pectra ≤ fork}
     Ledger s t ∅ ∅ 0 0 0 := by
   obtain ⟨run, rfl⟩ := queueConsolidation_steps computed
   have two := Ledger.setValidator (old := source) (by rw [getValidator_eq_ok_iff]; exact found)
-    (by rfl) (by rfl) run.writtenOk
+    (by rfl) (fun _ => by rfl) run.writtenOk
   have one := (Ledger.of_eq (s := s) (by rfl) (by rfl)).trans two
   simpa only [Finset.empty_union, add_zero] using one.trans
     (Ledger.of_eq (t := run.result) rfl rfl)
@@ -1690,28 +1716,21 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
   · obtain ⟨conv, ledger, card⟩ :=
       common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
     exact ⟨conv, ledger.zero_right (Ledger.of_eq rfl rfl), card⟩
-  -- From PQ a preregistration writes only its list, and an exit request moves no balance.
-  obtain ⟨_, _, _, _, _, exited, preregistered, builderPreregistered, requested, _, settledOk,
-    depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk,
-    builderPreregisteredOk, requestedOk, -, rfl⟩ := applyParentExecutionPayload_ok_of_pq pq applied
+  -- From Izar neither a voluntary exit request nor a sweep threshold request moves a balance.
+  obtain ⟨_, _, _, _, _, exited, voluntarilyExited, requested, _, settledOk, depositsOk,
+    withdrawalsOk, consolidationsOk, buildersOk, exitsOk, voluntaryOk, thresholdsOk, -, rfl⟩ :=
+    applyParentExecutionPayload_ok_of_pq pq applied
   obtain ⟨conv, ledger, card⟩ :=
     common settledOk depositsOk withdrawalsOk consolidationsOk buildersOk exitsOk
-  have preregisteredLedger : Ledger exited preregistered ∅ ∅ 0 0 0 :=
-    Ledger.foldlM (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processValidatorPreregistrationRequest_eq ok
-      exact Ledger.of_eq rfl rfl) preregisteredOk
-  have builderPreregisteredLedger : Ledger preregistered builderPreregistered ∅ ∅ 0 0 0 :=
-    Ledger.foldlM (fun _ _ _ ok => by
-      obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-      exact Ledger.of_eq rfl rfl) builderPreregisteredOk
-  have requestedLedger : Ledger builderPreregistered requested ∅ ∅ 0 0 0 :=
+  have voluntaryLedger : Ledger exited voluntarilyExited ∅ ∅ 0 0 0 :=
     Ledger.foldlM (fun _ _ _ ok => by
       rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
       · exact Ledger.refl _
-      · exact Ledger.exit exited) requestedOk
-  exact ⟨conv, (((ledger.zero_right preregisteredLedger).zero_right
-    builderPreregisteredLedger).zero_right requestedLedger).zero_right (Ledger.of_eq rfl rfl),
-    card⟩
+      · exact Ledger.exit exited) voluntaryOk
+  have thresholdsLedger : Ledger voluntarilyExited requested ∅ ∅ 0 0 0 :=
+    Ledger.foldlM (fun _ _ _ ok => Ledger.sweepThreshold ok) thresholdsOk
+  exact ⟨conv, ((ledger.zero_right voluntaryLedger).zero_right thresholdsLedger).zero_right
+    (Ledger.of_eq rfl rfl), card⟩
 
 /-- The sync aggregate step keeps the registry and the current sync committee. -/
 theorem processSyncAggregate_kept {altair : .altair ≤ fork ∧ fork < .izar}
@@ -1894,7 +1913,7 @@ theorem ledger_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .izar}
       down := fun v _ _ => by have := (moved v).2; simp only [Pi.zero_apply]; omega
       converted := fun v member => absurd member (Finset.notMem_empty v)
       lowered := fun v member => absurd member (Finset.notMem_empty v)
-      kept := fun v validator _ found => ⟨validator, by rw [kept.1]; exact found, rfl, rfl⟩
+      kept := fun v validator _ found => ⟨validator, by rw [kept.1]; exact found, rfl, fun _ => rfl⟩
       fresh := fun v member => absurd member (Finset.notMem_empty v)
       switched := fun v member => absurd member (Finset.notMem_empty v) }
 
