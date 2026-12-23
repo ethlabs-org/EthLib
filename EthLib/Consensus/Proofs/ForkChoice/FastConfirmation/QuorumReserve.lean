@@ -1170,7 +1170,11 @@ Take four members with 8,000 ETH effective and a cap of 100 ETH, at depth 4 on m
 
 They weigh 32,000 ETH, but the churn allowance and their caps pay 28,672 + 400 = 29,072 ETH.
 
-Up to depth 4 an exit in the window was booked before the finalized state's epoch.
+Up to depth 4 a core member with an exit in the window booked it before the finalized epoch.
+
+A refund record for a legacy key can join later with its exit already set.
+
+It is never active, so it adds no core weight, and its charge here is only extra.
 
 A validator with an exit keeps its cap (`Run.exited_cap_effective`), so this charge is enough.
 
@@ -1624,7 +1628,7 @@ def pinCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ
 
 So the finalized state is at most two epochs behind the call's.
 
-Up to depth 4 the finalized state already holds every exit of the pin's window.
+Up to depth 4 the finalized state already holds each core member's exit in the pin's window.
 
 A validator with an exit keeps its cap, so `pinCohort` prices each of them.
 

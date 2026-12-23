@@ -333,7 +333,7 @@ No assumption on the carries is needed: from PQ the queues drain (`Run.pinCarrie
 
 On the call's branch the pulled cohort holds every departure.
 
-The limit is depth 4, so the finalized state holds each exit of the window (`pinDeepGuard`).
+The limit is depth 4, so the finalized state holds each departure's exit (`pinDeepGuard`).
 
 That fixes each departure's cap, and with it the price in `pinCohort`. -/
 theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
@@ -353,7 +353,7 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
   have finLe := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps toSplit.chainSteps)
   change (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch split).toNat at finLe
   have beforeP : g.fork < .pq := by rw [genesis.phase0]; decide
-  -- The deep limit is depth 4, so the finalized state fixes every exit of the window.
+  -- The deep limit is depth 4, so the finalized state fixes every departure's exit.
   have shallow : (getCurrentEpoch pulled).toNat + 2 - (getCurrentEpoch fin).toNat ≤ 4 := depth
   -- A departure whose exit the split fixes had that exit at the split.
   have early (i : ValidatorIndex) (mem : i ∈ D) {w : Validator}
