@@ -403,7 +403,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       upgraded forkWindow bounded
       (by have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := exitWindow; omega)
       band (by omega) caps activation ringWindow (UInt64.lt_iff_toNat_lt.mp long) izarCap
-      (by have := pqFits; rw [Nat.mul_assoc] at this; omega) quarter maxAligned params delays
+      (by have := pqFits; rw [Nat.mul_assoc] at this; omega) delays
   -- A receiver after the limit is not asked about, so a late following slot is vacuous.
   by_cases late : limit < following.toNat
   · exact .inl (.inl fun _ _ _ _ low high _ _ =>
@@ -424,8 +424,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
   · exact .inl (.inr (.inr (.inr (.inl evidence))))
   -- The pin follows from the core laws and the balance drift, unless core stake was slashed.
   rcases walkPinned_of_pq_setting (margin := 0) (first := 0) rfl pq ringWindow anchored
-      initial anchorSlot rfl anchorHeader anchorZero parameters delay long genesis pre possessed
-      roots absent bounded enough terminal unslashed
+      initial anchorSlot rfl anchorHeader anchorZero parameters delay long caps genesis pre
+      possessed roots absent bounded enough terminal unslashed
       (fun a ha b hb i j ti tj => finality a ha b hb i j ti tj _ (.inl rfl)) forkWindow
       (pinCoreLedgerLaw_of_genesis caps izarCap ringWindow (by
         have := UInt64.lt_iff_toNat_lt.mp long

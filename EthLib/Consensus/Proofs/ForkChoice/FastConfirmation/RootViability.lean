@@ -1750,9 +1750,6 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
       voters totalW total (fun v member => ⟨(members v member).2.1, clean v member⟩) totalWOk
       totalOk).resolve_right (e.not_honestCollision_of_agree agree)
     have reserveLe := quorumReserve_le_pinReserve config pulled anc fin
-    have sweepLe := sweepDrift_le_sweepReserve
-      (targetStart config checks anc (getCurrentEpoch pulled)) fin
-    unfold callReserve at *
     refine ⟨?_, by omega, clean⟩
     intro pq set read v hv
     have tailRun : RunKept Ps W := by

@@ -5,8 +5,10 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SharedNextCore
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreChain
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ReceiverExits
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
+public import EthLib.Consensus.Proofs.StakeFall.Opening
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalSigners
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift
+import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 
 /-!
 # The voters of a call pin the justification, from PQ
@@ -832,6 +834,23 @@ theorem pinMembership_deep (pq : .pq ≤ fork)
     · exact .inr ⟨removedA _ (by omega) le_rfl heldA v k c, gone⟩
     · exact .inl ⟨adm, gone⟩
 
+/-- From Izar, a state that genesis reaches has no balance above a maximum that charges it.
+
+Each effective balance there is within its stored maximum. -/
+private theorem registrySweepExcess_eq_zero_of_run (izar : .izar ≤ fork)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {state : BeaconState preset fork} (run : Run config checks g ⟨fork, state⟩)
+    (caps : CapOrder preset) : StakeFall.registrySweepExcess ⟨fork, state⟩ = 0 := by
+  refine Finset.sum_eq_zero fun i _ => ?_
+  have within : effectiveAt ⟨fork, state⟩ i ≤ StakeFall.capAt ⟨fork, state⟩ i := by
+    cases found : state.validators.data[i]? with
+    | none => simp [effectiveAt, found]
+    | some v =>
+      have bound := UInt64.le_iff_toNat_le.mp (run.effectiveBalance_le_maxEffectiveBalance genesis
+        caps izar v (Array.mem_of_getElem? found))
+      simpa [effectiveAt, StakeFall.capAt, found, withdrawalMaxEffectiveBalance, izar] using bound
+  exact ite_eq_right fun both => by omega
+
 /-- From PQ, within depth 4, the voters of a call keep a count that the quorum outside them misses.
 
 Take a split state after the call's finalized state.
@@ -845,7 +864,7 @@ Then the counted quorum outside the voters is below two thirds of the counted co
 No core member is slashed on either branch. -/
 theorem quorum_outside_lt_of_pin (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) (caps : CapOrder preset)
     {fin split pulled anc counted : BeaconState preset fork}
     (toFin : Run config checks g ⟨fork, fin⟩)
     (fromFin : Run config checks ⟨fork, fin⟩ ⟨fork, split⟩)
@@ -887,7 +906,7 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
         12 * StakeFall.registrySweepExcess ⟨fork, fin⟩ : ℕ) : ℤ))
     {total pulledTotal : Gwei} (totalOk : getTotalCoreBalance counted pq = .ok total)
     (pulledTotalOk : getTotalCoreBalance pulled pq = .ok pulledTotal) {margin : ℕ}
-    (quorum : pulledTotal.toNat + (margin + callReserve config checks pulled anc fin) <
+    (quorum : pulledTotal.toNat + (margin + pinReserve config pulled anc fin) <
       3 * stake (fun v => balanceAt pulled v.toNat) voters) :
     3 * stake (fun v => balanceAt counted v.toNat) {v ∈ quorumVoters counted | ¬ v ∈ voters} <
       2 * total.toNat := by
@@ -964,9 +983,8 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
   have totalC := stake_core_le_total pq totalOk
   have totalP := stake_core_le_total pq pulledTotalOk
   rw [← Finset.sdiff_eq_filter]
-  rw [callReserve, reserveEq, chargeEq] at quorum
-  have sweep := twelve_excess_le_sweepReserve (Nat.le_trans (by decide) pq)
-    (targetStart config checks anc (getCurrentEpoch pulled)) fin
+  rw [reserveEq, chargeEq] at quorum
+  have sweep := registrySweepExcess_eq_zero_of_run (Nat.le_trans (by decide) pq) genesis toFin caps
   omega
 
 /-- From PQ past depth 4, up to `pinDeepLimit`, the call's voters keep a count the quorum misses.
@@ -978,7 +996,7 @@ The call's branch also pays its removals once, and the credits are supported alo
 No core member that a state of either branch holds is slashed at that branch's end. -/
 theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) (caps : CapOrder preset)
     {fin split pulled anc counted : BeaconState preset fork}
     (toFin : Run config checks g ⟨fork, fin⟩)
     (fromFin : Run config checks ⟨fork, fin⟩ ⟨fork, split⟩)
@@ -1026,7 +1044,7 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
         12 * StakeFall.registrySweepExcess ⟨fork, fin⟩ : ℕ) : ℤ))
     {total pulledTotal : Gwei} (totalOk : getTotalCoreBalance counted pq = .ok total)
     (pulledTotalOk : getTotalCoreBalance pulled pq = .ok pulledTotal) {margin : ℕ}
-    (quorum : pulledTotal.toNat + (margin + callReserve config checks pulled anc fin) <
+    (quorum : pulledTotal.toNat + (margin + pinReserve config pulled anc fin) <
       3 * stake (fun v => balanceAt pulled v.toNat) voters) :
     3 * stake (fun v => balanceAt counted v.toNat) {v ∈ quorumVoters counted | ¬ v ∈ voters} <
       2 * total.toNat := by
@@ -1160,9 +1178,8 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
   have totalC := stake_core_le_total pq totalOk
   have totalP := stake_core_le_total pq pulledTotalOk
   rw [← Finset.sdiff_eq_filter]
-  rw [callReserve, reserveEq, chargeEq] at quorum
-  have sweep := twelve_excess_le_sweepReserve (Nat.le_trans (by decide) pq)
-    (targetStart config checks anc (getCurrentEpoch pulled)) fin
+  rw [reserveEq, chargeEq] at quorum
+  have sweep := registrySweepExcess_eq_zero_of_run (Nat.le_trans (by decide) pq) genesis toFin caps
   omega
 
 section Execution
@@ -1485,7 +1502,7 @@ theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Sto
         .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
     (parameters : DirectSafety.Parameters preset) (delay : preset.InclusionDelayPositive)
-    (long : 1 < preset.SLOTS_PER_EPOCH)
+    (long : 1 < preset.SLOTS_PER_EPOCH) (caps : CapOrder preset)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
     -- The registrations at the upgrade to Izar are held by the owners of their keys.
     (possessed : pre.RegistrationsPossessed)
@@ -1554,7 +1571,7 @@ theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Sto
         (coreSetAt pulled pq (getCurrentEpoch pulled)) := by
       simp only [pinCoreReserve, pq, shallow, guarded, ↓reduceDIte, ↓reduceIte]
     have inside := stake_mono (w := fun v => balanceAt pulled v.toNat) votersCore
-    unfold callReserve pinReserve at quorum
+    unfold pinReserve at quorum
     omega
   obtain ⟨anchorRoot, -, -, -, anchorJustified, -⟩ := getForkchoiceStore_anchor anchored
   have anchorEpochEq : getCurrentEpoch anchorState = anchorEpoch := by
@@ -1666,7 +1683,7 @@ theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Sto
         targetOk ancOk finHeld finAnchor w receiver k root base state split high held reach
         ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ toCounted finalizedS laterS nearPulled deep guarded voters
         voterFacts cleanA cleanB
-      exact quorum_outside_lt_of_deep_pin window twoSlots pq genesis toFin fromFin toPulled
+      exact quorum_outside_lt_of_deep_pin window twoSlots pq genesis caps toFin fromFin toPulled
         toCounted laterS nearPulled deep guarded deepLedger deepExits cleanA cleanB votersCore
         drift totalOkC totalOk quorum
     -- Both states are within three epochs of the split.
@@ -1693,7 +1710,7 @@ theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Sto
       targetOk ancOk finHeld finAnchor w receiver k root base state split high held reach
       ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩ finalizedS laterS nearPulled shallow voters
       voterFacts cleanA cleanB
-    exact quorum_outside_lt_of_pin window twoSlots pq genesis toFin fromFin toPulled toCounted
+    exact quorum_outside_lt_of_pin window twoSlots pq genesis caps toFin fromFin toPulled toCounted
       laterS nearPulled shallow ledger exits cleanA cleanB votersCore drift totalOkC totalOk
       quorum).resolve_right collision
   obtain ⟨v, voter, i, before, m, sent, data, member, target', slotLt⟩ := signed
@@ -1724,7 +1741,7 @@ theorem walkPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store pres
         .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
     (parameters : DirectSafety.Parameters preset) (delay : preset.InclusionDelayPositive)
-    (long : 1 < preset.SLOTS_PER_EPOCH)
+    (long : 1 < preset.SLOTS_PER_EPOCH) (caps : CapOrder preset)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
     -- The registrations at the upgrade to Izar are held by the owners of their keys.
     (possessed : pre.RegistrationsPossessed)
@@ -1763,7 +1780,7 @@ theorem walkPinned_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Store pres
   refine .inl fun j within n listed => ?_
   -- Each call of the walk is pinned, since neither slashing alternative holds for it.
   rcases justifiedPinnedAt_of_pq_setting bls pq window anchored start anchorSlot anchorEpochOk
-      anchorHeader anchorZero parameters delay long genesis pre possessed roots absent bounded
+      anchorHeader anchorZero parameters delay long caps genesis pre possessed roots absent bounded
       enough terminal
       unslashed finality forkWindow ledger exits balance deepLedger deepExits deepBalance caller n
     with (pinned | core | deep) | legacy

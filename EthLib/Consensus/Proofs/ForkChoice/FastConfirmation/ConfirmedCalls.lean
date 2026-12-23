@@ -173,7 +173,7 @@ def CallObligations [DecidablePred (· ∈ J)] (margin limit : ℕ) (u : Validat
       (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
         ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
       (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
-      TargetCountBounds (e := e) (margin + callReserve config checks pulled anc fin) u n
+      TargetCountBounds (e := e) (margin + pinReserve config pulled anc fin) u n
         head.root) ∧
     -- They include the realized justification guards of the accepted roots.
     AcceptedRealizedRecent ((e.world n).state u) (chain ++ [after.confirmedRoot]) ∧

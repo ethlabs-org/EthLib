@@ -585,26 +585,7 @@ private theorem credited_guard {S P sr b n bd : ℕ} {E : Prop} [Decidable E] (l
       exact absurd ⟨by omega, right.2.2⟩ notLeft
     · omega
 
-/-- The stored maximum at each position of a state with the invariant is whole increments. -/
-private theorem capAligned_of_invariant {s : BeaconState preset fork} (izar : .izar ≤ fork)
-    (holds : Invariant s) (aligned : MaxEffectiveBalancesAligned preset)
-    (params : IzarAlignment preset fork) (i : ℕ) :
-    StakeFall.capAt ⟨fork, s⟩ i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
-  have whole := (holds.aligned aligned params).2 izar
-  cases found : s.validators.data[i]? with
-  | none => simp [StakeFall.capAt, capAt, found]
-  | some v =>
-    have := congrArg UInt64.toNat (whole v (Array.mem_of_getElem? found))
-    simpa [StakeFall.capAt, capAt, found, withdrawalMaxEffectiveBalance, izar,
-      UInt64.toNat_mod] using this
-
-/-- From PQ, the quorum of a call drifts by at most two reserves from its state to a later state.
-
-One is the call's quorum reserve.
-
-The other is what stored maxima can move, read at the start of the call's epoch.
-
-The start is the middle state, which holds the target's block.
+/-- From PQ, the quorum of a call drifts by at most its reserve from its state to a later state.
 
 The total is the balance of the core. -/
 theorem quorumDrift_le_quorumReserve_of_pq
@@ -627,9 +608,6 @@ theorem quorumDrift_le_quorumReserve_of_pq
     (izarCap : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64)
-    -- Four downward bands fit an increment, and the caps are whole numbers of increments.
-    (quarter : 4 * preset.downwardBand ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-    (maxAligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset fork)
     -- The withdrawability delays fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits)
     -- The bands of hysteresis hold at the boundary state.
@@ -652,7 +630,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
     (pulledOk : getTotalCoreBalance pulled pq = .ok pulledTotal) :
     2 * total.toNat + 3 * stake (fun v => balanceAt pulled v.toNat) voters ≤
       2 * pulledTotal.toNat + 3 * stake (fun v => balanceAt state v.toNat) voters +
-        (quorumReserve config pulled anc + sweepDrift middle) := by
+        quorumReserve config pulled anc := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
   have sameQueue : quorumReserve config pulled anc = quorumReserve config pulled middle := by
@@ -831,7 +809,6 @@ theorem quorumDrift_le_quorumReserve_of_pq
   have split : edge.append tailS = (toZ.snoc (Step.slot atEdge)).append fromZ' := by
     rw [splitS, Run.append_assoc]
     rfl
-  have keptMP : EffectiveKept middle pulled := tailP.effectiveKept_of_same_epoch callM
   -- Across one epoch transition the next core rises by at most the reserve's crossings.
   have rise : ∑ i ∈ positions with upcoming i = true ∧ i ∈ keys,
       (effectiveAt ⟨fork, state⟩ i - effective i) ≤
@@ -913,28 +890,10 @@ theorem quorumDrift_le_quorumReserve_of_pq
   have syncZero : ∀ i, syncP i = 0 := by
     intro i
     simp only [syncP, sync, seats, notIzar, and_false, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero]
-  -- What a maximum below the effective balance can still take from a voter.
-  let gap (i : ℕ) := if effectiveAt (⟨fork, middle⟩ : ForkedBeaconState preset) i ≤
-      actualBalanceAt (⟨fork, middle⟩ : ForkedBeaconState preset) i + preset.downwardBand then
-      effectiveAt (⟨fork, middle⟩ : ForkedBeaconState preset) i -
-        EthLib.Consensus.capAt (⟨fork, middle⟩ : ForkedBeaconState preset) i
-    else actualBalanceAt (⟨fork, middle⟩ : ForkedBeaconState preset) i -
-      EthLib.Consensus.capAt (⟨fork, middle⟩ : ForkedBeaconState preset) i
-  -- A voter is active at the middle state, so it is a position there.
-  have voterMiddle : ∀ v ∈ voters, v.toNat < middle.validators.data.size := by
-    intro v voter
-    have active := voterActive v voter
-    rw [callM] at active
-    have back := ((activeKept_of_chainSteps_of_pq tailP.chainSteps (Nat.le_trans (by decide) pq)) _
-      (getCurrentEpoch_le_activityFixedEpoch middle) v.toNat).symm.trans active
-    obtain ⟨_, found, -⟩ := isActiveAt_eq_true_iff.mp back
-    exact (Array.getElem?_eq_some_iff.mp found).1
-  -- Each voter loses at most its computed fall and its gap.
-  --
-  -- It also loses a band and its share if it was credited.
+  -- Each voter loses at most its computed fall, and a band and its share if it was credited.
   have each : ∀ v ∈ voters, balanceAt pulled v.toNat ≤ balanceAt state v.toNat + fall v.toNat +
       ((if v ∈ creditedKeys then inc + 2 * preset.downwardBand + syncPMax else 0) +
-        min (pc v + deposit v) (below v)) + gap v.toNat := by
+        min (pc v + deposit v) (below v)) := by
     intro v voter
     have active : current v.toNat = true := voterActive v voter
     have bound := falls v active (voting v voter).2
@@ -972,18 +931,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
   simp only [notIzar, notHeze, and_false, ↓reduceIte, ↓reduceDIte, Nat.add_zero, true_and]
     at creditedCard budget
   have voterSum := Finset.sum_le_sum each
-  rw [Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_add_distrib,
-    Finset.sum_add_distrib] at voterSum
-  -- The voters' gaps fit the excess of the maxima.
-  have gapSum : 3 * ∑ v ∈ voters, gap v.toNat ≤
-      4 * StakeFall.registrySweepExcess ⟨fork, middle⟩ := by
-    rw [← Finset.sum_image (g := UInt64.toNat) (f := gap)
-      fun a _ b _ same => UInt64.toNat_inj.mp same]
-    refine three_mul_open_gaps_le izar quarter
-      (invM.effective_aligned maxAligned params)
-      (capAligned_of_invariant izar invM maxAligned params) fun i member => ?_
-    obtain ⟨v, voter, rfl⟩ := Finset.mem_image.mp member
-    exact Finset.mem_range.mpr (voterMiddle v voter)
+  rw [Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_add_distrib] at voterSum
   have fallSum := voters_sum_le fall (positions := positions.filter fun i => current i = true)
     fun v voter => by
       have active : current v.toNat = true := voterActive v voter
@@ -1031,11 +979,10 @@ theorem quorumDrift_le_quorumReserve_of_pq
     rw [maskEq]
     exact le_min (byCredit.trans budget') (byBelow.trans belowSum)
   have fallBound : stake (fun v => balanceAt pulled v.toNat) voters ≤
-      stake (fun v => balanceAt state v.toNat) voters + loss + ∑ v ∈ voters, gap v.toNat := by
+      stake (fun v => balanceAt state v.toNat) voters + loss := by
     simp only [stake]
     rw [lossEq]
     omega
-  rw [sweepDrift, ite_eq_left izar]
   omega
 
 end EthLib.Consensus.Models.Network

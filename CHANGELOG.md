@@ -24,6 +24,15 @@ From Izar no request changes a stored maximum, and `Run.capAt_eq_of_izar` keeps 
 - Changed: `effectiveRise_le_pq`, `effectiveRise_le_pq_risers`, `effectiveRise_le_pq_risers_inside`, `effectiveRise_le_pq_risers_split` and `effectiveRise_le_pq_credits` lose the arguments `raised`, `T`, `onPath` and `unraised`, the term `raiseCharge`, and the premise that compares the maximum at `R` with the one at `P`. Drop those arguments at each call.
 - Unchanged: `effectiveRise_le`, the bound before PQ.
 
+### Breaking change: a fast-confirmation call reserves nothing for stored maxima
+
+From Izar no request changes a stored maximum, so no effective balance on a run from genesis is above it. A call no longer reserves stake for that case.
+
+- Removed: `callReserve`, `sweepReserve`, `sweepDrift`, `targetStart` and their lemmas. `CallObligations`, `JustifiedPinnedAt` and `ReservedTargetVotes` now read `margin + pinReserve config pulled anc fin`, and `QuorumDriftWithin` reads the quorum reserve alone.
+- Changed: `quorumDriftWithin_of_pq` and `quorumDrift_le_quorumReserve_of_pq` lose the premises `quarter`, `maxAligned` and `params`. `justifiedPinnedAt_of_pq_setting` and `walkPinned_of_pq_setting` gain `CapOrder`, which each headline already has.
+
+On an ordinary chain nothing changes: the removed terms are practically zero there, and the tolerated Byzantine share at depth 4 stays about 23.7%. In the worst case a call asks for less: 100,000 ETH of balance above the maximum used to cost it 0.47 points of that share.
+
 ### The direct Izar upgrade preserves total balance
 
 `upgradeToIzar1880_balanceSum` proves that consolidations transfer balance between validators without changing the total. The rest of the upgrade leaves balances unchanged. `upgradeToIzar1880_depositLedger` includes this result.
