@@ -10,6 +10,7 @@ import Std.Data.TreeSet.Lemmas
 # The direct Izar upgrade on a run
 
 The run bounds give the arithmetic facts. The chain from Phase 0 supplies the queue indices.
+
 Registration and the end of the weighted draws remain separate inputs.
 -/
 
