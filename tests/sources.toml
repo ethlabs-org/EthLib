@@ -49,11 +49,9 @@ directories = [
 commit = "eda0e51e7ff0411b57e2947a285225c4f5ad059a"
 directories = ["tests/consensus/pq"]
 
-# The XMSS verify cases of tests/consensus/pq/general/pq/xmss/verify, regenerated at pq-orbit
-# ca2ef0242, which carries pq-orbit PR 30's fifteen cases (pq-orbit-swarm task 397).
-# The twelve earlier cases are byte-identical there.
-[repositories."ethlabs-org/consensus-specs (PQ XMSS verify, leaf width, target sum, trailing bytes)"]
-commit = "ca2ef0242a08c50e0cca85571d652130858fdae7"
+# The leanXMSS library of tests/consensus/pq/general/izar/xmss, whose bindings are py-lean-pq 0.26.0.
+[repositories."leanEthereum/leanVM (py-lean-pq 0.26.0)"]
+commit = "5693a0f899bf77f02e59c567e88c8ac22302555a"
 directories = ["tests/consensus/pq"]
 
 # The nine core_* cases of tests/consensus/pq/mainnet/pq/weak_subjectivity/period, generated at

@@ -187,7 +187,7 @@ theorem packBytes_signatureBytes (sig : Signature) :
     packBytes (signatureBytes sig) = encodeSignature sig := by
   apply ByteArray.ext
   simp only [signatureBytes, encodeSignature, packBytes, ByteArray.data_append]
-  change (((toLE 4 sig.leafIndex.toNat).toArray ++ sig.randomizer.toArray) ++
+  change (((toBE 4 sig.leafIndex.toNat).toArray ++ sig.randomizer.toArray) ++
     sig.chainValues.flatten.toArray) ++ sig.path.flatten.toArray = _
   simp only [Array.append_assoc]
 
@@ -202,14 +202,14 @@ theorem decodePublicKey_encodePublicKey (key : PublicKey) :
   constructor
   · apply Vector.ext
     intro i hi
-    simp only [readBytes, Vector.getElem_ofFn, Nat.zero_add, encodePublicKey]
-    rw [ByteArray.getElem_append_left (by simpa using hi)]
-    rfl
-  · apply Vector.ext
-    intro i hi
     simp only [readBytes, Vector.getElem_ofFn, encodePublicKey]
     rw [ByteArray.getElem_append_right (by simp)]
     simp [packBytes, Nat.add_comm 20 i]
+  · apply Vector.ext
+    intro i hi
+    simp only [readBytes, Vector.getElem_ofFn, Nat.zero_add, encodePublicKey]
+    rw [ByteArray.getElem_append_left (by simpa using hi)]
+    rfl
 
 /-- Reading a signature returns the signature that was written. -/
 theorem decodeSignature_encodeSignature (sig : Signature) :
@@ -221,7 +221,7 @@ theorem decodeSignature_encodeSignature (sig : Signature) :
   simp only [Signature.mk.injEq]
   refine ⟨?_, ?_, ?_, ?_⟩
   · have index : readBytes (encodeSignature sig) 0 4 (by simp) =
-        toLE 4 sig.leafIndex.toNat := by
+        toBE 4 sig.leafIndex.toNat := by
       apply Vector.ext
       intro i hi
       simp only [readBytes, Vector.getElem_ofFn, Nat.zero_add, encodeSignature]
@@ -229,7 +229,7 @@ theorem decodeSignature_encodeSignature (sig : Signature) :
         ByteArray.getElem_append_left (by simp; omega),
         ByteArray.getElem_append_left (by simpa using hi)]
       rfl
-    rw [index, ofLE_toLE, Nat.mod_eq_of_lt sig.leafIndex.toNat_lt, UInt32.ofNat_toNat]
+    rw [index, ofBE_toBE, Nat.mod_eq_of_lt sig.leafIndex.toNat_lt, UInt32.ofNat_toNat]
   · apply Vector.ext
     intro i hi
     simp only [readBytes, Vector.getElem_ofFn, encodeSignature]

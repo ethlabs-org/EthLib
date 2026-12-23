@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### leanXMSS follows py-lean-pq 0.26.0
+
+Breaking: signatures, public keys and stored key bytes of py-lean-pq 0.24.0b1 no longer verify.
+
+- Changed: a public key is the public parameter and then the root, where it was the root first (`SingleTree.encodePublicKey`, `decodePublicKey`).
+- Changed: the leaf index at the start of a signature is big-endian (`SingleTree.encodeSignature`, `decodeSignature`, `signatureBytes`).
+- Changed: the signed context is `leanXMSS:160-v1` and 3 zero bytes (`SingleTree.frameMessage`). The sizes, the hash and the tree are the same, and no theorem statement changes.
+- Known answers: `general/izar/xmss` replaces `general/pq/xmss`, and the `izar-*` families run the real verifier.
+
 ### Izar blocks, slashings and digests
 
 - Fixed: `Store.onBlock` takes a block of the fork `pq`, Izar in the specification. `recordBlockPtcVotes` records one empty vote per seat of the payload committee, where it failed with `forkNotYetSpecified`. New known-answers family `izar-on-block`.
