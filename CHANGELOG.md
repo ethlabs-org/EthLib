@@ -48,9 +48,18 @@ From Izar no request changes a stored maximum, so the parts of `StakeFall` that 
 From Izar no request changes a stored maximum, so no effective balance on a run from genesis is above it. A call no longer reserves stake for that case.
 
 - Removed: `callReserve`, `sweepReserve`, `sweepDrift`, `targetStart` and their lemmas. `CallObligations`, `JustifiedPinnedAt` and `ReservedTargetVotes` now read `margin + pinReserve config pulled anc fin`, and `QuorumDriftWithin` reads the quorum reserve alone.
-- Changed: `quorumDriftWithin_of_pq` and `quorumDrift_le_quorumReserve_of_pq` lose the premises `quarter`, `maxAligned` and `params`. `justifiedPinnedAt_of_pq_setting` and `walkPinned_of_pq_setting` gain `CapOrder`, which each headline already has.
+- Changed: `quorumDriftWithin_of_pq` and `quorumDrift_le_quorumReserve_of_pq` lose the premises `quarter`, `maxAligned` and `params`.
 
 Two priced examples show the size. They are arithmetic for a core of 7,168 members at 2,048 ETH and a call at depth 4, not theorems. If balances stay close to effective balances, the removed terms are close to zero, and the tolerated Byzantine share stays about 23.7%. If the target's checkpoint state holds 100,000 ETH of surplus balance (`registrySurplus`), the old reserve cost the call 0.47 points of that share, and the new one costs nothing for it.
+
+### Breaking change: the pin proofs charge no drop to a lowered maximum
+
+From Izar no stored maximum changes, so no epoch end drops an effective balance to a lower one. The proofs of the pin no longer charge for that drop. The reserve of a call is unchanged.
+
+- Changed: `confirmedWalk_end_on_honest_heads_pq` and its `_of_windowsRead` form lose the premise `quarter`. Drop that argument at each call. The mainnet and minimal forms are unchanged.
+- Changed: `PinBalanceDriftWithin`, `PinDeepBalanceDriftWithin` and `PinJointWithin` lose the term for that drop, so they are stronger.
+- Changed: `pinBalanceDriftWithin_of_transport`, `pinJointWithin_of_run`, `PinBranchDrift.end_bounds` and `PinBranchDrift.pinEndFall_le_falls` lose `quarter`, `aligned` and `params`. The last two also lose the gap and the premise `known`.
+- Removed: the files `PinCapGap.lean` and `StakeFall/CapDrop.lean`, with `PinJointRun.gapTerm_le` and `PinJointRun.gap_fall`.
 
 ### The core ledger counts slashed members that keep their seats
 
