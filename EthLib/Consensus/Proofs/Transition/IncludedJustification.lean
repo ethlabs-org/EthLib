@@ -303,8 +303,7 @@ theorem Run.active_of_included {first last : ForkedBeaconState preset}
   have processed : processBlock config checks engine before signed.message = .ok blockAfter := by
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     exact blockRun.processedOk
-  have afterEpoch : getCurrentEpoch blockAfter = getCurrentEpoch before := by
-    simp only [getCurrentEpoch, processBlock_slot processed]
+  have afterEpoch := (frame_processBlock processed).epochs.1
   have sameFork : last.fork = fork :=
     Run.fork_eq_of_same_epoch post (by rw [afterEpoch, beforeEpoch])
   -- The block reads the voter as active in the target epoch.
@@ -349,8 +348,7 @@ theorem Run.counted_of_included {first last : ForkedBeaconState preset}
   have processed : processBlock config checks engine before signed.message = .ok blockAfter := by
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     exact blockRun.processedOk
-  have afterEpoch : getCurrentEpoch blockAfter = getCurrentEpoch before := by
-    simp only [getCurrentEpoch, processBlock_slot processed]
+  have afterEpoch := (frame_processBlock processed).epochs.1
   have postEpoch : getCurrentEpoch last.state = getCurrentEpoch blockAfter := by
     rw [afterEpoch, beforeEpoch]
   have sameFork : last.fork = fork := Run.fork_eq_of_same_epoch post postEpoch

@@ -538,8 +538,7 @@ private theorem reservedReplay_slot_last
     epochInput_facts (u := ⟨fork, s⟩) shared pre genesis caps delay twoSlots cachedOk
   -- The cache keeps the registry, the balances, the slot and the queue.
   obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
-  have sameEpoch : getCurrentEpoch cached = getCurrentEpoch s := by
-    simp only [getCurrentEpoch, processSlot_slot cachedOk]
+  have sameEpoch := (frame_processSlot cachedOk).epochs.1
   have cacheFrame : ReservedFrame (config := config) (checks := checks) x high rounding
       ⟨fork, s⟩ ⟨fork, cached⟩ (getCurrentEpoch s) (getCurrentEpoch cached) queue owned owned := by
     rw [sameEpoch]

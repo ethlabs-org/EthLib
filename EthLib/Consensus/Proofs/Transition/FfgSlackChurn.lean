@@ -303,8 +303,7 @@ theorem stake_sdiff_processSlot_le_of_run {x y : ForkedBeaconState preset}
     rw [Finset.sdiff_self, Models.stake_empty]
     exact Nat.zero_le _
   · -- For the previous epoch it is the stake that the run bounds at its end.
-    have current : getCurrentEpoch cached = getCurrentEpoch y.state := by
-      simp only [getCurrentEpoch, processSlot_slot cachedOk]
+    have current := (frame_processSlot cachedOk).epochs.1
     have previous : getPreviousEpoch cached = getPreviousEpoch y.state := by
       simp only [getPreviousEpoch, current]
     rw [stake_sdiff_getActiveValidatorIndices_processSlot cachedOk, previous, current]
