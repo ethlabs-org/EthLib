@@ -496,6 +496,7 @@ theorem size_le_of_same_epoch {a b : ForkedBeaconState preset} (run : Run config
 /-- From PQ, a position rises from a state `m` of the tail to its end `u` by at most its charges.
 
 They are its credits in the tail's replay, the window term and its opening surplus at `x`.
+
 A position absent at `x` starts with zero balance, so its credits cover its later balance. -/
 theorem position_rise {g x m u : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
