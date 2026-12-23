@@ -69,7 +69,8 @@ theorem CoreEntryWithin.of_lt (before : fork < .pq) (state : BeaconState preset 
 theorem effectiveBalanceAt_le_pq (caps : CapOrder preset)
     (pq : .pq ≤ fork)
     {state : BeaconState preset fork} (capped : EffectiveBalancesCapped state)
-    {index : ValidatorIndex} {balance : Gwei} (read : effectiveBalanceAt state index = .ok balance) :
+    {index : ValidatorIndex} {balance : Gwei}
+    (read : effectiveBalanceAt state index = .ok balance) :
     balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
   unfold effectiveBalanceAt getValidator at read
   split at read
@@ -266,15 +267,20 @@ theorem coreEntryBalance_of_tail {stage : EpochStage}
 
 That holds when each effective balance is within its cap.
 
+From Izar the stored maxima must be within Izar's.
+
 From PQ the update writes it from the effective balances alone, and the stages after it keep it. -/
 theorem CoreEntryWithin.of_processEpoch (caps : CapOrder preset)
     {state after : BeaconState preset fork}
     (computed : processEpoch config checks state = .ok after)
+    (stored : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (capped : EffectiveBalancesCapped state) (within : CoreEntryWithin state) :
     CoreEntryWithin after := by
   intro pq
   obtain ⟨before, next, head, updated, tail⟩ := processEpoch_cut .attestingSetUpdate computed
-  have cappedBefore : EffectiveBalancesCapped before := (CapStep.epochTrace head).capped capped
+  have cappedBefore : EffectiveBalancesCapped before :=
+    (CapStep.epochTrace head).capped stored capped
   have edge := EpochStage.action_cases.mp updated
   simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
   have withinBefore : CoreEntryWithin before := fun pq' => by
@@ -300,10 +306,14 @@ theorem CoreEntryWithin.of_processBlock {engine : ExecutionEngine preset fork}
 
 /-- A slot keeps the budget within the largest PQ effective balance.
 
-That holds when each effective balance is within its cap. -/
+That holds when each effective balance is within its cap.
+
+From Izar the stored maxima must be within Izar's. -/
 theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
     {state after : BeaconState preset fork}
     (computed : advanceSlot config checks state = .ok after)
+    (stored : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (capped : EffectiveBalancesCapped state) (within : CoreEntryWithin state) :
     CoreEntryWithin after := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
@@ -315,9 +325,13 @@ theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
   have cappedCached : EffectiveBalancesCapped run.cached := by
     rw [cachedEq]
     exact capped
+  have storedCached : .izar ≤ fork → ∀ v ∈ run.cached.validators.data,
+      v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
+    rw [cachedEq]
+    exact stored
   have epoched : CoreEntryWithin run.epoched := by
     obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-    · exact CoreEntryWithin.of_processEpoch caps epochedOk cappedCached cached
+    · exact CoreEntryWithin.of_processEpoch caps epochedOk storedCached cappedCached cached
     · exact same ▸ cached
   exact epoched
 
