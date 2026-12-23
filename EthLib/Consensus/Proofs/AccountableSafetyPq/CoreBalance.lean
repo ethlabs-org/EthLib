@@ -694,16 +694,22 @@ theorem openingDeficit_eq_zero_of_epochStart {x : ForkedBeaconState preset}
     unfold openingDeficitAt
     omega
 
-/-- Within its bands, as at the first state of an epoch, a state has no opening surplus. -/
+/-- Before Izar a state within its hysteresis bands has no opening surplus.
+
+At Izar on mainnet, take a balance of 4100 ETH and an effective balance and cap of 4096 ETH.
+
+The position lies within the bands but contributes 2.75 ETH of surplus. -/
 theorem openingSurplus_eq_zero_of_epochStart {x : ForkedBeaconState preset}
-    (atStart : Hysteresis x.state) (matched : BalancesMatch x.state) : openingSurplus x = 0 :=
-  Finset.sum_eq_zero fun i _ => by
-    unfold openingSurplusAt
-    split
-    · rename_i below
-      have up := StakeFall.actualBalanceAt_le_of_hysteresis atStart matched below
-      omega
-    · rfl
+    (beforeIzar : x.fork < .izar)
+    (atStart : Hysteresis x.state) (matched : BalancesMatch x.state) : openingSurplus x = 0 := by
+  unfold openingSurplus StakeFall.registrySurplus
+  refine Finset.sum_eq_zero fun i _ => ?_
+  simp only [openingSurplusAt, show ¬ .izar ≤ x.fork from Nat.not_le_of_lt beforeIzar, ite_false]
+  split
+  · rename_i below
+    have up := StakeFall.actualBalanceAt_le_of_hysteresis atStart matched below
+    omega
+  · rfl
 
 /-- The unslashed FFG voters of a state are among the keys its cores hold. -/
 theorem refKeys_subset_heldRefKeys {fork : Fork} (s : BeaconState preset fork) :

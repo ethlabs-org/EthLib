@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.StakeFall.Attribution
 public import EthLib.Consensus.Proofs.StakeFall.Ledger
 import Batteries.Data.UInt
 
