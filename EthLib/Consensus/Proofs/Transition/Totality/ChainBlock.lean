@@ -724,6 +724,13 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
   have spentSlashed : (start.spend (blockSpend block.body)).slashed = start.slashed := rfl
   have spentRewards : (step.spend (blockSpend block.body)).rewards = step.rewards := rfl
   have spentEpochOrbit : (step.spend (blockSpend block.body)).epochOrbit = step.epochOrbit := rfl
+  -- The block moves its load into the start, so the rise of the upgrade to Izar stays covered.
+  have riseKept : (if .izar ≤ fork then izarPotentialRise preset start.load else 0) ≤
+      if .izar ≤ fork then izarPotentialRise preset (start.spend (blockSpend block.body)).load
+        else 0 := by
+    split
+    · exact Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
+    · exact Nat.le_refl _
   refine ⟨by omega, by omega, ?_, ?_⟩
   · simp only [epochEq, perIncrement, supplyEq, departed, departing, weightCapped, spentRewards,
     spentEpochOrbit]
