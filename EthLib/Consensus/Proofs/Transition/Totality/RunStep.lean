@@ -779,17 +779,12 @@ theorem getAttestationParticipationFlagIndices_exists_ok_of_voted
   simp only [targetOk, slotOk, older, ↓reduceIte, source, notGloas, ↓reduceDIte]
   exact ⟨_, rfl⟩
 
-/-- The upgrade from the fork of a bounded state to the next fork succeeds.
+/-- Before Heze, the upgrade from the fork of a bounded state to the next fork succeeds.
 
 The upgrade must be due, so the fork has a next fork. -/
 theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
     {forked : ForkedBeaconState preset}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
-    -- Only the upgrade from Heze draws at Izar's cap, which must be at least Electra's.
-    --
-    -- A run that ends before Izar never takes that upgrade, so it proves nothing here.
-    (electra : forked.fork = .hegota →
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (holds : RunBounded config start budget elapsed forked.state)
     -- The state keeps the shape and, before Altair, the pending attestations resolve.
     (shaped : Shaped forked.state) (resolved : PendingResolved forked.state)
@@ -801,8 +796,10 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
     -- Before Altair, each pending attestation has the target, slot and source its block checked.
     {votes : Set (ValidatorIndex × AttestationData)} (voted : PendingVoted votes forked.state)
     -- Before Altair, the slot of the state must not be zero.
-    (started : forked.fork < .altair → forked.state.slot ≠ 0) :
-    UpgradeReady forked := by
+    (started : forked.fork < .altair → forked.state.slot ≠ 0)
+    -- The upgrade from Heze to Izar reads its own inputs, which no run fact gives.
+    (early : forked.fork ≠ .hegota) :
+    UpgradeReady config forked := by
   have summedLe := holds.effective_le conditions counted
   have budgetLt := conditions.budget_lt
   have sizeLe := holds.size_le
@@ -892,92 +889,9 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
         Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ sizeLe))
           loadRoom.2.2⟩, by omega⟩
   | glamsterdam => exact draws
-  -- The upgrade to Izar reads the room and the draws on the upgraded state.
-  | hegota =>
-    obtain ⟨live, drawn⟩ := draws
-    simp only [UpgradeReady, UpgradeReadyIzar]
-    refine ⟨conditions.ptcPq, by omega, conditions.lookahead, by omega,
-      fun delay out outOk post validators mixes offset within => ?_⟩
-    have size := (computeValidators_spec outOk).1
-    -- The upgrade keeps each effective balance, and the cap of the draw does not fall.
-    have capped : ∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .izar := by
-      intro validator member
-      obtain ⟨i, ho, rfl⟩ := Array.getElem_of_mem member
-      have hi : i < pre.validators.data.size := size ▸ ho
-      have kept : out[i].effectiveBalance = pre.validators.data[i].effectiveBalance :=
-        (computeValidators_kept outOk i hi ho).2.1
-      rw [kept]
-      have := shaped.le_drawCap_of_electra (by decide) (by decide) conditions.caps.compounding
-        pre.validators.data[i] (Array.getElem_mem hi)
-      have rises : drawCap preset .hegota ≤ drawCap preset .izar := by
-        have heze : Fork.pectra ≤ Fork.hegota := by decide
-        have notIzar : ¬ Fork.izar ≤ Fork.hegota := by decide
-        simp only [drawCap, heze, notIzar, ↓reduceIte]
-        exact UInt64.le_iff_toNat_le.mp (electra rfl)
-      omega
-    have few : out.size ≤ 2 ^ 40 := by rw [size]; exact sizeLe.trans load.2.2
-    exact ⟨validators ▸ few, drawn delay out outOk offset within (live offset within) capped few
-      post validators mixes⟩
+  | hegota => exact absurd rfl early
   -- No upgrade is due from the tag `.izar`, nor from PQ.
   | _ => simp [upgradeDue, Config.nextFork] at due
-
-/-- The obligations of the upgrade to Izar that no run fact gives.
-
-On the filtered state each nonzero pending payment names a builder.
-
-The payment quorum is computed.
-
-The proposers of the upgrade epoch and its lookahead are drawable on the upgraded registry.
-
-The payload timeliness committees of those epochs are drawable after the proposers (196f71028).
-
-The upgrade reads the state without its unfinalized registrations. -/
-def IzarUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : Prop :=
-  ∀ m, removeUnfinalizedPqRegistrations pre = m →
-    (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
-      payment.withdrawal.amount ≠ 0 →
-        payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
-    (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
-    (∀ delay out, computeValidators delay m = .ok out →
-      ∀ post : BeaconState preset .izar, post.validators.data = out →
-        post.randaoMixes.elements = m.randaoMixes.elements →
-        ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
-    ∀ post, upgradeToIzarMergedLookahead config m = .ok post →
-      ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-        PtcDrawable post (getCurrentEpoch pre + offset.toUInt64)
-
-/-- `IzarUpgradeTotal` is a sufficient discharge: its second part is the obligation. -/
-theorem IzarUpgradeTotal.obligations {pre : BeaconState preset .hegota}
-    (total : IzarUpgradeTotal config pre) : IzarUpgradeObligations config pre :=
-  total.2.1
-
-/-- On a run, the upgrade to Izar succeeds from a Heze state that meets its obligations.
-
-The run gives the rest:
-
-- the positive slots;
-- the room of the epochs and of the unregistered delay;
-- the payload committee bound. -/
-theorem upgradeToIzar_exists_ok_of_run {pre : BeaconState preset .hegota}
-    (conditions : RunConditions preset config start budget epochs lastEpoch)
-    (ended : (getCurrentEpoch pre).toNat ≤ lastEpoch)
-    (obligations : IzarUpgradeObligations config pre)
-    -- `RunBounded` does not order the checkpoints, so the finalized epoch is a premise of its own.
-    (finalized : PqFinalizedNotAhead pre) :
-    ∃ post, upgradeToIzar config pre = .ok post := by
-  have epochRoomC := conditions.epochRoom
-  have slotRoomC := conditions.slotRoom
-  have delayRoom := conditions.pqDelayRoom
-  have slotMul : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
-      preset.SLOTS_PER_EPOCH.toNat ≤
-      (lastEpoch + preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat :=
-    Nat.mul_le_mul_right _ (by omega)
-  have slots : preset.SLOTS_PER_EPOCH ≠ 0 := fun zero => by
-    have := conditions.slots
-    simp [zero] at this
-  exact upgradeToIzar_exists_ok slots (by omega) conditions.ptcPq (by omega) conditions.lookahead
-    (by omega) obligations finalized
 
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/
 def RunStart.mainnet (startEpoch : Nat) : RunStart :=
