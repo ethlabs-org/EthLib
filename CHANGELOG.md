@@ -24,9 +24,9 @@ From Izar no request changes a stored maximum, and `Run.capAt_eq_of_izar` keeps 
 - Changed: `effectiveRise_le_pq`, `effectiveRise_le_pq_risers`, `effectiveRise_le_pq_risers_inside`, `effectiveRise_le_pq_risers_split` and `effectiveRise_le_pq_credits` lose the arguments `raised`, `T`, `onPath` and `unraised`, the term `raiseCharge`, and the premise that compares the maximum at `R` with the one at `P`. Drop those arguments at each call.
 - Unchanged: `effectiveRise_le`, the bound before PQ.
 
-### Breaking change: the branch corrections compare stored maxima directly
+### Breaking change: the branch corrections say nothing on stored maxima from Izar
 
-`Run.balanceCorrections_of_same_epoch` now states that from Izar `capAt x v ≤ capAt y v` holds for every validator. The old clause left out the debited validators, needed `CapOrder` and a positive withdrawability delay, and also allowed the balance at the first state to be at most the last maximum. A reader of that clause drops those three arguments and that second case.
+`Run.balanceCorrections_of_same_epoch` loses its clause on the stored maximum from Izar. Use `Run.capAt_eq_of_izar` for a validator in the first registry, or `Run.capAt_le_of_izar` for every position. A pattern that names a later clause has one component fewer.
 
 ### The direct Izar upgrade preserves total balance
 

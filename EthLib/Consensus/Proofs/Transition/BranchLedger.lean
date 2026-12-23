@@ -924,7 +924,6 @@ Read at the last state of the run:
 - Off the debited validators, a balance falls by at most its slashing and sync penalties.
 - Withdrawals and conversions debit validators, at most the payload limits in each block.
 - Before Izar, off the debited validators, the largest effective balance stays.
-- From Izar, no stored maximum falls.
 - A balance rises by at most the sync rewards of the blocks and its other credits.
 - The other credits go only to the proposers and the recipients of deposits.
 - From each earlier state of the run, a balance rises by at most the same credits.
@@ -1048,8 +1047,6 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
         ∃ later, y.state.validators.data[v.toNat]? = some later ∧
           withdrawalMaxEffectiveBalance preset y.fork later =
             withdrawalMaxEffectiveBalance preset x.fork validator) ∧
-      -- From Izar no stored maximum falls.
-      (.izar ≤ x.fork → ∀ v : ValidatorIndex, capAt x v.toNat ≤ capAt y v.toNat) ∧
       -- The same credits bound the rise from every state on the balance path of the run.
       (∀ m ∈ tail.balancePath, ∀ v : ValidatorIndex, actualBalanceAt y v.toNat ≤
         actualBalanceAt m v.toNat + blocks * sync v.toNat + pc v + deposit v) ∧
@@ -1257,7 +1254,7 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     fun electra v => ?_,
     by rw [sumProps]
        exact Nat.le_trans budget (Nat.add_le_add_left (Nat.div_le_div_right slashedSub) _),
-    ?_, ?_, ⟨props, keys, rfl, propsCard, keysCard, tally.pcZero, tally.depZero⟩, ?_, ?_, ?_, rfl,
+    ?_, ?_, ⟨props, keys, rfl, propsCard, keysCard, tally.pcZero, tally.depZero⟩, ?_, ?_, rfl,
     tally.within.effective⟩
   · have := Finset.card_union_le props keys
     have := propsCard
@@ -1299,7 +1296,6 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     obtain ⟨later, foundB, -, cap⟩ :=
       tally.kept v validator (fun h => notIn (tally.convSub h)) found
     exact ⟨later, foundB, cap early⟩
-  · exact fun izar v => tail.capAt_le_of_izar izar v.toNat
   · intro m member v
     have := tally.rises m member v
     rw [syncEq v] at this
