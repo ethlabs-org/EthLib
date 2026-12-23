@@ -284,6 +284,7 @@ theorem accountableDriftBoundPq_credited_observed {g x a b : ForkedBeaconState p
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountable_safety_credited shared left right parameters genesis (fun _ => upgraded)
+    possessed
     enoughA enoughB ordered conflict with evidence | collision
   · rcases evidence with bound | hashes
     · -- The horizon `fin(b) + 1` does not overflow: `fin(b)` is at most `b`'s current epoch.
