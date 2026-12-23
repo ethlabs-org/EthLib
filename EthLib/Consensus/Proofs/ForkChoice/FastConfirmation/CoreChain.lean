@@ -93,6 +93,21 @@ abbrev updateDisplaced (config : Config) (pq : .pq ≤ fork) (update : BeaconSta
 def coreDisplacedAt (config : Config) (pq : .pq ≤ fork) (update : BeaconState preset fork) : ℕ :=
   stake (effectiveBalanceNat update) (updateDisplaced config pq update)
 
+/-- The members an update drops that are still active at the epoch it writes: those it popped.
+
+A slashed member keeps its seat until its exit epoch, so an update can pop it too. -/
+noncomputable def updatePopped (config : Config) (pq : .pq ≤ fork)
+    (update : BeaconState preset fork) : Finset ValidatorIndex := by
+  classical
+  exact (updateRead pq update \ updateWritten config pq update).filter fun v =>
+    ∃ validator, update.validators.data[v.toNat]? = some validator ∧
+      isActiveValidator validator (getCurrentEpoch update + 2) = true
+
+/-- The stake that one update pops from the core it reads, slashed or not. -/
+noncomputable def corePoppedAt (config : Config) (pq : .pq ≤ fork)
+    (update : BeaconState preset fork) : ℕ :=
+  stake (effectiveBalanceNat update) (updatePopped config pq update)
+
 /-- The slashed stake that leaves the core one update reads: it left the candidates slashed. -/
 def coreDepartedSlashedAt (pq : .pq ≤ fork) (update : BeaconState preset fork) : ℕ :=
   stake (effectiveBalanceNat update) ((updateRead pq update).filter fun v =>
@@ -442,7 +457,9 @@ What it admits, plus the balance it keeps, is at most the carried balance and th
 
 So is what it displaces; the stake that left the candidates no longer funds either.
 
-Jointly, what it admits, twice what it displaces and the balance it keeps fit the same budget.
+Jointly, what it admits, twice what it pops and the balance it keeps fit the same budget.
+
+It pops the previous members that it drops while they are still active, slashed ones too.
 
 Each displaced member weighs at most an entrant that the update admits and keeps.
 
@@ -469,11 +486,12 @@ theorem computeCoreIndicesFrom_ledger {config : Config} {state after : BeaconSta
         (after.coreEntryBalance pq).toNat ≤
       (state.coreEntryBalance pq).toNat + churn + stake (effectiveBalanceNat state)
         (previousSet.core.data.toList.toFinset.filter (leftCandidates state epoch · = true)) ∧
-    stake (effectiveBalanceNat state) (core.toFinset \ previousSet.core.data.toList.toFinset) +
-        2 * stake (effectiveBalanceNat state) (previousSet.core.data.toList.toFinset.filter fun v =>
-          v ∉ core.toFinset ∧ leftCandidates state epoch v = false) +
-        (after.coreEntryBalance pq).toNat ≤
-      (state.coreEntryBalance pq).toNat + churn ∧
+    (∀ popped : Finset ValidatorIndex, (∀ v ∈ popped, v ∈ previousSet.core.data.toList ∧ v ∉ core ∧
+        ∃ validator, state.validators.data[v.toNat]? = some validator ∧
+          isActiveValidator validator epoch = true) →
+      stake (effectiveBalanceNat state) (core.toFinset \ previousSet.core.data.toList.toFinset) +
+          2 * stake (effectiveBalanceNat state) popped + (after.coreEntryBalance pq).toNat ≤
+        (state.coreEntryBalance pq).toNat + churn) ∧
     ∀ v ∈ previousSet.core.data.toList.toFinset, v ∉ core.toFinset →
       leftCandidates state epoch v = false →
       ∃ e ∈ core.toFinset, e ∉ previousSet.core.data.toList.toFinset ∧
@@ -499,17 +517,27 @@ theorem computeCoreIndicesFrom_ledger {config : Config} {state after : BeaconSta
     rcases coreFrom v (List.mem_toFinset.mp inCore) with entered | old
     · exact List.mem_toFinset.mpr entered
     · exact absurd (List.mem_toFinset.mpr old) outside
-  have displacedLe : stake (effectiveBalanceNat state)
-      (previousSet.core.data.toList.toFinset.filter fun v =>
-        v ∉ core.toFinset ∧ leftCandidates state epoch v = false) ≤
-      (displaced.map (effectiveBalanceNat state)).sum := by
-    refine (stake_mono fun v member => ?_).trans (stake_toFinset_le displaced)
-    obtain ⟨inPrevious, gone, stays⟩ := Finset.mem_filter.mp member
-    rcases leaves v (List.mem_toFinset.mp inPrevious) (fun inCore => gone
-      (List.mem_toFinset.mpr inCore)) with popped | inactive
-    · exact List.mem_toFinset.mpr popped
-    · exact absurd (active_of_left_false stays) inactive
-  refine ⟨by omega, by omega, by omega, fun v inPrevious gone stays => ?_⟩
+  -- A member dropped while still active was displaced by the walk, which charges it twice.
+  have joint : ∀ popped : Finset ValidatorIndex, (∀ v ∈ popped,
+      v ∈ previousSet.core.data.toList ∧ v ∉ core ∧
+        ∃ validator, state.validators.data[v.toNat]? = some validator ∧
+          isActiveValidator validator epoch = true) →
+      stake (effectiveBalanceNat state) (core.toFinset \ previousSet.core.data.toList.toFinset) +
+          2 * stake (effectiveBalanceNat state) popped + (after.coreEntryBalance pq).toNat ≤
+        (state.coreEntryBalance pq).toNat + churn := by
+    intro popped inside
+    have poppedLe : stake (effectiveBalanceNat state) popped ≤
+        (displaced.map (effectiveBalanceNat state)).sum := by
+      refine (stake_mono fun v member => ?_).trans (stake_toFinset_le displaced)
+      obtain ⟨inPrevious, gone, active⟩ := inside v member
+      exact List.mem_toFinset.mpr ((leaves v inPrevious gone).resolve_right (not_not.mpr active))
+    omega
+  have displacedLe := joint (previousSet.core.data.toList.toFinset.filter fun v =>
+    v ∉ core.toFinset ∧ leftCandidates state epoch v = false) fun v member => by
+      obtain ⟨inPrevious, gone, stays⟩ := Finset.mem_filter.mp member
+      exact ⟨List.mem_toFinset.mp inPrevious, fun inCore => gone (List.mem_toFinset.mpr inCore),
+        active_of_left_false stays⟩
+  refine ⟨by omega, by omega, joint, fun v inPrevious gone stays => ?_⟩
   obtain ⟨e, inCore, outside, le⟩ := computeCoreIndicesFrom_cut candidatesOk computed
     previousEpochOk previousOk (List.mem_toFinset.mp inPrevious)
     (fun inCore => gone (List.mem_toFinset.mpr inCore)) (active_of_left_false stays)
@@ -526,7 +554,7 @@ The budget is the balance it carries, its churn, and the slashed and unslashed c
 
 So is what it displaces, and each displaced member weighs at most an entrant that it keeps.
 
-Jointly, what it admits, twice what it displaces and the balance it keeps fit its carry and churn.
+Jointly, what it admits, twice what it pops and the balance it keeps fit its carry and churn.
 
 That is the spend of pq-orbit 5f07d0fe8, with no departures term. -/
 theorem processAttestingSetUpdate_ledger {config : Config}
@@ -543,7 +571,7 @@ theorem processAttestingSetUpdate_ledger {config : Config}
     coreDisplacedAt config pq update + (after.coreEntryBalance pq).toNat ≤
       (update.coreEntryBalance pq).toNat + churn + coreDepartedSlashedAt pq update +
         coreDepartedUnslashedAt pq update ∧
-    coreAdmittedAt config pq update + 2 * coreDisplacedAt config pq update +
+    coreAdmittedAt config pq update + 2 * corePoppedAt config pq update +
         (after.coreEntryBalance pq).toNat ≤ (update.coreEntryBalance pq).toNat + churn ∧
     ∀ v ∈ updateDisplaced config pq update, ∃ e ∈ updateWritten config pq update \
       updateRead pq update, effectiveBalanceNat update v ≤ effectiveBalanceNat update e := by
@@ -621,9 +649,15 @@ theorem processAttestingSetUpdate_ledger {config : Config}
   · unfold coreDisplacedAt updateDisplaced
     rw [writtenSet, readSet]
     exact displaced.trans (by omega)
-  · unfold coreAdmittedAt coreDisplacedAt updateDisplaced
+  · unfold coreAdmittedAt corePoppedAt
     rw [writtenSet, readSet]
-    exact joint
+    refine joint (updatePopped config pq update) fun v member => ?_
+    unfold updatePopped at member
+    obtain ⟨dropped, active⟩ := Finset.mem_filter.mp member
+    rw [writtenSet, readSet] at dropped
+    obtain ⟨inPrevious, gone⟩ := Finset.mem_sdiff.mp dropped
+    exact ⟨List.mem_toFinset.mp inPrevious, fun inCore => gone (List.mem_toFinset.mpr inCore),
+      active⟩
   · intro v member
     unfold updateDisplaced at member
     rw [writtenSet, readSet] at member ⊢
@@ -689,6 +723,32 @@ abbrev coreEntryLimitSum (config : Config) (updates : List (BeaconState preset f
 abbrev coreDisplacedSum (config : Config) (pq : .pq ≤ fork)
     (updates : List (BeaconState preset fork)) : ℕ :=
   (updates.map (coreDisplacedAt config pq)).sum
+
+/-- The stake that a list of updates pops, each at its own effective balances. -/
+noncomputable abbrev corePoppedSum (config : Config) (pq : .pq ≤ fork)
+    (updates : List (BeaconState preset fork)) : ℕ :=
+  (updates.map (corePoppedAt config pq)).sum
+
+/-- An update pops each member that it displaces, since a candidate is still active. -/
+theorem updateDisplaced_subset_updatePopped (config : Config) (pq : .pq ≤ fork)
+    (update : BeaconState preset fork) :
+    updateDisplaced config pq update ⊆ updatePopped config pq update := by
+  intro v member
+  obtain ⟨read, gone, stays⟩ := Finset.mem_filter.mp member
+  unfold updatePopped
+  exact Finset.mem_filter.mpr ⟨Finset.mem_sdiff.mpr ⟨read, gone⟩, active_of_left_false stays⟩
+
+/-- A list of updates pops at least the stake that it displaces. -/
+theorem coreDisplacedSum_le_corePoppedSum (config : Config) (pq : .pq ≤ fork)
+    (updates : List (BeaconState preset fork)) :
+    coreDisplacedSum config pq updates ≤ corePoppedSum config pq updates := by
+  induction updates with
+  | nil => simp
+  | cons u rest ih =>
+    have one : coreDisplacedAt config pq u ≤ corePoppedAt config pq u :=
+      stake_mono (updateDisplaced_subset_updatePopped config pq u)
+    simp only [coreDisplacedSum, corePoppedSum, List.map_cons, List.sum_cons] at ih ⊢
+    omega
 
 /-- The slashed core stake that leaves the cores a list of updates reads. -/
 abbrev coreDepartedSlashedSum (pq : .pq ≤ fork) (updates : List (BeaconState preset fork)) : ℕ :=
@@ -800,10 +860,12 @@ structure Run.CoreLedger {config : Config} {checks : SignatureChecks} (pq : .pq 
   displaced_limits : coreDisplacedSum config pq updates + (state.coreEntryBalance pq).toNat ≤
     (source.coreEntryBalance pq).toNat + coreEntryLimitSum config updates +
       coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates
-  /-- The admitted stake, twice the displaced stake and the bank left fit the bank and limits.
+  /-- The admitted stake, twice the popped stake and the bank left fit the bank and limits.
 
-  That is the spend of pq-orbit 5f07d0fe8, telescoped over the run. -/
-  spent : coreAdmittedSum config pq updates + 2 * coreDisplacedSum config pq updates +
+  That is the spend of pq-orbit 5f07d0fe8, telescoped over the run.
+
+  No departure funds an entrant, slashed or not. -/
+  popped : coreAdmittedSum config pq updates + 2 * corePoppedSum config pq updates +
       (state.coreEntryBalance pq).toNat ≤
     (source.coreEntryBalance pq).toNat + coreEntryLimitSum config updates
   /-- The limits read sum to at most `d` times the churn bound.
@@ -814,6 +876,21 @@ structure Run.CoreLedger {config : Config} {checks : SignatureChecks} (pq : .pq 
   -/
   covered : ∀ v ∈ heldCores pq state, v ∈ heldCores pq source ∨
     ∃ u ∈ updates, v ∈ updateWritten config pq u \ updateRead pq u
+
+/-- The admitted stake, twice the displaced stake and the bank left fit the bank and limits.
+
+An update pops each member that it displaces, so `Run.CoreLedger.popped` pays for them. -/
+theorem Run.CoreLedger.spent {config : Config} {checks : SignatureChecks} {pq : .pq ≤ fork}
+    {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
+    {run : Run config checks ⟨fork, source⟩ last} {churn : ℕ}
+    {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq run state churn updates) :
+    coreAdmittedSum config pq updates + 2 * coreDisplacedSum config pq updates +
+        (state.coreEntryBalance pq).toNat ≤
+      (source.coreEntryBalance pq).toNat + coreEntryLimitSum config updates := by
+  have := coreDisplacedSum_le_corePoppedSum config pq updates
+  have := ledger.popped
+  omega
 
 /-- **A member that leaves the next core over a ledger's run was dropped by one of its updates.**
 
@@ -866,7 +943,7 @@ private theorem Run.CoreLedger.keep {config : Config} {checks : SignatureChecks}
     by rw [epochEq, heldCore_congr (sets _)]; exact ledger.lastNext, ledger.cut,
     by rw [bank]; exact ledger.admitted, by rw [bank]; exact ledger.displaced,
     by rw [bank]; exact ledger.admitted_limits, by rw [bank]; exact ledger.displaced_limits,
-    by rw [bank]; exact ledger.spent, ledger.limits, by rw [cores]; exact ledger.covered⟩
+    by rw [bank]; exact ledger.popped, ledger.limits, by rw [cores]; exact ledger.covered⟩
   obtain ⟨mid, ⟨slotRun, next, computed, contains, rest⟩, epochMid, reach⟩ := ledger.onRun i h
   exact ⟨mid, ⟨slotRun, next, computed, .earlier contains step, rest⟩, epochMid, reach⟩
 
@@ -892,7 +969,7 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
         coreDepartedUnslashedSum],
       by simp [coreDisplacedSum, coreEntryLimitSum, coreDepartedSlashedSum,
         coreDepartedUnslashedSum],
-      by simp [coreAdmittedSum, coreDisplacedSum, coreEntryLimitSum],
+      by simp [coreAdmittedSum, corePoppedSum, coreEntryLimitSum],
       by simp [coreEntryLimitSum], fun v member => .inl member⟩⟩
   | @snoc middle last pre step ih =>
     intro state same
@@ -1030,6 +1107,9 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
         have sumD : coreDisplacedSum config pq (updates ++ [update]) =
             coreDisplacedSum config pq updates + coreDisplacedAt config pq update := by
           simp [coreDisplacedSum]
+        have sumP : corePoppedSum config pq (updates ++ [update]) =
+            corePoppedSum config pq updates + corePoppedAt config pq update := by
+          simp [corePoppedSum]
         have sumS : coreDepartedSlashedSum pq (updates ++ [update]) =
             coreDepartedSlashedSum pq updates + coreDepartedSlashedAt pq update := by
           simp [coreDepartedSlashedSum]
@@ -1091,8 +1171,8 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
         · rw [sumD, sumS, sumU, sumL, bankNat]
           have := ledger.displaced_limits
           omega
-        · rw [sumA, sumD, sumL, bankNat]
-          have := ledger.spent
+        · rw [sumA, sumP, sumL, bankNat]
+          have := ledger.popped
           omega
         · rw [sumL, length, mul]
           have := ledger.limits

@@ -52,6 +52,14 @@ From Izar no request changes a stored maximum, so no effective balance on a run 
 
 Two priced examples show the size. They are arithmetic for a core of 7,168 members at 2,048 ETH and a call at depth 4, not theorems. If balances stay close to effective balances, the removed terms are close to zero, and the tolerated Byzantine share stays about 23.7%. If the target's checkpoint state holds 100,000 ETH of surplus balance (`registrySurplus`), the old reserve cost the call 0.47 points of that share, and the new one costs nothing for it.
 
+### The core ledger counts slashed members that keep their seats
+
+A slashed core member keeps its seat until its exit epoch, and no departure funds an entrant. The core ledgers now state this rule for slashed members too. No headline changes.
+
+- Added: `Run.CoreLedger.popped`, a bound on the admitted stake and twice the popped stake, and three parts at the end of `PinBranchLedger`. `Run.CoreLedger.spent` is now a theorem with the same statement, no longer a field.
+- Moved: `updatePopped` from `EthLib.Consensus.DirectSafety` to `EthLib.Consensus.Models.Network`.
+- Removed: `updateLeaves` and `updatePopped_spend`, which had no readers. `processAttestingSetUpdate_ledger` gives the bound.
+
 ### The direct Izar upgrade preserves total balance
 
 `upgradeToIzar1880_balanceSum` proves that consolidations transfer balance between validators without changing the total. The rest of the upgrade leaves balances unchanged. `upgradeToIzar1880_depositLedger` includes this result.

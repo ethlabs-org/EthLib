@@ -79,6 +79,18 @@ def PinDeparted (pq : .pq ≤ fork) (split last : BeaconState preset fork) (v : 
       (getCurrentEpoch split).toNat + 1 < w.exitEpoch.toNat ∧
       w.exitEpoch.toNat ≤ (getCurrentEpoch last).toNat
 
+/-- A core member of a branch, slashed or not, that exits after the split's next core.
+
+It is in a core of the split state or of the branch's last state.
+
+Its exit is after the split's next epoch, and by the last state's epoch. -/
+def PinExited (pq : .pq ≤ fork) (split last : BeaconState preset fork) (v : ValidatorIndex) :
+    Prop :=
+  v ∈ heldCoreSets split pq ∪ heldCoreSets last pq ∧
+    ∃ w, last.validators.data[v.toNat]? = some w ∧
+      (getCurrentEpoch split).toNat + 1 < w.exitEpoch.toNat ∧
+      w.exitEpoch.toNat ≤ (getCurrentEpoch last).toNat
+
 /-- The validators that a list of updates admits: each update's written core outside its read core.
 -/
 def coreAdmittedSet (config : Config) (pq : .pq ≤ fork) :
@@ -91,6 +103,14 @@ def coreDisplacedSet (config : Config) (pq : .pq ≤ fork) :
     List (BeaconState preset fork) → Finset ValidatorIndex
   | [] => ∅
   | u :: rest => updateDisplaced config pq u ∪ coreDisplacedSet config pq rest
+
+/-- The validators that a list of updates pops: members dropped while they are still active.
+
+A slashed member can be among them, since it keeps its seat until its exit epoch. -/
+noncomputable def corePoppedSet (config : Config) (pq : .pq ≤ fork) :
+    List (BeaconState preset fork) → Finset ValidatorIndex
+  | [] => ∅
+  | u :: rest => updatePopped config pq u ∪ corePoppedSet config pq rest
 
 /-- The core stake that left the cores a list of updates reads, slashed or not.
 
@@ -139,6 +159,12 @@ It was displaced by an update, or it left the candidates there: then it departed
 
 The admitted stake and the displaced stake are each at most `budget` and the departure credits.
 
+The last three parts follow the core update more closely, and they count slashed members too.
+
+A member leaves only when an update pops it or at its exit, and no departure funds an entrant.
+
+So the admitted stake and twice the popped stake together are at most `budget`.
+
 Each stake is at the effective balances of its own update's input, as `Run.CoreLedger` sums it. -/
 def PinBranchLedger (config : Config) (pq : .pq ≤ fork) (split last : BeaconState preset fork)
     (updates : List (BeaconState preset fork)) (budget : ℕ) : Prop :=
@@ -162,7 +188,19 @@ def PinBranchLedger (config : Config) (pq : .pq ≤ fork) (split last : BeaconSt
     PinCreditsClassified pq split last updates departed slashedOut ∧
     -- The bank, the churn and the credits fund the admissions, and bound the displacements.
     coreAdmittedSum config pq updates ≤ budget + coreDepartedSum pq updates ∧
-    coreDisplacedSum config pq updates ≤ budget + coreDepartedSum pq updates
+    coreDisplacedSum config pq updates ≤ budget + coreDepartedSum pq updates ∧
+    -- A member of the split's next core that a held core lacks was popped or exited.
+    (∀ t : Epoch, (getCurrentEpoch split).toNat + 2 ≤ t.toNat →
+      t.toNat ≤ (getCurrentEpoch last).toNat →
+      ∀ v ∈ coreSetAt split pq (getCurrentEpoch split + 1), v ∉ coreSetAt last pq t →
+        v ∈ corePoppedSet config pq updates ∨ PinExited pq split last v) ∧
+    -- A member of a written core that the next written core lacks was popped or exited.
+    (∀ t : Epoch, (getCurrentEpoch split).toNat + 3 ≤ t.toNat →
+      t.toNat ≤ (getCurrentEpoch last).toNat →
+      ∀ v ∈ coreSetAt last pq (t - 1), v ∉ coreSetAt last pq t →
+        v ∈ corePoppedSet config pq updates ∨ PinExited pq split last v) ∧
+    -- The bank and the churn alone pay for the admissions and, twice, for the popped members.
+    coreAdmittedSum config pq updates + 2 * corePoppedSum config pq updates ≤ budget
 
 /-- Leaf L8(i′): each branch's core updates since the split, at depth 4.
 
@@ -921,7 +959,7 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
   -- Each branch has updates with a ledger, and a bound on its departures.
   obtain ⟨updatesA, tieA, depA, slA, coverA, -, -, creditsA, admLeA, -⟩ :=
     ledger pq fin split pulled pulled ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toPulled⟩ shallow (by omega)
-  obtain ⟨updatesB, tieB, depB, slB, coverB, keptB, stepB, creditsB, admLeB, dispLeB⟩ :=
+  obtain ⟨updatesB, tieB, depB, slB, coverB, keptB, stepB, creditsB, admLeB, dispLeB, -⟩ :=
     ledger pq fin split pulled counted ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩ shallow near
   have bridged := drift updatesA updatesB depA slA depB slB tieA tieB creditsA creditsB
   obtain ⟨-, departedA, slashedA⟩ := creditsA
