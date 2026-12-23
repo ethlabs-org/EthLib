@@ -6,6 +6,18 @@ At [Izar 1880af939](https://github.com/ethlabs-org/consensus-specs/tree/1880af93
 For `config := { Config.mainnet with PQ_FORK_EPOCH := 3 }`, epoch 3 is neither zero, a scheduled fork epoch nor a qualifying blob schedule epoch.
 So `config.PQ_FORK_EPOCH ∈ config.digestEpochs` is false.
 Keep the Izar conjunct of `forkEpochs_mem_digestEpochs` and drop the separate PQ conjunct.
+
+## The Izar maximum changes draws and rank deficits
+
+Izar raises the sampling maximum `M` from 2,048 to 8,192 ETH.
+For an effective balance `e` between zero and `M`, `drawAccepts` accepts `floor(65535 * e / M) + 1` of the 65,536 possible two-byte values.
+With a uniform draw, the acceptance probability for 32 ETH falls from 1/64 to 1/256, and for 2,048 ETH from 1 to 1/4.
+These are probabilities for one draw, not for the final selection.
+
+`coreRank` subtracts the effective balance from `MAX_EFFECTIVE_BALANCE_IZAR`.
+On the minimal preset a validator with 256 ETH effective has a deficit of 7,936 ETH.
+The Electra maximum in `rank_deficit` would give 1,792 ETH, so the conclusion needs the Izar maximum.
+
 The entries below describe earlier pins.
 
 **Spec pin:** `pq-orbit` at [eda0e51e7](https://github.com/ethlabs-org/consensus-specs/tree/eda0e51e7ff0411b57e2947a285225c4f5ad059a/specs/_features/pq), which scales the orbit signature cap to the orbit size, after 160-bit leanXMSS at e956b70f8 (the migration upstream consensus-specs PR 6005 merged) and `CORE_SIZE` 7,168 / `ORBIT_SIZE` 1,024 at fb56b74f1; the PQ known answers are generated there (pq-orbit-swarm task 452).
