@@ -137,20 +137,47 @@ The upgrade writes an empty set for the epoch before it.
 The sets of the upgrade epoch and the next take their cores from the upgrade core.
 
 That core holds only candidates that are not exiting. -/
-theorem upgradeToPq_heldCores_unexited {pre : BeaconState preset .izar}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {v : ValidatorIndex}
+theorem upgradeToPq_heldCores_unexited {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post)
+    {v : ValidatorIndex}
     (member : v ∈ heldCores (Nat.le_refl _) post) :
     ∃ w, post.validators.data[v.toNat]? = some w ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
   have held : CoresUnexited post := by
-    -- The redraw writes only the window, and the lookahead no set, which no set read sees.
-    obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPq_redraw ok
-    unfold upgradeToPqLookahead at midOk
-    obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
-    obtain ⟨lookahead, -, midOk⟩ := bind_ok_iff.mp midOk
-    simp only [pure, Except.pure, Except.ok.injEq] at midOk
-    subst midOk
-    rw [liftAccessor, mapError_ok_iff] at setsOk
-    have done := upgradeAttestingSets_coresUnexited setsOk (by rfl)
+    simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+      Except.ok.injEq] at ok
+    obtain ⟨epoch, -, vs, -, ⟨builders, payments, withdrawals⟩, -, first, firstOk, moved,
+      movedOk, pending, -, partials, -, exited, -, updated, updatedOk, sets, setsOk,
+      lookahead, -, window, -, rfl⟩ := ok
+    -- Consolidations change balances and the effective balance update changes the registry.
+    --
+    -- Neither writes the ring that the upgrade starts with.
+    have empty : first.attestingSets (by decide) = Vector.replicate _ default := by
+      unfold IzarUpgrade.initial at firstOk
+      dsimp only at firstOk
+      split at firstOk
+      · cases firstOk
+        rfl
+      · cases firstOk
+    have kept : moved.attestingSets (by decide) = Vector.replicate _ default := by
+      simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
+      obtain ⟨_, -, folded⟩ := movedOk
+      refine foldlM_ok_invariant (fun s : BeaconState preset .pq =>
+        s.attestingSets (by decide) = Vector.replicate _ default) ?_ empty folded
+      rintro s ⟨source, target⟩ t held step
+      simp only [bind_ok_iff] at step
+      obtain ⟨_, -, _, -, step⟩ := step
+      split at step
+      · simp only [applyConsolidation, bind_ok_iff] at step
+        obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := step
+        obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+        obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+        exact held
+      · cases step
+        exact held
+    have ready : updated.attestingSets (by decide) = Vector.replicate _ default := by
+      rw [processEffectiveBalanceUpdates_frame updatedOk]
+      exact kept
+    have done := upgradeAttestingSets_coresUnexited setsOk ready
     exact done
   -- Each of the three cores that the state holds is one that it reads.
   have of_core : ∀ e, v ∈ heldCore (Nat.le_refl _) post e →
@@ -440,7 +467,7 @@ theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : 
     (rise : ∀ v ∈ queuedCorePositions pq x high, ∀ charge ∈ shared.departureCharges,
       charge.index = v.toNat → positionWeight x v.toNat ≤ charge.amount + r v) :
     windowQueuedCoreExitStake ⟨fork, x⟩ high ≤
-      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         (max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
             (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat -
           (getCurrentEpoch x).toNat) * (exitCap + consolidationCap) +
@@ -575,7 +602,7 @@ theorem Run.windowQueuedCoreExitStake_le_ceiling {g : ForkedBeaconState preset} 
     (rise : ∀ v ∈ queuedCorePositions pq x high, ∀ charge ∈ shared.departureCharges,
       charge.index = v.toNat → positionWeight x v.toNat ≤ charge.amount + r v) :
     windowQueuedCoreExitStake ⟨fork, x⟩ high ≤
-      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         (max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
             (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat -
           (getCurrentEpoch x).toNat) *
@@ -603,7 +630,7 @@ theorem Run.windowQueuedCoreExitStake_le_pin {g : ForkedBeaconState preset} {for
     (rise : ∀ v ∈ queuedCorePositions pq x high, ∀ charge ∈ shared.departureCharges,
       charge.index = v.toNat → positionWeight x v.toNat ≤ charge.amount + r v) :
     windowQueuedCoreExitStake ⟨fork, x⟩ high ≤
-      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
         (max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
             (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat -
           (getCurrentEpoch x).toNat) *
@@ -620,7 +647,7 @@ theorem Run.windowQueuedCoreExitStake_le_pin {g : ForkedBeaconState preset} {for
 
 The held epochs are read to the later queue opening, which is no earlier than its stored epoch. -/
 def queueBoundAt (x : ForkedBeaconState preset) (A : Gwei) (X R : Nat) : Nat :=
-  2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+  2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     (max (openExitEpoch x) (openConsolidationEpoch x) - (getCurrentEpoch x.state).toNat) *
       (exitCapAt config preset A + consolidationCapAt config preset A) + X + R
 
