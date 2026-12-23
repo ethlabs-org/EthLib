@@ -62,6 +62,17 @@ From Izar no stored maximum changes, so no epoch end drops an effective balance 
 - Changed: `pinBalanceDriftWithin_of_transport`, `pinJointWithin_of_run`, `PinBranchDrift.end_bounds` and `PinBranchDrift.pinEndFall_le_falls` lose `quarter`, `aligned` and `params`. The last two also lose the gap and the premise `known`.
 - Removed: the files `PinCapGap.lean` and `StakeFall/CapDrop.lean`, with `PinJointRun.gapTerm_le` and `PinJointRun.gap_fall`.
 
+### Breaking change: the core charge of a fast-confirmation call is at most 81,920 ETH
+
+On mainnet the charge for core changes at depth 4 falls from 364,544 ETH, plus seven times each exiting member's maximum, to at most 81,920 ETH. When no entrant waits it is 8,192 ETH. No headline text changes, and each call needs less.
+
+- Changed: `pinCoreCharge` takes the finalized state's `core_entry_balance` in place of the cohort. It is 0 up to depth 2, `carry + churn` at depth 3 and `3 * carry + 4 * churn` at depth 4.
+- Changed: `PinCoreLedgerLaw` and `Run.pinBranchLedger_of_genesis` count the carry and one churn per update. The second loses `depth` and `deep`.
+- Changed: `PinExitTurnoverLaw` replaces `PinExitEnvelopeLaw` in `quorum_outside_lt_of_pin`, `justifiedPinnedAt_of_pq_setting` and `walkPinned_of_pq_setting`. Use `pinExitTurnoverLaw_of_run` in place of `pinExitEnvelopeLaw_of_run`.
+- Changed: `PinBridge.written_live` also says that an entrant has no booked exit.
+- Added: `PinBranchLedger.mono`, `coreAdmittedSet_mem`, `pinCoreCharge_mainnet_four_carry` and `pinCoreCharge_mainnet_small_core`. `pinCoreCharge_mainnet_four` states the new value.
+- Removed: `pinCoreCharge_mainnet_control`, `pinCoreCharge_mainnet_control_lt_margin` and `pinCoreCharge_mainnet_stress`.
+
 ### Breaking change: a fast-confirmation call reserves nothing extra for due partial withdrawals
 
 The proof of the pin never used two terms of the reserve, so within depth 4 they are gone. Each call now needs less, and no headline text changes. A validator with a partial withdrawal due soon no longer costs six times its effective balance.
@@ -72,7 +83,7 @@ The proof of the pin never used two terms of the reserve, so within depth 4 they
 
 ### Breaking change: fast confirmation charges for slashed core members
 
-The six PQ headlines used to say nothing about a run with one slashed core member near an honest store's state. Now each call can leave a margin for such members. On mainnet and minimal nothing is lost: `Execution.confirmedWalk_mainnet_uncharged`, `confirmedWalk_minimal_uncharged` and their `windowsRead` forms keep the earlier statements.
+The six PQ headlines used to say nothing about a run with one slashed core member near an honest store's state. Now each call can leave a margin for such members. On mainnet and minimal nothing is lost: `Execution.confirmedWalk_mainnet_uncharged`, `confirmedWalk_minimal_uncharged` and their `windowsRead` forms imply the earlier statements. Later cuts of the reserve make their obligations weaker still.
 
 - Changed: the six `confirmedWalk_end_on_honest_heads_pq` forms take the implicit argument `margin`, and `obligations` reads it in place of 0. In the conclusion, `PinSlashOver g limit margin u events i` replaces `PinCoreSlashed g limit`.
 - Changed: `confirmedWalk_end_on_honest_heads_pq` and its `_of_windowsRead` form take `vector : 5 ≤ EPOCHS_PER_SLASHINGS_VECTOR` after `izarCap`. They need it even for a run without a slashing, so this is the one place where a caller gets less than before. Mainnet has 8,192 and minimal 64, and the four preset forms do not take it.
@@ -83,7 +94,7 @@ The six PQ headlines used to say nothing about a run with one slashed core membe
 - Changed: `pinBalanceDriftWithin_of_transport` takes `vector`.
 - Changed: the call invariant and its readers in `ConfirmedCalls` and `ConfirmedCallStep` take any `margin`.
 - Moved: `heldCoreSets` from `PinJustifiedPq` to `QuorumReserve`.
-- Added: `PinSlashCharge.lean`, `PinCommonSplit` and `FastConfirmationUncharged.lean`. The latter derives the earlier preset statements from the new ones at margin 0, with the earlier reserve (`pinReserveUncharged`) and obligations (`CallObligationsUncharged`).
+- Added: `PinSlashCharge.lean`, `PinCommonSplit` and `FastConfirmationUncharged.lean`. The latter derives the preset statements without the charge from the new ones at margin 0. Their reserve (`pinReserveUncharged`) and obligations (`CallObligationsUncharged`) have no charge for slashings.
 
 ### Breaking change: the pin's ledger bridge has no departure credits
 

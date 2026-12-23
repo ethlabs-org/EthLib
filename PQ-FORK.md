@@ -42,9 +42,51 @@ Let F be the first Izar epoch. `EnoughRegistered` covers F and F+1. A booked exi
 
 The [historical floor check](scripts/xmss-review/README.md) and [two-step boundary control](review/pq-ring/README.md) do not cover this model. Their direct replacements are [pending](https://github.com/ethlabs-org/pq-orbit-swarm/issues/582).
 
-## The reserve no longer charges the exposed validators twice
+## The core charge counts only the updates that matter
 
 **Status: approved, subject to a build and a source review.**
+
+The update at the end of epoch `u` writes the core of `u + 2`.
+So two branches share the cores of the split's epoch and of the next.
+Within depth 4 the call reads at most one later update, and the counted state at most two.
+
+```text
+old: pinCoreCharge d cohort = 5 · (3 · 8,192 ETH + d · churn) + 7 · (pinExitEnvelope d + cohort)
+new: pinCoreCharge d carry  = 0                        for d ≤ 2
+                              carry + churn            for d = 3
+                              3 · carry + 4 · churn    for d = 4
+```
+
+`carry` is `core_entry_balance` in the finalized state, below 24,576 ETH on mainnet.
+`churn` is `pinCoreChurn`, 2,048 ETH on mainnet.
+
+| Depth | Old, empty cohort | New, largest carry | New, no carry |
+|---|---|---|---|
+| 2 | 301,056 ETH | 0 | 0 |
+| 3 | 332,800 ETH | 26,624 ETH | 2,048 ETH |
+| 4 | 364,544 ETH | 81,920 ETH | 8,192 ETH |
+
+The rule's budget pays once for an entrant and twice for a member that it displaces.
+That matches the weights on the counted branch, so one budget pays there, and two pay for the call's admissions.
+
+**An exit costs nothing in the core charge.**
+It is booked at least four epochs ahead, so one booked after the split misses the window.
+One booked before the split takes effect at the same epoch on both branches.
+The member is then outside the call's next core, and `pinTurnover` pays for it.
+The cohort stays in `pinCallAllowance`, where it pays for price changes.
+
+| Statement | Change |
+|---|---|
+| `pinCoreCharge` | reads the carry in place of the cohort |
+| `PinCoreLedgerLaw` | its budget is the finalized state's carry and one churn per epoch to the split and per update |
+| `PinExitTurnoverLaw` | replaces `PinExitEnvelopeLaw`; `pinExitTurnoverLaw_of_run` proves it |
+| `pinCoreCharge_mainnet_control` and its margin, `pinCoreCharge_mainnet_stress` | removed: the charge reads no cohort, and it now fits the margin of a core at 32 ETH |
+
+No headline text changes, and `CallObligations` asks less of each call.
+
+## The reserve no longer charges the exposed validators twice
+
+**Status: approved, built and reviewed.**
 
 Within depth 4 the call's allowance had two terms that its proof never used, `pinBridgeBound` and `pinSeparatorTerm`.
 Both charged validators with a partial withdrawal due in the window, and the first also those with a balance shortfall.
@@ -65,7 +107,7 @@ Four of five windows had no payment due.
 No headline text changes.
 `CallObligations` asks less of each call, so the headlines are stronger.
 `BridgeFits`, `BridgeFitsJoint` and `PinBalanceDriftWithin` read the allowance too, so they say more than before.
-The headlines prove `PinBalanceDriftWithin`, and nothing proves or assumes the other two.
+Neither `BridgeFits` nor `BridgeFitsJoint` is a headline premise: the headlines derive `PinBalanceDriftWithin` from `PinEndsTransport`.
 
 `pinBridgeBound` is deleted, with the lemmas that only compared it with the ledgers.
 `pinSeparatorTerm` stays for `pinDeepAllowance`, past depth 4, which no call reaches while `pinDeepLimit` is 4.
@@ -100,7 +142,8 @@ A member that each branch slashes separately costs twice.
 On mainnet a margin of 304 ETH for each member newly slashed after the split always covers it.
 
 On mainnet and minimal the earlier headlines follow from the new ones at margin 0 (`FastConfirmationUncharged.lean`).
-They keep the earlier reserve, obligations and transport premise, and the alternative `PinCoreSlashed`.
+They keep the earlier transport premise and the alternative `PinCoreSlashed`, and their reserve has no charge for slashings.
+Later cuts of the reserve lower theirs too, so their obligations ask less than the earlier ones.
 The two general forms need the vector premise even in a run without a slashing.
 
 **The transport premise covers more runs.**

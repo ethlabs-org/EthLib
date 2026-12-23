@@ -1615,24 +1615,35 @@ def coreTurnoverAt (weight : ValidatorIndex → ℕ) (state : BeaconState preset
 def pinTurnover (state : BeaconState preset fork) (pq : .pq ≤ fork) : ℕ :=
   coreTurnoverAt (fun v => balanceAt state v.toNat) state pq
 
-/-- The charge for both branches' core updates over `depth` epochs, with a cohort charge.
+/-- The charge for the core updates of both branches, at the finalized state's `carry`.
 
-Each branch admits at most `b`, the opening bank and the churn, and its departures `U`.
+The update at the end of an epoch writes the core of the epoch after next.
 
-It displaces at most as much, so a branch removes at most `b + 2 * U`.
+So the branches share the cores of the split's epoch and of the next.
 
-The call's turnover pays for the members of the split's next core that the call's core lacks.
+At depth 4 the call reads one update of its branch, and a counted state at most two of its own.
 
-Then the counted branch's admissions cost once, and the call's admissions twice.
+An admission on the counted branch costs once, and one on the call's branch twice.
 
-The counted branch's removals cost twice.
+A member that the counted branch pops costs twice.
 
-That is at most `5 * b + 2 * U_call + 5 * U_counted`, below `5 * b + 7 * (envelope + cohort)`.
+The rule's budget pays once for an entrant and twice for a member that it pops.
 
-It is a bound, not a claim that the coefficients are the least possible. -/
-def pinCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ :=
-  5 * (3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat + depth * pinCoreChurn config preset) +
-    7 * (pinExitEnvelope config preset depth + cohort)
+So the charge is one budget of the counted branch and two of the call's.
+
+A budget is the split's carry and one churn for each update.
+
+The carry grows by at most one churn an epoch, so an earlier split costs at least as much.
+
+The largest case is a split at the finalized state.
+
+At depth 3 only one update counts, on the counted branch, and at depth 2 none does.
+
+An exit costs nothing: it leaves the same core on both branches, and the call's turnover pays. -/
+def pinCoreCharge (config : Config) (preset : Preset) (depth carry : ℕ) : ℕ :=
+  if depth ≤ 2 then 0
+  else if depth = 3 then carry + pinCoreChurn config preset
+  else 3 * carry + 4 * pinCoreChurn config preset
 
 /-- The deepest pin that the reserve charges from PQ: depth 4.
 
@@ -1745,6 +1756,8 @@ def pinDeepCoreCharge (config : Config) (preset : Preset) (depth cohort carry : 
 
 Within depth 4 it charges both branches' core updates since their split, and the call's turnover.
 
+That charge reads the finalized state's `core_entry_balance`.
+
 Past depth 4 and up to `pinDeepLimit` it charges them with `pinDeepCoreCharge`.
 
 That charge reads the finalized state's queue carries above the PQ churns, `pinCarryExcess`.
@@ -1754,7 +1767,7 @@ def pinCoreReserve (config : Config) (state finalizedState : BeaconState preset 
   if pq : .pq ≤ fork then
     if pinDepth state finalizedState ≤ 4 then
       pinCoreCharge config preset (pinDepth state finalizedState)
-          (pinCohort state finalizedState) +
+          (finalizedState.coreEntryBalance pq).toNat +
         pinTurnover state pq
     else if pinDepth state finalizedState ≤ pinDeepLimit preset then
       pinDeepCoreCharge config preset (pinDepth state finalizedState)

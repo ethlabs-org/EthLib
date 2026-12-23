@@ -10,7 +10,7 @@ import EthLib.Consensus.Proofs.Transition.SlashedFlags
 
 At depth 2 no core update of either branch matters, so the bridge is at most zero.
 
-An update admits only validators that are active and unslashed at the epoch it writes.
+An update admits only validators that are active and unslashed there, without a booked exit.
 
 The spend of both branches at the pin's prices is at most the ledgers' spend and the price gaps.
 
@@ -66,7 +66,7 @@ theorem bridge_nonpositive_of_depth_two {fin split pulled counted : BeaconState 
 
 /-- Each written core member outside the core read is active and unslashed at its written epoch.
 
-It is an entrant, so a candidate.
+It is an entrant, so a candidate, and it has no booked exit.
 
 A member of the core read can stay slashed until its exit epoch (pq-orbit 5f07d0fe8).
 
@@ -78,7 +78,8 @@ theorem written_live (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (getCurrentEpoch u).toNat + 2 < 2 ^ 64 ∧
     ∀ v ∈ updateWritten config pq u \ updateRead pq u, ∃ w,
       u.validators.data[v.toNat]? = some w ∧
-      isActiveValidator w (getCurrentEpoch u + 2) = true ∧ w.slashed = false := by
+      isActiveValidator w (getCurrentEpoch u + 2) = true ∧ w.slashed = false ∧
+      w.exitEpoch = FAR_FUTURE_EPOCH := by
   have writtenEq : updateWritten config pq u = heldCore pq after (getCurrentEpoch u + 2) := by
     simp [updateWritten, ok]
   rw [processAttestingSetUpdate_eq] at ok
@@ -89,6 +90,8 @@ theorem written_live (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   obtain ⟨ring, ringOk, ok⟩ := bind_ok_iff.mp ok
   simp only [pure, Except.pure, Except.ok.injEq] at ok
   subst ok
+  obtain ⟨oldEpoch, old, oldEpochOk, oldOk, unexited⟩ :=
+    computeCoreIndicesFrom_entrant_unexited coreOk
   obtain ⟨⟨kept, rfl⟩, _, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
   obtain ⟨writtenEpoch, _, _⟩ := computeAttestingSet_spec writtenOk
   obtain ⟨sum, sumOk, oneOk⟩ := bind_ok_iff.mp (mapError_ok_iff.mp epochOk)
@@ -123,19 +126,25 @@ theorem written_live (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   rw [writtenEq, heldCore_of_ok read, coreEq]
   intro v member
   obtain ⟨inCore, outside⟩ := Finset.mem_sdiff.mp member
-  -- A written member outside the core read is not a retained member, so it is a candidate.
-  rcases coreInside v (List.mem_toFinset.mp inCore) with candidate |
+  -- The core read is the set of the epoch before the written one.
+  have oldEq := (Uint64.subChecked_ok_iff.mp (mapError_ok_iff.mp oldEpochOk)).2
+  simp only [UInt64.toNat_one] at oldEq
+  have oldIs : oldEpoch = getCurrentEpoch u + 1 := UInt64.toNat_inj.mp (by
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+    omega)
+  subst oldIs
+  have readSet : updateRead pq u = old.core.data.toList.toFinset := heldCore_of_ok oldOk
+  -- A written member outside the core read is not a retained member, so it is an entrant.
+  have listed := List.mem_toFinset.mp inCore
+  obtain ⟨w, read, far⟩ := (unexited v listed).resolve_left fun retained =>
+    outside (readSet ▸ List.mem_toFinset.mpr retained)
+  rcases coreInside v listed with candidate |
     ⟨previousEpoch, previous, -, previousEpochOk, previousOk, inPrevious, -, -⟩
-  · exact (getAttestingCandidates_spec candidatesOk).2 v candidate
-  · -- The core read is the set of the epoch before the written one.
-    have previousEq := (Uint64.subChecked_ok_iff.mp (mapError_ok_iff.mp previousEpochOk)).2
-    simp only [UInt64.toNat_one] at previousEq
-    have previousIs : previousEpoch = getCurrentEpoch u + 1 := UInt64.toNat_inj.mp (by
-      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
-      omega)
-    subst previousIs
-    have readSet : updateRead pq u = previous.core.data.toList.toFinset :=
-      heldCore_of_ok previousOk
+  · obtain ⟨w', read', active, clean⟩ := (getAttestingCandidates_spec candidatesOk).2 v candidate
+    obtain rfl := Option.some.inj (read.symm.trans read')
+    exact ⟨w, read, active, clean, far⟩
+  · obtain rfl := Except.ok.inj (oldEpochOk.symm.trans previousEpochOk)
+    obtain rfl := Except.ok.inj (oldOk.symm.trans previousOk)
     exact absurd (readSet ▸ List.mem_toFinset.mpr inPrevious) outside
 
 private theorem admitted_net (pq : .pq ≤ fork) (price exposure : ValidatorIndex → Nat)

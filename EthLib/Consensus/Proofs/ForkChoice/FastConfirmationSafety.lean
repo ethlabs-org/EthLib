@@ -237,9 +237,9 @@ This form then still needs `vector`, on the length of the slashings vector.
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
-The reserve prices each core member at up to 8,192 ETH, so it says nothing for a very small core.
+The reserve prices core entries at up to 8,192 ETH, so a very small core leaves a call little room.
 
-On mainnet a core of 7,168 members at 32 ETH each has no depth at which the charge fits the margin.
+On mainnet its core charge is at most 81,920 ETH (`pinCoreCharge_mainnet_four_carry`).
 
 The anchor is past the Izar fork epoch, and the run gives the quorum drift bound.
 
@@ -448,7 +448,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
         have := UInt64.lt_iff_toNat_lt.mp long
         simp only [UInt64.toNat_one] at this
         omega) genesis)
-      (pinExitEnvelopeLaw_of_run genesis caps ringWindow.seedRoom exitWindow
+      (pinExitTurnoverLaw_of_run genesis ringWindow exitWindow
         (by exact UInt64.lt_iff_toNat_lt.mp long))
       (PinJointRun.pinBalanceDriftWithin_of_transport pq genesis anchored initial upgraded
         room bounded long exitWindow ring band withdrawDelay caps activation ringWindow delays
@@ -524,9 +524,9 @@ This form then still needs `vector`, on the length of the slashings vector.
 
 They also include two keys of the run that derive one legacy key at the upgrade to PQ.
 
-The reserve prices each core member at up to 8,192 ETH, so it says nothing for a very small core.
+The reserve prices core entries at up to 8,192 ETH, so a very small core leaves a call little room.
 
-On mainnet a core of 7,168 members at 32 ETH each has no depth at which the charge fits the margin.
+On mainnet its core charge is at most 81,920 ETH (`pinCoreCharge_mainnet_four_carry`).
 
 The anchor is past the Izar fork epoch, and the run gives the quorum drift bound.
 
