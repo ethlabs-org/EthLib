@@ -996,8 +996,6 @@ theorem accountable_safety_signed_or_keySplit {g x a b : ForkedBeaconState prese
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
-    -- The shared prefix accepted no vote from Izar to PQ, where a vote carries no signature.
-    (votes : VoteChecksSigned shared)
     {signed : BLSPubkey → ByteArray → Prop}
     (aggregate : checks.AggregateSoundOn
       (· ∈ aggregateCalls (shared.append left) ∪ aggregateCalls (shared.append right)) signed)
@@ -1017,9 +1015,9 @@ theorem accountable_safety_signed_or_keySplit {g x a b : ForkedBeaconState prese
       (LegacyKeyCollision (shared.append left).legacyKeys ∨
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
-  by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
+  by_cases upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x
   · rcases accountable_safety_signed shared left right parameters genesis upgraded enoughA
-      enoughB ordered conflict votes aggregate xmss single pqHeaders with
+      enoughB ordered conflict aggregate xmss single pqHeaders with
       bound | hashes | signing | collision
     · exact .inl bound
     · exact .inr (.inl hashes)
@@ -1045,8 +1043,6 @@ theorem accountable_safety_signed_third_or_keySplit {g x a b : ForkedBeaconState
     (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
     (conflict : Conflict (shared.append left) (shared.append right)
       a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
-    -- The shared prefix accepted no vote from Izar to PQ, where a vote carries no signature.
-    (votes : VoteChecksSigned shared)
     {signed : BLSPubkey → ByteArray → Prop}
     (aggregate : checks.AggregateSoundOn
       (· ∈ aggregateCalls (shared.append left) ∪ aggregateCalls (shared.append right)) signed)
@@ -1072,9 +1068,9 @@ theorem accountable_safety_signed_third_or_keySplit {g x a b : ForkedBeaconState
       (LegacyKeyCollision (shared.append left).legacyKeys ∨
         LegacyKeyCollision (shared.append right).legacyKeys) ∨
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
-  by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
+  by_cases upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x
   · rcases accountable_safety_signed_third shared left right parameters genesis upgraded enoughA
-      enoughB ordered conflict votes aggregate xmss single pqHeaders stableA stableB with
+      enoughB ordered conflict aggregate xmss single pqHeaders stableA stableB with
       bound | hashes | signing | collision
     · exact .inl bound
     · exact .inr (.inl hashes)
