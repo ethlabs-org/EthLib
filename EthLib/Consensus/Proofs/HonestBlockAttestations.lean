@@ -76,9 +76,9 @@ def collectCheck (config : Config) (checks : SignatureChecks) (state : BeaconSta
   if !committee.contains s.attesterIndex then return none
   let domain ← (getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch)).mapError
     .accessor
+  let attester ← (getValidator state s.attesterIndex).mapError .accessor
   let root ← (computeSigningRoot s.data domain).mapError .ssz
-  if !checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
-      (pqSigningMessage root) s.signature then return none
+  if !checks.xmssVerify attester.xmssPubkey (pqSigningMessage root) s.signature then return none
   let dataRoot ← (SszType.hashTreeRoot s.data).mapError .ssz
   return some dataRoot
 
@@ -190,9 +190,10 @@ def collectBody (config : Config) (checks : SignatureChecks) (state : BeaconStat
       else do
         let domain ← Except.mapError ProposerError.accessor
           (getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch))
+        let attester ← Except.mapError ProposerError.accessor (getValidator state s.attesterIndex)
         let root ← Except.mapError ProposerError.ssz (computeSigningRoot s.data domain)
-        if !checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
-            (pqSigningMessage root) s.signature then pure (.yield (groups, count, orbitCount))
+        if !checks.xmssVerify attester.xmssPubkey (pqSigningMessage root) s.signature then
+          pure (.yield (groups, count, orbitCount))
         else do
           let set ← Except.mapError ProposerError.accessor
             (getAttestingSet state (by decide) epoch)
@@ -301,12 +302,16 @@ theorem collectBody_ok {config : Config} {checks : SignatureChecks}
   | error e => simp [domainOk] at stepped
   | ok domain =>
   simp only [domainOk] at stepped ⊢
+  cases found : getValidator state s.attesterIndex with
+  | error e => simp [found] at stepped
+  | ok attester =>
+  simp only [found] at stepped ⊢
   cases rootOk : computeSigningRoot s.data domain with
   | error e => simp [rootOk] at stepped
   | ok root =>
   simp only [rootOk] at stepped ⊢
-  by_cases bad : (!checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
-      (pqSigningMessage root) s.signature) = true
+  by_cases bad : (!checks.xmssVerify attester.xmssPubkey (pqSigningMessage root)
+      s.signature) = true
   · simp only [bad, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at stepped ⊢
     exact .inl ⟨full, trivial, stepped.symm⟩
   simp only [bad, Bool.false_eq_true, ↓reduceIte] at stepped ⊢
@@ -1121,6 +1126,34 @@ theorem slashingSignatureCount_le_of_computeBlockAttestations {config : Config}
   rw [computeBlockAttestations_eq, ite_eq_right over] at computed
   cases computed
 
+/-- An attester read from the registry holds the XMSS key of its index. -/
+private theorem getValidatorXmssPubkey_of_getValidator {state : BeaconState preset fork}
+    {heze : .hegota ≤ fork} {index : ValidatorIndex} {attester : Validator}
+    (found : getValidator state index = .ok attester) :
+    getValidatorXmssPubkey state heze index = attester.xmssPubkey := by
+  rw [getValidatorXmssPubkey, getValidator_eq_ok_iff.mp found]
+
+/-- The registry holds the record of an eligible single's attester. -/
+private theorem collectCheck_found {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {s : SingleAttestationPq} {r : Root}
+    (eligible : collectCheck config checks state s = .ok (some r)) :
+    ∃ attester, getValidator state s.attesterIndex = .ok attester := by
+  cases found : getValidator state s.attesterIndex with
+  | ok attester => exact ⟨attester, rfl⟩
+  | error e =>
+    exfalso
+    unfold collectCheck at eligible
+    simp only [Except.mapError, bind, Except.bind, pure, Except.pure, found] at eligible
+    repeat' (first | (split at eligible) | (cases eligible))
+
+/-- Each item of a list whose checks each pass passes the check of all of them. -/
+private theorem allM_ok_true_of_forall {ε α : Type} {check : α → Except ε Bool} :
+    ∀ {items : List α}, (∀ item ∈ items, check item = .ok true) → items.allM check = .ok true
+  | [], _ => by rw [List.allM_nil]; rfl
+  | first :: rest, each => by
+    rw [List.allM_cons, each first List.mem_cons_self]
+    exact allM_ok_true_of_forall fun item mem => each item (List.mem_cons_of_mem _ mem)
+
 /-- An eligible single has a committee index below the count of its slot.
 
 Its committee holds its attester.
@@ -1165,12 +1198,17 @@ theorem collectCheck_some {config : Config} {checks : SignatureChecks}
   | error e => simp [domainOk] at eligible
   | ok domain =>
   simp only [domainOk] at eligible
+  cases found : getValidator state s.attesterIndex with
+  | error e => simp [found] at eligible
+  | ok attester =>
+  simp only [found] at eligible
+  rw [getValidatorXmssPubkey_of_getValidator found]
   cases rootOk : computeSigningRoot s.data domain with
   | error e => simp [rootOk] at eligible
   | ok root =>
   simp only [rootOk] at eligible
-  by_cases bad : (!checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
-      (pqSigningMessage root) s.signature) = true
+  by_cases bad : (!checks.xmssVerify attester.xmssPubkey (pqSigningMessage root)
+      s.signature) = true
   · simp only [bad, ↓reduceIte, pure, Except.pure] at eligible
     cases eligible
   simp only [bad, Bool.false_eq_true, ↓reduceIte] at eligible
@@ -1238,12 +1276,16 @@ theorem collectBody_exists_ok {config : Config} {checks : SignatureChecks}
   | error e => simp [domainOk] at checked
   | ok domain =>
   simp only [domainOk] at checked ⊢
+  cases found : getValidator state s.attesterIndex with
+  | error e => simp [found] at checked
+  | ok attester =>
+  simp only [found] at checked ⊢
   cases rootOk : computeSigningRoot s.data domain with
   | error e => simp [rootOk] at checked
   | ok root =>
   simp only [rootOk] at checked ⊢
-  by_cases bad : (!checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
-      (pqSigningMessage root) s.signature) = true
+  by_cases bad : (!checks.xmssVerify attester.xmssPubkey (pqSigningMessage root)
+      s.signature) = true
   · exact ⟨_, by simp only [bad, ↓reduceIte]; rfl⟩
   simp only [bad, Bool.false_eq_true, ↓reduceIte] at checked ⊢
   cases setOk : getAttestingSet state (by decide) (computeEpochAtSlot preset s.data.slot) with
@@ -2343,13 +2385,19 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
     rw [signatures, List.size_toArray, List.length_map, List.length_map]
   rw [ite_eq_right shape, dite_eq_left (show Fork.pq ≤ Fork.pq by decide), dite_eq_left size]
   simp only [sameData, domainOk, rootOk, liftAccessor, liftSsz, Except.mapError, bind,
-    Except.bind, pure, Except.pure, Except.ok.injEq]
-  rw [List.all_eq_true]
-  intro i _
+    Except.bind, pure, Except.pure]
+  refine allM_ok_true_of_forall fun i _ => ?_
   have iLt : i.val < sorted.length := by simpa using i.isLt
   have mIn : sorted[i.val] ∈ members := List.mem_mergeSort.mp (List.getElem_mem iLt)
   obtain ⟨same, r, ok⟩ := facts _ mIn
   obtain ⟨-, -, ⟨domain', root', domainOk', rootOk', verified⟩, -⟩ := collectCheck_some ok
+  -- The registry holds the record of each signer, whose key is the one the checks read.
+  obtain ⟨attester, found⟩ := collectCheck_found ok
+  rw [getValidatorXmssPubkey_of_getValidator found] at verified
+  have found' : getValidator state (sorted.map (·.attesterIndex))[i.val] = .ok attester := by
+    simpa using found
+  rw [Fin.getElem_fin, found']
+  simp only
   rw [same, domainOk, Except.ok.injEq] at domainOk'
   subst domainOk'
   rw [same, rootOk, Except.ok.injEq] at rootOk'
@@ -2360,9 +2408,7 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
         sorted[i.val].signature := by
     intro proof bound
     simp only [signatures, List.getElem_toArray, List.getElem_map]
-  convert verified using 2
-  · simp
-  · exact slice _ size
+  rw [slice _ size, verified]
 
 /-! ## Signed duties and the transport of reads -/
 
@@ -2402,7 +2448,7 @@ structure PqSignedDuty (config : Config) (checks : SignatureChecks)
 /-- A signed duty is eligible for the collector, at the root of its data. -/
 theorem collectCheck_of_pqSignedDuty {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {s : SingleAttestationPq}
-    (duty : PqSignedDuty config checks state s) :
+    (inRange : AttestingSetsInRange state) (duty : PqSignedDuty config checks state s) :
     ∃ r, SszType.hashTreeRoot s.data = .ok r ∧
       collectCheck config checks state s = .ok (some r) := by
   obtain ⟨below, counted, ⟨committee, committeeOk, seat⟩, ⟨domain, root,
@@ -2411,13 +2457,18 @@ theorem collectCheck_of_pqSignedDuty {config : Config} {checks : SignatureChecks
   have notAbove : ¬s.committeeIndex ≥ getCommitteeCountPerSlot state
       (computeEpochAtSlot preset s.data.slot) := UInt64.not_le.mpr below
   have contains : (!committee.contains s.attesterIndex) = false := by simpa using seat
-  have passes : (!checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
-      (pqSigningMessage root) s.signature) = false := by
-    rw [verified]
+  -- A member of a committee is active, so the registry holds its record.
+  obtain ⟨attester, found⟩ : ∃ attester, getValidator state s.attesterIndex = .ok attester :=
+    ⟨_, getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem
+      (lt_size_of_mem_getActiveValidatorIndices inRange
+        (mem_getActiveValidatorIndices_of_getBeaconCommittee committeeOk seat)))⟩
+  have passes : (!checks.xmssVerify attester.xmssPubkey (pqSigningMessage root)
+      s.signature) = false := by
+    rw [← getValidatorXmssPubkey_of_getValidator (heze := by decide) found, verified]
     rfl
   unfold collectCheck
   simp only [counted, notAbove, ↓reduceIte, committeeOk, Except.mapError, bind, Except.bind,
-    contains, Bool.false_eq_true, domainOk, rootOk, passes, rootedOk, pure, Except.pure]
+    contains, Bool.false_eq_true, domainOk, found, rootOk, passes, rootedOk, pure, Except.pure]
 
 /-! ## The validator keys through the operations before attestations -/
 
@@ -2470,7 +2521,24 @@ theorem AttesterReadsKept.collectCheck_eq {config : Config} {checks : SignatureC
   have key := kept.keys.getValidatorXmssPubkey_eq x.attesterIndex
   have count := kept.count
   rw [← atEpoch] at count
-  simp only [collectCheck, count, kept.committees _ _ atEpoch, kept.domain, key]
+  have sizes : t.validators.data.size = s.validators.data.size := by
+    simpa [validatorKeyFields] using congrArg List.length kept.keys
+  -- Both registries hold the attester's record or neither does, and its key is the same.
+  by_cases inside : x.attesterIndex.toNat < s.validators.data.size
+  · have foundS : getValidator s x.attesterIndex = .ok s.validators.data[x.attesterIndex.toNat] :=
+      getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem inside)
+    have foundT : getValidator t x.attesterIndex =
+        .ok t.validators.data[x.attesterIndex.toNat] :=
+      getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem (sizes ▸ inside))
+    rw [getValidatorXmssPubkey_of_getValidator foundS,
+      getValidatorXmssPubkey_of_getValidator foundT] at key
+    simp only [collectCheck, count, kept.committees _ _ atEpoch, kept.domain, foundS, foundT,
+      Except.mapError, bind, Except.bind, key]
+  · have same : getValidator t x.attesterIndex = getValidator s x.attesterIndex := by
+      unfold getValidator
+      rw [Array.getElem?_eq_none (Nat.le_of_not_lt inside),
+        Array.getElem?_eq_none (Nat.le_of_not_lt (sizes ▸ inside))]
+    simp only [collectCheck, count, kept.committees _ _ atEpoch, kept.domain, same]
 
 /-- An emitted group keeps its facts in a state with the same reads at the epoch of its data. -/
 theorem CollectedGroup.transport {config : Config} {checks : SignatureChecks}

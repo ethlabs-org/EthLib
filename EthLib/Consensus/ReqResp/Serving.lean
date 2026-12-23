@@ -232,7 +232,7 @@ def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (c
     let heze : .hegota ≤ fork := Nat.le_trans (by decide) izar
     let key? : Option XMSSPubkey ←
       if envelope.builderIndex = BUILDER_INDEX_SELF_BUILD then
-        pure (some (getValidatorXmssPubkey state heze block.proposerIndex))
+        (getValidator state block.proposerIndex).mapError .accessor |>.map (some ·.xmssPubkey)
       else if original then
         (getBuilderXmssPubkey state heze envelope.builderIndex).mapError .accessor |>.map some
       else pure none

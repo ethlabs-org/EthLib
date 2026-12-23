@@ -290,8 +290,10 @@ def isValidPtcMessageXmssSignature (config : Config) (checks : SignatureChecks)
   let domain ← (getDomain config state DOMAIN_PTC_ATTESTER
     (some (computeEpochAtSlot preset message.data.slot))).mapError .accessor
   let signingRoot ← (computeSigningRoot message.data domain).mapError .ssz
-  let pubkey := getValidatorXmssPubkey state (Nat.le_trans (by decide) izar) message.validatorIndex
-  return checks.xmssVerify pubkey (pqSigningMessage signingRoot) (message.xmssSignature izar)
+  -- An index that names no validator is an error.
+  let validator ← (getValidator state message.validatorIndex).mapError .accessor
+  return checks.xmssVerify validator.xmssPubkey (pqSigningMessage signingRoot)
+    (message.xmssSignature izar)
 
 namespace Store
 
@@ -736,20 +738,21 @@ Before Gloas the store is unchanged. -/
 def recordBlockPtcVotes (checks : SignatureChecks) (signed : SignedBeaconBlock preset fork)
     (blockRoot : Root) (state : BeaconState preset fork) :
     Except ForkChoiceError (Store preset fork) :=
-  -- From PQ the votes of a block are not specified, so a PQ block is not added.
-  if .pq ≤ fork then throw (.accessor (.forkNotYetSpecified fork))
-  else if gloas : .glamsterdam ≤ fork then
-    -- `PTC_SIZE` empty votes on the timeliness and on the data availability of the new block.
+  if gloas : .glamsterdam ≤ fork then
+    -- One empty vote per seat, on the timeliness and on the data availability of the new block.
+    --
+    -- The committee has `PTC_SIZE` seats, and from PQ `PTC_SIZE_PQ` seats.
     let noVotes := emptyPtcVotes preset fork
     let timelinessVotes := (store.payloadTimelinessVote gloas).insert blockRoot noVotes
     let availabilityVotes := (store.payloadDataAvailabilityVote gloas).insert blockRoot noVotes
     let store := { store with
       payloadTimelinessVote := fun _ => timelinessVotes
       payloadDataAvailabilityVote := fun _ => availabilityVotes }
-    -- The votes of the committee that the block carries then go through their handler.
-    --
-    -- From PQ the block carries none.
-    store.notifyPtcMessages config checks gloas state signed.message.body.payloadVotes.toList
+    -- From PQ the block carries no vote of the committee, so nothing more is recorded.
+    if .pq ≤ fork then pure store
+    -- Before PQ the votes that the block carries then go through their handler.
+    else
+      store.notifyPtcMessages config checks gloas state signed.message.body.payloadVotes.toList
   else pure store
 
 /-- The store with a new block, the state after it, and the updates that the block brings. -/
