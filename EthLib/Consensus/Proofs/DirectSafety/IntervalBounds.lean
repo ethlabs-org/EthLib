@@ -3993,7 +3993,7 @@ An exit assigned at the step's start is kept to the event's start, or lowered to
 
 From the event's start it is kept to the step's end, or lowered to the fork epoch.
 
-The fork epoch is `PQ_FORK_EPOCH`. -/
+The fork epoch is `IZAR_FORK_EPOCH`. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_lifecycle_pq
     {x y : ForkedBeaconState preset} (step : Step config checks x y) (holds : Invariant x.state)
     (pq : .pq ≤ x.fork)

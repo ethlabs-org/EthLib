@@ -175,9 +175,9 @@ theorem not_held_of_exit_fork {g m : ForkedBeaconState preset}
         have := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp notAbove)
         simp only [UInt64.toNat_one, UInt64.toNat_zero] at this ⊢
         omega
-    have positive : 0 < config.PQ_FORK_EPOCH.toNat := by omega
-    have atEpoch : (getCurrentEpoch m.state).toNat = config.PQ_FORK_EPOCH.toNat := by omega
-    have previousEq : getPreviousEpoch m.state = config.PQ_FORK_EPOCH - 1 :=
+    have positive : 0 < config.IZAR_FORK_EPOCH.toNat := by omega
+    have atEpoch : (getCurrentEpoch m.state).toNat = config.IZAR_FORK_EPOCH.toNat := by omega
+    have previousEq : getPreviousEpoch m.state = config.IZAR_FORK_EPOCH - 1 :=
       UInt64.toNat_inj.mp (by
         rw [previousNat, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]
         simp only [UInt64.toNat_one]

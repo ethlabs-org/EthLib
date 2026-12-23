@@ -572,10 +572,10 @@ private theorem validateOnAttestation_of_facts {store : Store preset fork}
     (checkpoint : store.getCheckpointBlock attestation.data.beaconBlockRoot
       attestation.data.target.epoch = .ok attestation.data.target.root)
     (past : attestation.data.slot < current)
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch) :
     store.validateOnAttestation config attestation false = .ok () := by
   -- From PQ a target before the upgrade epoch is rejected (spec 11946ee99).
-  have notEarly : ¬ (.pq ≤ fork ∧ attestation.data.target.epoch < config.PQ_FORK_EPOCH) :=
+  have notEarly : ¬ (.pq ≤ fork ∧ attestation.data.target.epoch < config.IZAR_FORK_EPOCH) :=
     fun ⟨pq, lt⟩ => absurd (upgraded pq) (UInt64.not_le.mpr lt)
   have slotBound : attestation.data.slot.toNat + 1 < 2 ^ 64 := by
     have := current.toNat_lt
@@ -711,7 +711,7 @@ theorem VoteAt.accepted_at_slot_of_payloadVote {anchor : Store preset fork}
       ((e.world arrival).state w).validatePayloadVote gloas attestation voted = .ok ())
     (checkpoint : ((e.world arrival).state w).getCheckpointBlock attestation.data.beaconBlockRoot
       attestation.data.target.epoch = .ok attestation.data.target.root)
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch) :
     ((∃ after, ((e.world arrival).state w).onAttestation config checks attestation false =
         .ok after) ∧
       ReadsAttestation config checks ((e.world arrival).state w) attestation indexed) ∨
@@ -735,8 +735,8 @@ theorem VoteAt.upgraded_of_slot {slot : Slot} {committeeIndex : CommitteeIndex}
     {indexed : IndexedAttestation preset fork}
     (vote : VoteAt e v slot committeeIndex deadline n attestation indexed)
     (dataSlot : attestation.data.slot = slot)
-    (late : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset slot) :
-    .pq ≤ fork → config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch := by
+    (late : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset slot) :
+    .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch := by
   obtain ⟨_, _, _, _, _, _, _, _, made⟩ := vote.honestData
   rw [target_epoch_eq_of_getAttestationData made, dataSlot]
   exact late
@@ -772,7 +772,7 @@ theorem VoteAt.accepted_at_next_slot_of_payloadVote {anchor : Store preset fork}
       ((e.world arrival).state w).validatePayloadVote gloas attestation voted = .ok ())
     (checkpoint : ((e.world arrival).state w).getCheckpointBlock attestation.data.beaconBlockRoot
       attestation.data.target.epoch = .ok attestation.data.target.root)
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch) :
     ((∃ after, ((e.world arrival).state w).onAttestation config checks attestation false =
         .ok after) ∧
       ReadsAttestation config checks ((e.world arrival).state w) attestation indexed) ∨
@@ -923,7 +923,7 @@ theorem VoteAt.recorded_at_slot {Δ : ℕ} (sync : e.Synchronous Δ)
     (notFuture : voted.slot ≤ attestation.data.slot)
     (checkpoint : ((e.world arrival).state w).getCheckpointBlock attestation.data.beaconBlockRoot
       attestation.data.target.epoch = .ok attestation.data.target.root)
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch) :
     (∃ message, ((e.world endpoint).state w).latestMessages[v]? = some message ∧
       (LatestMessage.ofAttestation attestation).rank ≤ message.rank) ∨
     ∃ u ∈ J, ∃ v ∈ J, ∃ n m, (e.world n).time ≤ last ∧ (e.world m).time ≤ last ∧
@@ -982,7 +982,7 @@ theorem VoteAt.recorded_at_next_slot {Δ : ℕ} (sync : e.Synchronous Δ)
     (notFuture : voted.slot ≤ slot)
     (checkpoint : ((e.world arrival).state w).getCheckpointBlock attestation.data.beaconBlockRoot
       attestation.data.target.epoch = .ok attestation.data.target.root)
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch) :
     (∃ message, ((e.world endpoint).state w).latestMessages[v]? = some message ∧
       (LatestMessage.ofAttestation attestation).rank ≤ message.rank) ∨
     ∃ u ∈ J, ∃ v ∈ J, ∃ n m, (e.world n).time ≤ last ∧ (e.world m).time ≤ last ∧
@@ -1182,7 +1182,7 @@ theorem VoteAt.latest_signed_at_slot {n j : ℕ} {a : Attestation preset fork}
     -- That is, the root's ancestor at the first slot of that epoch is the finalized root.
     (compat : FitsFinal n v a j w)
     -- From PQ the duty slot is in the upgrade epoch or later (spec 11946ee99).
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
     Held k w v s ∨ HonestCollision (e := e) (T k) := by
   have jBound : T j ≤ T k := e.monotone_time later
   have nBound : T n ≤ T k := by have := vote.atTime; omega
@@ -1253,7 +1253,7 @@ theorem VoteAt.latest_signed_at_next_slot {n j : ℕ} {a : Attestation preset fo
     (nonzero : Nonzero n v) (fixed : Ready j w) (current : (S j w).getCurrentSlot config = .ok next)
     (late : d + Δ ≤ T j) (later : j ≤ k) (compat : FitsFinal n v a j w)
     -- From PQ the duty slot is in the upgrade epoch or later (spec 11946ee99).
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
     Held k w v s ∨ HonestCollision (e := e) (T k) :=
   vote.latest_signed_at_slot sync slots admitted anchored anchorSlot anchorBoundary start hv hw
     deadline sound positive window committees dueOk inSlot nonzero fixed current
@@ -1285,7 +1285,7 @@ theorem Execution.latest_signed_of_duty
       ∀ n a i, VoteAt e v s c d n a i → FitsFinal n v a j w)
     (nonzero : ∀ n a i, VoteAt e v s c d n a i → Nonzero n v)
     -- From PQ the duty slot is in the upgrade epoch or later (spec 11946ee99).
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
     Held k w v s ∨ HonestCollision (e := e) (T k) := by
   have below : s < next := UInt64.lt_iff_toNat_lt.mpr (by
     have sum := (addChecked_ok_iff.mp nextOk).2
@@ -1332,7 +1332,7 @@ theorem Execution.latest_signed_in_window
     (compat : ∀ n a i, VoteAt e v s c d n a i → FitsFinal n v a j w)
     (nonzero : ∀ n a i, VoteAt e v s c d n a i → Nonzero n v)
     -- From PQ the duty slot is in the upgrade epoch or later (spec 11946ee99).
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
     Held k w v s ∨ HonestCollision (e := e) (T k) := by
   have below : s < next := UInt64.lt_iff_toNat_lt.mpr (by
     have sum := (addChecked_ok_iff.mp nextOk).2
@@ -1367,7 +1367,7 @@ theorem Execution.latest_signed_of_prompt
       ∀ n a i, VoteAt e v s c d n a i → FitsFinal n v a j w)
     (nonzero : ∀ n a i, VoteAt e v s c d n a i → Nonzero n v)
     -- From PQ the duty slot is in the upgrade epoch or later (spec 11946ee99).
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset s) :
     Held k w v s ∨ HonestCollision (e := e) (T k) := by
   have ⟨startTime, _, startOk, _, _⟩ := deadline
   have boundary := fits.before_boundary nextOk startOk followingOk deadline

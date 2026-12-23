@@ -446,7 +446,7 @@ theorem bookedKept_processPendingDeposits_of_pq (pq : .pq ≤ fork)
 
 The premise is unused; `bookedKept_processPendingDeposits_of_pq` drops it. -/
 theorem bookedKept_processPendingDeposits (pq : .pq ≤ fork)
-    (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (_live : config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
       .ok t) : BookedKept (Nat.le_trans (by decide) pq) s t :=
   bookedKept_processPendingDeposits_of_pq pq computed
@@ -652,7 +652,7 @@ set_option linter.unusedVariables false in
 
 The premise is unused; `bookedKept_processEpoch_of_pq` drops it. -/
 theorem bookedKept_processEpoch (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (live : config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
@@ -744,7 +744,7 @@ set_option linter.unusedVariables false in
 
 The premise is unused; `bookedKept_advanceSlot_of_pq` drops it. -/
 theorem bookedKept_advanceSlot (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (live : config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)

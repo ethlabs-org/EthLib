@@ -238,7 +238,7 @@ theorem refStake_add_exited_le {g x a b : ForkedBeaconState preset}
     (.of_lt (by rw [genesis.phase0]; decide) _)).active
   have nodup := departureCharges_run_indices left
   have pqEpoch := UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
-  change config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at pqEpoch
+  change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at pqEpoch
   have izarEpoch := UInt64.le_iff_toNat_le.mp
     (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
   change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at izarEpoch

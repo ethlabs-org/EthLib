@@ -7,6 +7,14 @@ public import EthLib.Consensus.Proofs.DirectSafety.Signatures
 
 The upgrade to PQ rewrites every key from the registrations of its own branch.
 
+Either tail can cross Izar, so `RegistrationsPossessed` covers both complete runs.
+
+Each run includes the shared prefix and its own tail.
+
+No applied registration may name a key the upgrade derives for another validator.
+
+The transition leaves this check to the registration contract's proof of possession.
+
 So a key names a validator on one side of one upgrade only.
 
 A position of the last shared state names it on both tails, so the stake is matched by position.
