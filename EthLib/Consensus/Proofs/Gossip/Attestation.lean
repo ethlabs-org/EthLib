@@ -497,7 +497,7 @@ theorem validateSingleAttestationPq_of_old_target {pq : .pq ≤ fork}
       "attestation slot is from a future slot"
       "attestation epoch is not current or previous epoch" = .ok accept)
     (sameEpoch : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot)
-    (upgraded : config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch)
+    (upgraded : config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch)
     (headOf : gossipHeadState config store = .ok head)
     (nextOf : addChecked attestation.data.target.epoch 1 = .ok next)
     (old : next < getCurrentEpoch head) :
@@ -513,7 +513,7 @@ theorem validateSingleAttestationPq_of_old_target {pq : .pq ≤ fork}
     Except.bind, pure, Except.pure, Except.mapError, ignoreUnless, rejectUnless,
     ValidationResult.andThenM]
 
-/-- From PQ, a single attestation whose target is before `PQ_FORK_EPOCH` is ignored.
+/-- From PQ, a single attestation whose target is before `IZAR_FORK_EPOCH` is ignored.
 
 It is the guard of spec 476f6dc50.
 
@@ -529,7 +529,7 @@ theorem validateSingleAttestationPq_of_pre_upgrade_target {pq : .pq ≤ fork}
       "attestation slot is from a future slot"
       "attestation epoch is not current or previous epoch" = .ok accept)
     (sameEpoch : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot)
-    (early : attestation.data.target.epoch < config.PQ_FORK_EPOCH) :
+    (early : attestation.data.target.epoch < config.IZAR_FORK_EPOCH) :
     validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
         subnetId =
       .ok (.ignore "attestation epoch is before the PQ upgrade") := by
@@ -537,7 +537,7 @@ theorem validateSingleAttestationPq_of_pre_upgrade_target {pq : .pq ≤ fork}
     votedBlockOutcome_eq_accept.mpr ⟨known, validated⟩
   have same : (attestation.data.target.epoch ==
       computeEpochAtSlot preset attestation.data.slot) = true := by simp [sameEpoch]
-  have notUpgraded : ¬ config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch :=
+  have notUpgraded : ¬ config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch :=
     UInt64.not_le.mpr early
   unfold validateSingleAttestationPq
   simp [dataIndexOutcome, index, fresh, voted, clock, same, notUpgraded, bind, Except.bind, pure,
@@ -588,7 +588,7 @@ theorem validateSingleAttestationPq_eq
         (rejectUnless (attestation.data.target.epoch ==
           computeEpochAtSlot preset attestation.data.slot)
           "attestation epoch does not match target epoch").andThen fun _ =>
-        (ignoreUnless (decide (config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch))
+        (ignoreUnless (decide (config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch))
           "attestation epoch is before the PQ upgrade").andThen fun _ =>
         (ignoreUnless (!decide (next < getCurrentEpoch head))
           "attestation epoch is older than the head state's previous epoch").andThen fun _ =>
@@ -655,7 +655,7 @@ theorem validateSingleAttestationPq_eq_accept
           getCommitteeCountPerSlot state attestation.data.target.epoch ∧
         0 = subnetId ∧ time = accept ∧
         attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot ∧
-        config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch ∧
+        config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch ∧
         ¬ next < getCurrentEpoch head ∧
         attestation.attesterIndex ∈ committee ∧ valid = true ∧ ancestry = accept := by
   rw [validateSingleAttestationPq_eq headOf nextOf advanced clock committeeOf rootOf
@@ -669,7 +669,7 @@ theorem validateSingleAttestationPq_eq_accept
 
 Its attester has a valid one for its target epoch, or the block it votes for is unknown.
 
-Or the clock ignores it, or its target is before `PQ_FORK_EPOCH` (spec 476f6dc50).
+Or the clock ignores it, or its target is before `IZAR_FORK_EPOCH` (spec 476f6dc50).
 
 Or its target is at least two epochs before the head state's (spec 0272625d3).
 
@@ -709,8 +709,8 @@ theorem validateSingleAttestationPq_ignored
           attestation.data.beaconBlockRoot ∈ store.blockStates ∧
           ((∃ reason, time = .ignore reason) ∨ time = accept ∧
             attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot ∧
-            (attestation.data.target.epoch < config.PQ_FORK_EPOCH ∨
-              config.PQ_FORK_EPOCH ≤ attestation.data.target.epoch ∧
+            (attestation.data.target.epoch < config.IZAR_FORK_EPOCH ∨
+              config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch ∧
             (next < getCurrentEpoch head ∨ ¬ next < getCurrentEpoch head ∧
               attestation.committeeIndex <
                 getCommitteeCountPerSlot state attestation.data.target.epoch ∧
