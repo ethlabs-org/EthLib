@@ -2142,7 +2142,7 @@ theorem balanceDrift_upgrades_active {s t : ForkedBeaconState preset}
 
 /-- Before Izar, each state of the balance path of a run has a cap at least the cap at its start.
 
-From Izar the cap is a stored maximum, which a request can lower. -/
+From Izar the stored maximum stays fixed for an existing validator. -/
 theorem _root_.EthLib.Consensus.Run.capAt_balancePath_of_lt_pq {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (caps : CapOrder preset) (early : y.fork < .izar)
     {i : Nat} {v : Validator} (found : x.state.validators.data[i]? = some v) :

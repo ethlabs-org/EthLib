@@ -1974,14 +1974,16 @@ theorem pinCoreCharge_mainnet_four :
     pinCoreCharge Config.mainnet Preset.mainnet 4 0 = 8192 * 10 ^ 9 := by
   decide
 
-/-- On mainnet at depth 4, the core charge at the largest carry is 81,920 ETH.
+/-- On mainnet at depth 4, the core charge at a carry of 24,576 ETH is 81,920 ETH.
 
-The carry stays below three times 8,192 ETH, and the charge takes it three times. -/
+The carry stays strictly below three times 8,192 ETH, so no run reaches that value.
+
+So 81,920 ETH is a conservative upper bound on the charge. -/
 theorem pinCoreCharge_mainnet_four_carry :
     pinCoreCharge Config.mainnet Preset.mainnet 4 (3 * 8192 * 10 ^ 9) = 81920 * 10 ^ 9 := by
   decide
 
-/-- For a core of 7,168 members at 32 ETH, the largest core charge is below the margin.
+/-- For a core of 7,168 members at 32 ETH, that upper bound is below the margin.
 
 The margin at 80% participation is 91,750.4 ETH.
 

@@ -64,7 +64,7 @@ From Izar no stored maximum changes, so no epoch end drops an effective balance 
 
 ### Breaking change: the core charge of a fast-confirmation call is at most 81,920 ETH
 
-On mainnet the charge for core changes at depth 4 falls from 364,544 ETH, plus seven times each exiting member's maximum, to at most 81,920 ETH. That bound takes the carry at its limit of three times 8,192 ETH, which no run is shown to reach. With a zero carry in the finalized state the charge is 8,192 ETH. The headline statements stay the same, and only their docstrings change. Each call needs less.
+On mainnet the charge for core changes at depth 4 falls from 364,544 ETH, plus seven times each exiting member's maximum, to at most 81,920 ETH. That is a conservative bound: it takes the carry at three times 8,192 ETH, and every carry stays strictly below that. With a zero carry in the finalized state the charge is 8,192 ETH. The headline statements stay the same, and only their docstrings change. Each call needs less.
 
 - Changed: `pinCoreCharge` takes the finalized state's `core_entry_balance` in place of the cohort. It is 0 up to depth 2, `carry + churn` at depth 3 and `3 * carry + 4 * churn` at depth 4.
 - Changed: `PinCoreLedgerLaw` and `Run.pinBranchLedger_of_genesis` count a carry and one churn per update. The first reads the finalized state's carry, and also counts one churn for each epoch to the split. The second reads the split's carry, and loses `depth` and `deep`.

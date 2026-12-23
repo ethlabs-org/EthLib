@@ -44,7 +44,7 @@ The [historical floor check](scripts/xmss-review/README.md) and [two-step bounda
 
 ## The core charge counts only the updates that matter
 
-**Status: approved, subject to a build and a source review.**
+**Status: approved, built and reviewed.**
 
 The update at the end of epoch `u` writes the core of `u + 2`.
 So two branches share the cores of the split's epoch and of the next.
@@ -67,7 +67,7 @@ The carry at the split is not visible to the call. It is at most the finalized o
 | 3 | 332,800 ETH | 26,624 ETH | 2,048 ETH |
 | 4 | 364,544 ETH | 81,920 ETH | 8,192 ETH |
 
-The middle column is a bound. No run is shown to reach that carry.
+The middle column is a conservative bound: every carry stays strictly below that limit.
 A zero carry is a value read in the finalized state. It does not say that no entrant waits.
 
 The rule's budget pays once for an entrant and twice for a member that it displaces.
@@ -85,7 +85,7 @@ The cohort stays in `pinCallAllowance`, where it pays for price changes.
 | `pinCoreCharge` | reads the carry in place of the cohort |
 | `PinCoreLedgerLaw` | its budget is the finalized state's carry and one churn per epoch to the split and per update |
 | `PinExitTurnoverLaw` | replaces `PinExitEnvelopeLaw`; `pinExitTurnoverLaw_of_run` proves it |
-| `pinCoreCharge_mainnet_control` and its margin, `pinCoreCharge_mainnet_stress` | removed: the charge reads no cohort, and it now fits the margin of a core at 32 ETH |
+| `pinCoreCharge_mainnet_control` and its margin, `pinCoreCharge_mainnet_stress` | removed: the charge reads no cohort. For a core of 7,168 members at 32 ETH and 80% participation, the core charge alone now fits the margin |
 
 The headline statements stay the same, and their docstrings change.
 `CallObligations` asks less of each call.
@@ -427,7 +427,7 @@ The reason: the upgrade to Izar lowers exits and keeps the carried queues, so it
 | `Run.legacyKeys_eq_nil_of_pq`, `noLegacyKeyCollision_append_of_pq` | a tail from PQ | widened to a tail from Izar, as ruled |
 | `Step.legacyKeys`, `Run.legacyKeys_eq_nil`, `NoLegacyKeyCollision.of_lt_pq`, `upgradeNext_pubkeysDistinct_of_pq`, `UpgradeFrame.pubkeysPrefix`, `UpgradeFrame.pubkeysDistinct` | derived keys at the crossing into PQ | at the crossing into Izar |
 | BoundKeyProvenance: `Run.carriedLegacyDeposit_cases_of_contains`, `Run.carriedLegacyDeposit_refund_of_genesis` and their structures | anchored at the first PQ state | anchored at the first Izar state (`upgradeToIzar config pre = .ok p`), with the upgrade to PQ as a step; endpoints at Izar or PQ. `processUpgrades_reaches_pq` and `Step.upgradeToPq_of_lt_pq` become `processUpgrades_reaches_izar` and `Step.upgradeToIzar_of_lt_izar` |
-| BoundKeySteps deposit and block lemmas, `applySignedBlock_of_processBlock_pq`, `activeStep_processVoluntaryExitRequest`, `activatedLifecycle_processVoluntaryExitRequest` | from PQ | widened to from Izar |
+| BoundKeySteps deposit and block lemmas, `applySignedBlock_of_processBlock_pq`, `activeStep_processVoluntaryExitRequest`, `activatedLifecycle_processVoluntaryExitRequest` | from PQ | widened to from Izar; the port to `0a523c914` removed the two request lemmas |
 | The honest-block theorems in HonestBlock | proposer key premise before PQ, `inTree` from PQ | proposer key premise before Izar, `inTree` from Izar (the VRF reveal starts at Izar) |
 | `BlockCredits.block_balances` | no sync share from PQ | from Izar |
 | `upgradeToPq_heldCores_unexited` | from a Heze state | from an Izar state, with a new proof: the upgrade core takes only candidates that are not exiting |

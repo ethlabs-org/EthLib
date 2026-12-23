@@ -29,7 +29,7 @@ A new validator appends one entry to each list indexed by the registry, and star
 
 No other step of a block changes those lengths or an existing effective balance.
 
-A sweep request can lower the stored maximum. A queued consolidation stays in the registry.
+A queued consolidation stays in the registry.
 
 So a block keeps the shape, and so does a block applied across the forks.
 

@@ -265,7 +265,11 @@ So the deep balance drift and the deep slashing alternative are empty: they ask 
 
 The core ledger of each branch follows from the run.
 
-So does the fact that the call's turnover pays for core members that exit on a branch.
+A core member that exits on a branch is outside the call's next core.
+
+If the call's current core still holds it, the call's turnover pays for it.
+
+If not, it costs nothing.
 
 Within depth 4 the drift of each branch follows from the run and `PinEndsTransport`.
 
@@ -554,7 +558,11 @@ So the deep balance drift and the deep slashing alternative are empty: they ask 
 
 The core ledger of each branch follows from the run.
 
-So does the fact that the call's turnover pays for core members that exit on a branch.
+A core member that exits on a branch is outside the call's next core.
+
+If the call's current core still holds it, the call's turnover pays for it.
+
+If not, it costs nothing.
 
 Within depth 4 the drift of each branch follows from the run and `PinEndsTransport`.
 

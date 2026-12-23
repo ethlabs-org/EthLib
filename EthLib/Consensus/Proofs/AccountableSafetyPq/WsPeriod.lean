@@ -427,19 +427,10 @@ It is not the stake that a slashing can still take later.
 
 `openingSweepExcess x` pays for a core key whose effective balance at `x` exceeds its maximum.
 
-For example, a validator has a maximum of 4,009 ETH and an effective balance of 8,007 ETH at `x`.
+Before Izar the charge is zero by definition.
 
-Its balance is 8,007.16 ETH, so its sweep excess is 3,998.16 ETH.
-
-A reward past 8,008.25 ETH updates its effective balance to 4,009 ETH.
-
-It then falls by 3,998 ETH with no penalty and no partial withdrawal.
-
-Each core key pays this excess once, at `x`, and later epochs add none.
-
-An accepted sweep threshold covers the balance at that time.
-
-So an excess that builds up after `x` needs debits, and the tail balance charges hold them. -/
+From Izar, `Run.effectiveBalance_le_maxEffectiveBalance` makes it zero given genesis and `CapOrder`.
+-/
 theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
