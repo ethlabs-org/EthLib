@@ -1180,8 +1180,11 @@ private theorem rewards_le_of_pq {f : Fork} {state scored after : BeaconState pr
   -- The orbit scales a delta at `j` at most once, by at most `max 1 scale`.
   have orbitLe (x : ℕ) : orbitScaleAt scored j x ≤ x * max 1 scale := by
     have floor : x ≤ x * max 1 scale := Nat.le_mul_of_pos_right x s1
+    -- A slashed validator keeps its delta.
+    by_cases slashed : (scored.validators.data[j]?).any (·.slashed) = true
+    · exact (Nat.le_of_eq (orbitScaleAt_of_slashed slashed x)).trans floor
     unfold orbitScaleAt
-    rw [dite_eq_left pq]
+    rw [dite_eq_left pq, ite_eq_right slashed]
     cases read : getAttestingSet scored pq (getPreviousEpoch scored) with
     | error => exact floor
     | ok set =>
