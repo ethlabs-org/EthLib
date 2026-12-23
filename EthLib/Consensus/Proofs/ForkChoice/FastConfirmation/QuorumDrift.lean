@@ -50,7 +50,7 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
       -- The last state is before PQ, or its epoch is after the PQ fork epoch.
       --
       -- So the step into that epoch does not cross into PQ, and the bands of hysteresis hold.
-      (x.fork < .pq ∨ config.PQ_FORK_EPOCH < getCurrentEpoch x.state) →
+      (x.fork < .pq ∨ config.IZAR_FORK_EPOCH < getCurrentEpoch x.state) →
       -- The boundary state is after the epoch transition of the first slot of that epoch.
       --
       -- It is also after the upgrades of that slot.
@@ -111,7 +111,7 @@ private theorem run_boundaryState {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset) :
     ∀ {x : ForkedBeaconState preset}, Run config checks g x → .altair ≤ x.fork →
-      (x.fork < .pq ∨ config.PQ_FORK_EPOCH < getCurrentEpoch x.state) →
+      (x.fork < .pq ∨ config.IZAR_FORK_EPOCH < getCurrentEpoch x.state) →
       x.state.slot % preset.SLOTS_PER_EPOCH = 0 →
       -- The boundary state is at the same slot.
       --
@@ -211,7 +211,7 @@ private theorem boundary_of_lookahead {g : ForkedBeaconState preset}
     (altair : .altair ≤ fork)
     {start : Slot}
     -- The fork is before PQ, or the start's epoch is after the PQ fork epoch.
-    (settled : fork < .pq ∨ config.PQ_FORK_EPOCH < computeEpochAtSlot preset start)
+    (settled : fork < .pq ∨ config.IZAR_FORK_EPOCH < computeEpochAtSlot preset start)
     (bands : preset.IncrementWithinUpwardBand)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     {base middle : BeaconState preset fork}
@@ -356,7 +356,7 @@ private theorem call_runs
     (targetOk : ((e.world n).state u).getCurrentTarget config head = .ok target)
     (held : ((e.world n).state u).blockStates[target.root]? = some anc)
     -- The fork is before PQ, or the target's epoch is after the PQ fork epoch.
-    (settled : fork < .pq ∨ config.PQ_FORK_EPOCH < target.epoch) :
+    (settled : fork < .pq ∨ config.IZAR_FORK_EPOCH < target.epoch) :
     getCurrentEpoch pulled = target.epoch ∧
       (∀ slot : Slot, slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ target.epoch.toNat →
         (∀ next ∈ config.nextFork fork,
@@ -427,7 +427,7 @@ private theorem runs_of_call
     (reach : state = rootState ∨ ∃ slot, processSlots config .bls rootState slot = .ok state)
     (later : target.epoch ≤ getCurrentEpoch state) (inside : getCurrentEpoch state ≤ horizon)
     -- The fork is before PQ, or the target's epoch is after the PQ fork epoch.
-    (settled : fork < .pq ∨ config.PQ_FORK_EPOCH < target.epoch) :
+    (settled : fork < .pq ∨ config.IZAR_FORK_EPOCH < target.epoch) :
     getCurrentEpoch pulled = target.epoch ∧
       -- The boundary state is at the start of the target's epoch, and genesis reaches it.
       ∃ boundary middle : BeaconState preset fork,
@@ -773,7 +773,7 @@ theorem Execution.quorumDriftWithin_of_pq
     -- Up to the horizon, the anchor's registry has room for an epoch of pending deposits per epoch.
     (room : AnchorRegistryRoom preset anchorState horizon)
     -- The anchor's epoch is after the PQ fork epoch.
-    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -796,7 +796,7 @@ theorem Execution.quorumDriftWithin_of_pq
   left
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   -- Every target is at or after the anchor's epoch, so after the PQ fork epoch.
-  have settled : config.PQ_FORK_EPOCH < target.epoch :=
+  have settled : config.IZAR_FORK_EPOCH < target.epoch :=
     UInt64.lt_of_lt_of_le upgraded (anchorEpoch_le_target anchored start anchorSlot positive
       forkWindow bounded caller callTime pulledOk targetOk held)
   obtain ⟨pulledEpoch, boundary, middle, boundaryEpoch, middleEpoch, banded, ⟨toBoundary⟩,
