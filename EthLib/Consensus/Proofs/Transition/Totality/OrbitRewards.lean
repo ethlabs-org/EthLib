@@ -12,7 +12,8 @@ import Mathlib.Tactic.Ring
 /-!
 # From PQ, the flag deltas under the orbit scaling
 
-From PQ, `processRewardsAndPenalties` scales the flag deltas of the previous orbit by `C / K`.
+From PQ, `processRewardsAndPenalties` scales the flag deltas of the previous orbit's unslashed
+members by `C / K`. Slashed members keep their deltas.
 
 Here `C = orbitCandidateCount`, and `K` is the number of validators in the orbit.
 
@@ -281,7 +282,7 @@ theorem OrbitScaleFitAt.product_lt {state : BeaconState preset fork} {pq : .pq �
 
 /-- From PQ, a flag's deltas are scaled when each delta times 64 is below `2^38 · 64`.
 
-Each orbit entry becomes `d * C / K`, and every other entry stays. -/
+Each unslashed orbit entry becomes `d * C / K`, and every other entry stays. -/
 theorem scaleOrbitDeltas_flag_ok {state : BeaconState preset fork} (pq : .pq ≤ fork)
     (wellFormed : AttestingSetsWellFormed state) {scale : Nat} (fit : OrbitScaleFit state pq scale)
     {set : AttestingSet preset}
@@ -292,13 +293,17 @@ theorem scaleOrbitDeltas_flag_ok {state : BeaconState preset fork} (pq : .pq ≤
     (small : ∀ j < state.validators.data.size,
       (rewards.getD j 0).toNat * 64 < 2 ^ 38 * 64 ∧ (penalties.getD j 0).toNat * 64 < 2 ^ 38 * 64) :
     scaleOrbitDeltas state pq (rewards, penalties) =
-      .ok (set.scaledAt rewards, set.scaledAt penalties) := by
+      .ok (set.scaledAtUnslashed state rewards, set.scaledAtUnslashed state penalties) := by
+  -- The orbit's `Nodup` and every registry lookup come from the well-formed read.
   obtain ⟨nodup, inside⟩ := wellFormed.orbit pq read
   obtain ⟨-, count, -⟩ := fit set read
-  refine scaleOrbitDeltas_ok state pq set rewards penalties read nodup
-    (fun i member => ⟨sizes.1 ▸ inside i member, sizes.2 ▸ inside i member⟩)
+  have orbit : ∀ i ∈ set.unslashedOrbit state, i ∈ set.orbit.data := fun _ member =>
+    (AttestingSet.mem_unslashedOrbit.mp member).1
+  -- The sizes, the small bounds and the fits are used for unslashed members only.
+  refine scaleOrbitDeltas_ok state pq set rewards penalties read nodup inside
+    (fun i member => ⟨sizes.1 ▸ inside i (orbit i member), sizes.2 ▸ inside i (orbit i member)⟩)
     fun i member => ?_
-  have lt := inside i member
+  have lt := inside i (orbit i member)
   obtain ⟨r, p⟩ := small i.toNat lt
   simp only [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (sizes.1 ▸ lt),
     Array.getElem?_eq_getElem (sizes.2 ▸ lt), Option.getD_some] at r p
@@ -383,6 +388,121 @@ theorem sum_scaledAt_le (set : AttestingSet preset) {deltas : Array Gwei} {n : N
     List.sum_toFinset s positions, List.map_map]
   rfl
 
+/-- An unslashed orbit entry inside the array is scaled: it reads `d * C / K`. -/
+theorem scaledAtUnslashed_getD_of_mem {state : BeaconState preset fork}
+    {set : AttestingSet preset} {deltas : Array Gwei} {i : ValidatorIndex}
+    (member : i ∈ set.unslashedOrbit state) (lt : i.toNat < deltas.size) :
+    (set.scaledAtUnslashed state deltas).getD i.toNat 0 = set.scaled deltas[i.toNat] := by
+  simp only [AttestingSet.scaledAtUnslashed, Array.getD_eq_getD_getElem?, Array.getElem?_mapIdx,
+    Array.getElem?_eq_getElem lt, Option.map_some, Option.getD_some]
+  rw [ite_eq_left (List.mem_map.mpr ⟨i, member, rfl⟩)]
+
+/-- Over the registry, the mixed deltas are at most the raw ones plus the unslashed scaled ones.
+
+Slashed members and indices outside the orbit keep their raw entries, which the raw sum covers.
+-/
+theorem sum_scaledAtUnslashed_le (state : BeaconState preset fork) (set : AttestingSet preset)
+    {deltas : Array Gwei} {n : Nat} (nodup : set.orbit.data.toList.Nodup)
+    (inside : ∀ i ∈ set.orbit.data, i.toNat < n) :
+    ((List.range n).map fun j => ((set.scaledAtUnslashed state deltas).getD j 0).toNat).sum ≤
+      ((List.range n).map fun j => (deltas.getD j 0).toNat).sum +
+        ((set.unslashedOrbit state).map fun i =>
+          ((set.scaledAtUnslashed state deltas).getD i.toNat 0).toNat).sum := by
+  classical
+  let O := (set.unslashedOrbit state).map (·.toNat)
+  have positions : O.Nodup := (nodup.filter _).map_on fun a _ b _ same => UInt64.toNat_inj.mp same
+  let s : Nat → Nat := fun j => ((set.scaledAtUnslashed state deltas).getD j 0).toNat
+  -- An index off the unslashed orbit keeps its raw entry.
+  have point : ∀ j ∈ List.range n, s j ≤ (deltas.getD j 0).toNat + if j ∈ O then s j else 0 := by
+    intro j _
+    by_cases member : j ∈ O
+    · simp [member]
+    · simp only [member, ↓reduceIte, Nat.add_zero, s, AttestingSet.scaledAtUnslashed,
+        Array.getD_eq_getD_getElem?, Array.getElem?_mapIdx]
+      cases deltas[j]? with
+      | none => simp
+      | some d =>
+        simp only [Option.map_some, Option.getD_some]
+        rw [ite_eq_right member]
+  have split := sum_map_le_sum_map point
+  rw [List.sum_map_add] at split
+  refine split.trans (Nat.add_le_add_left (Nat.le_of_eq ?_) _)
+  have asFinset : ((List.range n).map fun j => if j ∈ O then s j else 0).sum =
+      ∑ j ∈ Finset.range n, if j ∈ O.toFinset then s j else 0 := by
+    rw [Finset.sum_eq_multiset_sum, Finset.range_val, Multiset.range, Multiset.map_coe,
+      Multiset.sum_coe]
+    simp only [List.mem_toFinset]
+  have within : O.toFinset ⊆ Finset.range n := fun j member => by
+    obtain ⟨i, listed, rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp member)
+    exact Finset.mem_range.mpr (inside i (AttestingSet.mem_unslashedOrbit.mp listed).1)
+  rw [asFinset, Finset.sum_ite_mem, Finset.inter_eq_right.mpr within,
+    List.sum_toFinset s positions, List.map_map]
+  rfl
+
+/-- The unslashed scaled orbit rewards total at most `C * r` for raw entries at most `r`.
+
+There are at most `K` of them, each at most `r * C / K`. -/
+theorem sum_unslashed_scaled_le_count {state : BeaconState preset fork}
+    {set : AttestingSet preset} {rewards : Array Gwei} {r : Nat}
+    (inside : ∀ i ∈ set.unslashedOrbit state, i.toNat < rewards.size)
+    (fits : ∀ i ∈ set.unslashedOrbit state,
+      (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64)
+    (bounded : ∀ i ∈ set.unslashedOrbit state, (rewards[i.toNat]!).toNat ≤ r) :
+    ((set.unslashedOrbit state).map fun i =>
+        ((set.scaledAtUnslashed state rewards).getD i.toNat 0).toNat).sum ≤
+      set.orbitCandidateCount.toNat * r := by
+  have each : ∀ i ∈ set.unslashedOrbit state,
+      ((set.scaledAtUnslashed state rewards).getD i.toNat 0).toNat ≤
+        r * set.orbitCandidateCount.toNat / set.orbit.data.size := by
+    intro i member
+    have lt := inside i member
+    have fit := fits i member
+    have bound := bounded i member
+    simp only [getElem!_def, Array.getElem?_eq_getElem lt] at fit bound
+    rw [scaledAtUnslashed_getD_of_mem member lt, AttestingSet.toNat_scaled fit]
+    exact Nat.div_le_div_right (Nat.mul_le_mul_right _ bound)
+  -- The unslashed members are at most the `K` seats of the orbit.
+  have fewer : (set.unslashedOrbit state).length ≤ set.orbit.data.size :=
+    (List.length_filter_le _ _).trans (Array.length_toList ▸ Nat.le_refl _)
+  calc _ ≤ (set.unslashedOrbit state).length *
+        (r * set.orbitCandidateCount.toNat / set.orbit.data.size) := sum_map_le each
+    _ ≤ set.orbit.data.size * (r * set.orbitCandidateCount.toNat / set.orbit.data.size) :=
+        Nat.mul_le_mul_right _ fewer
+    _ ≤ r * set.orbitCandidateCount.toNat := Nat.mul_div_le _ _
+    _ = set.orbitCandidateCount.toNat * r := Nat.mul_comm _ _
+
+/-- Assume `C ≤ scale * K`. The unslashed scaled orbit rewards total at most `scale` times the
+raw orbit rewards.
+
+Each unslashed entry `d * C / K` is at most `scale * d`, and slashed entries are not counted. -/
+theorem sum_unslashed_scaled_le_scale {state : BeaconState preset fork}
+    {set : AttestingSet preset} {rewards : Array Gwei} {scale : Nat}
+    (inside : ∀ i ∈ set.unslashedOrbit state, i.toNat < rewards.size)
+    (fits : ∀ i ∈ set.unslashedOrbit state,
+      (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64)
+    (scaled : set.orbitCandidateCount.toNat ≤ scale * set.orbit.data.size) :
+    ((set.unslashedOrbit state).map fun i =>
+        ((set.scaledAtUnslashed state rewards).getD i.toNat 0).toNat).sum ≤
+      scale * (set.orbit.data.toList.map fun i => (rewards.getD i.toNat 0).toNat).sum := by
+  rw [← sum_map_mul_left]
+  calc _ ≤ ((set.unslashedOrbit state).map fun i => scale * (rewards.getD i.toNat 0).toNat).sum :=
+        sum_map_le_sum_map fun i member => ?_
+    -- The unslashed members are a sublist of the orbit.
+    _ ≤ _ := (List.filter_sublist.map _).sum_le_sum fun _ _ => Nat.zero_le _
+  have lt := inside i member
+  have positive : 0 < set.orbit.data.size :=
+    Array.size_pos_of_mem (AttestingSet.mem_unslashedOrbit.mp member).1
+  have fit := fits i member
+  simp only [getElem!_def, Array.getElem?_eq_getElem lt] at fit
+  rw [scaledAtUnslashed_getD_of_mem member lt, AttestingSet.toNat_scaled fit]
+  simp only [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem lt, Option.getD_some]
+  -- `d * C / K ≤ d * (scale * K) / K = scale * d`.
+  calc (rewards[i.toNat]).toNat * set.orbitCandidateCount.toNat / set.orbit.data.size
+      ≤ (rewards[i.toNat]).toNat * (scale * set.orbit.data.size) / set.orbit.data.size :=
+        Nat.div_le_div_right (Nat.mul_le_mul_left _ scaled)
+    _ = scale * (rewards[i.toNat]).toNat := by
+        rw [← Nat.mul_assoc, Nat.mul_div_cancel _ positive, Nat.mul_comm]
+
 /-- Deltas applied in turn raise a measure by at most all their rewards. -/
 private theorem DeltasRaise.applyAll_le {fork : Base.Fork} {measure : BeaconState preset fork → Nat}
     (raise : DeltasRaise measure) :
@@ -452,8 +572,8 @@ theorem processRewardsAndPenalties_measure_le_pq {config : Config} {fork : Base.
     penalized, applied⟩ := processRewardsAndPenalties_altair_steps altair genesis computed
   obtain ⟨nodup, inside⟩ := wellFormed.orbit pq read
   let g : Array Gwei × Array Gwei → Array Gwei × Array Gwei :=
-    fun d => (set.scaledAt d.1, set.scaledAt d.2)
-  -- The applied deltas are the raw ones, scaled: a successful scaling returns `scaledAt`.
+    fun d => (set.scaledAtUnslashed state d.1, set.scaledAtUnslashed state d.2)
+  -- The applied deltas are the raw ones, scaled at the unslashed orbit members only.
   have rawScaled : raw.mapM (scaleOrbitDeltas state pq) = .ok (raw.map g) :=
     mapM_eq_ok_map fun d member => by
       obtain ⟨y, ok⟩ := mapM_ok_of_mem (scaledOk pq) d member
@@ -479,30 +599,25 @@ theorem processRewardsAndPenalties_measure_le_pq {config : Config} {fork : Base.
       have rawBound := getFlagIndexDeltas_rewards_le indexable step listed
         weighs active baseRead per
       have sizes := getFlagIndexDeltas_sizes step
-      -- The scaling of these deltas succeeded, so each orbit delta times `C` fits.
+      -- The scaling of these deltas succeeded, so each unslashed orbit delta times `C` fits.
       obtain ⟨y, yMember, yStep⟩ := exists_mem_of_mapM_ok flagged (List.mem_finRange flagIndex)
       obtain rfl : y = (rewards, penalties) := Except.ok.inj (yStep.symm.trans step)
       obtain ⟨_, scaledY⟩ := mapM_ok_of_mem (scaledOk pq) _ yMember
-      have conv := (scaleOrbitDeltas_eq_of_ok state pq set rewards penalties read nodup scaledY).2
-      have split := sum_scaledAt_le set (deltas := rewards) nodup inside
-      have orbitSum := scaleOrbitDeltas_issuance_le (rewards := rewards) (r := r flagIndex)
-        (fun i member => sizes.1 ▸ inside i member)
+      have conv :=
+        (scaleOrbitDeltas_eq_of_ok state pq set rewards penalties read nodup scaledY).2.2
+      -- Slashed members keep their raw entries, which the raw part covers.
+      have split := sum_scaledAtUnslashed_le state set (deltas := rewards) nodup inside
+      have orbitSum := sum_unslashed_scaled_le_count (rewards := rewards) (r := r flagIndex)
+        (fun i member => (conv i member).1)
         (fun i member => (conv i member).2.2.1)
         (fun i member => by
-          have lt := inside i member
+          have lt := inside i (AttestingSet.mem_unslashedOrbit.mp member).1
           have := bounded flagIndex _ step i.toNat lt
           simp only [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (sizes.1 ▸ lt),
             Option.getD_some] at this
           simp only [getElem!_def, Array.getElem?_eq_getElem (sizes.1 ▸ lt)]
           exact this)
-      have orbitSum' : (set.orbit.data.toList.map fun i =>
-          ((set.scaledAt rewards).getD i.toNat 0).toNat).sum ≤
-          set.orbitCandidateCount.toNat * r flagIndex := by
-        refine Nat.le_trans (Nat.le_of_eq (congrArg List.sum (List.map_congr_left
-          fun i _ => ?_))) orbitSum
-        simp only [Array.getD_eq_getD_getElem?, getElem!_def]
-        cases (set.scaledAt rewards)[i.toNat]? <;> rfl
-      have := Nat.mul_le_mul_right D (split.trans (Nat.add_le_add_left orbitSum' _))
+      have := Nat.mul_le_mul_right D (split.trans (Nat.add_le_add_left orbitSum _))
       rw [Nat.add_mul] at this
       calc _ ≤ _ := this
         _ ≤ _ := Nat.add_le_add rawBound (Nat.le_of_eq (Nat.mul_comm _ _)))
@@ -560,8 +675,8 @@ theorem processRewardsAndPenalties_measure_le_pq_scaled {config : Config} {fork 
     penalized, applied⟩ := processRewardsAndPenalties_altair_steps altair genesis computed
   obtain ⟨nodup, inside⟩ := wellFormed.orbit pq read
   let g : Array Gwei × Array Gwei → Array Gwei × Array Gwei :=
-    fun d => (set.scaledAt d.1, set.scaledAt d.2)
-  -- The applied deltas are the raw ones, scaled: a successful scaling returns `scaledAt`.
+    fun d => (set.scaledAtUnslashed state d.1, set.scaledAtUnslashed state d.2)
+  -- The applied deltas are the raw ones, scaled at the unslashed orbit members only.
   have rawScaled : raw.mapM (scaleOrbitDeltas state pq) = .ok (raw.map g) :=
     mapM_eq_ok_map fun d member => by
       obtain ⟨y, ok⟩ := mapM_ok_of_mem (scaledOk pq) d member
@@ -587,27 +702,18 @@ theorem processRewardsAndPenalties_measure_le_pq_scaled {config : Config} {fork 
       have rawBound := getFlagIndexDeltas_rewards_le indexable step listed
         weighs active baseRead per
       have sizes := getFlagIndexDeltas_sizes step
-      -- The scaling of these deltas succeeded, so each orbit delta times `C` fits.
+      -- The scaling of these deltas succeeded, so each unslashed orbit delta times `C` fits.
       obtain ⟨y, yMember, yStep⟩ := exists_mem_of_mapM_ok flagged (List.mem_finRange flagIndex)
       obtain rfl : y = (rewards, penalties) := Except.ok.inj (yStep.symm.trans step)
       obtain ⟨_, scaledY⟩ := mapM_ok_of_mem (scaledOk pq) _ yMember
-      have conv := (scaleOrbitDeltas_eq_of_ok state pq set rewards penalties read nodup scaledY).2
-      have split := sum_scaledAt_le set (deltas := rewards) nodup inside
-      have orbitSum := scaleOrbitDeltas_sum_le_scale (rewards := rewards) (scale := scale)
-        (fun i member => sizes.1 ▸ inside i member)
+      have conv :=
+        (scaleOrbitDeltas_eq_of_ok state pq set rewards penalties read nodup scaledY).2.2
+      -- Slashed members keep their raw entries, which the raw part covers.
+      have split := sum_scaledAtUnslashed_le state set (deltas := rewards) nodup inside
+      have orbitSum := sum_unslashed_scaled_le_scale (rewards := rewards) (scale := scale)
+        (fun i member => (conv i member).1)
         (fun i member => (conv i member).2.2.1) scaleFit
-      have raw : (set.orbit.data.toList.map fun i => (rewards[i.toNat]!).toNat).sum ≤
-          o flagIndex := by
-        refine Nat.le_trans (Nat.le_of_eq (congrArg List.sum (List.map_congr_left
-          fun i _ => ?_))) (orbitBounded flagIndex _ step)
-        simp only [Array.getD_eq_getD_getElem?, getElem!_def]
-        cases rewards[i.toNat]? <;> rfl
-      have orbitSum' : (set.orbit.data.toList.map fun i =>
-          ((set.scaledAt rewards).getD i.toNat 0).toNat).sum ≤ scale * o flagIndex := by
-        refine Nat.le_trans (Nat.le_of_eq (congrArg List.sum (List.map_congr_left
-          fun i _ => ?_))) (orbitSum.trans (Nat.mul_le_mul_left _ raw))
-        simp only [Array.getD_eq_getD_getElem?, getElem!_def]
-        cases (set.scaledAt rewards)[i.toNat]? <;> rfl
+      have orbitSum' := orbitSum.trans (Nat.mul_le_mul_left scale (orbitBounded flagIndex _ step))
       have := Nat.mul_le_mul_right D (split.trans (Nat.add_le_add_left orbitSum' _))
       rw [Nat.add_mul] at this
       calc _ ≤ _ := this
