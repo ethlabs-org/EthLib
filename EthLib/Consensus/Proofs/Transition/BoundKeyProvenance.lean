@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.BoundKeySteps
 public import EthLib.Consensus.Proofs.Transition.DepositBinding
 public import EthLib.Consensus.Proofs.Transition.ChainRoots
+import EthLib.Consensus.Proofs.Transition.ActiveKept
 
 /-!
 # Proofs: who holds the key that a legacy deposit carried across the upgrade binds
@@ -15,13 +16,13 @@ That key is the request form of the hash of its BLS key and its credentials.
 
 Take a run from the first Izar state, while the deposit waits.
 
-The run may cross into PQ, whose upgrade carries the registry and the queue.
-
 Each holder of that key comes from the upgrade, or from a legacy deposit pending at the upgrade.
 
 That deposit has the same record key.
 
-Such a holder keeps the credentials of that deposit, up to the switch to compounding credentials.
+Such a holder pays the address in the credentials of that deposit.
+
+Izar stores that address, and not the prefix or the 11 bytes before the address.
 
 While no validator holds its key, the deposits ahead of it name a BLS key or reach a validator.
 
@@ -69,10 +70,10 @@ private theorem split_first_unique {α : Type} {a : α} :
 
 /-- From Izar the record key of a deposit is the one Izar computes. -/
 theorem validatorDepositRecordPubkey_of_izar_le {fork : Fork} (izar : .izar ≤ fork) :
-    validatorDepositRecordPubkey fork = validatorDepositRecordPubkey .izar := by
-  have atIzar : Fork.izar ≤ Fork.izar := Nat.le_refl _
+    validatorDepositRecordPubkey fork = validatorDepositRecordPubkey .pq := by
+  have atPq : Fork.izar ≤ Fork.pq := by decide
   funext pubkey withdrawalCredentials
-  simp only [validatorDepositRecordPubkey, izar, atIzar, ↓reduceIte]
+  simp only [validatorDepositRecordPubkey, izar, atPq, ↓reduceIte]
 
 /-- From Izar the record key of a deposit is a request form, which names no BLS key. -/
 theorem isLegacyPubkey_validatorDepositRecordPubkey_izar {fork : Fork} (izar : .izar ≤ fork)
@@ -131,7 +132,7 @@ theorem depositTargetPosition_push_ne_none {fork : Fork} {state after : BeaconSt
 A deposit with BLS credentials for a key of no validator is lost, as from Heze.
 
 That is `applyPendingDeposit_zeroFilled_lost`. -/
-structure CarriedLegacyDeposit (p : BeaconState preset .izar) (d : PendingDeposit) : Prop where
+structure CarriedLegacyDeposit (p : BeaconState preset .pq) (d : PendingDeposit) : Prop where
   queued : d ∈ (p.pendingDeposits (by decide)).data
   legacy : isLegacyPubkey d.pubkey.bytes = true
   credentials : d.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0]
@@ -142,16 +143,19 @@ That deposit was pending at the first Izar state `p`, and names a BLS key.
 
 Its record key is the key of the holder.
 
-The holder's credentials follow from that deposit's credentials. -/
-def BoundKeyHolder (p : BeaconState preset .izar) (i : Nat) (v : Validator) : Prop :=
-  (∃ w, p.validators.data[i]? = some w ∧ w.pubkey = v.pubkey) ∨
+It pays the address in that deposit's credentials.
+
+A holder from the upgrade pays the address that it had at `p`.
+
+That is the one in its old execution credentials (`upgradeToIzar1880_key_cases`). -/
+def BoundKeyHolder (p : BeaconState preset .pq) (i : Nat) (v : Validator) : Prop :=
+  (∃ w, p.validators.data[i]? = some w ∧ w.pubkey = v.pubkey ∧
+      v.executionAddress = w.executionAddress) ∨
     ∃ origin ∈ (p.pendingDeposits (by decide)).data, isLegacyPubkey origin.pubkey.bytes = true ∧
-      validatorDepositRecordPubkey .izar origin.pubkey origin.withdrawalCredentials = v.pubkey ∧
-      CredentialsReach origin.withdrawalCredentials v.withdrawalCredentials
+      validatorDepositRecordPubkey .pq origin.pubkey origin.withdrawalCredentials = v.pubkey ∧
+      v.executionAddress = depositExecutionAddress origin.withdrawalCredentials
 
 /-- What a state holds of the deposit `d` carried from `p`, with a view of the queue.
-
-The state is at Izar or at PQ.
 
 The view is `pending`, the deposits still to read, then `postponed`, those moved to its end.
 
@@ -164,14 +168,14 @@ Outside a pass over the queue, `pending` is the queue and `postponed` is empty.
   Or it reaches a validator.
 - A postponed `d` reaches a validator.
 - The balances match the registry when they match at `p`. -/
-structure BoundKeyView {fork : Fork} (p : BeaconState preset .izar) (d : PendingDeposit)
+structure BoundKeyView {fork : Fork} (p : BeaconState preset .pq) (d : PendingDeposit)
     (s : BeaconState preset fork) (pending postponed : List PendingDeposit) : Prop where
   requestKeys : ∀ v ∈ s.validators.data, isLegacyPubkey v.pubkey.bytes = false
   legacyQueued : ∀ e ∈ pending ++ postponed, isLegacyPubkey e.pubkey.bytes = true →
     e ∈ (p.pendingDeposits (by decide)).data
   holders : d ∈ pending ++ postponed → ∀ (i : Nat) (v : Validator),
     s.validators.data[i]? = some v →
-    v.pubkey = validatorDepositRecordPubkey .izar d.pubkey d.withdrawalCredentials →
+    v.pubkey = validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials →
     BoundKeyHolder p i v
   ahead : d ∈ pending → depositTargetPosition s d.pubkey d.withdrawalCredentials = none →
     ∀ front back, pending = front ++ d :: back → d ∉ front → ∀ e ∈ front,
@@ -184,13 +188,13 @@ structure BoundKeyView {fork : Fork} (p : BeaconState preset .izar) (d : Pending
 /-- **The provenance of the key bound by a carried legacy deposit.**
 
 The view of `BoundKeyView` with the queue of the state and nothing postponed. -/
-def BoundKeyProvenance {fork : Fork} (p : BeaconState preset .izar) (d : PendingDeposit)
+def BoundKeyProvenance {fork : Fork} (p : BeaconState preset .pq) (d : PendingDeposit)
     (s : BeaconState preset fork) (izar : .izar ≤ fork) : Prop :=
   BoundKeyView p d s (s.pendingDeposits (Nat.le_trans (by decide) izar)).data.toList []
 
 namespace BoundKeyView
 
-variable {fork : Fork} {p : BeaconState preset .izar} {d : PendingDeposit}
+variable {fork : Fork} {p : BeaconState preset .pq} {d : PendingDeposit}
 
 /-- A state with the same registry and balances holds the same view. -/
 theorem of_validators {s t : BeaconState preset fork} {pending postponed : List PendingDeposit}
@@ -276,7 +280,7 @@ theorem apply (carried : CarriedLegacyDeposit p d) (izar : .izar ≤ fork)
       exact view.ahead (by rw [split]; simp) absent (e :: front) back (by rw [split]; rfl)
         (by simp [Ne.symm other, fresh]) x (List.mem_cons_of_mem _ inFront)
   rcases applyPendingDeposit_registry_izar izar computed with ⟨same, skipped⟩ |
-    ⟨unknown, v, pushed, key, credentials⟩
+    ⟨unknown, v, pushed, key, -, address⟩
   · have target : ∀ pubkey withdrawalCredentials,
         depositTargetPosition t pubkey withdrawalCredentials =
           depositTargetPosition s pubkey withdrawalCredentials := fun _ _ => by
@@ -299,11 +303,11 @@ theorem apply (carried : CarriedLegacyDeposit p d) (izar : .izar ≤ fork)
       split at found
       · exact .inr ⟨‹_›, (Option.some.inj found).symm⟩
       · exact .inl found
-    have keyIzar : v.pubkey = validatorDepositRecordPubkey .izar e.pubkey e.withdrawalCredentials :=
+    have keyIzar : v.pubkey = validatorDepositRecordPubkey .pq e.pubkey e.withdrawalCredentials :=
       by rw [key, validatorDepositRecordPubkey_of_izar_le izar]
     -- The new holder of the bound key of `d`, if any, was created by a legacy deposit.
     have newHolder : d ∈ pending ++ postponed →
-        v.pubkey = validatorDepositRecordPubkey .izar d.pubkey d.withdrawalCredentials →
+        v.pubkey = validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials →
         BoundKeyHolder p s.validators.data.size v := by
       intro member named
       cases legacy : isLegacyPubkey e.pubkey.bytes
@@ -323,7 +327,7 @@ theorem apply (carried : CarriedLegacyDeposit p d) (izar : .izar ≤ fork)
           · exact reached unknown
         · exact view.postponedHeld (by simp [late]) absent
       · exact .inr ⟨e, view.legacyQueued e (by simp) legacy, legacy, keyIzar.symm,
-          credentials ▸ .refl _⟩
+          address⟩
     refine ⟨fun w member => ?_, legacyQueued, fun member i w found named => ?_,
       fun member absent front back split fresh x inFront => ?_,
       fun member reached => view.postponedHeld (by simp [member]) (earlier reached),
@@ -363,7 +367,7 @@ end BoundKeyView
 
 namespace BoundKeyProvenance
 
-variable {fork : Fork} {izar : .izar ≤ fork} {p : BeaconState preset .izar} {d : PendingDeposit}
+variable {fork : Fork} {izar : .izar ≤ fork} {p : BeaconState preset .pq} {d : PendingDeposit}
 
 /-- A step that keeps the registry and only appends to the queue keeps the provenance.
 
@@ -401,12 +405,12 @@ theorem recordsKept (carried : CarriedLegacyDeposit p d) {s t : BeaconState pres
     exact requestKey _ (keys ▸ inside)
   · have bound : i < s.validators.data.size :=
       kept.size ▸ (Array.getElem?_eq_some_iff.mp found).1
-    obtain ⟨w', found', key, reach⟩ := kept.kept.records i _ (Array.getElem?_eq_getElem bound)
+    obtain ⟨w', found', key, address⟩ := kept.kept.records i _ (Array.getElem?_eq_getElem bound)
     obtain rfl : w' = w := Option.some.inj (found'.symm.trans found)
     rcases holds.holders (dBefore member) i _ (Array.getElem?_eq_getElem bound)
-        (key ▸ named) with ⟨old, atP, oldKey⟩ | ⟨origin, inP, legacy, record, reachOld⟩
-    · exact .inl ⟨old, atP, oldKey.trans key.symm⟩
-    · exact .inr ⟨origin, inP, legacy, record.trans key.symm, reachOld.trans reach⟩
+        (key ▸ named) with ⟨old, atP, oldKey, paid⟩ | ⟨origin, inP, legacy, record, paid⟩
+    · exact .inl ⟨old, atP, oldKey.trans key.symm, address.trans paid⟩
+    · exact .inr ⟨origin, inP, legacy, record.trans key.symm, address.trans paid⟩
   · rw [target] at absent ⊢
     have early : d ∈ (s.pendingDeposits (Nat.le_trans (by decide) izar)).data.toList := by
       simpa using dBefore (by simpa using member)
@@ -487,32 +491,29 @@ end BoundKeyProvenance
 /-- At the first Izar state, each pending deposit names a BLS key or reaches a validator.
 
 The upgrade renames a deposit for a validator to that validator's key, which is a request form. -/
-theorem upgradeToIzar_pendingDeposit_reaches {pre : BeaconState preset .hegota}
-    {p : BeaconState preset .izar} (upgraded : upgradeToIzar config pre = .ok p)
+theorem upgradeToIzar1880_pendingDeposit_reaches {pre : BeaconState preset .hegota}
+    {p : BeaconState preset .pq} (upgraded : upgradeToIzar1880 config pre = .ok p)
     {e : PendingDeposit} (queued : e ∈ (p.pendingDeposits (by decide)).data) :
     isLegacyPubkey e.pubkey.bytes = true ∨
       depositTargetPosition p e.pubkey e.withdrawalCredentials ≠ none := by
-  obtain ⟨merged, mid, -, ok, rfl⟩ := upgradeToIzar_merged upgraded
-  rw [upgradeToIzarMerged_pendingDeposits ok, computePendingDeposits,
-    computePendingDepositsWith_eq_scan, Array.mem_filterMap] at queued
+  obtain ⟨converted, convertedOk, size, keys, pending⟩ := upgradeToIzar1880_keys upgraded
+  have count := upgradeValidatorsToIzar_size convertedOk
+  rw [pending, Array.mem_filterMap] at queued
   obtain ⟨old, -, renamed⟩ := queued
   split at renamed
   · rename_i index _
-    obtain rfl := Option.some.inj renamed
+    have inside : index.val < converted.size := by rw [count]; exact index.isLt
+    have bound : index.val < p.validators.data.size := by rw [size]; exact index.isLt
+    rw [Array.getElem?_eq_getElem inside, Option.map_some, Option.some.injEq] at renamed
+    subst renamed
+    have key := (keys index.val _ _ (Array.getElem?_eq_getElem inside)
+      (Array.getElem?_eq_getElem bound)).1
     refine .inr ?_
-    have inside : index.val < mid.validators.data.size := by
-      rw [(computeValidators_spec (upgradeToIzarMerged_validators ok)).1]
-      exact index.isLt
-    have key : (upgradePqKeys (upgradePqDataMap merged)[index.val]?
-        merged.validators.data[index]).pubkey =
-          requestPubkey mid.validators.data[index.val].xmssPubkey := by
-      rw [upgradePqDataMap_getElem?, Fin.getElem_fin,
-        upgradeToIzarMerged_pendingKey ok index.isLt, upgradeToIzarMerged_pubkey ok inside]
     unfold depositTargetPosition validatorDepositRecordPubkey
-    simp only [show Fork.izar ≤ Fork.izar from Nat.le_refl _, ↓reduceIte, key,
+    simp only [show Fork.izar ≤ Fork.pq by decide, ↓reduceIte,
       computeValidatorDepositPubkey_requestPubkey]
-    rw [← upgradeToIzarMerged_pubkey ok inside, Ne, Array.findIdx?_eq_none_iff]
-    exact fun absent => by simpa using absent _ (Array.getElem_mem inside)
+    rw [← key, Ne, Array.findIdx?_eq_none_iff]
+    exact fun absent => by simpa using absent _ (Array.getElem_mem bound)
   · split at renamed
     · rename_i legacy
       obtain rfl := Option.some.inj renamed
@@ -524,86 +525,42 @@ theorem upgradeToIzar_pendingDeposit_reaches {pre : BeaconState preset .hegota}
 Each holder of a key comes from the upgrade.
 
 Each deposit pending names a BLS key or reaches a validator. -/
-theorem upgradeToIzar_boundKeyProvenance {pre : BeaconState preset .hegota}
-    {p : BeaconState preset .izar} (upgraded : upgradeToIzar config pre = .ok p)
+theorem upgradeToIzar1880_boundKeyProvenance {pre : BeaconState preset .hegota}
+    {p : BeaconState preset .pq} (upgraded : upgradeToIzar1880 config pre = .ok p)
     (d : PendingDeposit) :
-    BoundKeyProvenance p d p (Nat.le_refl _) := by
-  obtain ⟨merged, mid, -, ok, same⟩ := upgradeToIzar_merged upgraded
+    BoundKeyProvenance p d p (by decide) := by
+  obtain ⟨converted, convertedOk, size, keys, -⟩ := upgradeToIzar1880_keys upgraded
   refine ⟨fun v member => ?_, fun e member _ => by simpa using member,
-    fun _ i v found _ => .inl ⟨v, found, rfl⟩,
+    fun _ i v found _ => .inl ⟨v, found, rfl, rfl⟩,
     fun _ _ front back split _ e inFront =>
-      upgradeToIzar_pendingDeposit_reaches upgraded (by
+      upgradeToIzar1880_pendingDeposit_reaches upgraded (by
         have member : e ∈ front ++ d :: back := List.mem_append_left _ inFront
         rw [← split] at member
         simpa using member),
     nofun, id⟩
-  subst same
   obtain ⟨i, inside, rfl⟩ := Array.mem_iff_getElem.mp member
-  rw [upgradeToIzarMerged_pubkey ok inside]
+  have bound : i < converted.size := by rw [upgradeValidatorsToIzar_size convertedOk]; omega
+  rw [(keys i _ _ (Array.getElem?_eq_getElem bound) (Array.getElem?_eq_getElem inside)).1]
   exact isLegacyPubkey_requestPubkey _
-
-/-- **The upgrade to PQ keeps the provenance.**
-
-It carries the registry, the balances and the queue, and the record key is the same from Izar. -/
-theorem BoundKeyProvenance.upgradeToPq {p : BeaconState preset .izar} {d : PendingDeposit}
-    {s : BeaconState preset .izar} {t : BeaconState preset .pq}
-    (holds : BoundKeyProvenance p d s (Nat.le_refl _)) (ok : upgradeToPq config s = .ok t) :
-    BoundKeyProvenance p d t (by decide) := by
-  obtain ⟨validators, balances, -, -, -, queue, -⟩ := upgradeToPq_carry ok
-  have target : ∀ pubkey withdrawalCredentials,
-      depositTargetPosition t pubkey withdrawalCredentials =
-        depositTargetPosition s pubkey withdrawalCredentials := fun _ _ => by
-    unfold depositTargetPosition
-    rw [validators, validatorDepositRecordPubkey_of_izar_le (by decide : Fork.izar ≤ .pq)]
-  have queued : (t.pendingDeposits (by decide)).data.toList =
-      (s.pendingDeposits (by decide)).data.toList := by rw [queue]
-  unfold BoundKeyProvenance at holds ⊢
-  rw [queued]
-  refine ⟨fun v member => holds.requestKeys v (by rw [← validators]; exact member),
-    holds.legacyQueued, fun member i v found => holds.holders member i v
-      (by rw [← validators]; exact found),
-    fun member absent front back split fresh e inFront => ?_, nofun, fun base => ?_⟩
-  · rw [target] at absent ⊢
-    exact holds.ahead member absent front back split fresh e inFront
-  · have matched := holds.balancesMatch base
-    unfold BalancesMatch at matched ⊢
-    rw [validators, balances]
-    exact matched
 
 /-- **Along a run from the first Izar state, the provenance of the key bound by `d` holds.**
 
-Every state of the run is at Izar or at PQ. -/
-theorem Run.boundKeyProvenance {pre : BeaconState preset .hegota} {p : BeaconState preset .izar}
-    (upgraded : upgradeToIzar config pre = .ok p) {d : PendingDeposit}
+No later upgrade changes a state of the run. -/
+theorem Run.boundKeyProvenance {pre : BeaconState preset .hegota} {p : BeaconState preset .pq}
+    (upgraded : upgradeToIzar1880 config pre = .ok p) {d : PendingDeposit}
     (carried : CarriedLegacyDeposit p d) :
-    ∀ {a : ForkedBeaconState preset}, Run config checks ⟨.izar, p⟩ a →
+    ∀ {a : ForkedBeaconState preset}, Run config checks ⟨.pq, p⟩ a →
       ∃ izar : .izar ≤ a.fork, BoundKeyProvenance p d a.state izar
-  | _, .nil => ⟨Nat.le_refl _, upgradeToIzar_boundKeyProvenance upgraded d⟩
+  | _, .nil => ⟨by dsimp only; decide, upgradeToIzar1880_boundKeyProvenance upgraded d⟩
   | _, .snoc pre step => by
     obtain ⟨izar, holds⟩ := Run.boundKeyProvenance upgraded carried pre
+    have late := fork_le_of_chainSteps pre.chainSteps
     cases step with
     | slot ok =>
       simp only [advanceSlotAcross, bind_ok_iff] at ok
       obtain ⟨next, advanced, upgrades⟩ := ok
       have stepped := BoundKeyProvenance.advanceSlot carried holds advanced
-      refine processUpgrades_induction
-        (property := fun x => ∃ izar : .izar ≤ x.fork, BoundKeyProvenance p d x.state izar)
-        (fun {pre post} held computed => by
-          obtain ⟨⟨fork', state⟩, later⟩ := post
-          obtain ⟨izarPre, heldPre⟩ := held
-          obtain ⟨preFork, preState⟩ := pre
-          cases preFork
-          case izar =>
-            simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-            obtain ⟨q, upgradedPq, same⟩ := computed
-            cases same
-            exact ⟨(by decide : Fork.izar ≤ Fork.pq),
-              BoundKeyProvenance.upgradeToPq heldPre upgradedPq⟩
-          case pq =>
-            simp only [upgradeNext] at computed
-            cases computed
-          all_goals exact absurd izarPre (by dsimp only; decide))
-        ?_ upgrades
+      obtain rfl := processUpgrades_eq_of_pq (forked := ⟨_, next⟩) late upgrades
       exact ⟨izar, stepped⟩
     | block engine signed due ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
@@ -611,11 +568,15 @@ theorem Run.boundKeyProvenance {pre : BeaconState preset .hegota} {p : BeaconSta
 
 /-! ## The three cases when the carried deposit applies -/
 
-/-- No registration of a PQ key that the upgrade reads registers the key bound by `d`.
+/-- No registration that the upgrade applies registers the key bound by `d`.
 
-They are those of `pre` written by the finalized slot (`removeUnfinalizedPqRegistrations`).
+The upgrade applies a registration that a finalized slot wrote and a validator made for itself.
 
-A registration's key is chosen by its registrant, while the bound key is SHAKE256 of public inputs.
+Any other registration gives no validator its key (`upgradeToIzar1880_key_cases`).
+
+A registration's key is chosen by its registrant.
+
+The bound key is the padded Keccak-256 digest of public inputs.
 
 Heze's predeploy checks a proof of possession of a registered key (heze/beacon-chain.md:613–618).
 
@@ -625,8 +586,50 @@ This premise remains an explicit assumption, not a consequence proved from that 
 
 The Lean does not model the check. -/
 def RegisteredKeysSeparated (pre : BeaconState preset .hegota) (d : PendingDeposit) : Prop :=
-  ∀ r ∈ ((removeUnfinalizedPqRegistrations pre).validatorPqRegistrations (by decide)).data,
-    pqKey r.pqData ≠ computeValidatorDepositPubkey d.pubkey.bytes d.withdrawalCredentials
+  ∀ finalizedSlot,
+    computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch = .ok finalizedSlot →
+    ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      isAppliedRegistration finalizedSlot r = true →
+        pqKey r.pqData ≠ computeValidatorDepositPubkey d.pubkey.bytes d.withdrawalCredentials
+
+/-- **After the upgrade each key is that of an applied registration, or derived from a BLS key.**
+
+So a registration that the upgrade does not apply creates no holder of its key.
+
+Each validator pays the address in its old execution credentials, or the zero address. -/
+theorem upgradeToIzar1880_key_cases {pre : BeaconState preset .hegota}
+    {p : BeaconState preset .pq} (upgraded : upgradeToIzar1880 config pre = .ok p) {i : Nat}
+    {w : Validator} (found : p.validators.data[i]? = some w) :
+    ∃ finalizedSlot v,
+      computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch = .ok finalizedSlot ∧
+      pre.validators.data[i]? = some v ∧
+      w.executionAddress = upgradeExecutionAddress v ∧
+      ((∃ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+          isAppliedRegistration finalizedSlot r = true ∧ r.validatorIndex.toNat = i ∧
+            w.pubkey = requestPubkey (pqKey r.pqData)) ∨
+        w.pubkey = requestPubkey (computeLegacyXmssPubkey v.pubkey.bytes)) := by
+  obtain ⟨converted, convertedOk, size, keys, -⟩ := upgradeToIzar1880_keys upgraded
+  obtain ⟨finalizedSlot, slot, each⟩ := upgradeValidatorsToIzar_getElem? convertedOk
+  have inside : i < pre.validators.data.size := by
+    rw [← size]
+    exact (Array.getElem?_eq_some_iff.mp found).1
+  have before := Array.getElem?_eq_getElem inside
+  have bound : i < converted.size := by
+    rw [upgradeValidatorsToIzar_size convertedOk]
+    exact inside
+  have converts := Array.getElem?_eq_getElem bound
+  refine ⟨finalizedSlot, _, slot, before, (keys i _ w converts found).2.trans
+    (upgradeValidatorsToIzar_fields convertedOk before converts).2.1, ?_⟩
+  cases applied : lastAppliedRegistration finalizedSlot
+      (pre.validatorPqRegistrations (by decide)).data.toList none i with
+  | some r =>
+    obtain ⟨v, record, key, -⟩ := upgradeValidatorsToIzar_registered convertedOk slot before applied
+    obtain ⟨member, holds, index⟩ := (lastAppliedRegistration_some applied).resolve_left nofun
+    exact .inl ⟨r, Array.mem_toList_iff.mp member, holds, index,
+      by rw [(keys i v w record found).1, key]⟩
+  | none =>
+    have record := upgradeValidatorsToIzar_unregistered convertedOk slot before applied
+    exact .inr (keys i _ w record found).1
 
 /-- A state on which a slot applies its pending deposits.
 
@@ -634,17 +637,17 @@ The slot starts at a state that a run from the first Izar state `source` reaches
 
 The state is the input of the pending deposits of the epoch transition of that slot. -/
 def PendingDepositsInput (config : Config) (checks : SignatureChecks)
-    (source : BeaconState preset .izar) {fork : Fork} (input : BeaconState preset fork) : Prop :=
+    (source : BeaconState preset .pq) {fork : Fork} (input : BeaconState preset fork) : Prop :=
   ∃ (state : BeaconState preset fork) (slotRun : AdvanceSlotRun config checks state),
-    Nonempty (Run config checks ⟨.izar, source⟩ ⟨fork, state⟩) ∧
+    Nonempty (Run config checks ⟨.pq, source⟩ ⟨fork, state⟩) ∧
     Consensus.processEpoch config checks slotRun.cached = .ok slotRun.epoched ∧
     EpochTrace (EpochStage.action config checks)
       (EpochStage.stagesBefore .pendingDeposits) slotRun.cached input
 
 /-- The provenance holds at the input of the pending deposits of a slot, which is from Izar. -/
 theorem PendingDepositsInput.boundKeyProvenance {pre : BeaconState preset .hegota}
-    {p : BeaconState preset .izar} {fork : Fork} {s : BeaconState preset fork}
-    (upgraded : upgradeToIzar config pre = .ok p) {d : PendingDeposit}
+    {p : BeaconState preset .pq} {fork : Fork} {s : BeaconState preset fork}
+    (upgraded : upgradeToIzar1880 config pre = .ok p) {d : PendingDeposit}
     (carried : CarriedLegacyDeposit p d) (input : PendingDepositsInput config checks p s) :
     ∃ izar : .izar ≤ fork, BoundKeyProvenance p d s izar := by
   obtain ⟨state, slotRun, ⟨run⟩, -, trace⟩ := input
@@ -658,69 +661,50 @@ theorem PendingDepositsInput.boundKeyProvenance {pre : BeaconState preset .hegot
       (recordsKept_epochStage (fun same => by subst same; exact absurd member (by decide))
         action)) cached⟩
 
-/-- A holder of the key bound by `d` keeps its credentials, unless SHAKE256 collides.
+/-- A holder of the key bound by `d` pays the address of `d`, unless Keccak-256 collides.
 
 A holder from the upgrade holds a registered key, which the premise excludes.
 
-Or it holds the key derived from a BLS key: SHAKE256 of 49 bytes, while the bound key hashes 81.
+Or it holds the key derived from a BLS key: a hash of 49 bytes, while the bound key hashes 81.
 
-A holder created by a legacy deposit with the same record key has the credentials of `d`.
+A holder created by a legacy deposit with the same record key pays the address of `d`.
 
 Otherwise the two hash inputs collide. -/
-theorem BoundKeyHolder.credentialsFrom {pre : BeaconState preset .hegota}
-    {p : BeaconState preset .izar} (upgraded : upgradeToIzar config pre = .ok p)
+theorem BoundKeyHolder.executionAddress_eq {pre : BeaconState preset .hegota}
+    {p : BeaconState preset .pq} (upgraded : upgradeToIzar1880 config pre = .ok p)
     {d : PendingDeposit}
     (carried : CarriedLegacyDeposit p d) (separated : RegisteredKeysSeparated pre d) {i : Nat}
     {v : Validator} (holder : BoundKeyHolder p i v)
-    (named : v.pubkey = validatorDepositRecordPubkey .izar d.pubkey d.withdrawalCredentials) :
-    CredentialsFrom d.withdrawalCredentials v.withdrawalCredentials ∨
-      ∃ other, Shake256Collision other
+    (named : v.pubkey = validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials) :
+    v.executionAddress = depositExecutionAddress d.withdrawalCredentials ∨
+      ∃ other, Keccak256Collision other
         ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
-  have bound : validatorDepositRecordPubkey .izar d.pubkey d.withdrawalCredentials =
-      requestPubkey (shake256Bytes40 ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
-        LEGACY_DEPOSIT_PUBKEY_DOMAIN)) := by
-    have izar : Fork.izar ≤ Fork.izar := Nat.le_refl _
-    simp only [validatorDepositRecordPubkey, izar, ↓reduceIte, computeValidatorDepositPubkey,
-      carried.legacy]
-  rcases holder with ⟨w, atP, key⟩ | ⟨origin, -, legacy, record, reach⟩
+  have bound : validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials =
+      requestPubkey (computeValidatorDepositPubkey d.pubkey.bytes d.withdrawalCredentials) := by
+    simp only [validatorDepositRecordPubkey, show Fork.izar ≤ Fork.pq by decide, ↓reduceIte]
+  rcases holder with ⟨w, atP, key, -⟩ | ⟨origin, -, legacy, record, address⟩
   · -- The upgrade gives the holder a registered key or the key derived from a BLS key.
-    obtain ⟨merged, mid, merge, ok, rfl⟩ := upgradeToIzar_merged upgraded
-    obtain ⟨size, each⟩ := computeValidators_spec (upgradeToIzarMerged_validators ok)
-    obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp atP
-    obtain ⟨w', role, written⟩ := each i (size ▸ inside) inside
-    have upgradedKey : mid.validators.data[i].pubkey = requestPubkey
-        (match upgradePqData merged i with
-          | some data => pqKey data
-          | none => computeLegacyXmssPubkey merged.validators.data[i].pubkey.bytes) := by
-      rw [written, upgradePqKeys_pubkey, upgradePqKeys_xmssPubkey, upgradePqValidator_pubkey role]
-      rfl
-    have same := requestPubkey_injective (upgradedKey.symm.trans (key.trans (named.trans bound)))
-    cases registered : upgradePqData merged i with
-    | some data =>
-      rw [registered] at same
-      obtain ⟨r, member, -, rfl, -, -⟩ := upgradePqData_eq_some registered
-      have inMerged := Array.mem_toList_iff.mp member
-      subst merge
-      refine absurd ?_ (separated r inMerged)
-      simpa only [computeValidatorDepositPubkey, carried.legacy, ↓reduceIte] using same
-    | none =>
-      rw [registered] at same
+    obtain ⟨finalizedSlot, old, slot, -, -, ⟨r, member, applied, -, registered⟩ | derived⟩ :=
+      upgradeToIzar1880_key_cases upgraded atP
+    · exact absurd (requestPubkey_injective (registered.symm.trans (key.trans (named.trans bound))))
+        (separated finalizedSlot slot r member applied)
+    · have same := requestPubkey_injective (derived.symm.trans (key.trans (named.trans bound)))
+      simp only [computeLegacyXmssPubkey, computeValidatorDepositPubkey, carried.legacy,
+        ↓reduceIte] at same
       -- The two inputs differ in length: 48 bytes and a domain byte, against 80 and one.
-      refine .inr ⟨(packBytes merged.validators.data[i].pubkey.bytes).push
-          LEGACY_XMSS_PUBKEY_DOMAIN,
-        fun equal => ?_, same⟩
+      refine .inr ⟨_, .of_keccakBytes40 (fun equal => ?_) same⟩
       have sizes := congrArg ByteArray.size equal
       simp [packBytes, ByteArray.size] at sizes
-  · rcases validatorDepositRecordPubkey_legacy_eq (Nat.le_refl _) legacy carried.legacy
-        (record.trans named) with ⟨-, credentials⟩ | collision
-    · exact .inl ((credentials ▸ reach).credentialsFrom carried.credentials)
+  · rcases validatorDepositRecordPubkey_legacy_eq (by decide : Fork.izar ≤ .pq) legacy
+        carried.legacy (record.trans named) with ⟨-, credentials⟩ | collision
+    · exact .inl (credentials ▸ address)
     · exact .inr ⟨_, collision⟩
 
 /-- Where a pass applies the carried deposit, the view holds with that deposit next. -/
 private theorem carriedLegacyDeposit_view {pre : BeaconState preset .hegota}
-    {p : BeaconState preset .izar} {fork : Fork} {s u : BeaconState preset fork}
-    (upgraded : upgradeToIzar config pre = .ok p)
+    {p : BeaconState preset .pq} {fork : Fork} {s u : BeaconState preset fork}
+    (upgraded : upgradeToIzar1880 config pre = .ok p)
     {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
     (input : PendingDepositsInput config checks p s) {stop : PendingDeposit → Bool}
     {nextEpoch : Epoch} {available processed : Gwei} {count : Nat} {electra : .pectra ≤ fork}
@@ -745,14 +729,16 @@ Take a slot of a run from `p`, and the state `u` on which its pass applies `d`.
 
 Then no validator holds the key bound by `d`.
 
-Or the first holder keeps the credentials of `d`, up to the switch to compounding credentials.
+Or the first holder pays the address in the credentials of `d`.
 
-Or SHAKE256 collides, on the hash input of the bound key and another input.
+Izar does not record the prefix of those credentials, or the 11 bytes before the address.
 
-No registration kept by the upgrade may register the bound key (`RegisteredKeysSeparated`). -/
+Or Keccak-256 collides, on the hash input of the bound key and another input.
+
+No registration that the upgrade applies may register the bound key (`RegisteredKeysSeparated`). -/
 theorem Run.carriedLegacyDeposit_cases {pre : BeaconState preset .hegota}
-    {p : BeaconState preset .izar} {fork : Fork} {s u : BeaconState preset fork}
-    (upgraded : upgradeToIzar config pre = .ok p)
+    {p : BeaconState preset .pq} {fork : Fork} {s u : BeaconState preset fork}
+    (upgraded : upgradeToIzar1880 config pre = .ok p)
     {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
     (separated : RegisteredKeysSeparated pre d)
     (input : PendingDepositsInput config checks p s) {stop : PendingDeposit → Bool}
@@ -766,8 +752,8 @@ theorem Run.carriedLegacyDeposit_cases {pre : BeaconState preset .hegota}
     depositTargetPosition u d.pubkey d.withdrawalCredentials = none ∨
       (∃ i v, depositTargetPosition u d.pubkey d.withdrawalCredentials = some i ∧
         u.validators.data[i]? = some v ∧
-        CredentialsFrom d.withdrawalCredentials v.withdrawalCredentials) ∨
-      ∃ other, Shake256Collision other
+        v.executionAddress = depositExecutionAddress d.withdrawalCredentials) ∨
+      ∃ other, Keccak256Collision other
         ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   obtain ⟨izar, pending, postponed, view⟩ :=
@@ -778,12 +764,12 @@ theorem Run.carriedLegacyDeposit_cases {pre : BeaconState preset .hegota}
     obtain ⟨inside, holds, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp located
     have named := (beq_iff_eq.mp holds).trans
       (by rw [validatorDepositRecordPubkey_of_izar_le izar])
-    rcases (view.holders (by simp) i _ (Array.getElem?_eq_getElem inside) named).credentialsFrom
-        upgraded carried separated named with credentials | collision
-    · exact .inr (.inl ⟨i, _, rfl, Array.getElem?_eq_getElem inside, credentials⟩)
+    rcases (view.holders (by simp) i _ (Array.getElem?_eq_getElem inside) named).executionAddress_eq
+        upgraded carried separated named with address | collision
+    · exact .inr (.inl ⟨i, _, rfl, Array.getElem?_eq_getElem inside, address⟩)
     · exact .inr (.inr collision)
 
-/-- **A carried legacy deposit creates its refund record, or tops up one with its credentials.**
+/-- **A carried legacy deposit creates its refund record, or tops up one with its address.**
 
 The premises are those of `Run.carriedLegacyDeposit_cases`.
 
@@ -795,14 +781,18 @@ That is the conclusion of `applyPendingDeposit_legacy_refund`.
 
 When one holds it, the deposit adds its amount to the balance of the first holder.
 
-That holder keeps the credentials of `d`, up to the switch to compounding credentials.
+That holder pays the address in the credentials of `d`.
 
-Otherwise SHAKE256 collides.
+The new record also has the largest effective balance that the prefix of `d` decides.
 
-The record is a refund record: an actual withdrawal needs credentials that the sweep accepts. -/
+Izar does not record that prefix, or the 11 bytes before the address.
+
+Otherwise Keccak-256 collides.
+
+The record is a refund record: an actual withdrawal needs an address other than zero. -/
 theorem Run.carriedLegacyDeposit_refund {pre : BeaconState preset .hegota}
-    {p : BeaconState preset .izar} {fork : Fork} {s u u' : BeaconState preset fork}
-    (upgraded : upgradeToIzar config pre = .ok p)
+    {p : BeaconState preset .pq} {fork : Fork} {s u u' : BeaconState preset fork}
+    (upgraded : upgradeToIzar1880 config pre = .ok p)
     {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
     (separated : RegisteredKeysSeparated pre d) (matched : BalancesMatch p)
     (input : PendingDepositsInput config checks p s) {stop : PendingDeposit → Bool}
@@ -817,7 +807,8 @@ theorem Run.carriedLegacyDeposit_refund {pre : BeaconState preset .hegota}
     (∃ refund : Validator,
       u'.validators.data = u.validators.data.push refund ∧
       u'.balances.data = u.balances.data.push d.amount ∧
-      refund.withdrawalCredentials = d.withdrawalCredentials ∧
+      refund.executionAddress = depositExecutionAddress d.withdrawalCredentials ∧
+      refund.maxEffectiveBalance = getDepositMaxEffectiveBalance preset d.withdrawalCredentials ∧
       refund.pubkey = validatorDepositRecordPubkey fork d.pubkey d.withdrawalCredentials ∧
       refund.exitEpoch = getCurrentEpoch u ∧
       refund.withdrawableEpoch.toNat =
@@ -832,85 +823,61 @@ theorem Run.carriedLegacyDeposit_refund {pre : BeaconState preset .hegota}
       (∃ (i : Nat) (v : Validator) (index : ValidatorIndex),
         depositTargetPosition u d.pubkey d.withdrawalCredentials = some i ∧
         u.validators.data[i]? = some v ∧
-        CredentialsFrom d.withdrawalCredentials v.withdrawalCredentials ∧
+        v.executionAddress = depositExecutionAddress d.withdrawalCredentials ∧
         index.toNat = i ∧ increaseBalance u index d.amount = .ok u') ∨
-      ∃ other, Shake256Collision other
+      ∃ other, Keccak256Collision other
         ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   obtain ⟨izar, pending, postponed, view⟩ :=
     carriedLegacyDeposit_view upgraded carried input facts split reached
   rcases Run.carriedLegacyDeposit_cases upgraded carried separated input facts split reached with
-    absent | ⟨i, v, located, found, credentials⟩ | collision
+    absent | ⟨i, v, located, found, address⟩ | collision
   · exact .inl (applyPendingDeposit_legacy_refund izar carried.legacy
       carried.credentials absent (view.balancesMatch matched) computed)
   · obtain ⟨index, position, raised⟩ := applyPendingDeposit_known_increase located computed
-    exact .inr (.inl ⟨i, v, index, located, found, credentials, position, raised⟩)
+    exact .inr (.inl ⟨i, v, index, located, found, address, position, raised⟩)
   · exact .inr (.inr collision)
 
 /-! ## Runs from genesis -/
 
-/-- An upgrade from before Izar to Izar or later upgrades a Heze state to Izar. -/
-private theorem upgradeNext_reaches_izar {pre : ForkedBeaconState preset}
-    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (ok : upgradeNext config checks pre = .ok post) (early : pre.fork < .izar)
-    (late : .izar ≤ post.val.fork) :
-    ∃ heze q, post.val = ⟨.izar, q⟩ ∧ upgradeToIzar config heze = .ok q := by
-  obtain ⟨fork, state⟩ := pre
-  cases fork <;>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
-      throwThe, MonadExceptOf.throw, reduceCtorEq] at ok <;>
-    obtain ⟨_, upgraded, rfl⟩ := ok
-  case hegota => exact ⟨state, _, rfl, upgraded⟩
-  all_goals first
-    | exact absurd late (by dsimp; decide)
-    | exact absurd early (by dsimp; decide)
-
-/-- Upgrades from a fork before Izar that reach a state at Izar upgrade a Heze state to it. -/
-theorem processUpgrades_reaches_izar {forked : ForkedBeaconState preset}
-    {p : BeaconState preset .izar}
-    (computed : processUpgrades config checks forked = .ok ⟨.izar, p⟩)
-    (early : forked.fork < .izar) : ∃ pre, upgradeToIzar config pre = .ok p := by
+/-- Upgrades from a fork before PQ that reach a state at PQ upgrade a Heze state to it. -/
+theorem processUpgrades_reaches_pq {forked : ForkedBeaconState preset}
+    {p : BeaconState preset .pq}
+    (computed : processUpgrades config checks forked = .ok ⟨.pq, p⟩)
+    (early : forked.fork < .pq) : ∃ pre, upgradeToIzar1880 config pre = .ok p := by
   have reached := processUpgrades_induction
-    (property := fun s => s.fork < .izar ∨
-      (∃ heze q, s = ⟨.izar, q⟩ ∧ upgradeToIzar config heze = .ok q) ∨ s.fork = .pq)
-    (fun {pre post} held ok => by
-      rcases held with before | ⟨_, _, rfl, _⟩ | atPq
-      · by_cases later : post.val.fork < .izar
-        · exact .inl later
-        · exact .inr (.inl (upgradeNext_reaches_izar ok before (Nat.le_of_not_lt later)))
-      · -- The upgrade after Izar is the one to PQ.
-        obtain ⟨⟨fork, _⟩, bound⟩ := post
-        cases fork <;> first | exact .inr (.inr rfl) | exact absurd bound (by dsimp only; decide)
-      · have bound := fork_lt_pq_of_upgradeNext ok
-        rw [atPq] at bound
-        exact absurd bound (by decide)) (.inl early)
-    computed
-  rcases reached with atIzar | ⟨heze, q, same, upgraded⟩ | atPq
-  · exact absurd atIzar (by decide : ¬ Fork.izar < Fork.izar)
+    (property := fun s => s.fork < .pq ∨
+      ∃ heze q, s = ⟨.pq, q⟩ ∧ upgradeToIzar1880 config heze = .ok q)
+    (fun {pre post} _ ok => by
+      by_cases later : post.val.fork < .pq
+      · exact .inl later
+      · obtain ⟨heze, q, -, same, upgraded⟩ := upgradeNext_toPq ok (Nat.le_of_not_lt later)
+        exact .inr ⟨heze, q, same, upgraded⟩) (.inl early) computed
+  rcases reached with before | ⟨heze, q, same, upgraded⟩
+  · exact absurd before (by decide : ¬ Fork.pq < Fork.pq)
   · cases same
     exact ⟨heze, upgraded⟩
-  · exact absurd atPq (by decide : ¬ Fork.izar = Fork.pq)
 
-/-- A step of a run from a state before Izar to a state at Izar upgrades a Heze state to it.
+/-- A step of a run from a state before PQ to a state at PQ upgrades a Heze state to it.
 
 A block keeps the fork, so the step is a slot. -/
-theorem Step.upgradeToIzar_of_lt_izar {x : ForkedBeaconState preset}
-    {p : BeaconState preset .izar} (step : Step config checks x ⟨.izar, p⟩)
-    (early : x.fork < .izar) : ∃ pre, upgradeToIzar config pre = .ok p := by
+theorem Step.upgradeToIzar1880_of_lt_pq {x : ForkedBeaconState preset}
+    {p : BeaconState preset .pq} (step : Step config checks x ⟨.pq, p⟩)
+    (early : x.fork < .pq) : ∃ pre, upgradeToIzar1880 config pre = .ok p := by
   cases step with
   | slot ok =>
     simp only [advanceSlotAcross, bind_ok_iff] at ok
     obtain ⟨_, -, upgrades⟩ := ok
-    exact processUpgrades_reaches_izar upgrades early
-  | block => exact absurd early (by decide : ¬ Fork.izar < Fork.izar)
+    exact processUpgrades_reaches_pq upgrades early
+  | block => exact absurd early (by decide : ¬ Fork.pq < Fork.pq)
 
 /-- **When the pass applies a carried legacy deposit, one of three cases holds, on any run.**
 
-Take a run that contains a step to the Izar state `p` and ends at `a`, at Izar or later.
+Take a run that contains a step to the first Izar state `p` and ends at `a`.
 
 Take any Heze state `pre` that upgrades to `p`.
 
-From genesis the run's step to Izar upgrades such a state (`Step.upgradeToIzar_of_lt_izar`).
+From genesis the run's step to Izar upgrades such a state (`Step.upgradeToIzar1880_of_lt_pq`).
 
 Take the state `s` on which the epoch of a slot from `a` applies its pending deposits.
 
@@ -918,10 +885,10 @@ Then `Run.carriedLegacyDeposit_cases` holds.
 
 Its one premise is `RegisteredKeysSeparated pre d`. -/
 theorem Run.carriedLegacyDeposit_cases_of_contains {g x : ForkedBeaconState preset}
-    {p : BeaconState preset .izar} {fork : Fork} {a s u : BeaconState preset fork}
-    (run : Run config checks g ⟨fork, a⟩) (step : Step config checks x ⟨.izar, p⟩)
+    {p : BeaconState preset .pq} {fork : Fork} {a s u : BeaconState preset fork}
+    (run : Run config checks g ⟨fork, a⟩) (step : Step config checks x ⟨.pq, p⟩)
     (member : run.Contains step) {pre : BeaconState preset .hegota}
-    (upgraded : upgradeToIzar config pre = .ok p)
+    (upgraded : upgradeToIzar1880 config pre = .ok p)
     (slotRun : AdvanceSlotRun config checks a)
     (epoched : Consensus.processEpoch config checks slotRun.cached = .ok slotRun.epoched)
     (trace : EpochTrace (EpochStage.action config checks)
@@ -938,8 +905,8 @@ theorem Run.carriedLegacyDeposit_cases_of_contains {g x : ForkedBeaconState pres
     depositTargetPosition u d.pubkey d.withdrawalCredentials = none ∨
       (∃ i v, depositTargetPosition u d.pubkey d.withdrawalCredentials = some i ∧
         u.validators.data[i]? = some v ∧
-        CredentialsFrom d.withdrawalCredentials v.withdrawalCredentials) ∨
-      ∃ other, Shake256Collision other
+        v.executionAddress = depositExecutionAddress d.withdrawalCredentials) ∨
+      ∃ other, Keccak256Collision other
         ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   obtain ⟨-, post, -⟩ := run.contains_split step member
@@ -956,10 +923,10 @@ Then `Run.carriedLegacyDeposit_refund` holds.
 
 Its one premise is `RegisteredKeysSeparated pre d`. -/
 theorem Run.carriedLegacyDeposit_refund_of_genesis {g x : ForkedBeaconState preset}
-    {p : BeaconState preset .izar} {fork : Fork} {a s u u' : BeaconState preset fork}
+    {p : BeaconState preset .pq} {fork : Fork} {a s u u' : BeaconState preset fork}
     (genesis : Genesis config checks g) (run : Run config checks g ⟨fork, a⟩)
-    (step : Step config checks x ⟨.izar, p⟩) (member : run.Contains step)
-    {pre : BeaconState preset .hegota} (upgraded : upgradeToIzar config pre = .ok p)
+    (step : Step config checks x ⟨.pq, p⟩) (member : run.Contains step)
+    {pre : BeaconState preset .hegota} (upgraded : upgradeToIzar1880 config pre = .ok p)
     (slotRun : AdvanceSlotRun config checks a)
     (epoched : Consensus.processEpoch config checks slotRun.cached = .ok slotRun.epoched)
     (trace : EpochTrace (EpochStage.action config checks)
@@ -977,7 +944,8 @@ theorem Run.carriedLegacyDeposit_refund_of_genesis {g x : ForkedBeaconState pres
     (∃ refund : Validator,
       u'.validators.data = u.validators.data.push refund ∧
       u'.balances.data = u.balances.data.push d.amount ∧
-      refund.withdrawalCredentials = d.withdrawalCredentials ∧
+      refund.executionAddress = depositExecutionAddress d.withdrawalCredentials ∧
+      refund.maxEffectiveBalance = getDepositMaxEffectiveBalance preset d.withdrawalCredentials ∧
       refund.pubkey = validatorDepositRecordPubkey fork d.pubkey d.withdrawalCredentials ∧
       refund.exitEpoch = getCurrentEpoch u ∧
       refund.withdrawableEpoch.toNat =
@@ -992,9 +960,9 @@ theorem Run.carriedLegacyDeposit_refund_of_genesis {g x : ForkedBeaconState pres
       (∃ (i : Nat) (v : Validator) (index : ValidatorIndex),
         depositTargetPosition u d.pubkey d.withdrawalCredentials = some i ∧
         u.validators.data[i]? = some v ∧
-        CredentialsFrom d.withdrawalCredentials v.withdrawalCredentials ∧
+        v.executionAddress = depositExecutionAddress d.withdrawalCredentials ∧
         index.toNat = i ∧ increaseBalance u index d.amount = .ok u') ∨
-      ∃ other, Shake256Collision other
+      ∃ other, Keccak256Collision other
         ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   obtain ⟨early, post, -⟩ := run.contains_split step member
