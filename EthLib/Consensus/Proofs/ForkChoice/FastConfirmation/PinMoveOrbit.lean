@@ -85,7 +85,7 @@ private theorem window_of_active (setup : Setup history state) {t : Epoch}
     ⟨Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1, ?_⟩
   simp only [pinUpcomingAt, found, Option.any_some, Bool.or_eq_true, Bool.and_eq_true,
     decide_eq_true_eq, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, endNat, nextNat]
-  exact .inr ⟨⟨⟨by omega, by omega⟩, by omega⟩, by omega⟩
+  exact .inl (.inr ⟨⟨⟨by omega, by omega⟩, by omega⟩, by omega⟩)
 
 /-- Every set that the window writes draws its orbit from the validators active in `fin`. -/
 private theorem drawn_run (setup : Setup history state) {y : ForkedBeaconState preset}
@@ -211,20 +211,14 @@ theorem uplift_le_topScale (setup : Setup history state) {m : ForkedBeaconState 
       (by rw [UInt64.ofNat_toNat]; simp)).trans (Nat.mul_le_mul_right _ ?_)
     refine (Finset.le_sup (f := pinScale (Nat.le_refl _) fin)
       (Finset.mem_range.mpr inside)).trans ?_
-    exact Nat.le_max_left _ _
+    exact (Nat.le_max_left _ _).trans (Nat.le_max_right _ _)
   · -- The window writes this set, from the validators active in `fin`.
     have count := drawn_run setup run (by omega) late t set (by omega) (by omega) read
     have size := ((history.append run).orbitSizes (by rw [setup.genesis.phase0]; decide)
       late t set read).2
     have second : ((pinWindowActive state fin).card + config.ORBIT_SIZE.toNat - 1) /
         config.ORBIT_SIZE.toNat ≤ pinTopScale config (Nat.le_refl _) state fin :=
-      Nat.le_max_right _ _
-    have first : 1 ≤ pinTopScale config (Nat.le_refl _) state fin ∨
-        (pinWindowActive state fin).card = 0 := by
-      rcases Nat.eq_zero_or_pos (pinWindowActive state fin).card with none | some
-      · exact .inr none
-      · refine .inl (le_trans ?_ second)
-        exact Nat.div_pos (by omega) (by omega)
+      (Nat.le_max_right _ _).trans (Nat.le_max_right _ _)
     by_cases full : config.ORBIT_SIZE.toNat ≤ set.orbitCandidateCount.toNat
     · rw [Nat.min_eq_left full] at size
       rw [size]
@@ -236,9 +230,7 @@ theorem uplift_le_topScale (setup : Setup history state) {m : ForkedBeaconState 
       rw [Nat.mul_comm] at split
       omega
     · rw [Nat.min_eq_right (by omega)] at size
-      rcases first with one | none
-      · rw [size]
-        exact Nat.le_mul_of_pos_left _ one
-      · omega
+      rw [size]
+      exact Nat.le_mul_of_pos_left _ (Nat.le_max_left _ _)
 
 end EthLib.Consensus.PinMove

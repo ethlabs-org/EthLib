@@ -131,17 +131,19 @@ def pinMemberFall (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState
       (preset.downwardBand - inc)
   else loss + (effective - balance) + ends * (inc + preset.downwardBand)
 
-/-- The validators that are active at some epoch of the window. -/
+/-- The validators that are active at some epoch of the window, or in the epoch before it.
+
+The first end of the window still pays for the votes of that earlier epoch. -/
 def pinWindowActive (state fin : BeaconState preset fork) : Finset ℕ :=
   (Finset.range fin.validators.data.size).filter fun i =>
-    pinUpcomingAt fin (getCurrentEpoch state + 1) i
+    pinUpcomingAt fin (getCurrentEpoch state + 1) i || isActiveAt fin (getPreviousEpoch fin) i
 
 /-- A bound on the orbit factor of any validator in the window.
 
 The first part covers the three sets in `fin`, and the second one a set written later. -/
 def pinTopScale (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork) : ℕ :=
-  max ((Finset.range fin.validators.data.size).sup (pinScale pq fin))
-    (((pinWindowActive state fin).card + config.ORBIT_SIZE.toNat - 1) / config.ORBIT_SIZE.toNat)
+  max 1 (max ((Finset.range fin.validators.data.size).sup (pinScale pq fin))
+    (((pinWindowActive state fin).card + config.ORBIT_SIZE.toNat - 1) / config.ORBIT_SIZE.toNat))
 
 /-- The base reward of one increment at the floor. -/
 def pinRate (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork) : ℕ :=
@@ -168,7 +170,13 @@ def pinLandings (state fin : BeaconState preset fork) : List PendingConsolidatio
         !v.slashed && decide (v.withdrawableEpoch.toNat ≤ (getCurrentEpoch state).toNat + 1)
   else []
 
-/-- Deposits and proposer rewards on one branch, and the landings that lift other validators. -/
+/-- The stored maxima of the sources of some consolidations.
+
+A source moves at most its effective balance, so at most its stored maximum. -/
+def pinLandingCaps (fin : BeaconState preset fork) (landings : List PendingConsolidation) : ℕ :=
+  (landings.map fun c => PinTerms.capAt ⟨fork, fin⟩ c.sourceIndex.toNat).sum
+
+/-- Deposits and proposer rewards on one branch. -/
 def pinPaid (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
     (ends : ℕ) : ℕ :=
   -- Only core and orbit members vote, and the orbit factor scales the reward for an orbit vote.
@@ -185,22 +193,30 @@ Each block slashes at most 16 proposers and 64 attesters on mainnet.
 
 A slashed validator pays a share of its effective balance, which can rise in the window.
 
-The rewards can lift balances too, so the quotient is one less. -/
+The rewards can lift balances too, so the quotient is one less.
+
+The source of a landing can be slashed before it, so the landings count twice.
+
+With a quotient of 1 a reward is the whole balance, so each counts as the largest one. -/
 def pinSlashingRise (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
     (ends : ℕ) : ℕ :=
   let many := ends * preset.SLOTS_PER_EPOCH.toNat * (preset.MAX_PROPOSER_SLASHINGS.toNat +
     preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat / 2)
-  (pinTopBalances fin many + many * (ends * preset.upwardBand) +
-      ∑ i ∈ pinWindowActive state fin, pinOwnGain pq fin (pinFloor config pq state fin) ends i +
-      pinPaid config pq state fin ends +
-      ((pinLandings state fin).map fun c => pinInflowMass fin c.sourceIndex.toNat).sum) /
-    ((parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat - 1) + 1
+  let quotient := (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+  if quotient ≤ 1 then many * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat else
+    (pinTopBalances fin many + many * preset.downwardBand +
+        ∑ i ∈ pinWindowActive state fin,
+          pinOwnGain pq fin (pinFloor config pq state fin) ends i +
+        pinPaid config pq state fin ends + 2 * pinLandingCaps fin (pinLandings state fin)) /
+      (quotient - 1)
 
-/-- Every credit that can go to any validator, with its rounding, on one branch. -/
+/-- Every credit that can go to any validator, with its rounding, on one branch.
+
+At each end each deposit and each landing can cross a band, and so can each block's rewards. -/
 def pinSharedRise (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
     (ends : ℕ) : ℕ :=
   pinPaid config pq state fin ends + pinSlashingRise config pq state fin ends +
-    (ends * (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + preset.SLOTS_PER_EPOCH.toNat) +
+    ends * (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + preset.SLOTS_PER_EPOCH.toNat +
       (pinLandings state fin).length) * preset.upwardBand
 
 /-- Due withdrawals and shortfalls of the active validators outside the cores that `fin` holds. -/
@@ -249,8 +265,7 @@ def pinEntrantMoves (config : Config) (pq : .pq ≤ fork) (state fin : BeaconSta
     let budget := (fin.coreEntryBalance pq).toNat + (ends - 1) * pinCoreChurn config preset
     let count := pinEntrantCount config pq state fin ends budget
     let stake := budget + pinSharedRise config pq state fin ends +
-      ((pinLandings state fin).map fun c => pinInflowMass fin c.sourceIndex.toNat).sum +
-      pinOutsideDebts pq state fin
+      pinLandingCaps fin (pinLandings state fin) + pinOutsideDebts pq state fin
     let votes (weight : ℕ) := ends * (pinTopScale config pq state fin *
       pinVotePrice preset weight stake (pinFloor config pq state fin))
     let score := (pinWindowActive state fin).sup (pinScore pq fin) + ends * bias
@@ -313,7 +328,7 @@ def pinMoveCharge (config : Config) (state fin : BeaconState preset fork) : ℕ 
     let (memberFall, sharedRise, entrantFall) := pinMoveWeights (pinDepth state fin)
     let entrants := pinEntrantMoves config pq state fin ends
     3 * (∑ v ∈ core, pinMemberRise config pq state fin ends v.toNat +
-        ((pinLateLandings state fin).map fun c => pinInflowMass fin c.sourceIndex.toNat).sum) +
+        pinLandingCaps fin (pinLateLandings state fin)) +
       sharedRise * (pinSharedRise config pq state fin ends + entrants.1) +
       memberFall * (∑ v ∈ core, pinMemberFall config pq state fin ends v.toNat +
         pinShownSlashings pq state fin) +

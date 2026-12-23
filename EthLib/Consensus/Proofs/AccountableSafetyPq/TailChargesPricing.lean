@@ -822,7 +822,9 @@ theorem slot_deposits_pq {checks : SignatureChecks} {m n : ForkedBeaconState pre
         reset.slot = m.state.slot ∧ BalancesMatch reset ∧ ExitsOrdered reset ∧
         RegistryLifecycleTo config.IZAR_FORK_EPOCH reset n.state ∧
         n = ⟨m.fork, final⟩ ∧
-        final.depositBalanceToConsume electra = deposited.depositBalanceToConsume electra := by
+        final.depositBalanceToConsume electra = deposited.depositBalanceToConsume electra ∧
+        ∃ done : BeaconState preset m.fork, CapStep config reset done ∧
+          done.validators = final.validators := by
   have electra : .pectra ≤ m.fork := Nat.le_trans (by decide) pq
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   have nEq : n = ⟨m.fork, advanced⟩ := processUpgrades_eq_of_pq pq upgraded
@@ -903,7 +905,8 @@ theorem slot_deposits_pq {checks : SignatureChecks} {m n : ForkedBeaconState pre
     rw [resetEq] at matched
     obtain ⟨ordered, -, grown, lifeTo⟩ := life _ depositMember
     refine .inr ⟨electra, before, next, _, edge, ?_, grown.size_le,
-      by rw [first, cachedCarry], slot, matched, ordered, lifeTo, rfl, ?_⟩
+      by rw [first, cachedCarry], slot, matched, ordered, lifeTo, rfl, ?_,
+      run.epoched, CapStep.epochTrace (.cons depositsOk tail), by rw [advancedEq]⟩
     · rw [split, List.filter_append, List.filter_append,
         List.filter_eq_nil_iff.mpr fun e member same => by
           rcases recordedSources e member with s | s | s <;> simp_all]
@@ -947,25 +950,20 @@ theorem sum_getD_le (l : List Nat) (T : Finset Nat) : ∑ i ∈ T, (l[i]?).getD 
 open DirectSafety in
 /-- **From PQ, a slot's deposit events credit some keys at most the churn the pass uses.**
 
-The keys of `S` are, at a later state `u`, unexited or exiting from `u`'s epoch on.
-
-Each that is in the registry at the pass's start is then not withdrawn at the pass.
-
-A withdrawn key would have exited by the slot's epoch, and that exit stays or falls to the PQ fork.
-
-So it would not be live at `u`.
+Each key of `S` that is in the registry after the slot can withdraw only after the slot's epoch.
 
 The keys of `S` that the pass adds are credited by deposits that take churn, given the delay.
 
 Their credits and the end's carry are at most the start's carry and one churn per epoch crossed. -/
-theorem slot_depositCredits_le {checks : SignatureChecks} {g m n u : ForkedBeaconState preset}
+theorem slot_depositCredits_le_of_unwithdrawn {checks : SignatureChecks}
+    {g m n : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g m)
-    (ok : advanceSlotAcross config checks m = .ok n) (rest : Run config checks n u)
-    (pq : .pq ≤ m.fork) (caps : CapOrder preset)
+    (ok : advanceSlotAcross config checks m = .ok n) (pq : .pq ≤ m.fork)
     {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events)
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) (S : Finset Nat)
-    (live : ∀ j ∈ S, ∃ v, u.state.validators.data[j]? = some v ∧
-      (v.exitEpoch = FAR_FUTURE_EPOCH ∨ (getCurrentEpoch u.state).toNat ≤ v.exitEpoch.toNat))
+    (held : ∀ j ∈ S, (getCurrentEpoch m.state).toNat < (getCurrentEpoch n.state).toNat →
+      ∀ v, n.state.validators.data[j]? = some v →
+        (getCurrentEpoch m.state).toNat < v.withdrawableEpoch.toNat)
     (electra : .pectra ≤ m.fork) :
     ∃ final : BeaconState preset m.fork, n = ⟨m.fork, final⟩ ∧
       ∑ j ∈ S, depositCredits j events + (final.depositBalanceToConsume electra).toNat ≤
@@ -975,7 +973,7 @@ theorem slot_depositCredits_le {checks : SignatureChecks} {g m n u : ForkedBeaco
   have holds := history.invariant genesis.invariant
   rcases slot_deposits_pq ok pq holds replayed with ⟨none, final, nEq, keep⟩ |
     ⟨electra', reset, deposited, final, passOk, filtered, grown, resetCarry, slot, matched,
-      ordered, lifeTo, nEq, finalCarry⟩
+      ordered, lifeTo, nEq, finalCarry, done, dates, doneEq⟩
   · refine ⟨final, nEq, ?_⟩
     have zero : ∀ j, depositCredits j events = 0 := fun j => by
       unfold depositCredits
@@ -991,13 +989,8 @@ theorem slot_depositCredits_le {checks : SignatureChecks} {g m n u : ForkedBeaco
       simp at filtered
     · simp only [epochAt] at next
       omega
-  have nu := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
-  have forkEpoch := UInt64.le_iff_toNat_le.mp
-    (history.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
   have resetEpoch : getCurrentEpoch reset = getCurrentEpoch m.state := by
     simp only [getCurrentEpoch, slot]
-  have farTop : (getCurrentEpoch u.state).toNat ≤ FAR_FUTURE_EPOCH.toNat :=
-    Nat.le_of_lt_succ (getCurrentEpoch u.state).toNat_lt
   -- Each key of `S` in the registry at the pass is not withdrawn there.
   let old := S.filter (· < reset.validators.data.size)
   have notWithdrawn : ∀ j ∈ old, ∃ w, reset.validators.data[j]? = some w ∧
@@ -1016,35 +1009,25 @@ theorem slot_depositCredits_le {checks : SignatureChecks} {g m n u : ForkedBeaco
       simp only [UInt64.toNat_one] at this
       omega
     have exitLe := UInt64.le_iff_toNat_le.mp (ordered w (Array.getElem_mem inside))
+    have small := (getCurrentEpoch n.state).toNat_lt
     have assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
       rw [far] at exitLe
+      have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
       omega
-    obtain ⟨later, laterFound, laterLife⟩ :=
-      lifeTo.validators j w (Array.getElem?_eq_getElem inside)
-    have laterLe : later.exitEpoch.toNat ≤ (getCurrentEpoch m.state).toNat := by
-      rcases laterLife.exitEpoch assigned with same | ⟨-, lowered⟩
-      · rw [same]; omega
-      · rw [lowered]; omega
-    have laterAssigned : later.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
-      rw [far] at laterLe
-      omega
-    obtain ⟨v, atU, exitU⟩ := live j member
-    -- The rest of the run starts at PQ, so it does not cross into Izar.
-    have uncrossed := CapStep.run rest caps fun early _ =>
-      absurd (Nat.le_trans (by decide) (Nat.le_trans pq (Step.slot ok).chainStep.fork_le))
-        (Nat.not_le_of_lt early)
-    rcases (uncrossed.1.frozen j later v laterFound atU laterAssigned).1 with
-      same | ⟨-, lowered⟩
-    · rcases exitU with far | late
-      · exact laterAssigned (same ▸ far)
-      · rw [same] at late
-        omega
-    · rcases exitU with far | late
-      · rw [lowered] at far
-        rw [far] at forkEpoch
-        omega
-      · rw [lowered] at late
-        omega
+    -- No later stage of the epoch moves the withdrawable epoch of such a key.
+    obtain ⟨v, atDone, -⟩ := dates.monotone j w (Array.getElem?_eq_getElem inside)
+    have same : v.withdrawableEpoch = w.withdrawableEpoch := by
+      cases flag : w.slashed
+      · exact (dates.retired ⟨fun _ => by omega,
+          .of_izar_le (Nat.le_trans (by decide) pq)⟩ j w v
+          (Array.getElem?_eq_getElem inside) atDone
+          (UInt64.le_iff_toNat_le.mpr (by rw [resetEpoch]; omega)) flag
+          (UInt64.le_iff_toNat_le.mpr (by rw [resetEpoch]; omega))).2.2
+      · exact ((dates.withdrawal j w v (Array.getElem?_eq_getElem inside) atDone).1 flag
+          assigned).2.2
+    have later := held j member (by omega) v (by rw [nEq]; exact doneEq ▸ atDone)
+    rw [same] at later
+    omega
   -- The pass credits the keys of `S` at most the churn it processes.
   obtain ⟨credit, -, -, -, rises, processed, churnBound, -, sumBound⟩ :=
     rise_pendingDeposits_processed passOk matched
@@ -1093,6 +1076,66 @@ theorem slot_depositCredits_le {checks : SignatureChecks} {g m n u : ForkedBeaco
     Nat.le_mul_of_pos_left _ (by omega)
   rw [finalCarry, ← resetCarry]
   omega
+
+open DirectSafety in
+/-- **From PQ, a slot's deposit events credit some keys at most the churn the pass uses.**
+
+The keys of `S` are, at a later state `u`, unexited or exiting from `u`'s epoch on.
+
+Each that is in the registry at the pass's start is then not withdrawn at the pass.
+
+A withdrawn key would have exited by the slot's epoch, and that exit stays or falls to the PQ fork.
+
+So it would not be live at `u`.
+
+The keys of `S` that the pass adds are credited by deposits that take churn, given the delay.
+
+Their credits and the end's carry are at most the start's carry and one churn per epoch crossed. -/
+theorem slot_depositCredits_le {checks : SignatureChecks} {g m n u : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g m)
+    (ok : advanceSlotAcross config checks m = .ok n) (rest : Run config checks n u)
+    (pq : .pq ≤ m.fork) (caps : CapOrder preset)
+    {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) (S : Finset Nat)
+    (live : ∀ j ∈ S, ∃ v, u.state.validators.data[j]? = some v ∧
+      (v.exitEpoch = FAR_FUTURE_EPOCH ∨ (getCurrentEpoch u.state).toNat ≤ v.exitEpoch.toNat))
+    (electra : .pectra ≤ m.fork) :
+    ∃ final : BeaconState preset m.fork, n = ⟨m.fork, final⟩ ∧
+      ∑ j ∈ S, depositCredits j events + (final.depositBalanceToConsume electra).toNat ≤
+        (m.state.depositBalanceToConsume electra).toNat +
+          ((getCurrentEpoch n.state).toNat - (getCurrentEpoch m.state).toNat) *
+            depositChurnCap config m.fork := by
+  refine slot_depositCredits_le_of_unwithdrawn genesis history ok pq replayed delay S
+    (fun j member crossed w atN => ?_) electra
+  -- A key that could withdraw by the slot's epoch would have exited, so it is not live at `u`.
+  by_contra withdrawn
+  have nu := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
+  have forkEpoch := UInt64.le_iff_toNat_le.mp
+    (history.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
+  have top : (getCurrentEpoch u.state).toNat ≤ FAR_FUTURE_EPOCH.toNat :=
+    Nat.le_of_lt_succ (getCurrentEpoch u.state).toNat_lt
+  have exitLe := UInt64.le_iff_toNat_le.mp
+    (((history.snoc (.slot ok)).invariant genesis.invariant).exitsOrdered w
+      (Array.mem_of_getElem? atN))
+  have assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
+    rw [far] at exitLe
+    omega
+  obtain ⟨v, atU, exitU⟩ := live j member
+  -- The rest of the run starts at PQ, so it does not cross into Izar.
+  have uncrossed := CapStep.run rest caps fun early _ =>
+    absurd (Nat.le_trans (by decide) (Nat.le_trans pq (Step.slot ok).chainStep.fork_le))
+      (Nat.not_le_of_lt early)
+  rcases (uncrossed.1.frozen j w v atN atU assigned).1 with same | ⟨-, lowered⟩
+  · rcases exitU with far | late
+    · exact assigned (same ▸ far)
+    · rw [same] at late
+      omega
+  · rcases exitU with far | late
+    · rw [lowered] at far
+      rw [far] at forkEpoch
+      omega
+    · rw [lowered] at late
+      omega
 
 open DirectSafety in
 /-- **From PQ, a tail's deposit events credit live keys at most the deposit churn.**
