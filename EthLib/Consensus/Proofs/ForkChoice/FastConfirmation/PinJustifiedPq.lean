@@ -281,7 +281,9 @@ An exit booked after the split takes effect after the branch's end.
 
 So the exit is booked before the split, and it has the same epoch on both branches.
 
-The member is then outside the call's next core, so the call's turnover pays for it.
+The member is then outside the call's next core.
+
+If the call's current core holds it, the call's turnover pays for it.
 
 The branch did not admit it either, since only validators without a booked exit enter a core.
 

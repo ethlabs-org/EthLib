@@ -64,10 +64,10 @@ From Izar no stored maximum changes, so no epoch end drops an effective balance 
 
 ### Breaking change: the core charge of a fast-confirmation call is at most 81,920 ETH
 
-On mainnet the charge for core changes at depth 4 falls from 364,544 ETH, plus seven times each exiting member's maximum, to at most 81,920 ETH. When no entrant waits it is 8,192 ETH. No headline text changes, and each call needs less.
+On mainnet the charge for core changes at depth 4 falls from 364,544 ETH, plus seven times each exiting member's maximum, to at most 81,920 ETH. That bound takes the carry at its limit of three times 8,192 ETH, which no run is shown to reach. With a zero carry in the finalized state the charge is 8,192 ETH. The headline statements stay the same, and only their docstrings change. Each call needs less.
 
 - Changed: `pinCoreCharge` takes the finalized state's `core_entry_balance` in place of the cohort. It is 0 up to depth 2, `carry + churn` at depth 3 and `3 * carry + 4 * churn` at depth 4.
-- Changed: `PinCoreLedgerLaw` and `Run.pinBranchLedger_of_genesis` count the carry and one churn per update. The second loses `depth` and `deep`.
+- Changed: `PinCoreLedgerLaw` and `Run.pinBranchLedger_of_genesis` count a carry and one churn per update. The first reads the finalized state's carry, and also counts one churn for each epoch to the split. The second reads the split's carry, and loses `depth` and `deep`.
 - Changed: `PinExitTurnoverLaw` replaces `PinExitEnvelopeLaw` in `quorum_outside_lt_of_pin`, `justifiedPinnedAt_of_pq_setting` and `walkPinned_of_pq_setting`. Use `pinExitTurnoverLaw_of_run` in place of `pinExitEnvelopeLaw_of_run`.
 - Changed: `PinBridge.written_live` also says that an entrant has no booked exit.
 - Added: `PinBranchLedger.mono`, `coreAdmittedSet_mem`, `pinCoreCharge_mainnet_four_carry` and `pinCoreCharge_mainnet_small_core`. `pinCoreCharge_mainnet_four` states the new value.

@@ -4901,9 +4901,10 @@ The drift bound covers `pectra ≤ fork < glamsterdam` under the pin's assumptio
 From PQ the reserve adds a core term, and `justifiedPinnedAt_of_pq_setting` derives the pin of each call within depth 4 from three named premises: `PinCoreLedgerLaw`, `PinExitTurnoverLaw` and `PinBalanceDriftWithin`.
 The reserve and the call's `margin` pay for slashed core members.
 Its conclusion admits new slashings that cost more than `margin`, `PinSlashOverAt`, as an alternative.
-The PQ headline supplies the first two from genesis, by `pinCoreLedgerLaw_of_genesis` and `pinExitTurnoverLaw_of_run`, and takes `PinBalanceDriftWithin`.
-That premise also pays the bridge from the ledgers' update-input prices to the pin's.
-Past depth 4, up to `pinDeepLimit` (40 on both presets), it derives the pin from `PinRunLedgerLaw` and `PinRunExitLaw`, which it proves, and the open premise `PinDeepBalanceDriftWithin`, which pays the deep bridge, with `PinDeepCoreSlashedAt` as a further alternative.
+The PQ headline supplies the first two from genesis, by `pinCoreLedgerLaw_of_genesis` and `pinExitTurnoverLaw_of_run`, and derives `PinBalanceDriftWithin` from the assumption `PinEndsTransport`.
+That drift bound also pays the bridge from the ledgers' update-input prices to the pin's.
+No call passes depth 4 today, since `pinDeepLimit` is 4 on both presets.
+Past it, up to a higher `pinDeepLimit`, the proof derives the pin from `PinRunLedgerLaw` and `PinRunExitLaw`, which it proves, and the open premise `PinDeepBalanceDriftWithin`, which pays the deep bridge, with `PinDeepCoreSlashedAt` as a further alternative.
 The reserve's other fork branches are not proved to bound cross-state drift.
 No figure in the repository measures the cost of the named terms on mainnet; PQ-FORK gives the core term's.
 

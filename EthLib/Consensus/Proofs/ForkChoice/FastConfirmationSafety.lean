@@ -263,7 +263,9 @@ The limit stays until the charge past depth 4 is checked again (`pinDeepGuard`).
 
 So the deep balance drift and the deep slashing alternative are empty: they ask for depth over 4.
 
-The core ledger and the exit envelope of each branch follow from the run.
+The core ledger of each branch follows from the run.
+
+So does the fact that the call's turnover pays for core members that exit on a branch.
 
 Within depth 4 the drift of each branch follows from the run and `PinEndsTransport`.
 
@@ -550,7 +552,9 @@ The limit stays until the charge past depth 4 is checked again (`pinDeepGuard`).
 
 So the deep balance drift and the deep slashing alternative are empty: they ask for depth over 4.
 
-The core ledger and the exit envelope of each branch follow from the run.
+The core ledger of each branch follows from the run.
+
+So does the fact that the call's turnover pays for core members that exit on a branch.
 
 Within depth 4 the drift of each branch follows from the run and `PinEndsTransport`.
 

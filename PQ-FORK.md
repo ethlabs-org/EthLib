@@ -58,13 +58,17 @@ new: pinCoreCharge d carry  = 0                        for d ≤ 2
 ```
 
 `carry` is `core_entry_balance` in the finalized state, below 24,576 ETH on mainnet.
+The carry at the split is not visible to the call. It is at most the finalized one plus one churn per epoch between them, and the formula covers that.
 `churn` is `pinCoreChurn`, 2,048 ETH on mainnet.
 
-| Depth | Old, empty cohort | New, largest carry | New, no carry |
+| Depth | Old, empty cohort | New, carry at its limit | New, zero carry |
 |---|---|---|---|
 | 2 | 301,056 ETH | 0 | 0 |
 | 3 | 332,800 ETH | 26,624 ETH | 2,048 ETH |
 | 4 | 364,544 ETH | 81,920 ETH | 8,192 ETH |
+
+The middle column is a bound. No run is shown to reach that carry.
+A zero carry is a value read in the finalized state. It does not say that no entrant waits.
 
 The rule's budget pays once for an entrant and twice for a member that it displaces.
 That matches the weights on the counted branch, so one budget pays there, and two pay for the call's admissions.
@@ -72,7 +76,8 @@ That matches the weights on the counted branch, so one budget pays there, and tw
 **An exit costs nothing in the core charge.**
 It is booked at least four epochs ahead, so one booked after the split misses the window.
 One booked before the split takes effect at the same epoch on both branches.
-The member is then outside the call's next core, and `pinTurnover` pays for it.
+The member is then outside the call's next core.
+If the call's current core still holds it, `pinTurnover` pays for it.
 The cohort stays in `pinCallAllowance`, where it pays for price changes.
 
 | Statement | Change |
@@ -82,7 +87,8 @@ The cohort stays in `pinCallAllowance`, where it pays for price changes.
 | `PinExitTurnoverLaw` | replaces `PinExitEnvelopeLaw`; `pinExitTurnoverLaw_of_run` proves it |
 | `pinCoreCharge_mainnet_control` and its margin, `pinCoreCharge_mainnet_stress` | removed: the charge reads no cohort, and it now fits the margin of a core at 32 ETH |
 
-No headline text changes, and `CallObligations` asks less of each call.
+The headline statements stay the same, and their docstrings change.
+`CallObligations` asks less of each call.
 
 ## The reserve no longer charges the exposed validators twice
 

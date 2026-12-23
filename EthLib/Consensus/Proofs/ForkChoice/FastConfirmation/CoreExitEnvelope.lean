@@ -212,7 +212,11 @@ private theorem balanceAt_split_le_capAt {g : ForkedBeaconState preset}
   simpa [balanceAt, PinTerms.capAt, read, readP, withdrawalMaxEffectiveBalance, izar, same]
     using own
 
-/-- **At depth four, the call's turnover pays for every core member that exits on a branch.**
+/-- **Within depth four, a core member that exits on a branch is outside the call's next core.**
+
+If the call's current core still holds it, the call's turnover pays for it.
+
+If not, it costs nothing here.
 
 The branch ends at most three epochs after the split, where activity is already fixed.
 

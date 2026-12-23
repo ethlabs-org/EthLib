@@ -1621,7 +1621,7 @@ The update at the end of an epoch writes the core of the epoch after next.
 
 So the branches share the cores of the split's epoch and of the next.
 
-At depth 4 the call reads one update of its branch, and a counted state at most two of its own.
+At depth 4 the call reads at most one update of its branch, and a counted state at most two.
 
 An admission on the counted branch costs once, and one on the call's branch twice.
 
@@ -1629,17 +1629,19 @@ A member that the counted branch pops costs twice.
 
 The rule's budget pays once for an entrant and twice for a member that it pops.
 
-So the charge is one budget of the counted branch and two of the call's.
+So the charge is at most one budget of the counted branch and two of the call's.
 
 A budget is the split's carry and one churn for each update.
 
-The carry grows by at most one churn an epoch, so an earlier split costs at least as much.
+From the finalized state to the split the carry grows by at most one churn an epoch.
 
-The largest case is a split at the finalized state.
+So a split at the finalized state is the largest case, and `carry` is read there.
 
-At depth 3 only one update counts, on the counted branch, and at depth 2 none does.
+At depth 3 at most one update counts, on the counted branch, and at depth 2 none does.
 
-An exit costs nothing: it leaves the same core on both branches, and the call's turnover pays. -/
+A core member that exits by the counted state's epoch costs nothing here.
+
+The call's core then lacks it already, or the call's turnover pays for it. -/
 def pinCoreCharge (config : Config) (preset : Preset) (depth carry : ℕ) : ℕ :=
   if depth ≤ 2 then 0
   else if depth = 3 then carry + pinCoreChurn config preset
