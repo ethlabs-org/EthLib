@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import Batteries.Data.UInt
+import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
@@ -103,6 +104,15 @@ private theorem voluntaryExitRequest_reached {pq : .izar ≤ fork} {request : Vo
   · exact ⟨(frame_initiateValidatorExit exited).slot,
       .of_lifecycle (registryLifecycle_initiateValidatorExit exited)⟩
 
+/-- From Izar, a sweep threshold request keeps the state or rewrites one stored maximum. -/
+private theorem sweepThresholdRequest_reached {izar : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (ok : processSetSweepThresholdRequest state izar request = .ok after) :
+    SlotReached state after := by
+  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨position, -, rfl⟩
+  · exact .refl _
+  · exact ⟨rfl, .of_lifecycle (registryLifecycle_processSetSweepThresholdRequest ok)⟩
+
 /-- The requests of a parent payload keep the slot and each reached exit epoch. -/
 private theorem parentPayload_reached {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
@@ -114,7 +124,8 @@ private theorem parentPayload_reached {gloas : .glamsterdam ≤ fork}
     (fun ok => withdrawalRequest_reached ok)
     (fun ok => .of_frame (frame_processConsolidationRequest ok)
       (registryLifecycle_processConsolidationRequest ok))
-    (fun ok => voluntaryExitRequest_reached ok) computed
+    (fun ok => voluntaryExitRequest_reached ok)
+    (fun ok => sweepThresholdRequest_reached ok) computed
 
 /-- At every fork, a block keeps each exit epoch that the current epoch has reached. -/
 theorem processBlock_reachedExitsKept {block : BeaconBlock preset fork}
@@ -207,40 +218,11 @@ theorem advanceSlot_reachedExitsKept (computed : advanceSlot config checks state
   rw [run.next_toNat]
   omega
 
-/-- The upgrade to Izar sets the exit epoch of a validator to at most the current epoch.
-
-So it keeps an exit epoch that the current epoch has reached. -/
-theorem upgradeToIzar_reachedExitsKept {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok post) :
-    ∀ (index : Nat) (validator : Validator), pre.validators.data[index]? = some validator →
-      validator.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat →
-        ∃ later, post.validators.data[index]? = some later ∧
-          later.exitEpoch = validator.exitEpoch := by
-  intro index validator found reached
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged computed
-  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToIzar_validators computed merge)
-  -- The filter of the upgrade keeps the slot, so the epoch, and each registration it keeps.
-  have epochEq : getCurrentEpoch (removeUnfinalizedPqRegistrations pre) = getCurrentEpoch pre := rfl
-  obtain ⟨x, xFound, exitEq⟩ := removeUnfinalizedPqRegistrations_exit merge validator found
-  obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
-  have outside : index < post.validators.data.size := by omega
-  refine ⟨post.validators.data[index], Array.getElem?_eq_getElem outside, ?_⟩
-  obtain ⟨u, role, keys⟩ := each index inside outside
-  rw [keys, upgradePqKeys_exitEpoch]
-  rw [removeUnfinalizedPqRegistrations_epoch merge] at role
-  -- The upgrade keeps the exit, or lowers it to the current epoch, which it has reached.
-  rcases upgradePqValidator_exit role with same | lowered
-  · exact same.trans exitEq
-  · rw [lowered, exitEq]
-    apply UInt64.toNat_inj.mp
-    rw [UInt64.toNat_min]
-    omega
-
 /-- An upgrade keeps the slot and each reached exit epoch.
 
 Before Izar it keeps every assigned epoch.
 
-The upgrade to Izar moves an exit epoch only down to the current epoch.
+The upgrade from Heze to Izar moves an exit epoch only down to the current epoch.
 
 The upgrade to PQ carries the registry. -/
 theorem upgradeNext_reachedExitsKept {pre : ForkedBeaconState preset}
@@ -254,22 +236,44 @@ theorem upgradeNext_reachedExitsKept {pre : ForkedBeaconState preset}
     intro index validator found set _
     obtain ⟨later, laterFound, kept⟩ := life.validators index validator found
     exact ⟨later, laterFound, kept.exitEpoch set⟩
-  -- Only the upgrade from Heze rewrites the registry, and the upgrade from Izar carries it.
-  obtain ⟨fork, state⟩ := pre
-  cases fork <;>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
-      throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
-  case hegota =>
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    intro index validator found _ reached
-    exact upgradeToIzar_reachedExitsKept upgraded index validator found reached
-  case izar =>
-    obtain ⟨_, upgraded, rfl⟩ := computed
+  by_cases started : .izar ≤ pre.fork
+  · -- From Izar the upgrade to PQ carries the registry.
+    have same := upgradeNext_validators_of_izar_le computed started
     intro index validator found _ _
-    exact ⟨validator, by rw [(upgradeToPq_carry upgraded).1]; exact found, rfl⟩
-  all_goals
-    obtain ⟨_, _, rfl⟩ := computed
-    exact (beforePq (by dsimp only; decide)).elim
+    exact ⟨validator, by rw [same]; exact found, rfl⟩
+  -- The upgrade from Heze exits a legacy validator at most at the current epoch.
+  obtain ⟨state, rfl, -, size, dates⟩ :=
+    upgradeNext_validators_of_pq computed (upgradeNext_pq_of_izar_le computed
+      (Nat.le_of_not_lt beforePq))
+  intro index validator found _ reached
+  dsimp only at reached
+  have inside : index < post.val.state.validators.data.size :=
+    size ▸ (Array.getElem?_eq_some_iff.mp found).1
+  have read := Array.getElem?_eq_getElem inside
+  refine ⟨_, read, ?_⟩
+  obtain ⟨-, -, -, exit, -⟩ := dates index validator _ found read
+  dsimp only at exit
+  rw [exit]
+  by_cases legacy : IzarUpgrade.legacy validator post.val.state.validators.data[index] = true
+  · simp only [legacy, ↓reduceIte]
+    unfold legacyValidatorExit
+    by_cases slashed : validator.slashed = true
+    · simp [slashed]
+    by_cases withdrawn : validator.withdrawableEpoch < getCurrentEpoch state
+    · simp [slashed, withdrawn]
+    by_cases far : validator.exitEpoch = FAR_FUTURE_EPOCH
+    · -- A far exit that has been reached means the current epoch is the far epoch.
+      simp only [slashed, withdrawn, far, Bool.false_eq_true, ↓reduceIte]
+      apply UInt64.toNat_inj.mp
+      have top := (getCurrentEpoch state).toNat_lt
+      have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      rw [far] at reached
+      omega
+    · simp only [slashed, withdrawn, far, Bool.false_eq_true, ↓reduceIte]
+      apply UInt64.toNat_inj.mp
+      rw [UInt64.toNat_min]
+      omega
+  · simp [legacy]
 
 /-- A chain step keeps each exit epoch that the current epoch has reached, at every fork. -/
 theorem ChainStep.reachedExitsKept {x y : ForkedBeaconState preset}

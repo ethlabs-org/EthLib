@@ -240,22 +240,25 @@ theorem activeBalanceAt_previous_le {state : BeaconState preset fork}
     (capped : EffectiveBalancesCapped state) :
     activeBalanceAt state (getPreviousEpoch state) ≤
       activeBalanceAt state (getCurrentEpoch state) +
-        departingAt state (getCurrentEpoch state).toNat * preset.largestEffectiveBalance := by
+        departingAt state (getCurrentEpoch state).toNat * preset.largestCapAt fork := by
   rw [departingAt_eq_length]
   unfold activeBalanceAt
   refine sum_filter_le _ _ _ _ fun v member => ?_
   exact (UInt64.le_iff_toNat_le.mp (capped v (Array.mem_toList_iff.mp member))).trans
-    (capBoundAt_le_largestEffectiveBalance preset fork v)
+    (capBoundAt_le_largestCapAt preset fork v)
 
 /-- The weight of the flags for one validator that leaves the active set.
 
-It counts the largest cap in whole increments, rounded up as a margin.
+It counts the largest cap at the fork in whole increments, rounded up as a margin.
+
+That cap is at least the one before Izar, so the weight does not fall at a fork.
 
 Each increment counts at the largest base reward of one.
 
 The three flags weigh 54 before PQ and 56 from PQ. -/
 def Preset.departureWeight (preset : Preset) (fork : Fork) : Nat :=
-  (preset.largestEffectiveBalance + preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) /
+  (max preset.largestEffectiveBalance (preset.largestCapAt fork) +
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) /
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.largestPerIncrement * flagWeightTotal fork
 
 /-- The plain active balance in an epoch is at most a total of balances.
@@ -458,7 +461,8 @@ theorem flagRewardWeight_le_departing {config : Config} {state : BeaconState pre
         preset.departureWeight fork * departingAt state (getCurrentEpoch state).toNat := by
   have weight := FlagsWithinActive.of_flagsActive (config := config) flags
   unfold FlagsWithinActive at weight
-  have previous := activeBalanceAt_previous_le capped
+  have previous := (activeBalanceAt_previous_le capped).trans (Nat.add_le_add_left
+    (Nat.mul_le_mul_left _ (Nat.le_max_right preset.largestEffectiveBalance _)) _)
   have current := div_mul_blockPerIncrement_le (config := config) budgeted
   have perLe := blockPerIncrement_le (config := config) state
   unfold attestationWeightBound Preset.departureWeight
