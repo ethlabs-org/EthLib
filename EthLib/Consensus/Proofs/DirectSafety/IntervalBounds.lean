@@ -4289,7 +4289,11 @@ theorem izarAlignment_of_run_of_lt_pq {g x : ForkedBeaconState preset}
 
 This holds when the largest effective balances of the preset are whole numbers of increments.
 
-From Izar it also assumes the alignment of Izar's cap (`IzarAlignment`). -/
+From Izar it also assumes the alignment of Izar's cap (`IzarAlignment`).
+
+For example, take an increment of 1 ETH and an Izar cap of 8,192.5 ETH.
+
+From Izar a deposit can store that cap, and the effective balance can stop at it. -/
 theorem reachable_effective_alignment {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset x.fork)
