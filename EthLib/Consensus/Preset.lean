@@ -212,13 +212,9 @@ structure Preset where
   MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK : UInt64
   /-- From PQ: the most attester slashings in one block. -/
   MAX_ATTESTER_SLASHINGS_PQ : UInt64
-  /-- From PQ: the most voluntary exit requests in one execution payload. -/
-  MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD : UInt64
   /-- From Izar: the largest sweep threshold, and the cap of a deposit's effective balance
   (consensus-specs 1880af939, izar/beacon-chain.md). -/
   MAX_EFFECTIVE_BALANCE_IZAR : Gwei
-  /-- From Izar: the most set-sweep-threshold requests in one execution payload (1880af939). -/
-  MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD : UInt64
   deriving DecidableEq, Repr
 
 namespace Preset
@@ -324,9 +320,7 @@ def mainnet : Preset where
   MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK := 2 ^ 7
   MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 7
   MAX_ATTESTER_SLASHINGS_PQ := 2 ^ 6
-  MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD := 2 ^ 4
   MAX_EFFECTIVE_BALANCE_IZAR := 2 ^ 13 * 10 ^ 9
-  MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD := 2 ^ 4
 
 /-- The minimal preset, which shrinks the mainnet preset for tests. -/
 def minimal : Preset :=

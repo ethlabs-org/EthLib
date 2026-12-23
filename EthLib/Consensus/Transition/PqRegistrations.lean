@@ -139,24 +139,4 @@ def processBuilderPqRegistrationRequest (state : BeaconState preset fork)
     | none => registrations.push registration
   return { state with builderPqRegistrations := fun _ => ⟨registrations⟩ }
 
-/-- Izar `process_voluntary_exit_request` at 1880af939 (beacon-chain.md:4311–4330).
-
-It starts the exit of the first validator with the XMSS key of the request.
-
-From Izar a validator holds the request form of that key, which the lookup compares.
-
-An unknown key, or a validator that may not exit, changes nothing. -/
-def processVoluntaryExitRequest (config : Config) (state : BeaconState preset fork)
-    (izar : .izar ≤ fork) (request : VoluntaryExitRequest) :
-    Except TransitionError (BeaconState preset fork) := do
-  let some position := findValidatorByPubkey state (requestPubkey request.pubkey) | return state
-  let index ← liftAccessor (liftArith (ofNatChecked position.val))
-  let validator := state.validators.data[position]
-  -- It is active, its exit epoch is `FAR_FUTURE_EPOCH`, and it has been active long enough.
-  unless ← canRequest config state validator do return state
-  -- It owes no pending partial withdrawal.
-  let owed ← liftAccessor (getPendingBalanceToWithdraw state (Nat.le_trans (by decide) izar) index)
-  if owed != 0 then return state
-  liftAccessor (initiateValidatorExit config state index)
-
 end EthLib.Consensus

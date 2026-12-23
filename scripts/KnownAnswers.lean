@@ -319,15 +319,7 @@ def izarStep (runner handler : String) (case : System.FilePath) (yaml : String) 
   match runner, handler with
   | "operations", _ =>
     let operation := (← snappyFile (case / s!"{handler}.ssz_snappy")).getD ByteArray.empty
-    match handler with
-    -- The exports have no handler for a voluntary exit request, which only Izar has.
-    | "voluntary_exit_request" =>
-      let .ok request := Serialization.Ssz.SszType.deserialize Consensus.VoluntaryExitRequest
-        operation | return .error "the request does not decode"
-      return stepOutcome (EthLib.Exports.toResult none
-        (Consensus.processVoluntaryExitRequest config state (by decide) request))
-    | _ =>
-      return stepOutcome (Consensus.Exports.runOperation config .bls true handler state operation)
+    return stepOutcome (Consensus.Exports.runOperation config .bls true handler state operation)
   | "epoch_processing", _ =>
     return stepOutcome (Consensus.Exports.runEpochStep config handler state)
   | "sanity", "slots" =>

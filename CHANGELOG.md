@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Breaking change: Izar has no voluntary exit or sweep threshold requests
+
+EthLib follows consensus-specs `0a523c914`, where PR 6069 removes request types `0x07` and `0x08`.
+
+- Removed: `VoluntaryExitRequest`, `SetSweepThresholdRequest`, their handlers, their type bytes, and the fields `voluntaryExits` and `sweepThresholds` of `ExecutionRequests`.
+- Removed: the preset fields `MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD` and `MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD`, also from the Beacon API answer, and the operation `set_sweep_threshold_request`.
+- Changed: the Izar `ExecutionRequests` holds seven lists again and has the same root as the Heze type. So `parentRequestsRoot` checks a full parent from before Izar like any other.
+
+To exit a validator, send a withdrawal request with amount 0 from its execution address. A deposit or a registration still sets the sweep threshold, which no request changes afterward.
+
 ### The direct Izar upgrade preserves total balance
 
 `upgradeToIzar1880_balanceSum` proves that consolidations transfer balance between validators without changing the total. The rest of the upgrade leaves balances unchanged. `upgradeToIzar1880_depositLedger` includes this result.

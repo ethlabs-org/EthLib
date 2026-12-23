@@ -168,11 +168,6 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
       toResult none (processBuilderPqRegistrationRequest state heze
         (← decodeInput BuilderPQRegistrationRequest operation))
     else rejectArgument none s!"no operation builder_pq_registration_request at {fork.name}"
-  | "set_sweep_threshold_request" =>
-    if izar : .izar ≤ fork then do
-      toResult none (processSetSweepThresholdRequest state izar
-        (← decodeInput SetSweepThresholdRequest operation))
-    else rejectArgument none s!"no operation set_sweep_threshold_request at {fork.name}"
   | "parent_execution_payload" =>
     if gloas : .glamsterdam ≤ fork then do
       let block ← decodeInput (BeaconBlock preset fork) operation

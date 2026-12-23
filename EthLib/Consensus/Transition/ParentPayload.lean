@@ -46,16 +46,13 @@ open Base Serialization.Ssz.SszType
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- The number of requests added by Heze and Izar, including the two registration lists.
+/-- The number of requests that Heze adds, over the two registration lists.
 
 Before Heze it is zero. -/
 def ExecutionRequests.pqCount (requests : ExecutionRequests preset fork) : Nat :=
   if heze : .hegota ≤ fork then
     (requests.validatorPqRegistrations heze).data.size +
-      (requests.builderPqRegistrations heze).data.size +
-      (if izar : .izar ≤ fork then
-        (requests.voluntaryExits izar).data.size + (requests.sweepThresholds izar).data.size
-       else 0)
+      (requests.builderPqRegistrations heze).data.size
   else 0
 
 /-- From Gloas: whether the requests of a payload hold no request of any type. -/
@@ -84,21 +81,6 @@ def ExecutionRequests.toGloas (requests : ExecutionRequests preset fork)
   builderExits := fun _ => requests.builderExits gloas
   validatorPqRegistrations := fun heze => absurd heze (by decide)
   builderPqRegistrations := fun heze => absurd heze (by decide)
-  voluntaryExits := fun izar => absurd izar (by decide)
-  sweepThresholds := fun izar => absurd izar (by decide)
-
-/-- The seven lists committed by the last full parent before PQ. -/
-def ExecutionRequests.toHeze (requests : ExecutionRequests preset fork)
-    (heze : .hegota ≤ fork) : ExecutionRequests preset .hegota where
-  deposits := ⟨requests.deposits.data, fun before => absurd before (by decide)⟩
-  withdrawals := requests.withdrawals.cast .hegota
-  consolidations := requests.consolidations.cast .hegota
-  builderDeposits := fun _ => requests.builderDeposits (Nat.le_trans (by decide) heze)
-  builderExits := fun _ => requests.builderExits (Nat.le_trans (by decide) heze)
-  validatorPqRegistrations := fun _ => requests.validatorPqRegistrations heze
-  builderPqRegistrations := fun _ => requests.builderPqRegistrations heze
-  voluntaryExits := fun izar => absurd izar (by decide)
-  sweepThresholds := fun izar => absurd izar (by decide)
 
 /-- From Gloas: the position of the pending payment of the block at a slot, if it has one.
 
@@ -172,12 +154,9 @@ def processParentRequests (config : Config) (checks : SignatureChecks)
     (processBuilderDepositRequest config checks · gloas ·) state
   let state ←
     (requests.builderExits gloas).data.foldlM (processBuilderExitRequest config · gloas ·) state
-  -- An exit in this payload prevents a later threshold change (1880af939, lines 4428–4430).
-  if izar : .izar ≤ fork then
-    let state ← (requests.voluntaryExits izar).data.foldlM
-      (processVoluntaryExitRequest config · izar ·) state
-    return ← (requests.sweepThresholds izar).data.foldlM
-      (processSetSweepThresholdRequest · izar ·) state
+  -- At Heze the PQ registrations follow.
+  --
+  -- Izar keeps their lists but does not process them.
   processParentPqRegistrations state requests
 
 /-- From Gloas: the state after the payload of a full parent, given its requests.
@@ -207,20 +186,18 @@ def applyParentExecutionPayload (config : Config) (checks : SignatureChecks)
 
 /-- From Gloas: the root of the requests that a block carries for its full parent.
 
-From Heze, a parent of a slot before the fork has a bid that commits to requests of Gloas.
+At Heze, a parent of a slot before the fork has a bid that commits to requests of Gloas.
 
-Such requests carry no PQ registration, and their root is that of the Gloas form. -/
+Such requests carry no PQ registration, and their root is that of the Gloas form.
+
+The requests of Izar have the root of those of Heze, so Izar checks every full parent alike.
+
+The specification is izar/beacon-chain.md:4201–4214 at 0a523c914. -/
 def parentRequestsRoot (config : Config) (parentBid : ExecutionPayloadBid preset fork)
     (gloas : .glamsterdam ≤ fork) (requests : ExecutionRequests preset fork) :
     Except TransitionError Root :=
-  if izar : .izar ≤ fork then do
-    if computeEpochAtSlot preset parentBid.slot < config.IZAR_FORK_EPOCH then
-      let count := (requests.voluntaryExits izar).data.size
-      checkCount count 0
-      checkCount (requests.sweepThresholds izar).data.size 0
-      liftSsz (hashTreeRoot (requests.toHeze (Nat.le_trans (by decide) izar)))
-    else liftSsz (hashTreeRoot requests)
-  else if .hegota ≤ fork ∧ computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH then do
+  if (.hegota ≤ fork ∧ fork < .izar) ∧
+      computeEpochAtSlot preset parentBid.slot < config.HEZE_FORK_EPOCH then do
     ensure (requests.pqCount = 0) (.preForkParentPqRegistrations requests.pqCount)
     liftSsz (hashTreeRoot (requests.toGloas gloas))
   else liftSsz (hashTreeRoot requests)
