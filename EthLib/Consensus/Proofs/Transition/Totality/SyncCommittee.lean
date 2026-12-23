@@ -212,18 +212,21 @@ theorem computeBalanceWeightedSelection_ok {state : BeaconState preset fork}
 
 /-- A draw reads the same bytes and compares the same products at two forks.
 
-The two forks must be on the same side of Electra. -/
+The two forks must be on the same side of Electra and of Izar.
+
+From Izar the draw compares against another largest effective balance. -/
 theorem proposerDraw_eq_of_electra_iff {fork' : Base.Fork}
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) :
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork) :
     proposerDraw preset fork' = proposerDraw preset fork := by
   funext seed i balance
-  simp only [proposerDraw, drawHash, drawsPerHash, drawAccepts, electra]
+  simp only [proposerDraw, drawHash, drawsPerHash, drawAccepts, electra, izar]
 
 /-- The search of a balance-weighted selection is the same at two forks.
 
-The two forks must be on the same side of Electra. -/
+The two forks must be on the same side of Electra and of Izar. -/
 private theorem balanceWeightedSearch_eq_of_electra_iff {fork' : Base.Fork}
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (indices : Array ValidatorIndex)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork)
+    (indices : Array ValidatorIndex)
     (balances : Array Gwei) (order : Nat → Nat) (seed : Bytes32) (size : Nat) :
     ∀ left, ∀ {selected : Array ValidatorIndex} {bound : selected.size ≤ size} {i : Nat}
       (random' : { random // random = drawHash fork' seed i })
@@ -237,7 +240,7 @@ private theorem balanceWeightedSearch_eq_of_electra_iff {fork' : Base.Fork}
     simp only [drawHash, drawsPerHash, electra]
   have accepts : drawAccepts preset fork' = drawAccepts preset fork := by
     funext random i balance
-    simp only [drawAccepts, electra]
+    simp only [drawAccepts, electra, izar]
   intro left
   induction left using Nat.strongRecOn with
   | _ left ih =>
@@ -263,11 +266,11 @@ private theorem balanceWeightedSearch_eq_of_electra_iff {fork' : Base.Fork}
 
 /-- A balance-weighted selection is the same on two states with the same validators.
 
-The two forks must be on the same side of Electra. -/
+The two forks must be on the same side of Electra and of Izar. -/
 theorem computeBalanceWeightedSelection_eq_of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (validators : other.validators.data = state.validators.data)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork)
     (indices : Array ValidatorIndex) (seed : Bytes32) (size : UInt64) (shuffleIndices : Bool) :
     computeBalanceWeightedSelection other indices seed size shuffleIndices =
       computeBalanceWeightedSelection state indices seed size shuffleIndices := by
@@ -276,7 +279,7 @@ theorem computeBalanceWeightedSelection_eq_of_eq {fork' : Base.Fork}
           (Nat.zero_le _) 0 ⟨drawHash fork' seed 0, rfl⟩ =
         balanceWeightedSearch preset fork indices balances order seed size.toNat #[]
           (Nat.zero_le _) 0 ⟨drawHash fork seed 0, rfl⟩ := fun balances order =>
-    balanceWeightedSearch_eq_of_electra_iff electra indices balances order seed _ _ _ _ rfl
+    balanceWeightedSearch_eq_of_electra_iff electra izar indices balances order seed _ _ _ _ rfl
   unfold computeBalanceWeightedSelection
   simp only [getValidator, validators, search]
 
@@ -428,13 +431,13 @@ theorem SyncDrawEnds.of_atCap {state : BeaconState preset fork} {epoch : Epoch}
 
 /-- The draw of a sync committee still ends on a state with the same validators and mixes.
 
-The two forks must be on the same side of Electra, and on the same side of PQ. -/
+The two forks must be on the same side of Electra, of Izar and of PQ. -/
 theorem SyncDrawEnds.of_eq {fork' : Base.Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} {epoch : Epoch}
     (validators : other.validators.data = state.validators.data)
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
-    (ends : SyncDrawEnds state epoch)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (izar : .izar ≤ fork' ↔ .izar ≤ fork)
+    (pq : .pq ≤ fork' ↔ .pq ≤ fork) (ends : SyncDrawEnds state epoch)
     (records : ∀ (late : .pq ≤ fork) (late' : .pq ≤ fork'),
       other.forkVersions.epoch = state.forkVersions.epoch ∧
         other.attestingSets late' = state.attestingSets late := by
@@ -443,7 +446,7 @@ theorem SyncDrawEnds.of_eq {fork' : Base.Fork}
   intro seed seedOk
   rw [getSeed_eq_of_eq mixes] at seedOk
   rw [getActiveValidatorIndices_eq_of_eq validators pq records,
-    computeBalanceWeightedSelection_eq_of_eq validators electra]
+    computeBalanceWeightedSelection_eq_of_eq validators electra izar]
   exact ends seed seedOk
 
 /-- The indices of the next sync committee are drawn under the bounds of the update.
@@ -599,7 +602,8 @@ theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork ∧ fork < .iz
     -- The committee is drawn from a state that differs only in its current committee.
     obtain ⟨committee, drawn⟩ := getNextSyncCommittee_ok
       (state := { state with currentSyncCommittee := fun _ => state.nextSyncCommittee altair })
-      epochRoom lookahead keys few (ends.of_eq rfl rfl Iff.rfl Iff.rfl fun _ _ => ⟨rfl, rfl⟩)
+      epochRoom lookahead keys few
+      (ends.of_eq rfl rfl Iff.rfl Iff.rfl Iff.rfl fun _ _ => ⟨rfl, rfl⟩)
       members
     simp only [drawn]
     exact ⟨_, rfl⟩
