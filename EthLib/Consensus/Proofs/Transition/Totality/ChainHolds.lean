@@ -259,7 +259,7 @@ theorem RunBounded.raise {fork : Fork} {state : BeaconState preset fork}
     holds.roots, holds.summaries, holds.depositChurn, holds.exitChurn, holds.consolidationChurn,
     holds.consolidationQueue,
     holds.slashed.trans slashedLe, holds.coreEntry, holds.builderWithdrawals, holds.builders,
-    holds.partialWithdrawals, holds.validatorPreregistrations, holds.builderPreregistrations⟩
+    holds.partialWithdrawals⟩
   · have := holds.supply
     dsimp only
     omega
@@ -1365,6 +1365,11 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     (pqOpen : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot state = .ok cached → .pq ≤ fork →
         PqEpochSupplyOpenAt config checks budget step.epochOrbit cached)
+    -- An epoch end from Izar needs Izar's largest effective balance in whole increments.
+    --
+    -- The increment must be below `2^48`.
+    (izarAligned : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      IzarAlignment preset fork)
     (computed : advanceSlot config checks state = .ok advanced) :
     ChainHolds config start step budget startEpoch blocks advanced ∧
       (advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 →
@@ -1449,7 +1454,8 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     -- After the epoch, each effective balance is within the multiple of its balance.
     have effectiveWithin : EffectiveWithinBalances slotRun.result := by
       have epoched : EffectiveWithinBalances slotRun.epoched :=
-        EffectiveWithinBalances.of_processEpoch cachedHolds.invariant run.aligned epochedOk
+        EffectiveWithinBalances.of_processEpoch cachedHolds.invariant run.aligned
+          (izarAligned boundaryNat) epochedOk
       exact epoched
     have elapsed : (getCurrentEpoch slotRun.result).toNat - startEpoch =
         (getCurrentEpoch state).toNat - startEpoch + 1 := by
@@ -1480,7 +1486,8 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
           perIncrement (by omega) budgeted cachedHolds.shaped.participationMatches
           cachedHolds.resolved (cachedSigners early) epochedOk).trans (Nat.le_add_right _ _)
     have epochBounded := RunBounded.of_processEpoch_of_run run cachedBounded
-      cachedHolds.invariant cachedHolds.shaped cachedHolds.resolved (by omega)
+      cachedHolds.invariant (izarAligned boundaryNat) cachedHolds.shaped cachedHolds.resolved
+      (by omega)
       (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
       cachedSigners (fun _ => supplied) cachedHolds.sets.inRange epochedOk
     have potential := processEpoch_supplyPotential_le (extra := step.epochOrbit) within
@@ -1752,6 +1759,11 @@ theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
     (pqOpen : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → .pq ≤ forked.fork →
         PqEpochSupplyOpenAt config checks budget step.epochOrbit cached)
+    -- An epoch end from Izar needs Izar's largest effective balance in whole increments.
+    --
+    -- The increment must be below `2^48`.
+    (izarAligned : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      IzarAlignment preset forked.fork)
     -- An upgrade to Izar needs a positive unregistered delay, at least the withdrawal delay.
     (delays : .izar ≤ next.fork → config.UpgradeDelayFits)
     (computed : advanceSlotAcross config checks forked = .ok next) :
@@ -1761,7 +1773,8 @@ theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
     rw [getCurrentEpoch_toNat, advanceSlot_slot advancedOk]
     exact within
   obtain ⟨advancedHolds, fresh⟩ :=
-    ChainHolds.of_advanceSlot conditions fits holds within signers pqOpen advancedOk
+    ChainHolds.of_advanceSlot conditions fits holds within signers pqOpen izarAligned
+      advancedOk
   -- A slot that starts an epoch crossed it, so the epoch processing left no signer in it.
   have quiet : advanced.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 →
       QuietCurrent advanced ∧ 0 < (getCurrentEpoch advanced).toNat := by
@@ -1843,7 +1856,7 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
   movedRoom : ∀ moved,
     EpochTrace.run (EpochStage.action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead]) state = .ok moved →
-      3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + exitChurnCeiling config moved < 2 ^ 64
+      3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat + exitChurnCeiling config moved < 2 ^ 64
 
 /-- From PQ, the open inputs of the epoch of a chain, for some scale, count and bound. -/
 def PqEpochOpenAt (config : Config) (checks : SignatureChecks) (start : RunStart)
@@ -2180,6 +2193,11 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
     (pqEpoch : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → ∀ pq : .pq ≤ forked.fork,
         PqEpochOpenAt config checks start step budget epochs cached pq)
+    -- An epoch end from Izar needs Izar's largest effective balance in whole increments.
+    --
+    -- The increment must be below `2^48`.
+    (izarAligned : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      IzarAlignment preset forked.fork)
     -- At the end of an epoch, the draws of the epoch transition end.
     (draws : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → EpochDrawsEnd config checks cached)
@@ -2231,8 +2249,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
       by_cases pq : .pq ≤ forked.fork
       · -- From PQ the chain proves all inputs of the epoch but the open ones.
         obtain ⟨scale, count, bound, opened⟩ := pqEpoch boundary cached cachedOk pq
-        exact processEpoch_exists_ok_of_run run cachedBounded cachedHolds.invariant
-          cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
+        exact processEpoch_exists_ok_of_run run cachedHolds.scheduled cachedBounded
+          cachedHolds.invariant cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
           (signers boundary cached cachedOk) (draws boundary cached cachedOk)
@@ -2241,8 +2259,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           (fun _ => by
             rw [← cachedEpoch]
             exact PqRunInputs.of_chain conditions cachedHolds blocksLe (by omega) opened)
-      · exact processEpoch_exists_ok_of_run run cachedBounded cachedHolds.invariant
-          cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
+      · exact processEpoch_exists_ok_of_run run cachedHolds.scheduled cachedBounded
+          cachedHolds.invariant cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
           (signers boundary cached cachedOk)
@@ -2250,7 +2268,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           (fun pq' => absurd pq' pq)
   obtain ⟨advancedHolds, -⟩ := ChainHolds.of_advanceSlot conditions fits holds within signers
     (fun boundary cached cachedOk pq => (pqEpoch boundary cached cachedOk pq).supplyOpen)
-    advancedOk
+    izarAligned advancedOk
   have advancedEpoch : (getCurrentEpoch advanced).toNat ≤ startEpoch + epochs := by
     rw [getCurrentEpoch_toNat, advanceSlot_slot advancedOk]
     exact within
@@ -2298,9 +2316,9 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
             ⟨_, _, _, _, _, advancedRun, bounded, by omega,
               show (getCurrentEpoch pre).toNat ≤ _ by rw [epochEq]; omega, shaped⟩
           exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.izar < .pq)⟩, by simp [upgradeNext, ok]⟩
-        have ready := UpgradeReady.of_run advancedRun bounded shaped resolved (by omega)
-          (by rw [epochEq]; omega) (upgradeDraws advanced advancedOk _ passes due heze izar) due
-          voted (fun _ => nonzero)
+        have ready := UpgradeReady.of_run advancedRun (fun same => absurd same heze) bounded shaped
+          resolved (by omega) (by rw [epochEq]; omega)
+          (upgradeDraws advanced advancedOk _ passes due heze izar) due voted (fun _ => nonzero)
         exact upgradeNext_exists_ok (config := config) (checks := checks)
           (fun _ => advancedRun.configPositive.churn) (fun same => absurd same heze)
           (fun _ same => absurd (congrArg ForkedBeaconState.fork same) heze)
