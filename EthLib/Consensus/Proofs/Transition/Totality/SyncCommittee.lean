@@ -38,8 +38,17 @@ variable {preset : Preset} {fork : Base.Fork}
 /-- The products of the draw fit in 64 bits for the mainnet and minimal presets, at every fork. -/
 theorem drawFits_presets (fork : Base.Fork) :
     DrawFits Preset.mainnet fork ∧ DrawFits Preset.minimal fork := by
-  unfold DrawFits
-  constructor <;> split <;> decide
+  unfold DrawFits drawCap
+  -- The cap and the scale depend on the fork only through these two tests, so split on them.
+  by_cases izar : .izar ≤ fork
+  · have electra : .pectra ≤ fork := Nat.le_trans (by decide) izar
+    simp only [izar, electra, ↓reduceIte]
+    constructor <;> decide
+  · by_cases electra : .pectra ≤ fork
+    · simp only [izar, electra, ↓reduceIte]
+      constructor <;> decide
+    · simp only [izar, electra, ↓reduceIte]
+      constructor <;> decide
 
 /-- The seed lookahead is shorter than the history of mixes for the mainnet and minimal presets. -/
 theorem seedLookahead_lt_presets :
