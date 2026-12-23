@@ -754,7 +754,7 @@ private theorem upgradeNext_scores {pre : ForkedBeaconState preset}
     obtain ⟨_, _, rfl⟩ := computed
     dsimp only at era
     exact absurd era (by decide)
-  case fusaka | glamsterdam | hegota | izar =>
+  case fusaka | glamsterdam | hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, _, rfl⟩ := computed
     dsimp only at early
@@ -1198,6 +1198,8 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
     (shared : Run config checks g v) (tail : Run config checks v y)
     (genesis : Genesis (config := config) (checks := checks) g)
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
+    -- The run ends before Izar, or starts from it (`funding_slot` gives an example).
+    (within : PqUncrossed v.fork y.fork)
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- When `y` is from Izar, the upgrade delays fit.
     (delays : .izar ≤ y.fork → config.UpgradeDelayFits)
@@ -1212,7 +1214,9 @@ theorem funding_le_ceiling {g v y : ForkedBeaconState preset}
     (fun pre step bFork flag added ok => by
       -- The step starts by the fork of `y`, so an Izar start makes `y` at least Izar.
       have aFork := Nat.le_trans step.chainStep.fork_le bFork
-      simpa using funding_step_of_run (shared.append pre) genesis step gloas flag delay
+      simpa using funding_step_of_run (shared.append pre) genesis step gloas flag
+        (within.imp (Nat.lt_of_le_of_lt bFork)
+          (Nat.le_trans · (fork_le_of_chainSteps pre.chainSteps))) delay
         (fun pq => delays (Nat.le_trans pq aFork)) added ok)
   rw [show ∀ l : List (BalanceEvent preset), (l.map fun _ => 0).sum = 0 by simp,
     Nat.add_zero] at bound
