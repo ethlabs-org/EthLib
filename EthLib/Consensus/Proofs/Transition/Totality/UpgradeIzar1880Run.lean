@@ -8,9 +8,11 @@ import EthLib.Consensus.Proofs.Transition.BuilderPayments
 /-!
 # Proofs: the indices that the direct upgrade to Izar reads on a run
 
-The upgrade fails on an index outside the registry that it names (izar/fork.md at 1880af939).
+The upgrade fails on an index outside its registry (izar/fork.md at 1880af939).
 
-Each slot, block and earlier upgrade keeps these indices inside.
+It also fails on a validator whose queued partial withdrawals sum to `2^64` or more.
+
+Each slot, block and earlier upgrade rules both out.
 -/
 
 @[expose] public section
@@ -22,9 +24,17 @@ open Base
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
   {state after : BeaconState preset fork}
 
-/-- The partial withdrawals, the payments and the registrations name entries of their registries.
+/-- What a validator has queued in partial withdrawals, summed in natural numbers. -/
+def queuedPartialSum (state : BeaconState preset fork) (electra : .pectra ≤ fork)
+    (index : ValidatorIndex) : Nat :=
+  ((state.pendingPartialWithdrawals electra).data.toList.map fun entry =>
+    if entry.validatorIndex = index then entry.amount.toNat else 0).sum
 
-A payment of no amount names no builder. -/
+/-- The queues, the payments and the registrations name entries of their registries.
+
+A payment of no amount names no builder.
+
+The queued partial withdrawals of each validator also sum below `2^64`. -/
 structure UpgradeIndicesInside (state : BeaconState preset fork) : Prop where
   partials : ∀ electra : .pectra ≤ fork,
     ∀ entry ∈ (state.pendingPartialWithdrawals electra).data,
@@ -37,18 +47,25 @@ structure UpgradeIndicesInside (state : BeaconState preset fork) : Prop where
     ∀ registration ∈ (state.validatorPqRegistrations heze).data,
       registration.validatorIndex.toNat < state.validators.data.size ∧
         registration.targetIndex.toNat < state.validators.data.size
+  consolidations : ∀ electra : .pectra ≤ fork,
+    ∀ entry ∈ (state.pendingConsolidations electra).data,
+      entry.sourceIndex.toNat < state.validators.data.size ∧
+        entry.targetIndex.toNat < state.validators.data.size
+  locked : ∀ (electra : .pectra ≤ fork) (index : ValidatorIndex),
+    queuedPartialSum state electra index < 2 ^ 64
 
 namespace UpgradeIndicesInside
 
 /-! ## Writes -/
 
-/-- Before Electra a state holds none of the three lists. -/
+/-- Before Electra a state holds none of the four lists. -/
 private theorem of_lt_electra (early : fork < .pectra) : UpgradeIndicesInside state :=
   have none : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt early
   ⟨fun late => absurd late none, fun late => absurd (Nat.le_trans (by decide) late) none,
-    fun late => absurd (Nat.le_trans (by decide) late.1) none⟩
+    fun late => absurd (Nat.le_trans (by decide) late.1) none, fun late => absurd late none,
+    fun late => absurd late none⟩
 
-/-- A step that keeps the three lists and shrinks no registry keeps the indices inside. -/
+/-- A step that keeps the four lists and shrinks no registry keeps the indices inside. -/
 private theorem of_kept (held : UpgradeIndicesInside state)
     (validators : state.validators.data.size ≤ after.validators.data.size := by
       exact Nat.le_refl _)
@@ -57,7 +74,8 @@ private theorem of_kept (held : UpgradeIndicesInside state)
       exact fun _ => Nat.le_refl _)
     (partials : after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by rfl)
     (payments : after.builderPendingPayments = state.builderPendingPayments := by rfl)
-    (registrations : after.validatorPqRegistrations = state.validatorPqRegistrations := by rfl) :
+    (registrations : after.validatorPqRegistrations = state.validatorPqRegistrations := by rfl)
+    (consolidations : after.pendingConsolidations = state.pendingConsolidations := by rfl) :
     UpgradeIndicesInside after where
   partials electra entry member :=
     Nat.lt_of_lt_of_le (held.partials electra entry (by rwa [partials] at member)) validators
@@ -67,6 +85,13 @@ private theorem of_kept (held : UpgradeIndicesInside state)
   registrations heze registration member :=
     have inside := held.registrations heze registration (by rwa [registrations] at member)
     ⟨Nat.lt_of_lt_of_le inside.1 validators, Nat.lt_of_lt_of_le inside.2 validators⟩
+  consolidations electra entry member :=
+    have inside := held.consolidations electra entry (by rwa [consolidations] at member)
+    ⟨Nat.lt_of_lt_of_le inside.1 validators, Nat.lt_of_lt_of_le inside.2 validators⟩
+  locked electra index := by
+    unfold queuedPartialSum
+    rw [partials]
+    exact held.locked electra index
 
 /-- New payments keep the indices inside when each one with an amount names a builder. -/
 private theorem of_payments (held : UpgradeIndicesInside state)
@@ -75,7 +100,7 @@ private theorem of_payments (held : UpgradeIndicesInside state)
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (state.builders gloas).data.size) :
     UpgradeIndicesInside { state with builderPendingPayments := payments } :=
-  ⟨held.partials, named, held.registrations⟩
+  ⟨held.partials, named, held.registrations, held.consolidations, held.locked⟩
 
 /-- A fold keeps the indices inside when each of its steps does. -/
 private theorem foldlM {α ε : Type}
@@ -190,6 +215,15 @@ private theorem processDepositRequest {electra : .pectra ≤ fork} {request : De
   repeat' split
   all_goals first | exact held | exact held.of_kept
 
+/-- The balance that a validator has queued to withdraw is the sum of its entries. -/
+private theorem getPendingBalance_toNat {electra : .pectra ≤ fork} {index : ValidatorIndex}
+    {owed : Gwei} (computed : getPendingBalanceToWithdraw state electra index = .ok owed) :
+    owed.toNat = queuedPartialSum state electra index := by
+  unfold getPendingBalanceToWithdraw at computed
+  dsimp only at computed
+  split at computed <;> cases computed
+  exact (Uint64.ofNat?_eq_some_iff.mp ‹_›).symm
+
 /-- A partial withdrawal request queues an entry for the validator that it found. -/
 private theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (held : UpgradeIndicesInside state)
@@ -220,7 +254,7 @@ private theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request :
   case isFalse =>
     cases computed
     exact held
-  obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨owed, owedOk, computed⟩ := bind_ok_iff.mp computed
   split at computed
   · split at computed
     · exact held.initiateValidatorExit (mapError_ok_iff.mp computed)
@@ -228,30 +262,63 @@ private theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request :
       exact held
   simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor, mapError_ok_iff, pure,
     Except.pure] at computed
-  obtain ⟨_, -, _, -, computed⟩ := computed
+  obtain ⟨balance, -, kept, keptOk, computed⟩ := computed
   split at computed
-  · simp only [bind_ok_iff, mapError_ok_iff, Except.ok.injEq] at computed
+  · rename_i requested
+    simp only [bind_ok_iff, mapError_ok_iff, Except.ok.injEq] at computed
     obtain ⟨⟨_, _⟩, churned, _, -, pending, appended, rfl⟩ := computed
     obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
-    refine ⟨fun _ entry member => ?_, held.payments, held.registrations⟩
-    rw [appendWithinLimit_data appended, Array.mem_push] at member
-    rcases member with old | rfl
-    · exact held.partials electra entry old
-    · exact named ▸ position.isLt
+    refine ⟨fun _ entry member => ?_, held.payments, held.registrations, held.consolidations,
+      fun _ other => ?_⟩
+    · rw [appendWithinLimit_data appended, Array.mem_push] at member
+      rcases member with old | rfl
+      · exact held.partials electra entry old
+      · exact named ▸ position.isLt
+    · have before := held.locked electra other
+      unfold queuedPartialSum at before ⊢
+      simp only [appendWithinLimit_data appended, Array.toList_push, List.map_append,
+        List.sum_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
+      split
+      · -- The entry takes at most the balance above what the validator has queued.
+        rename_i same
+        subst same
+        have total := getPendingBalance_toNat (mapError_ok_iff.mp owedOk)
+        have keeps := (Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp keptOk)).2
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at requested
+        have above := UInt64.lt_iff_toNat_lt.mp requested.2
+        have taken : (min (balance - kept) request.amount).toNat ≤ balance.toNat - kept.toNat := by
+          rw [← UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt requested.2), UInt64.min_def]
+          split
+          · exact Nat.le_refl _
+          · exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp ‹_›))
+        have := balance.toNat_lt
+        unfold queuedPartialSum at total
+        change _ + (_ + 0) < _
+        omega
+      · simpa using before
   · cases computed
     exact held
 
 private theorem queueConsolidation {electra : .pectra ≤ fork} {source target : ValidatorIndex}
     {validator : Validator} (held : UpgradeIndicesInside state)
+    (inside : target.toNat < state.validators.data.size)
     (computed : queueConsolidation config state electra source validator target = .ok after) :
     UpgradeIndicesInside after := by
   simp only [Consensus.queueConsolidation, bind_ok_iff, liftAccessor, mapError_ok_iff, pure,
     Except.pure, Except.ok.injEq] at computed
-  obtain ⟨⟨_, _⟩, churned, _, -, _, written, _, -, rfl⟩ := computed
+  obtain ⟨⟨_, _⟩, churned, _, -, next, written, pending, appended, rfl⟩ := computed
   obtain ⟨_, ⟨⟩⟩ := computeConsolidationEpochAndUpdateChurn_steps churned
-  exact ((held.of_kept (after := { state with
+  have after := (held.of_kept (after := { state with
     consolidationBalanceToConsume := _, earliestConsolidationEpoch := _
-    })).setValidator written).of_kept
+    })).setValidator written
+  have size := (sameSizes_setValidator written).1
+  obtain ⟨sender, -⟩ := setValidator_ok written
+  refine ⟨after.partials, after.payments, after.registrations, fun _ entry member => ?_,
+    after.locked⟩
+  rw [appendWithinLimit_data appended, Array.mem_push] at member
+  rcases member with old | rfl
+  · exact after.consolidations electra entry old
+  · exact ⟨size.symm ▸ sender, size.symm ▸ inside⟩
 
 private theorem processConsolidationRequest (early : fork < .izar) {electra : .pectra ≤ fork}
     {request : ConsolidationRequest} (held : UpgradeIndicesInside state)
@@ -260,12 +327,17 @@ private theorem processConsolidationRequest (early : fork < .izar) {electra : .p
   unfold Consensus.processConsolidationRequest at computed
   simp only [show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt early, decide_false, Bool.false_and,
     Bool.false_or, Bool.false_eq_true, ↓reduceIte, pure, Except.pure] at computed
+  have named : ∀ {position : Fin state.validators.data.size} {index : ValidatorIndex},
+      liftAccessor (liftArith (Uint64.ofNatChecked position.val)) = .ok index →
+        index.toNat < state.validators.data.size := fun {position _} converted =>
+    (Uint64.ofNatChecked_ok_iff.mp (mapError_ok_iff.mp (mapError_ok_iff.mp converted))).2 ▸
+      position.isLt
   -- The request switches the credentials of a validator, or queues a consolidation.
   repeat' first
     | split at computed
     | (cases computed; exact held)
-    | exact held.queueConsolidation computed
-    | obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+    | exact held.queueConsolidation (named (by assumption)) computed
+    | obtain ⟨_, _, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps (mapError_ok_iff.mp computed)
   exact (held.setValidator run.switchedOk).queueExcessActiveBalance run.queuedOk
 
@@ -279,7 +351,8 @@ private theorem settleParentPayment {gloas : .glamsterdam ≤ fork}
     unfold settleBuilderPayment at settled
     dsimp only at settled
     split at settled <;> cases settled
-    refine ⟨held.partials, fun _ payment member nonzero => ?_, held.registrations⟩
+    refine ⟨held.partials, fun _ payment member nonzero => ?_, held.registrations,
+      held.consolidations, held.locked⟩
     simp only [Serialization.Ssz.RootedVector.elements_set, Vector.toArray_set] at member
     rcases Array.mem_or_eq_of_mem_set member with old | rfl
     · exact held.payments gloas payment old nonzero
@@ -350,7 +423,7 @@ private theorem processValidatorPqRegistrationRequest {heze : .hegota ≤ fork �
       registration.targetIndex.toNat < state.validators.data.size →
       UpgradeIndicesInside (writeValidatorPqRegistration state heze registration) := by
     intro registration owner target
-    refine ⟨held.partials, held.payments, fun _ r member => ?_⟩
+    refine ⟨held.partials, held.payments, fun _ r member => ?_, held.consolidations, held.locked⟩
     unfold writeValidatorPqRegistration at member
     dsimp only at member
     split at member
@@ -429,7 +502,7 @@ private theorem processParentExecutionPayload (early : fork < .izar)
 
 /-! ## Blocks -/
 
-/-- Close a step whose every branch keeps the registries and the three lists. -/
+/-- Close a step whose every branch keeps the registries and the four lists. -/
 local macro "keeps_lists " held:ident computed:ident : tactic => `(tactic|
   repeat' first
     | split at $computed:ident
@@ -468,6 +541,14 @@ private theorem applyWithdrawal {withdrawal : Withdrawal} (held : UpgradeIndices
     exact held.setBuilder set
   · exact held.decreaseBalance computed
 
+/-- A list of naturals sums to at least what a sublist of it does. -/
+private theorem sum_le_of_sublist {short long : List Nat} (sub : short.Sublist long) :
+    short.sum ≤ long.sum := by
+  induction sub with
+  | slnil => exact Nat.le_refl _
+  | cons _ _ more => simp only [List.sum_cons]; omega
+  | cons_cons _ _ more => simp only [List.sum_cons]; omega
+
 /-- The withdrawals drop the partial withdrawals that they pay, and add none. -/
 private theorem applyExpectedWithdrawals {capella : .shapella ≤ fork}
     {expected : ExpectedWithdrawals} (held : UpgradeIndicesInside state)
@@ -490,10 +571,14 @@ private theorem applyExpectedWithdrawals {capella : .shapella ≤ fork}
       else recorded) := by
     split
     · refine ⟨fun electra entry member => two.partials electra entry ?_, two.payments,
-        two.registrations⟩
-      simp only [updatePendingPartialWithdrawals, Array.mem_def, Array.toList_extract,
-        List.extract_eq_take_drop] at member ⊢
-      exact List.mem_of_mem_drop (List.mem_of_mem_take member)
+        two.registrations, two.consolidations, fun electra index => ?_⟩
+      · simp only [updatePendingPartialWithdrawals, Array.mem_def, Array.toList_extract,
+          List.extract_eq_take_drop] at member ⊢
+        exact List.mem_of_mem_drop (List.mem_of_mem_take member)
+      · refine Nat.lt_of_le_of_lt ?_ (two.locked electra index)
+        simp only [queuedPartialSum, updatePendingPartialWithdrawals, Array.toList_extract,
+          List.extract_eq_take_drop]
+        exact sum_le_of_sublist (((List.take_sublist _ _).trans (List.drop_sublist _ _)).map _)
     · exact two
   generalize (if electra : .pectra ≤ fork then
     updatePendingPartialWithdrawals recorded electra expected.processedPartialWithdrawalsCount
@@ -934,13 +1019,13 @@ private theorem passPendingConsolidations {nextEpoch : Epoch}
     {consolidations : List PendingConsolidation} :
     ∀ {state : BeaconState preset fork} {pass}, UpgradeIndicesInside state →
       passPendingConsolidations nextEpoch state consolidations = .ok pass →
-        UpgradeIndicesInside pass.1 := by
+        UpgradeIndicesInside pass.1 ∧ pass.1.validators = state.validators := by
   induction consolidations with
   | nil =>
     intro _ _ held computed
     unfold Consensus.passPendingConsolidations at computed
     cases computed
-    exact held
+    exact ⟨held, rfl⟩
   | cons consolidation rest more =>
     intro _ _ held computed
     unfold Consensus.passPendingConsolidations at computed
@@ -952,7 +1037,7 @@ private theorem passPendingConsolidations {nextEpoch : Epoch}
       exact kept
     split at computed
     · cases computed
-      exact held
+      exact ⟨held, rfl⟩
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨_, lowered, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨_, raised, computed⟩ := bind_ok_iff.mp computed
@@ -960,7 +1045,8 @@ private theorem passPendingConsolidations {nextEpoch : Epoch}
     cases computed
     have kept := more ((held.decreaseBalance (mapError_ok_iff.mp lowered)).increaseBalance
       (mapError_ok_iff.mp raised)) passed
-    exact kept
+    exact ⟨kept.1, kept.2.trans ((increaseBalance_validators (mapError_ok_iff.mp raised)).trans
+      (decreaseBalance_validators (mapError_ok_iff.mp lowered)))⟩
 
 private theorem processPendingBalances (electra : .pectra ≤ fork) (early : fork < .izar)
     (held : UpgradeIndicesInside state)
@@ -979,7 +1065,14 @@ private theorem processPendingBalances (electra : .pectra ≤ fork) (early : for
   obtain ⟨_, -, consolidated⟩ := bind_ok_iff.mp consolidated
   obtain ⟨⟨_, _⟩, passed, consolidated⟩ := bind_ok_iff.mp consolidated
   cases consolidated
-  exact (two.passPendingConsolidations passed).of_kept
+  -- The queue keeps the consolidations that the pass did not read.
+  have ⟨paid, validators⟩ := two.passPendingConsolidations passed
+  refine ⟨paid.partials, paid.payments, paid.registrations, fun _ entry member => ?_, paid.locked⟩
+  have old := two.consolidations electra entry (by
+    simp only [Array.mem_def, Array.toList_extract, List.extract_eq_take_drop] at member ⊢
+    exact List.mem_of_mem_drop (List.mem_of_mem_take member))
+  dsimp only at validators ⊢
+  rwa [validators]
 
 /-- The payments of an epoch move down or empty. -/
 private theorem processBuilderPendingPayments {gloas : .glamsterdam ≤ fork}
@@ -988,7 +1081,8 @@ private theorem processBuilderPendingPayments {gloas : .glamsterdam ≤ fork}
     UpgradeIndicesInside after := by
   have payments := (processBuilderPendingPayments_spec computed).choose_spec.2.2
   rw [processBuilderPendingPayments_eq computed]
-  refine ⟨held.partials, fun _ payment member nonzero => ?_, held.registrations⟩
+  refine ⟨held.partials, fun _ payment member nonzero => ?_, held.registrations,
+    held.consolidations, held.locked⟩
   change payment ∈ (after.builderPendingPayments gloas).elements.toArray at member
   rw [payments] at member
   obtain ⟨position, inside, rfl⟩ := Vector.mem_iff_getElem.mp
@@ -1114,7 +1208,7 @@ theorem advanceSlot (early : fork < .izar) (held : UpgradeIndicesInside state)
 
 /-! ## Upgrades -/
 
-/-- The upgrade to Electra starts with no partial withdrawal, and its two folds queue none. -/
+/-- The upgrade to Electra starts with empty queues, and its two folds fill only the deposits. -/
 private theorem upgradeToElectra {pre : BeaconState preset .dencun}
     {post : BeaconState preset .pectra} (computed : upgradeToElectra config pre = .ok post) :
     UpgradeIndicesInside post := by
@@ -1124,7 +1218,7 @@ private theorem upgradeToElectra {pre : BeaconState preset .dencun}
   refine foldlM_ok_invariant UpgradeIndicesInside (fun _ _ _ h ok => ?_)
     (foldlM_ok_invariant UpgradeIndicesInside (fun _ _ _ h ok => ?_)
       ⟨fun _ _ member => ?_, fun late => absurd late (by decide),
-        fun late => absurd late.1 (by decide)⟩ queued) computed
+        fun late => absurd late.1 (by decide), fun _ _ member => ?_, fun _ _ => ?_⟩ queued) computed
   · unfold queueCompoundingExcess at ok
     repeat' split at ok
     · exact h.queueExcessActiveBalance (mapError_ok_iff.mp ok)
@@ -1139,8 +1233,10 @@ private theorem upgradeToElectra {pre : BeaconState preset .dencun}
     exact ((h.setBalance (mapError_ok_iff.mp emptied)).setValidator
       (mapError_ok_iff.mp written)).of_kept
   · simp [carryFields, show ¬ Fork.pectra ≤ .dencun by decide] at member
+  · simp [carryFields, show ¬ Fork.pectra ≤ .dencun by decide] at member
+  · simp [queuedPartialSum, carryFields, show ¬ Fork.pectra ≤ .dencun by decide]
 
-/-- The upgrade to Gloas carries the partial withdrawals, and starts with payments of no bid. -/
+/-- The upgrade to Gloas carries the two queues, and starts with payments of no bid. -/
 private theorem upgradeToGloas {pre : BeaconState preset .fusaka}
     {post : BeaconState preset .glamsterdam} (held : UpgradeIndicesInside pre)
     (computed : upgradeToGloas config checks pre = .ok post) : UpgradeIndicesInside post := by
@@ -1177,24 +1273,32 @@ private theorem upgradeToGloas {pre : BeaconState preset .fusaka}
     · cases ok
       exact h
   · refine ⟨fun _ entry member => ?_, fun _ payment member nonzero => ?_,
-      fun late => absurd late.1 (by decide)⟩
+      fun late => absurd late.1 (by decide), fun _ entry member => ?_,
+      fun _ index => held.locked (by decide) index⟩
     · have inside := held.partials (by decide) entry member
       simpa [upgradeFields, carryRooted] using inside
     · have empty : payment = .empty := (by simpa [upgradeFields] using member : _ ∧ _).2
       rw [empty] at nonzero
       exact absurd rfl nonzero
+    · have inside := held.consolidations (by decide) entry member
+      simpa [upgradeFields, carryRooted] using inside
 
-/-- The upgrade to Fulu carries the registry and the partial withdrawals. -/
+/-- The upgrade to Fulu carries the registry and the two queues. -/
 private theorem upgradeToFulu {pre : BeaconState preset .pectra} {post : BeaconState preset .fusaka}
     (held : UpgradeIndicesInside pre) (computed : upgradeToFulu config pre = .ok post) :
     UpgradeIndicesInside post := by
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   cases computed
   refine ⟨fun _ entry member => ?_, fun late => absurd late (by decide),
-    fun late => absurd late.1 (by decide)⟩
-  have inside := held.partials (by decide) entry
-    (by simpa [carryFields, carryList, show Fork.pectra ≤ .pectra by decide] using member)
-  simpa [carryFields, carryRooted] using inside
+    fun late => absurd late.1 (by decide), fun _ entry member => ?_, fun _ index => ?_⟩
+  · have inside := held.partials (by decide) entry
+      (by simpa [carryFields, carryList, show Fork.pectra ≤ .pectra by decide] using member)
+    simpa [carryFields, carryRooted] using inside
+  · have inside := held.consolidations (by decide) entry
+      (by simpa [carryFields, carryList, show Fork.pectra ≤ .pectra by decide] using member)
+    simpa [carryFields, carryRooted] using inside
+  · simpa [queuedPartialSum, carryFields, carryList, show Fork.pectra ≤ .pectra by decide] using
+      held.locked (by decide) index
 
 /-- The upgrade to Heze carries the lists and starts with no registration. -/
 private theorem upgradeToHeze {pre : BeaconState preset .glamsterdam}
@@ -1203,9 +1307,12 @@ private theorem upgradeToHeze {pre : BeaconState preset .glamsterdam}
   cases computed
   refine ⟨fun _ entry member => ?_,
     fun _ payment member => held.payments (by decide) payment member,
-    fun _ _ member => absurd member (Array.not_mem_empty _)⟩
-  have inside := held.partials (by decide) entry member
-  simpa [upgradeHezeFields, carryRooted] using inside
+    fun _ _ member => absurd member (Array.not_mem_empty _), fun _ entry member => ?_,
+    fun _ index => held.locked (by decide) index⟩
+  · have inside := held.partials (by decide) entry member
+    simpa [upgradeHezeFields, carryRooted] using inside
+  · have inside := held.consolidations (by decide) entry member
+    simpa [upgradeHezeFields, carryRooted] using inside
 
 /-- Each upgrade to a fork before Izar keeps the indices inside. -/
 theorem upgradeNext {pre : ForkedBeaconState preset}
