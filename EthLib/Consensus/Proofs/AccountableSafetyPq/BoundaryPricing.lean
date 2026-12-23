@@ -35,6 +35,8 @@ The boundary charge retains each key's minimum, including keys absent at the sta
 theorem Run.balanceChargesMin_le_boundary {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (short : (getCurrentEpoch u.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
@@ -53,14 +55,14 @@ theorem Run.balanceChargesMin_le_boundary {g x u : ForkedBeaconState preset}
     balanceChargesMin tail high ≤
       2 * (tail.flagsPrice (refKeys x.state).card T U +
           tail.inactivityPenalties ((refKeys x.state).image (keyPosition x.state)) +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf x (refKeys x.state) events) +
         (tail.flagsPrice (recentRefKeys u.state \ C).card T U +
           tail.inactivityPenalties (((recentRefKeys u.state \ C).filter
             (fun k => keyPosition u.state k < x.state.validators.data.size)).image
               (keyPosition u.state)) +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf u (recentRefKeys u.state \ C) events +
           (recentRefKeys u.state \ C).card * StakeFall.windowTerm preset +
@@ -72,7 +74,8 @@ theorem Run.balanceChargesMin_le_boundary {g x u : ForkedBeaconState preset}
     simp [tailEvents, replayed, Except.toOption]
   have presentX : ∀ k ∈ refKeys x.state, ∃ v ∈ x.state.validators.data.toList, v.pubkey = k :=
     fun k member => present_of_recentRefKeys (refKeys_subset_recentRefKeys _ member)
-  have fallPen := Run.penalties_keys_le_inactivity genesis history tail pq caps lookahead delay
+  have fallPen := Run.penalties_keys_le_inactivity genesis history tail pq caps raised lookahead
+    delay
     short replayed (refKeys x.state) (Nat.le_refl _) presentX
     (fun k member => keyPosition_lt (presentX k member))
     (fun k member flagged => by
@@ -108,7 +111,8 @@ theorem Run.balanceChargesMin_le_boundary {g x u : ForkedBeaconState preset}
   have presentU : ∀ k ∈ (recentRefKeys u.state \ C),
       ∃ v ∈ u.state.validators.data.toList, v.pubkey = k :=
     fun k member => present_of_recentRefKeys (Finset.mem_sdiff.mp member).1
-  have risePen := Run.penalties_keys_le_inactivity genesis history tail pq caps lookahead delay
+  have risePen := Run.penalties_keys_le_inactivity genesis history tail pq caps raised lookahead
+    delay
     short replayed ((recentRefKeys u.state \ C).filter
       (fun k => keyPosition u.state k < x.state.validators.data.size))
     ((Finset.card_filter_le _ _).trans (Nat.le_refl (recentRefKeys u.state \ C).card))
@@ -194,9 +198,9 @@ The parameter `B` is the observed boundary minimum sum, not an assumed churn bou
 /-- The capped row, with one recent-rise price and two extra observed boundary copies. -/
 def boundaryRowMainnet (n L B D : Nat) : Nat :=
   2 * leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet 10 7168)
-      (7168 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+      (7168 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
     leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet 10 14336)
-      (14336 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+      (14336 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
     14336 * StakeFall.windowTerm Preset.mainnet + n * rewardRowMainnet 10 14336 +
     n * depositChurnCap Config.mainnet .pq + 2 * B + D
 

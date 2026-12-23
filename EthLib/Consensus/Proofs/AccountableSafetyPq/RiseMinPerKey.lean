@@ -316,6 +316,8 @@ That is the rise weight 3 of task 499. -/
 theorem Run.balanceChargesMin_le_perKey {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (short : (getCurrentEpoch u.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
@@ -334,14 +336,14 @@ theorem Run.balanceChargesMin_le_perKey {g x u : ForkedBeaconState preset}
     balanceChargesMin tail high ≤
       2 * (tail.flagsPrice (refKeys x.state).card T U +
           tail.inactivityPenalties ((refKeys x.state).image (keyPosition x.state)) +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf x (refKeys x.state) events) +
         3 * (tail.flagsPrice (recentRefKeys u.state \ C).card T U +
           tail.inactivityPenalties (((recentRefKeys u.state \ C).filter
             (fun k => keyPosition u.state k < x.state.validators.data.size)).image
               (keyPosition u.state)) +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf u (recentRefKeys u.state \ C) events +
           (recentRefKeys u.state \ C).card * StakeFall.windowTerm preset +
@@ -353,7 +355,8 @@ theorem Run.balanceChargesMin_le_perKey {g x u : ForkedBeaconState preset}
   -- The falls: the penalties of `refKeys x` at their positions there, and their partials.
   have presentX : ∀ k ∈ refKeys x.state, ∃ v ∈ x.state.validators.data.toList, v.pubkey = k :=
     fun k member => present_of_recentRefKeys (refKeys_subset_recentRefKeys _ member)
-  have fallPen := Run.penalties_keys_le_inactivity genesis history tail pq caps lookahead delay
+  have fallPen := Run.penalties_keys_le_inactivity genesis history tail pq caps raised lookahead
+    delay
     short replayed (refKeys x.state) (Nat.le_refl _) presentX
     (fun k member => keyPosition_lt (presentX k member))
     (fun k member flagged => by
@@ -396,7 +399,8 @@ theorem Run.balanceChargesMin_le_perKey {g x u : ForkedBeaconState preset}
   have presentU : ∀ k ∈ (recentRefKeys u.state \ C),
       ∃ v ∈ u.state.validators.data.toList, v.pubkey = k :=
     fun k member => present_of_recentRefKeys (Finset.mem_sdiff.mp member).1
-  have risePen := Run.penalties_keys_le_inactivity genesis history tail pq caps lookahead delay
+  have risePen := Run.penalties_keys_le_inactivity genesis history tail pq caps raised lookahead
+    delay
     short replayed ((recentRefKeys u.state \ C).filter
       (fun k => keyPosition u.state k < x.state.validators.data.size))
     ((Finset.card_filter_le _ _).trans (Nat.le_refl (recentRefKeys u.state \ C).card))
@@ -504,8 +508,8 @@ section Rows
 
 /-- One epoch's reward price on mainnet for `c` capped keys, the orbit at the cap. -/
 def rewardRowMainnet (U c : Nat) : Nat :=
-  epochRewardPrice Preset.mainnet (c * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-    (Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+  epochRewardPrice Preset.mainnet (c * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
+    (Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (34000000 * 10 ^ 9) U
 
 /-- **The per-key headline's price on mainnet over `n` epochs, `c` missing recent keys by credits.**

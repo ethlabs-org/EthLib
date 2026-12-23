@@ -29,11 +29,14 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 A slashing event credits at most one whistleblower share per position it newly slashes. -/
 theorem Run.slashingCredits_eq_zero {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
-    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset) {high : Nat}
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    {high : Nat}
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
     (noSlashing : (newlySlashed x y).card = 0) :
     sourceCredits .slashings events = 0 := by
-  obtain ⟨support, once⟩ := history.whistleblower_sites genesis tail pq caps replayed
+  obtain ⟨support, once⟩ := history.whistleblower_sites genesis tail pq caps raised replayed
   obtain ⟨found, foundOk, bounded⟩ := history.balanceEvents_bounded tail genesis high
   rw [replayed, Except.ok.injEq] at foundOk
   subst foundOk
@@ -102,6 +105,8 @@ The tail's consolidation credit pool, conversion excess and block rewards stay o
 theorem Run.balanceChargesMinNoPartials_le_refill {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (unique : PubkeysDistinct x.state)
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -135,7 +140,8 @@ theorem Run.balanceChargesMinNoPartials_le_refill {g x u : ForkedBeaconState pre
     simp [tailEvents, replayed, Except.toOption]
   have presentX : ∀ k ∈ refKeys x.state, ∃ v ∈ x.state.validators.data.toList, v.pubkey = k :=
     fun k member => present_of_recentRefKeys (refKeys_subset_recentRefKeys _ member)
-  have fallPen := Run.penalties_keys_le_inactivity genesis history tail pq caps lookahead delay
+  have fallPen := Run.penalties_keys_le_inactivity genesis history tail pq caps raised lookahead
+    delay
     short replayed (refKeys x.state) (Nat.le_refl _) presentX
     (fun k member => keyPosition_lt (presentX k member))
     (fun k member flagged => by
@@ -151,7 +157,8 @@ theorem Run.balanceChargesMinNoPartials_le_refill {g x u : ForkedBeaconState pre
     Finset.sum_le_sum fun _ _ => Nat.min_le_right _ _
   have credits := Run.recentCreditRises_le_depositChurn genesis history tail pq caps lookahead
     unique delay within replayed (recentRefKeys u.state) (Finset.Subset.refl _)
-  have slashings := Run.slashingCredits_eq_zero genesis history tail pq caps replayed noSlashing
+  have slashings := Run.slashingCredits_eq_zero genesis history tail pq caps raised replayed
+    noSlashing
   unfold balanceChargesMinNoPartials fallPenaltiesAt
   rw [tailEv]
   omega
@@ -169,7 +176,7 @@ The starting scores and newly slashed count are zero, with at most 7,168 / 14,33
 /-- The capped row: the falls' penalties, one reward and deposit price for the recent keys. -/
 def refillRowMainnet (n L B D : Nat) : Nat :=
   2 * leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet 10 7168)
-      (7168 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+      (7168 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
     14336 * StakeFall.windowTerm Preset.mainnet + n * rewardRowMainnet 10 14336 +
     n * depositChurnCap Config.mainnet .pq + 2 * B + D
 

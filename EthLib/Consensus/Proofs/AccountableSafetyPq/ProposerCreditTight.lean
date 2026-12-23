@@ -36,10 +36,10 @@ def balanceRewardAt (preset : Preset) (T balance : Nat) : Nat :=
   balance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
     (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat / T.sqrt)
 
-/-- The cap's base reward is the balance reward at `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+/-- The cap's base reward is the balance reward at `MAX_EFFECTIVE_BALANCE_IZAR`. -/
 theorem capRewardAt_eq (preset : Preset) (T : Nat) :
     capRewardAt preset T =
-      balanceRewardAt preset T preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := rfl
+      balanceRewardAt preset T preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := rfl
 
 /-- The weight of a position of an attesting set: the orbit's weight, else the core's, else zero. -/
 def attestingWeight (coreW orbW : Nat) (set : AttestingSet preset) (j : Nat) : Nat :=
@@ -193,7 +193,7 @@ Orbit members read that reward scaled by candidates over seats, at most `U`.
 theorem reads_attesting {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState preset fork}
     {T U : Nat} (positive : 0 < T)
     (capped : ∀ v ∈ s.validators.data,
-      v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+      v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (floor : ∀ (config : Config) total, getBaseRewardTotal config s = .ok total →
       T ≤ total.toNat)
     (uplift : ∀ epoch set, (epoch = getPreviousEpoch s ∨ epoch = getCurrentEpoch s) →
@@ -906,6 +906,8 @@ The orbit weight is `max U 1` times the base reward of `orbitCap`.
 theorem Run.stepSum_le_attesting {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (q : (z y : ForkedBeaconState preset) → Step config checks z y → Nat)
     (slotZero : ∀ {z w : ForkedBeaconState preset} (ok : advanceSlotAcross config checks z = .ok w),
@@ -972,9 +974,10 @@ theorem Run.stepSum_le_attesting {g x y : ForkedBeaconState preset}
       have sizedM : AttestingSetsSized config m.state :=
         reach.attestingSetsSized_of_lt (by rw [genesis.phase0]; decide)
       have capped : ∀ v ∈ m.state.validators.data,
-          v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+          v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
         intro v member
-        have le := reach.effectiveBalance_capped genesis caps v member
+        have le := reach.effectiveBalance_capped genesis caps
+          (fun _ => raised (Nat.le_trans (by decide) pq)) v member
         rw [capMaxAt_of_pq pqM] at le
         exact UInt64.le_iff_toNat_le.mp le
       have readsM : ∀ pq' : .pq ≤ m.fork, BlockCredits.ReadsAttesting m.state pq'
@@ -1069,7 +1072,7 @@ theorem Step.blockRewardCredits_paid_attesting {checks : SignatureChecks} (S : F
 
 The orbit weight is `max U 1 · balanceRewardAt orbitCap`, with `orbitBounded` as a premise.
 
-`Run.proposerCredits_le_attesting_cap` discharges it at `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+`Run.proposerCredits_le_attesting_cap` discharges it at `MAX_EFFECTIVE_BALANCE_IZAR`.
 
 The per-list cardinality comes from reachable `AttestingSetsSized`.
 
@@ -1077,6 +1080,8 @@ It supersedes the segment estimate, not the old segment theorem's union-coverage
 theorem Run.proposerCredits_le_attesting {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) {T U : Nat} (positive : 0 < T)
     (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
@@ -1100,7 +1105,7 @@ theorem Run.proposerCredits_le_attesting {g x y : ForkedBeaconState preset}
           config.ORBIT_SIZE.toNat * (max U 1 * balanceRewardAt preset T orbitCap)) *
           flagWeightTotal Fork.pq) := by
   have main := Run.stepSum_le_attesting (count := max (2 ^ 64) (2 ^ 64))
-    (orbitCap := orbitCap) genesis history tail pq caps window twoSlots
+    (orbitCap := orbitCap) genesis history tail pq caps raised window twoSlots
     (fun _ _ step => Step.blockRewardCredits S step) (fun _ => rfl)
     (fun pqF reads sized =>
       Step.blockRewardCredits_paid_attesting S fits (Nat.le_max_left _ _) pqF reads sized)
@@ -1139,12 +1144,14 @@ def proposerAttestingList (coreBalance orbitBalance U : Nat) : Nat :=
 
 /-- **From PQ, the proposer credits of a run's blocks at `ORBIT_SIZE` caps.**
 
-This is `Run.proposerCredits_le_attesting` with `orbitCap = MAX_EFFECTIVE_BALANCE_ELECTRA`.
+This is `Run.proposerCredits_le_attesting` with `orbitCap = MAX_EFFECTIVE_BALANCE_IZAR`.
 
 The orbit-balance premise is discharged by the effective-balance cap, so none remains. -/
 theorem Run.proposerCredits_le_attesting_cap {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) {T U : Nat} (positive : 0 < T)
     (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
@@ -1160,12 +1167,14 @@ theorem Run.proposerCredits_le_attesting_cap {g x y : ForkedBeaconState preset}
         ((config.CORE_SIZE.toNat * capRewardAt preset T +
           config.ORBIT_SIZE.toNat * (max U 1 * capRewardAt preset T)) *
           flagWeightTotal Fork.pq) := by
-  have main := Run.proposerCredits_le_attesting genesis history tail pq caps window twoSlots S fits
-    positive floor uplift preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat (by
+  have main := Run.proposerCredits_le_attesting genesis history tail pq caps raised window twoSlots
+    S fits
+    positive floor uplift preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat (by
       intro m pre rest split pqM epoch set recent read index inOrbit v found
       have reach := history.append pre
       have pqM' : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-      have le := reach.effectiveBalance_capped genesis caps v (Array.mem_of_getElem? found)
+      have le := reach.effectiveBalance_capped genesis caps
+        (fun _ => raised (Nat.le_trans (by decide) pq)) v (Array.mem_of_getElem? found)
       rw [capMaxAt_of_pq pqM'] at le
       exact UInt64.le_iff_toNat_le.mp le)
   simpa only [capRewardAt_eq] using main
@@ -1213,7 +1222,7 @@ theorem proposerTight_mainnet :
         91934280646656 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
-  have maxeb : Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat = 2048 * 10 ^ 9 := by decide
+  have maxeb : Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat = 2048 * 10 ^ 9 := by decide
   have w0 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (2048 * 10 ^ 9) = 710656 := by
     rw [balanceRewardAt, root]
     decide
@@ -1232,6 +1241,8 @@ This is `Run.proposerCredits_le_attesting` with `orbitCap = b`. -/
 theorem Run.proposerCredits_le_attesting_scenario {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) {T U b : Nat} (positive : 0 < T)
     (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
@@ -1249,7 +1260,7 @@ theorem Run.proposerCredits_le_attesting_scenario {g x y : ForkedBeaconState pre
           config.ORBIT_SIZE.toNat * (max U 1 * balanceRewardAt preset T b)) *
           flagWeightTotal Fork.pq) := by
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
-  refine Run.proposerCredits_le_attesting genesis history tail pq caps window twoSlots S fits
+  refine Run.proposerCredits_le_attesting genesis history tail pq caps raised window twoSlots S fits
     positive floor uplift b ?_
   intro m pre rest split pqM epoch set recent read index inOrbit v found
   have reach := history.append pre

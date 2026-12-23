@@ -798,6 +798,8 @@ private theorem balanceChargesCapNoPartials_le_row
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -822,16 +824,16 @@ private theorem balanceChargesCapNoPartials_le_row
     {n L : Nat} (epochs : epochAt u - epochAt x ≤ n) (leaks : tail.leakEpochs ≤ L)
     (F : Nat → Nat)
     (flagValue : ∀ K, F K =
-      flagPenaltyPrice preset (K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T +
+      flagPenaltyPrice preset (K * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T +
         (U - 1) * flagPenaltyPrice preset
-          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T) :
+          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T) :
     balanceChargesCapNoPartials tail high ≤
       2 * leakPenaltySum preset config (F R)
-        (R * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+        (R * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
       3 * (leakPenaltySum preset config (F S)
-        (S * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+        (S * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
         S * StakeFall.windowTerm preset) := by
-  have main := Run.balanceChargesCap_le_priced genesis history tail pq caps lookahead delay
+  have main := Run.balanceChargesCap_le_priced genesis history tail pq caps raised lookahead delay
     recovers short replayed scored positive floor uplift
   -- The fall partials leave the charge: they are the split's second term.
   have split := balanceChargesCap_eq_noPartials tail high
@@ -840,19 +842,19 @@ private theorem balanceChargesCapNoPartials_le_row
   have priced : ∀ K M : Nat, K ≤ M →
       keysPenaltyPrice tail K T U 0 ≤
         leakPenaltySum preset config (F M)
-          (M * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L := by
+          (M * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L := by
     intro K M few
-    have weight := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat few
+    have weight := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat few
     have mono := tail.leakPenaltyPrice_mono 0
       (Nat.add_le_add_right (flagPenaltyPrice_mono (preset := preset) T weight)
         ((U - 1) * flagPenaltyPrice preset
-          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T)) weight
+          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T)) weight
     have bounded := tail.leakPenaltyPrice_le (F M)
-      (M * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 leaks
+      (M * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 leaks
     have longer : leakPenaltySum preset config (F M)
-        (M * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 (epochAt u - epochAt x) L ≤
+        (M * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 (epochAt u - epochAt x) L ≤
       leakPenaltySum preset config (F M)
-        (M * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L :=
+        (M * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L :=
       Finset.sum_le_sum_of_subset (Finset.range_mono epochs)
     rw [flagValue M] at bounded longer ⊢
     exact mono.trans (bounded.trans longer)
@@ -895,7 +897,7 @@ theorem Run.balanceChargesCapNoPartials_le_mainnet
     (noDeficit : deficitOf x u (recentRefKeys u.state) = 0)
     {n L : Nat} (epochs : epochAt u - epochAt x ≤ n) (leaks : tail.leakEpochs ≤ L) :
     balanceChargesCapNoPartials tail high ≤ tailChargesRowMainnet 10 n L :=
-  balanceChargesCapNoPartials_le_row genesis history tail pq CapOrder.mainnet
+  balanceChargesCapNoPartials_le_row genesis history tail pq CapOrder.mainnet (fun _ => by decide)
     (by decide) (by decide) (by decide) short replayed scored (by decide) floor uplift
     referenceKeys recentKeys noSlashing noRecentPartials noHeadroom noDeficit
     epochs leaks (flagRowMainnet 10) (fun _ => rfl)

@@ -94,6 +94,8 @@ theorem Run.balanceChargesCap_le_priced_queues {checks : SignatureChecks}
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
@@ -115,16 +117,17 @@ theorem Run.balanceChargesCap_le_priced_queues {checks : SignatureChecks}
         exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap) :
     balanceChargesCap tail high ≤
       2 * (keysPenaltyPrice tail (refKeys x.state).card T U bound +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsPrice config x (getCurrentEpoch u.state).toNat exitCap) +
         3 * (keysPenaltyPrice tail (recentRefKeys u.state).card T U bound +
-          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsPrice config x (getCurrentEpoch u.state).toNat exitCap +
           (recentRefKeys u.state).card * StakeFall.windowTerm preset +
           headroomOf x u (recentRefKeys u.state) + deficitOf x u (recentRefKeys u.state)) := by
-  have observed := Run.balanceChargesCap_le_priced genesis history tail pq caps lookahead delay
+  have observed := Run.balanceChargesCap_le_priced genesis history tail pq caps raised lookahead
+    delay
     recovers short replayed scored positive floor uplift
   have atX := partialsOf_le_price genesis history tail pq exitCap exitRates replayed x
     (history.invariant genesis.invariant).registryIndexable (refKeys x.state)
@@ -253,7 +256,7 @@ theorem tailQueuesJointRow_mainnet :
 
 /-- **The consolidation credits' price on mainnet over `W` epochs, by the entries' cap.**
 
-Each entry moves at most `MAX_EFFECTIVE_BALANCE_ELECTRA` (`consolidationPass_le_entries_cap`).
+Each entry moves at most `MAX_EFFECTIVE_BALANCE_IZAR` (`consolidationPass_le_entries_cap`).
 
 The entries are the churn over `p` (`Run.consolidationEntries_le_pq`).
 
@@ -269,7 +272,7 @@ def consolidationCreditsPriceMainnet (W : Nat) : Nat :=
       Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat) *
     Models.Network.pinConsolidationChurn Config.mainnet Preset.mainnet /
       (Config.mainnet.EJECTION_BALANCE.toNat - Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat) *
-    Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+    Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
 
 /-- The headline's price on mainnet with the partials and the consolidation credits priced.
 
