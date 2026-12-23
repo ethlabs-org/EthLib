@@ -966,11 +966,11 @@ theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork
       consolidationsOk
     have builders := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
       (fun _ _ _ ok => by
-        obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
         exact PotentialRise.of_same rfl rfl rfl rfl rfl) buildersOk
     have exits := PotentialRiseOn.foldlM_zero (P := PotentialShape epoch) (epoch := epoch)
       (fun _ _ _ ok => by
-        obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+        obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
         exact PotentialRise.of_same rfl rfl rfl rfl rfl) exitsOk
     exact ((settle.trans deposits).trans <| withdrawals.trans <| consolidations.trans <|
       builders.trans exits).mono (by simp)

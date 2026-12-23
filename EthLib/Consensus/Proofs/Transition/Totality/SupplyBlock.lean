@@ -894,18 +894,11 @@ private theorem fixed_voluntaryExitRequest {s t : BeaconState preset fork} {pq :
   · exact Fixed.refl _
   · exact fixed_exit exited
 
-/-- From Izar, a preregistration request writes only the preregistrations. -/
-private theorem fixed_preregistration {s t : BeaconState preset fork} {izar : .izar ≤ fork}
-    {request : ValidatorPreregistrationRequest}
-    (ok : processValidatorPreregistrationRequest s izar request = .ok t) : Fixed s t := by
-  unfold processValidatorPreregistrationRequest at ok
-  dsimp only at ok
-  repeat' split at ok
-  all_goals first
-    | (cases ok; exact Fixed.refl _)
-    | obtain ⟨_, _, eq⟩ := bind_ok_iff.mp ok
-      cases eq
-      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+/-- From Izar, a sweep threshold request writes at most the stored maximum of one validator. -/
+private theorem fixed_thresholdRequest {s t : BeaconState preset fork} {pq : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (ok : processSetSweepThresholdRequest s pq request = .ok t) : Fixed s t := by
+  rcases processSetSweepThresholdRequest_frame ok with rfl | ⟨_, -, rfl⟩ <;> exact Fixed.refl _
 
 /-- The payload of the parent queues its deposit requests between steps that raise no supply.
 
@@ -934,25 +927,21 @@ private theorem parentPayload_split {s t : BeaconState preset fork}
     (fun _ _ _ ok => ⟨rise_consolidationRequest ok, flags_consolidationRequest ok⟩)
     consolidationsOk
   have builders := foldlM_ok_rel Calm Calm.refl Calm.trans (fun _ _ _ ok => by
-    obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
     exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩) buildersOk
   have exits := foldlM_ok_rel Calm Calm.refl Calm.trans (fun _ _ _ ok => by
-    obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
     exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩) exitsOk
-  -- From PQ the preregistrations and the voluntary exit requests run.
+  -- From Izar the voluntary exits and the sweep thresholds run.
   --
   -- Before PQ the registrations of PQ data run.
   have tail : Calm builderExited requested := by
     split at last
-    · obtain ⟨_, pre, rest⟩ := bind_ok_iff.mp last
-      obtain ⟨_, builderPre, exitsPq⟩ := bind_ok_iff.mp rest
+    · obtain ⟨_, exitsPq, thresholds⟩ := bind_ok_iff.mp last
       exact (foldlM_ok_rel Calm Calm.refl Calm.trans
-        (fun _ _ _ ok => (fixed_preregistration ok).calm) pre).trans <|
-        (foldlM_ok_rel Calm Calm.refl Calm.trans (fun _ _ _ ok => by
-          obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-          exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩) builderPre).trans
+        (fun _ _ _ ok => (fixed_voluntaryExitRequest ok).calm) exitsPq).trans
         (foldlM_ok_rel Calm Calm.refl Calm.trans
-          (fun _ _ _ ok => (fixed_voluntaryExitRequest ok).calm) exitsPq)
+          (fun _ _ _ ok => (fixed_thresholdRequest ok).calm) thresholds)
     · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
       exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩
   exact withdrawals.trans <| consolidations.trans <| builders.trans <| exits.trans <|
