@@ -70,7 +70,7 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
   set M := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
   -- An exit outside the queues is at the PQ fork epoch, at or before the split's.
-  have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch split).toNat :=
+  have pqLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch split).toNat :=
     UInt64.le_iff_toNat_le.mp (toSplit.pqForkEpoch_le genesis pq)
   -- An exit outside the queues is at the Izar fork epoch, which the split has passed.
   have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch split).toNat :=
