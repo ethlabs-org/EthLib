@@ -178,7 +178,7 @@ private theorem builderBalanceSum_initiateBuilderExit_pq
 
 /-- From Izar a builder deposit that succeeds adds its amount, or changes nothing.
 
-It changes nothing only if its key is legacy and names a builder with another address. -/
+A legacy top-up whose derived key finds a builder with a different execution address is ignored. -/
 theorem builderBalanceSum_processBuilderDepositRequest_pq {request : BuilderDepositRequest}
     (pq : .izar ≤ fork)
     (credential : isBuilderWithdrawalCredential request.withdrawalCredentials = true)
