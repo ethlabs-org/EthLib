@@ -148,13 +148,21 @@ They are unslashed FFG voters of its current or its previous epoch: the core at 
 
 The run starts at a genesis built from deposits, and the preset meets the parameters.
 
+The registrations of the run are held by their owners.
+
+No applied registration names the key that the upgrade derives for another validator.
+
+The transition does not check this.
+
+The proof of possession of the registration contract justifies it.
+
 No two keys of the run may derive one legacy key at the upgrade to PQ. -/
 theorem quorum_voters_recent {g a : ForkedBeaconState preset} (run : Run config checks g a)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
-    (call : QuorumCall run) (keys : NoLegacyKeyCollision run) :
-    call.voters ⊆ recentRefKeys call.cached :=
+    (call : QuorumCall run) (possessed : run.RegistrationsPossessed)
+    (keys : NoLegacyKeyCollision run) : call.voters ⊆ recentRefKeys call.cached :=
   counted_recent (cached_participation run parameters genesis call.toEpochCall).1
-    (call.toEpochCall.pubkeysDistinct_of_keys genesis keys)
+    (call.toEpochCall.pubkeysDistinct_of_keys genesis possessed keys)
     call.later call.current call.target call.targetEpoch call.counted
 
 /-- The keys that a quorum counts are recent FFG voters at the state of its test.
@@ -163,16 +171,20 @@ The quorum is a quorum call of the run, or the test of one justification step at
 
 The run starts at a genesis built from deposits, and the preset meets the parameters.
 
+The registrations of the run are held by their owners, as for `quorum_voters_recent`.
+
 No two keys of the run may derive one legacy key at the upgrade to PQ. -/
 theorem view_voters_recent {g a : ForkedBeaconState preset} (run : Run config checks g a)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
-    {view : TerminalView a} (call : ViewQuorum run view) (keys : NoLegacyKeyCollision run) :
+    {view : TerminalView a} (call : ViewQuorum run view)
+    (possessed : run.RegistrationsPossessed) (keys : NoLegacyKeyCollision run) :
     call.voters ⊆ recentRefKeys call.state.state := by
   cases call with
-  | inl c => exact quorum_voters_recent run parameters genesis c keys
+  | inl c => exact quorum_voters_recent run parameters genesis c possessed keys
   | inr c =>
     -- The step counts at the last state, whose pending votes are those of the whole run.
     exact counted_recent (inherited_participation run .nil parameters genesis).1
-      (run.pubkeysDistinct_of_keys genesis keys) c.later c.current c.target c.targetEpoch c.counted
+      (run.pubkeysDistinct_of_keys genesis possessed keys) c.later c.current c.target c.targetEpoch
+      c.counted
 
 end EthLib.Consensus.DirectSafety
