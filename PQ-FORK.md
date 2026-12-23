@@ -44,7 +44,7 @@ The [historical floor check](scripts/xmss-review/README.md) and [two-step bounda
 
 ## The core charge counts only the updates that matter
 
-**Status: approved, subject to a build and a source review.**
+**Status: approved, built and reviewed.**
 
 The update at the end of epoch `u` writes the core of `u + 2`.
 So two branches share the cores of the split's epoch and of the next.
