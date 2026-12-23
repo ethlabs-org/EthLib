@@ -97,7 +97,10 @@ theorem accountable_unwithdrawn_share {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -127,7 +130,7 @@ theorem accountable_unwithdrawn_share {g x a b : ForkedBeaconState preset}
     (accountableKeys_subset shared left right upgraded
       b.state.finalizedCheckpoint.epoch.toNat)).trans (Models.stake_union_le _ _)
   rcases accountable_share_direct shared left right parameters genesis possessed
-    caps window order fits
+    caps raised window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
     with bound | collision
   · rcases bound with direct | hashes
@@ -378,8 +381,6 @@ theorem exitedKey_cases (window : RingWindow preset) (twoSlots : 2 ≤ preset.SL
   refine ⟨j, old, found, key, ?_⟩
   have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   have room := getCurrentEpoch_succ_lt_farFuture twoSlots x
-  have pqEpoch := UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
-  change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at pqEpoch
   have izarEpoch := UInt64.le_iff_toNat_le.mp
     (shared.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
   change config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat at izarEpoch
@@ -610,7 +611,10 @@ theorem accountable_unwithdrawn_share_exited {g x a b : ForkedBeaconState preset
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -650,7 +654,7 @@ theorem accountable_unwithdrawn_share_exited {g x a b : ForkedBeaconState preset
     have := getCurrentEpoch_succ_lt_farFuture twoSlots b.state
     have := UInt64.le_iff_toNat_le.mp finalized
     omega
-  have exits := exitedAccountable_le shared left right genesis caps window order fits delays
+  have exits := exitedAccountable_le shared left right genesis caps raised window order fits delays
     twoSlots upgraded possessed keys b.state.finalizedCheckpoint.epoch.toNat below
   -- At `x` the exited keys weigh at most their exit prices and their fall.
   have weigh : Models.stake (effectiveWeight x.state)
@@ -662,7 +666,7 @@ theorem accountable_unwithdrawn_share_exited {g x a b : ForkedBeaconState preset
     rw [← Finset.sum_add_distrib]
     exact Finset.sum_le_sum fun k _ => by omega
   rcases accountable_unwithdrawn_share shared left right parameters genesis possessed
-    caps window order fits
+    caps raised window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
     with bound | collision
   · rcases bound with split | hashes

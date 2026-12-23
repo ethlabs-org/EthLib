@@ -54,17 +54,11 @@ theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run confi
   by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
   · -- With no exit set, the validator is unslashed, and it has no withdrawable epoch either.
     cases flag : v.slashed
-    · rcases run.withdrawable_eq_exit_delay genesis fits i v found flag with
-        ⟨-, never⟩ | equal | ⟨pq, unqueued⟩
-      · exact .inr never
-      · have := v.withdrawableEpoch.toNat_lt
-        rw [far, farVal] at equal
-        omega
-      · rcases unqueued with activationFar | atFork | before
-        · exact absurd (activationFar ▸ far ▸ (UInt64.lt_of_le_of_lt activated unexited))
-            (UInt64.lt_irrefl _)
-        · exact absurd atFork (fell pq)
-        · exact absurd before.1 entered
+    · have ordered := UInt64.le_iff_toNat_le.mp
+        ((run.invariant genesis.invariant).exitsOrdered v (Array.mem_of_getElem? found))
+      have := v.withdrawableEpoch.toNat_lt
+      rw [far, farVal] at ordered
+      exact .inr (UInt64.toNat_inj.mp (by rw [farVal]; omega))
     · exact absurd far (run_slashed_exit_assigned run genesis caps delay i v found flag)
   · rcases run.exit_withdrawable_delay genesis fits i v found far with waits | ⟨pq, unqueued⟩
     · exact .inl (by omega)

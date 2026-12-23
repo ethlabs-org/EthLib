@@ -71,7 +71,10 @@ theorem accountable_of_certifiedWindowPq {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -95,7 +98,7 @@ theorem accountable_of_certifiedWindowPq {g x a b : ForkedBeaconState preset}
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     LegacyKeyCollision shared.legacyKeys := by
   rcases accountable_share_direct shared left right parameters genesis possessed
-    caps window order fits
+    caps raised window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
     core with bound | collision
   · rcases bound with direct | hashes
@@ -144,7 +147,10 @@ theorem accountable_of_certifiedWindowPqAt {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -170,7 +176,7 @@ theorem accountable_of_certifiedWindowPqAt {g x a b : ForkedBeaconState preset}
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     LegacyKeyCollision shared.legacyKeys := by
   rcases accountable_share_directAt shared left right parameters genesis possessed
-    caps window order fits
+    caps raised window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
     core A ceilingLeft ceilingRight with bound | collision
   · rcases bound with direct | hashes
@@ -220,7 +226,10 @@ theorem accountable_of_certifiedWindowPqNetAt {g x a b : ForkedBeaconState prese
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
-    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -263,13 +272,13 @@ theorem accountable_of_certifiedWindowPqNetAt {g x a b : ForkedBeaconState prese
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountable_share_direct_netAt shared left right parameters genesis possessed
-    caps window order
+    caps raised window order
     fits bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
     core A ceilingLeft ceilingRight with bound | collision
   · rcases bound with direct | hashes
     · set high := b.state.finalizedCheckpoint.epoch.toNat
-      have queued := Run.windowQueuedCoreExitStake_le_queueBoundAt genesis caps window twoSlots
-        order upgraded shared possessed keys A totals XE XC inherited r R rise riseSum high
+      have queued := Run.windowQueuedCoreExitStake_le_queueBoundAt genesis caps raised window
+        twoSlots order upgraded shared possessed keys A totals XE XC inherited r R rise riseSum high
       refine .inl (.inl (certified_of_charges
         (charges := directChargesPqNetAt config x high A +
           directObservedPqAt (config := config) x high A left right)
