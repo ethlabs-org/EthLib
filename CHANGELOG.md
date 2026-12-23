@@ -31,7 +31,7 @@ From Izar no request changes a stored maximum, so no effective balance on a run 
 - Removed: `callReserve`, `sweepReserve`, `sweepDrift`, `targetStart` and their lemmas. `CallObligations`, `JustifiedPinnedAt` and `ReservedTargetVotes` now read `margin + pinReserve config pulled anc fin`, and `QuorumDriftWithin` reads the quorum reserve alone.
 - Changed: `quorumDriftWithin_of_pq` and `quorumDrift_le_quorumReserve_of_pq` lose the premises `quarter`, `maxAligned` and `params`. `justifiedPinnedAt_of_pq_setting` and `walkPinned_of_pq_setting` gain `CapOrder`, which each headline already has.
 
-On an ordinary chain nothing changes: the removed terms are practically zero there, and the tolerated Byzantine share at depth 4 stays about 23.7%. In the worst case a call asks for less: 100,000 ETH of balance above the maximum used to cost it 0.47 points of that share.
+Two priced examples show the size. They are arithmetic for a core of 7,168 members at 2,048 ETH and a call at depth 4, not theorems. If balances stay close to effective balances, the removed terms are close to zero, and the tolerated Byzantine share stays about 23.7%. If the target's checkpoint state holds 100,000 ETH of surplus balance (`registrySurplus`), the old reserve cost the call 0.47 points of that share, and the new one costs nothing for it.
 
 ### The direct Izar upgrade preserves total balance
 
