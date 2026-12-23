@@ -1794,7 +1794,7 @@ private theorem latest_rank_of_signed {Δ : ℕ} (sync : e.Synchronous Δ)
         ⟨((e.world k').state w).finalizedCheckpoint.root, .pending⟩
         ⟨root, .pending⟩ = .ok true)
     -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     ((∃ latest, ((e.world k).state w).latestMessages[v]? = some latest ∧
       (LatestMessage.ofAttestation (fork := fork) attestation).rank ≤ latest.rank) ∨
       -- Otherwise the receiver's justified block descends from the root.
@@ -1952,7 +1952,7 @@ private theorem receiver_origins_fresh {Δ : ℕ} (sync : e.Synchronous Δ)
     -- The receiver's vote outranks the caller's latest vote.
     (greater : (LatestMessage.ofAttestation (fork := fork) attestation).rank < received.rank)
     -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     (∀ (later : Attestation preset fork) (laterIn : Message preset fork)
       (laterTime : UInt64), received = LatestMessage.ofAttestation later →
       laterIn ∈ (e.world k).view w →
@@ -2212,7 +2212,7 @@ private theorem caller_supporter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
     (read : Store.forkChoiceBalances source = .ok balances)
     (voter : v ∈ (balances.map (·.1)).toFinset)
     -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     (v ∈ ((e.world k).state w).supportersOf source ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
@@ -2467,7 +2467,7 @@ private theorem caller_parent_voter_reaches {Δ : ℕ} (sync : e.Synchronous Δ)
     (receiverVoter : ∀ pq : .pq ≤ fork, ∃ indices,
       getForkChoiceIndices source pq = .ok indices ∧ v ∈ indices)
     -- From PQ the anchor block is in the upgrade epoch or later (spec 11946ee99).
-    (upgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot) :
     (v ∈ ((e.world k).state w).supportersOf source ⟨root, .pending⟩ ∨
       v ∈ ((e.world k).state w).parentVotersOf source participants block parent ∨
       ((e.world k).state w).isAncestor
@@ -2781,7 +2781,7 @@ private theorem receiver_window_member_reaches {Δ : ℕ} (sync : e.Synchronous 
     (voter : v ∈ (balances.map (·.1)).toFinset)
     (member : v ∈ window)
     -- From PQ the window starts in the upgrade epoch or later (spec 11946ee99).
-    (windowUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset slot) :
+    (windowUpgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset slot) :
     (v ∈ ((e.world k).state w).supportersOf source ⟨root, .pending⟩ ∨
       ((e.world k).state w).isAncestor
         ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩
@@ -3336,7 +3336,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
   set receiverStore := (e.world k).state w
   -- From PQ the anchor, reached from genesis, is in the upgrade epoch or later (spec 11946ee99).
   have upgraded : .pq ≤ fork →
-      config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot := by
+      config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset anchorBlock.slot := by
     intro pq
     rw [anchorSlot]
     exact pre.pqForkEpoch_le genesis pq
@@ -3742,7 +3742,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
       omega
     -- The window starts at the caller's slot, after the parent and so after the anchor.
     have windowUpgraded : .pq ≤ fork →
-        config.PQ_FORK_EPOCH ≤ computeEpochAtSlot preset slot := fun pq =>
+        config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset slot := fun pq =>
       UInt64.le_trans (upgraded pq) (by
         simpa only [computeEpochAtSlot, UInt64.le_iff_toNat_le, UInt64.toNat_div] using
           Nat.div_le_div_right (UInt64.le_iff_toNat_le.mp (UInt64.le_trans

@@ -115,12 +115,12 @@ private theorem advanceSlotAcross_liveFrom {first after : ForkedBeaconState pres
         upgradeDue config upgrading = true →
         ∀ pre : BeaconState preset .izar, upgrading = ⟨.izar, pre⟩ →
           PqUpgradeDrawsEnd config pre) :
-    LiveFrom config.PQ_FORK_EPOCH after.state := by
+    LiveFrom config.IZAR_FORK_EPOCH after.state := by
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
   have held := processUpgrades_induction_due (forked := ⟨first.fork, advanced⟩)
     (property := fun z =>
       UpgradesPass config checks ⟨first.fork, advanced⟩ z ∧
-      (z.fork = .pq → LiveFrom config.PQ_FORK_EPOCH z.state))
+      (z.fork = .pq → LiveFrom config.IZAR_FORK_EPOCH z.state))
     (fun {pre post} due ⟨pass, _⟩ stepOk => by
       refine ⟨pass.snoc' due stepOk, fun reached => ?_⟩
       obtain ⟨izar, upgraded, rfl, same, upgradeOk⟩ :=
@@ -205,12 +205,12 @@ theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     -- An exit that a slot of `F` books lands after `F + 4`.
     (exits : preset.MIN_SEED_LOOKAHEAD.toNat + 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (room : config.PQ_FORK_EPOCH.toNat + 3 + preset.MIN_SEED_LOOKAHEAD.toNat < 2 ^ 64 - 1)
-    (before : pre.slot.toNat < config.PQ_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    (room : config.IZAR_FORK_EPOCH.toNat + 3 + preset.MIN_SEED_LOOKAHEAD.toNat < 2 ^ 64 - 1)
+    (before : pre.slot.toNat < config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat)
     (upgrades : PqUpgradesDrawEnd config checks ⟨.hegota, pre⟩
-      ((config.PQ_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat)) :
+      ((config.IZAR_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat)) :
     CandidatesFillAtEnds config checks ⟨.hegota, pre⟩
-      ((config.PQ_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat) := by
+      ((config.IZAR_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat) := by
   intro steps below reached reachedOk _ pq candidates computed
   have reachedSlot := advanceSlotsAcross_slot steps reachedOk
   simp only at reachedSlot
@@ -222,7 +222,7 @@ theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
   have reachedPq : reached.fork = .pq := maximal _ pq
   -- The first slot of `F`.
   obtain ⟨start, startEq⟩ :
-      ∃ start, start = config.PQ_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat := ⟨_, rfl⟩
+      ∃ start, start = config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat := ⟨_, rfl⟩
   have late : start ≤ reached.state.slot.toNat := by
     rw [startEq]
     have := (Config.forkAtEpoch_eq_pq_iff _).mp (reachedOn.symm.trans reachedPq)
@@ -263,19 +263,19 @@ theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
   have flags := slashedFlagAt_advanceSlotsAcross restOk
   have fixed := activityFixedEpoch_toNat first.state
   have firstAt : first.state.slot.toNat =
-      config.PQ_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat := by
+      config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat := by
     omega
   rw [getCurrentEpoch_toNat, firstAt, Nat.mul_div_cancel _ positive] at fixed
   -- The epoch it draws for is in `F + 2` to `F + 4`.
   have epochNat := getCurrentEpoch_toNat reached.state
   have below' : reached.state.slot.toNat <
-      (config.PQ_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat := by
+      (config.IZAR_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat := by
     omega
   have epochLe : reached.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤
-      config.PQ_FORK_EPOCH.toNat + 2 := by
+      config.IZAR_FORK_EPOCH.toNat + 2 := by
     have := (Nat.div_lt_iff_lt_mul positive).mpr below'
     omega
-  have epochGe : config.PQ_FORK_EPOCH.toNat ≤
+  have epochGe : config.IZAR_FORK_EPOCH.toNat ≤
       reached.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat :=
     (Nat.le_div_iff_mul_le positive).mpr (startEq ▸ late)
   have drawNat : (getCurrentEpoch reached.state + preset.MIN_SEED_LOOKAHEAD + 1).toNat =
@@ -329,22 +329,22 @@ theorem ChainHolds.processSlotsAcross_upgradeToPq
     -- An exit that a slot of `F` books lands after `F + 4`, as on both presets.
     (exits : preset.MIN_SEED_LOOKAHEAD.toNat + 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The Heze state is before the first slot of `F`, and the chain's epochs reach `F + 3`.
-    (before : pre.slot.toNat < config.PQ_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat)
-    (within : config.PQ_FORK_EPOCH.toNat + 3 ≤ startEpoch + epochs)
+    (before : pre.slot.toNat < config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    (within : config.IZAR_FORK_EPOCH.toNat + 3 ≤ startEpoch + epochs)
     -- The inputs, over the slots up to the first slot of `F + 3`.
     (signers : SignersAtEnds config checks ⟨.hegota, pre⟩
-      ((config.PQ_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat))
+      ((config.IZAR_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat))
     (upgrades : PqUpgradesDrawEnd config checks ⟨.hegota, pre⟩
-      ((config.PQ_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat))
+      ((config.IZAR_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat))
     (draws : DrawsEndOfCandidates config checks ⟨.hegota, pre⟩
-      ((config.PQ_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat))
+      ((config.IZAR_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat))
     (sized : StatesSized config checks ⟨.hegota, pre⟩
-      ((config.PQ_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat))
+      ((config.IZAR_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat))
     (pqEpochs : PqEpochsOpen config checks start step budget epochs ⟨.hegota, pre⟩
-      ((config.PQ_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat)) :
+      ((config.IZAR_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat)) :
     ∀ slot : Slot,
-      config.PQ_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat ≤ slot.toNat →
-      slot.toNat ≤ (config.PQ_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat →
+      config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat ≤ slot.toNat →
+      slot.toNat ≤ (config.IZAR_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat →
       ∃ after, processSlotsAcross config checks ⟨.hegota, pre⟩ slot = .ok after ∧
         after.fork = .pq ∧ ChainHolds config start step budget startEpoch blocks after.state := by
   intro slot first last
@@ -354,7 +354,7 @@ theorem ChainHolds.processSlotsAcross_upgradeToPq
   have later : pre.slot < slot := UInt64.lt_iff_toNat_lt.mpr (by omega)
   -- Each input over the longer run holds over the shorter one.
   have shorter : slot.toNat - pre.slot.toNat ≤
-      (config.PQ_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat := by
+      (config.IZAR_FORK_EPOCH.toNat + 3) * preset.SLOTS_PER_EPOCH.toNat - pre.slot.toNat := by
     omega
   have slotWithin : slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs := by
     have := (Nat.div_le_div_right (c := preset.SLOTS_PER_EPOCH.toNat) last)

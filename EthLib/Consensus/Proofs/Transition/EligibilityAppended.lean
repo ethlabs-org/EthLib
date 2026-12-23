@@ -414,7 +414,7 @@ end BookedEligible
 
 Kept for compatibility: `eligibleAppended_processPendingDeposits` needs no premise. -/
 theorem bookedEligible_processPendingDeposits (pq : .pq ≤ fork)
-    (_live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (_live : config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
       .ok t) : BookedEligible (Nat.le_trans (by decide) pq) s t :=
   ⟨(bookedKept_processPendingDeposits pq _live computed).1,
@@ -424,7 +424,7 @@ theorem bookedEligible_processPendingDeposits (pq : .pq ≤ fork)
 
 Kept for compatibility: `eligibleAppended_processEpoch` needs only the checkpoints. -/
 theorem bookedEligible_processEpoch (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (live : config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
@@ -437,7 +437,7 @@ theorem bookedEligible_processEpoch (pq : .pq ≤ fork)
 
 Kept for compatibility: `eligibleAppended_advanceSlot` needs only the checkpoints. -/
 theorem bookedEligible_advanceSlot (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (live : config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
@@ -458,7 +458,7 @@ The third is, after the slot, an end of the consolidation queue below `FAR_FUTUR
 
 Kept for compatibility: `activatedEligible_advanceSlot_pq` needs only the checkpoints. -/
 theorem activatedEligible_advanceSlot (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (live : config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
@@ -597,7 +597,7 @@ theorem eligibleKept_misses_appended {post : Base.Fork} {s : BeaconState preset 
 
 The end of the queue after the slot is `FAR_FUTURE_EPOCH - 1`, the last epoch below FAR. -/
 theorem activatedEligible_advanceSlot_one_below (pq : .pq ≤ fork)
-    (live : config.PQ_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
+    (live : config.IZAR_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) {s t : BeaconState preset fork}
     (checkpoints : s.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
       s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)

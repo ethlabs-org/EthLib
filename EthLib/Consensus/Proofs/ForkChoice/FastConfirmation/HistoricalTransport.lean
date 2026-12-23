@@ -2111,7 +2111,7 @@ public theorem ancestor_head_of_window_margin [DecidablePred (· ∈ J)]
     -- From PQ the anchor state is at the upgrade epoch or later.
     --
     -- Then the justified state reads lazily as the store holds it.
-    (anchorUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState)
+    (anchorUpgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch anchorState)
     {head : ForkChoiceNode} {state : BeaconState preset fork}
     {current first finish shortLast : Slot} {epoch : Epoch}
     {members participants : Std.TreeSet ValidatorIndex} {nodes : List ForkChoiceNode}

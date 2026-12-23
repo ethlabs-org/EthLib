@@ -123,7 +123,7 @@ theorem forkChoiceResponse_exists_ok_of_gloas (gloas : .glamsterdam ≤ fork)
     -- From PQ the anchor state is at the upgrade epoch or later.
     --
     -- Then the justified state reads lazily as the store holds it.
-    (anchorUpgraded : .pq ≤ fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch anchorState)
+    (anchorUpgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch anchorState)
     -- The optimistic store holds the blocks of the store, as the exports build it.
     (sameBlocks : optimistic.blocks = store.blocks) :
     ∃ envelope, forkChoiceResponse config store optimistic = .ok envelope := by
