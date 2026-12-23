@@ -139,7 +139,8 @@ theorem votes_run (setup : Setup history state) {y : ForkedBeaconState preset}
       (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
     dsimp only at fm
     obtain ⟨earned, missed⟩ := ih (by omega) fun p rest joined lt =>
-      bounds p (rest.snoc step) (congrArg (fun run => run.snoc step) joined) (UInt64.lt_iff_toNat_lt.mpr (by
+      bounds p (rest.snoc step) (congrArg (fun run => run.snoc step) joined)
+        (UInt64.lt_iff_toNat_lt.mpr (by
         have := UInt64.lt_iff_toNat_lt.mp lt
         omega))
     simp only [runSum, Finset.sum_add_distrib]

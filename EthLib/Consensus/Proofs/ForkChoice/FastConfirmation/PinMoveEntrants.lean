@@ -36,7 +36,8 @@ theorem votes_total (setup : Setup history state) {y : ForkedBeaconState preset}
     (short : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch state).toNat + 1)
     (S : Finset ℕ) (inside : ∀ j ∈ S, j < fin.validators.data.size) {E : ℕ}
     (staked : ∀ {k : ForkedBeaconState preset} (head : Run config checks ⟨.pq, fin⟩ k)
-      (rest : Run config checks k y), run = head.append rest → getCurrentEpoch k.state < getCurrentEpoch y.state →
+      (rest : Run config checks k y), run = head.append rest →
+        getCurrentEpoch k.state < getCurrentEpoch y.state →
         ∑ j ∈ S, effectiveAt k j ≤ E) :
     ∑ j ∈ S, runSum (stepEarned j) run ≤
         (pinVoteMoves config (Nat.le_refl _) state fin (pinDepth state fin - 1) E).1 ∧
@@ -61,7 +62,8 @@ theorem votes_total (setup : Setup history state) {y : ForkedBeaconState preset}
     (by omega) fun {k} head rest joined lt => by
       have ltNat := UInt64.lt_iff_toNat_lt.mp lt
       have early : (getCurrentEpoch k.state).toNat ≤ (getCurrentEpoch state).toNat := by omega
-      refine ⟨staked head rest joined lt, fun total based => ?_, fun late set read => .inr ⟨?_, fun seats =>
+      refine ⟨staked head rest joined lt, fun total based => ?_, fun late set read =>
+        .inr ⟨?_, fun seats =>
         uplift_le_topScale setup head early late (.inl rfl) read seats⟩⟩
       · exact Nat.max_le.mpr ⟨(active_le_total setup.bands.1 (Setup.pq head) based ∅ nofun).1,
           floor_le_total setup head early based⟩
@@ -287,7 +289,8 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
     dsimp only
     split
     · refine (le_of_eq (Finset.card_image_of_injective E (f := UInt64.toNat)
-        fun _ _ same => UInt64.toNat_inj.mp same).symm).trans (Finset.card_le_card fun i member => ?_)
+        fun _ _ same => UInt64.toNat_inj.mp same).symm).trans
+          (Finset.card_le_card fun i member => ?_)
       obtain ⟨v, listed, rfl⟩ := ofS i member
       exact (facts v listed).2.active
     · rename_i some
@@ -336,7 +339,8 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
       pinPaid config (Nat.le_refl _) state fin ends +
         pinSlashingRise config (Nat.le_refl _) state fin ends + pinLandingMass state fin := by
     refine shared_total setup estimated pre ok early short S inside
-      (fun i member {k} head rest v found => ?_) fun i member => not_charged setup (present i member)
+      (fun i member {k} head rest v found => ?_) fun i member =>
+        not_charged setup (present i member)
     have kEpoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
     dsimp only at kEpoch
     obtain ⟨w, read, later⟩ := (present i member).withdrawable setup.genesis history head

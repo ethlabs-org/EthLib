@@ -6,6 +6,9 @@ public import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 public import EthLib.Consensus.Proofs.Transition.EffectiveRise
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.BranchLedger
+import EthLib.Consensus.Proofs.Transition.ChainRoots
+import EthLib.Consensus.Proofs.CoreEntryProgress
+import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 import all EthLib.Consensus.Proofs.Transition.BlockLedger
 
 /-!
@@ -45,7 +48,8 @@ private theorem JoinsAfter.set {n E position : ℕ} {s t : BeaconState preset fo
     (holds : JoinsAfter n E s) : JoinsAfter n E t := by
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
   intro i w above found
-  simp only [BeaconState.putValidator, RootedForkList.data_set, Array.getElem?_set] at found
+  simp only [BeaconState.putValidator,
+    Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set] at found
   split at found
   · rename_i same
     subst same
@@ -66,12 +70,7 @@ private theorem JoinsAfter.registry {n E : ℕ} (electra : .pectra ≤ fork)
   obtain ⟨validator, found, ok⟩ := ok
   have old : n ≤ index → E < validator.activationEpoch.toNat := fun above => by
     refine before index validator above ?_
-    unfold getValidatorAt at found
-    split at found
-    · rename_i inside
-      cases found
-      exact Array.getElem?_eq_getElem _
-    · cases found
+    exact getValidatorAt_eq_ok_iff.mp found
   split at ok
   · simp only [bind_ok_iff, liftAccessor_ok] at ok
     obtain ⟨_, _, set⟩ := ok
@@ -134,12 +133,8 @@ private theorem JoinsAfter.epoch {n E : ℕ} (pq : .pq ≤ fork)
       (fun index _ _ before ok => ?_) holds edge
     simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
     obtain ⟨validator, found, _, _, _, _, set⟩ := ok
-    refine before.set set fun above => before _ validator above ?_
-    unfold getValidatorAt at found
-    split at found
-    · cases found
-      exact Array.getElem?_eq_getElem _
-    · cases found
+    exact before.set set fun above =>
+      before _ validator above (getValidatorAt_eq_ok_iff.mp found)
   case pendingConsolidations =>
     simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
     simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at edge
@@ -173,7 +168,8 @@ theorem joins_after {g x y : ForkedBeaconState preset} (genesis : Genesis config
     | block engine signed due ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       have reach := history.append pre
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, -, -, -, -, -, -, -, -, -, -, -, -, lives, -⟩ :=
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, -, -, -, -, -, -, -, -, -, -, -, -, lives,
+          -⟩ :=
         BlockCredits.block_balances
           (AttestingSetsWellFormed.of_run_of_lt seedRoom reach (by rw [genesis.phase0]; decide))
           (reach.invariant genesis.invariant).balancesMatch blockRun.processedOk

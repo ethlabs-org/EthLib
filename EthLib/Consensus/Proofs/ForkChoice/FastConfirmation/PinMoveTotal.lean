@@ -193,7 +193,8 @@ theorem gains_le (setup : Setup history state) {y : ForkedBeaconState preset}
     have := runSum_add (stepEarned i) (fun _ => 0) (stepGain i)
       (fun step => by rw [stepEarned_eq]; rfl) run
     have zero : ∀ {z : ForkedBeaconState preset} (run : Run config checks ⟨.pq, fin⟩ z),
-        runSum (fun {x y : ForkedBeaconState preset} (_ : Step config checks x y) => 0) run = 0 := by
+        runSum (fun {x y : ForkedBeaconState preset} (_ : Step config checks x y) => 0) run =
+          0 := by
       intro z run
       induction run with
       | nil => rfl

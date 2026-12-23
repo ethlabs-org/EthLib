@@ -230,7 +230,9 @@ theorem deposits_le (setup : Setup history state) {y : ForkedBeaconState preset}
   induction run with
   | nil =>
     intro _ electra
-    simp [runSum, pinDepositCarry]
+    have carry : pinDepositCarry fin = (fin.depositBalanceToConsume electra).toNat :=
+      dite_eq_left electra
+    simp [runSum, carry]
   | @snoc m z pre step ih =>
     intro rest electra
     have pqM := Setup.pq pre
@@ -262,7 +264,8 @@ theorem deposits_le (setup : Setup history state) {y : ForkedBeaconState preset}
           omega) electraM
       have cap : depositChurnCap config m.fork =
           config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat := by
-        rw [depositChurnCap, ite_eq_left (Nat.le_trans (by decide) pqM)]
+        rw [depositChurnCap, ite_eq_left (show Fork.glamsterdam ≤ m.fork from
+          Nat.le_trans (by decide) pqM)]
       rw [cap] at bound
       simp only [stepDeposit, same]
       dsimp only at bound mz ⊢
@@ -283,7 +286,7 @@ theorem rewards_eq (S : Finset ℕ) {x y : ForkedBeaconState preset}
     ∑ i ∈ S, runSum (stepReward i) run = Run.blockRewardCredits S run := by
   induction run with
   | nil => simp [runSum, Run.blockRewardCredits, Run.stepSum]
-  | @snoc m z pre step ih =>
+  | @snoc a z pre step ih =>
     have next : Run.blockRewardCredits S (pre.snoc step) =
         Run.blockRewardCredits S pre + Step.blockRewardCredits S step := rfl
     rw [next, ← ih]
@@ -293,7 +296,7 @@ theorem rewards_eq (S : Finset ℕ) {x y : ForkedBeaconState preset}
     | slot => simp [stepReward, Step.blockRewardCredits]
     | block engine signed due ok =>
       obtain ⟨events, eventsOk⟩ :=
-        (Step.block engine signed due ok : Step config checks m _).balanceEvents_ok_any_fork
+        (Step.block engine signed due ok : Step config checks _ _).balanceEvents_ok_any_fork
       have same : stepEvents (Step.block (checks := checks) engine signed due ok) = events := by
         simp [stepEvents, eventsOk]
       simp only [stepReward, Step.blockRewardCredits, same, eventsOk, Except.toOption,
