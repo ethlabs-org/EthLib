@@ -666,7 +666,9 @@ theorem accountable_share_direct_netAt {g x a b : ForkedBeaconState preset}
 
 Each is built from `Config.mainnet` and `Preset.mainnet`, with `W` the period less the delay. -/
 
-/-- The mainnet core at its cap: `CORE_SIZE` maximal balances, 14,680,064 ETH. -/
+/-- A mainnet core of `CORE_SIZE` members at 2,048 ETH each, 14,680,064 ETH.
+
+From Izar a member can hold up to 8,192 ETH, so this is not the largest core. -/
 def capCoreMainnet : Nat :=
   Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
 
@@ -682,7 +684,9 @@ The churns are read at `stakeCeiling` of what that state shows, not at the large
 
 No theorem here shows that a run from such a state stays below it.
 
-`windowCeiling_of_growth` gives that bound on a run from a growth premise, which is still open.
+`windowCeiling_of_growth` gives that bound on a run, but two of its premises are still open.
+
+`start` bounds the stake at the first state, and `grow` bounds every later total of the window.
 
 So each row is arithmetic at a proved value of the ceiling, not a guarantee for a run. -/
 
@@ -929,11 +933,13 @@ theorem churnShortfallAt_pinCoreTotal (churn : Nat) :
 
 /-- **A ceiling on the actual stake shrinks the churn-variation term but does not remove it.**
 
-At 24,510,464 ETH of attesting stake the exit churn is 748 ETH an epoch, about what is expected.
+At 24,510,464 ETH of attesting stake the exit churn is 748 ETH an epoch.
+
+That stake is assumed here. The example core's own ceiling is higher over 860 and 967 epochs.
 
 The term is then about 864 ETH an epoch with a full orbit, and 1,434 ETH with a 32 ETH orbit.
 
-This is what `StakeCeiling` should restore, from 11,264 ETH and 11,834 ETH.
+At the largest Izar ring the term is 11,264 ETH and 11,834 ETH.
 
 The term is zero only below a ceiling of 20,971,520 ETH at the first state.
 
@@ -941,14 +947,18 @@ At the second state that ceiling is 18,644,992 ETH.
 
 The core and an orbit that a draw fills at 8,192 ETH a member already hold 23,068,672 ETH.
 
-As arithmetic, with the observed terms at zero, the period theorem's share of the core is then:
+No theorem states the period bound at a ceiling: `accountable_safety_of_wsPeriodPq` takes none.
+
+Its formula with this assumed churn and the observed terms at zero gives these shares of the core:
 
 - 21.28% over 860 epochs at the first state;
 - 19.82% over 967 epochs at the second.
 
 With maxima of 2,048 ETH, before Izar, it gave 23.17% at both, because the term was zero.
 
-The target of a 10% decay is 23.33%. -/
+The target of a 10% decay is 23.33%.
+
+For the direct reading at the example's own ceiling, see `realCoreShare_mainnet`. -/
 theorem churnShortfallAt_reference :
     churnShortfallAt Config.mainnet Preset.mainnet (24510464 * 10 ^ 9) 853333333332 =
         864000000008 ∧
