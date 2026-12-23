@@ -743,6 +743,39 @@ theorem ConsolidationAccepted.targetActive {electra : .pectra ≤ fork}
     isActiveValidator target (getCurrentEpoch state) = true :=
   by simpa using accepted.targetActiveAtFork
 
+/-- Before Izar the source-address test is Electra's.
+
+The validator's `0x01` or `0x02` credentials name the address of the request. -/
+theorem isAuthorizedRequestSource_iff_of_lt_izar (early : fork < .izar) {validator : Validator}
+    {source : ExecutionAddress} :
+    isAuthorizedRequestSource fork validator source = true ↔
+      hasExecutionWithdrawalCredential validator = true ∧
+        credentialAddress validator.withdrawalCredentials = source := by
+  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt early
+  simp [isAuthorizedRequestSource, notPq]
+
+/-- Before Izar the restated fields of `ConsolidationAccepted` say what Electra's fields said.
+
+`authorized`, `capped` and `compounding` hold exactly when the source has execution credentials
+naming the request's address and the target has compounding credentials. -/
+theorem ConsolidationAccepted.fields_iff_of_lt_izar (early : fork < .izar)
+    {request : ConsolidationRequest} {sourceIndex targetIndex : ValidatorIndex}
+    {source target : Validator} :
+    (isAuthorizedRequestSource fork source request.sourceAddress = true ∧
+      (.izar ≤ fork → ∃ sourceBalance targetBalance,
+        getBalance state sourceIndex = .ok sourceBalance ∧
+          getBalance state targetIndex = .ok targetBalance ∧
+          sourceBalance.toNat + targetBalance.toNat ≤
+            target.maxEffectiveBalance.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+          target.maxEffectiveBalance.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64) ∧
+      (¬.izar ≤ fork → hasCompoundingWithdrawalCredential target = true)) ↔
+    (hasExecutionWithdrawalCredential source = true ∧
+      credentialAddress source.withdrawalCredentials = request.sourceAddress ∧
+      hasCompoundingWithdrawalCredential target = true) := by
+  have notPq : ¬.izar ≤ fork := Nat.not_le_of_lt early
+  rw [isAuthorizedRequestSource_iff_of_lt_izar early]
+  simp only [notPq, false_implies, not_false_eq_true, forall_const, true_and, and_assoc]
+
 /-- From Electra: when a request switches a validator to compounding credentials.
 
 The source and the target have one key.
@@ -1176,6 +1209,25 @@ structure WithdrawalAccepted (config : Config) (state : BeaconState preset fork)
   found : state.validators.data[index.toNat]? = some validator
   authorized : isAuthorizedRequestSource fork validator request.sourceAddress = true
   allowed : canRequest config state validator = .ok true
+
+/-- Before Izar a withdrawal request is accepted exactly under Electra's conditions.
+
+The validator's `0x01` or `0x02` credentials name the request's address. -/
+theorem WithdrawalAccepted.iff_of_lt_izar (early : fork < .izar) {request : WithdrawalRequest}
+    {index : ValidatorIndex} {validator : Validator} :
+    WithdrawalAccepted config state request index validator ↔
+      (findValidatorByPubkey state request.validatorPubkey).map (·.val) = some index.toNat ∧
+        state.validators.data[index.toNat]? = some validator ∧
+        hasExecutionWithdrawalCredential validator = true ∧
+        credentialAddress validator.withdrawalCredentials = request.sourceAddress ∧
+        canRequest config state validator = .ok true := by
+  have key := isAuthorizedRequestSource_iff_of_lt_izar early (validator := validator)
+    (source := request.sourceAddress)
+  constructor
+  · rintro ⟨first, found, authorized, allowed⟩
+    exact ⟨first, found, (key.mp authorized).1, (key.mp authorized).2, allowed⟩
+  · rintro ⟨first, found, execution, address, allowed⟩
+    exact ⟨first, found, key.mpr ⟨execution, address⟩, allowed⟩
 
 /-- An accepted request names a validator of the registry. -/
 theorem WithdrawalAccepted.lt_size {request : WithdrawalRequest} {index : ValidatorIndex}
