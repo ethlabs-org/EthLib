@@ -1735,7 +1735,8 @@ private theorem upgradeToIzar1880_validators {pre : BeaconState preset .hegota}
   have exitInside : i < exited.size := by omega
   -- The final pass writes only the effective balance.
   obtain ⟨_, balance, _, _, -, written, -⟩ :=
-    (IzarEffectiveBalance.processEffectiveBalanceUpdates_ok updatedOk).2 i (exited[i]'exitInside) (Array.getElem?_eq_getElem exitInside)
+    (IzarEffectiveBalance.processEffectiveBalanceUpdates_ok updatedOk).2 i
+      (exited[i]'exitInside) (Array.getElem?_eq_getElem exitInside)
   obtain rfl := Option.some.inj (read.symm.trans written)
   -- The converted record has the flag and the dates of the Heze validator.
   have vsInside : i < vs.size := by
