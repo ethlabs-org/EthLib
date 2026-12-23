@@ -139,4 +139,26 @@ theorem three_mul_gaps_le {s : ForkedBeaconState preset} (izar : .izar ≤ s.for
   have one := three_mul_gap_le quarter (alignedE i) (alignedC i) (near i)
   simpa only [openingSweepExcessAt, izar, true_and] using one
 
+/-- **The charge of the raised validators fits the surplus and the raise charge.**
+
+The rise bound charges each raised validator its balance above the upward band, and two bands.
+
+An epoch's payloads raise at most one maximum per request. -/
+theorem raised_charge_le {s : ForkedBeaconState preset} {raised : Finset ℕ}
+    (inside : raised ⊆ Finset.range s.state.validators.data.size)
+    (few : raised.card ≤ preset.SLOTS_PER_EPOCH.toNat *
+      preset.MAX_SET_SWEEP_THRESHOLD_REQUESTS_PER_PAYLOAD.toNat) :
+    2 * ∑ i ∈ raised, ((actualBalanceAt s i - (effectiveAt s i + preset.upwardBand)) +
+        2 * preset.upwardBand) ≤
+      2 * registrySurplus s + sweepRaiseCharge preset := by
+  have each : ∑ i ∈ raised, (actualBalanceAt s i - (effectiveAt s i + preset.upwardBand)) ≤
+      registrySurplus s := by
+    refine (Finset.sum_le_sum fun i _ => ?_).trans (Finset.sum_le_sum_of_subset inside)
+    simp only [surplus, pointAt]
+    omega
+  have bands := Nat.mul_le_mul_right (2 * preset.upwardBand) few
+  rw [Finset.sum_add_distrib, Finset.sum_const, nsmul_eq_mul, Nat.cast_id]
+  unfold sweepRaiseCharge
+  omega
+
 end EthLib.Consensus.Models.Network

@@ -188,6 +188,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 public import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 public import EthLib.Consensus.Proofs.ForkChoice.CoreVoteReads
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SweepReserve
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SharedNextCore
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.VoteReads
@@ -313,6 +314,7 @@ public import EthLib.Consensus.Proofs.StakeFall.Attribution
 public import EthLib.Consensus.Proofs.StakeFall.Floor
 public import EthLib.Consensus.Proofs.StakeFall.Ledger
 public import EthLib.Consensus.Proofs.StakeFall.CapDrop
+public import EthLib.Consensus.Proofs.StakeFall.CapRaises
 public import EthLib.Consensus.Proofs.StakeFall.Rise
 public import EthLib.Consensus.Proofs.StakeFall.Window
 public import EthLib.Consensus.Proofs.StakeMovement
