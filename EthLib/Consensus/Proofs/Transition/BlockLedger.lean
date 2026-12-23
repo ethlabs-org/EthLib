@@ -1656,10 +1656,10 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     have settledEq := settleParentPayment_eq settledOk
     have settle := Ledger.of_eq (s := s) (t := settled) (by rw [settledEq]) (by rw [settledEq])
     have builders := Ledger.foldlM (fun _ _ _ ok => by
-      obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
       exact Ledger.of_eq rfl rfl) buildersOk
     have exits := Ledger.foldlM (fun _ _ _ ok => by
-      obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       exact Ledger.of_eq rfl rfl) exitsOk
     obtain ⟨conv, requests, card⟩ := ledger_requests depositsOk withdrawalsOk consolidationsOk
     refine ⟨conv, ((settle.zero_left requests).zero_right builders).zero_right exits, ?_⟩
