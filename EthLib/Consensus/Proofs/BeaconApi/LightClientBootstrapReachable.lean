@@ -35,7 +35,7 @@ variable {preset : Preset} {fork : Fork} {config : Config}
 
 /-- A bootstrap served from a reachable store starts a light client that trusts its block.
 
-It needs the schedule to put the forks from Capella to PQ in order.
+It needs the schedule to put the forks from Capella to Izar in order.
 
 It needs the sizes of the preset that the block and the state hold to be nonzero.
 
@@ -51,8 +51,7 @@ theorem bootstrapFor_valid_of_reachable [NeZero preset.BYTES_PER_LOGS_BLOOM.toNa
       config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
       config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
       config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH ∧
-      config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH ∧
-      config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH)
+      config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH)
     (served : bootstrapFor config store root = .ok bootstrap) :
     ∃ lightClient, initializeLightClientStore config root bootstrap = .ok lightClient := by
   cases held : store.blocks[root]? with
@@ -195,14 +194,13 @@ theorem bootstrapFor_valid_of_onInvalidPayload [NeZero preset.BYTES_PER_LOGS_BLO
     {after : Store preset fork}
     (invalidated : store.onInvalidPayload invalid latestValidHash = .ok after) {root : Root}
     {bootstrap : LightClientBootstrap preset fork}
-    -- The schedule puts the forks from Capella to PQ in order.
+    -- The schedule puts the forks from Capella to Izar in order.
     (ordered : config.CAPELLA_FORK_EPOCH ≤ config.DENEB_FORK_EPOCH ∧
       config.DENEB_FORK_EPOCH ≤ config.ELECTRA_FORK_EPOCH ∧
       config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
       config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
       config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH ∧
-      config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH ∧
-      config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH)
+      config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH)
     (served : bootstrapFor config after root = .ok bootstrap) :
     ∃ lightClient, initializeLightClientStore config root bootstrap = .ok lightClient := by
   -- A served root still has its block, since a root without one gets the error.
