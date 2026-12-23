@@ -237,15 +237,19 @@ At Izar so can an honest validator's threshold raise that only one branch includ
 
 The rise is `dueFreeRise` before the call's epoch and the full kept rise from then on.
 
-Past depth 4, up to `pinDeepLimit` (40), the pin reads the deep balance drift.
+The theorem covers a call whose finalized state is at most two epochs behind it, depth 4.
 
-There the counted branch's bookings after the split read the queues' carries at the split.
+Past `pinDeepLimit` (4) the reserve is three times the core, so no call passes there.
 
-From PQ the queues drain, so those carries fit a churn and the finalized state's carry above it.
+One case is open there: a member gains stake after the finalized state and then lowers its cap.
 
-The reserve charges that carry, `pinCarryExcess`, so no assumption on the carries is needed.
+A partial withdrawal then pays that stake out, and the member exits, all before the call.
 
-The core ledger and the exit envelope of each branch follow from the run, at either depth.
+No charge that the call can read pays for that member yet (`pinDeepGuard`).
+
+So the deep balance drift and the deep slashing alternative are empty: they ask for depth over 4.
+
+The core ledger and the exit envelope of each branch follow from the run.
 
 Within depth 4 the drift of each branch also follows from the run.
 
@@ -331,9 +335,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     --
     -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
     (transport : PinEndsTransport (e := e) g limit)
-    -- An assumption on the run: past depth 4, up to `pinDeepLimit`, the deep balance drift.
+    -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
-    -- No theorem derives it from PQ.
+    -- The limit is 4, so it holds of every run.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     (order : ExitChurnOrder config)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -389,9 +393,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of a call of the caller's list up to this one, at most 40.
-    --
-    -- That call branches at the split, and the state is at most 39 epochs past the split.
+    -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
     PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
@@ -439,7 +441,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
         simp only [UInt64.toNat_one] at this
         omega) genesis)
       (pinRunExitLaw_of_run genesis caps order izarCap stakeFits ringWindow.seedRoom
-        (by exact UInt64.lt_iff_toNat_lt.mp long)) deepBalance caller
+        exitWindow (by exact UInt64.lt_iff_toNat_lt.mp long)) deepBalance caller
         events i with
     (pinned | slashedCore | deepSlashed) | collision
   rotate_left
@@ -505,15 +507,19 @@ At Izar so can an honest validator's threshold raise that only one branch includ
 
 The rise is `dueFreeRise` before the call's epoch and the full kept rise from then on.
 
-Past depth 4, up to `pinDeepLimit` (40), the pin reads the deep balance drift.
+The theorem covers a call whose finalized state is at most two epochs behind it, depth 4.
 
-There the counted branch's bookings after the split read the queues' carries at the split.
+Past `pinDeepLimit` (4) the reserve is three times the core, so no call passes there.
 
-From PQ the queues drain, so those carries fit a churn and the finalized state's carry above it.
+One case is open there: a member gains stake after the finalized state and then lowers its cap.
 
-The reserve charges that carry, `pinCarryExcess`, so no assumption on the carries is needed.
+A partial withdrawal then pays that stake out, and the member exits, all before the call.
 
-The core ledger and the exit envelope of each branch follow from the run, at either depth.
+No charge that the call can read pays for that member yet (`pinDeepGuard`).
+
+So the deep balance drift and the deep slashing alternative are empty: they ask for depth over 4.
+
+The core ledger and the exit envelope of each branch follow from the run.
 
 Within depth 4 the drift of each branch also follows from the run.
 
@@ -600,9 +606,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     --
     -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
     (transport : PinEndsTransport (e := e) g limit)
-    -- An assumption on the run: past depth 4, up to `pinDeepLimit`, the deep balance drift.
+    -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
-    -- No theorem derives it from PQ.
+    -- The limit is 4, so it holds of every run.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     (order : ExitChurnOrder config)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -651,9 +657,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of a call of the caller's list up to this one, at most 40.
-    --
-    -- That call branches at the split, and the state is at most 39 epochs past the split.
+    -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
     PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
@@ -756,9 +760,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     --
     -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
     (transport : PinEndsTransport (e := e) g limit)
-    -- An assumption on the run: past depth 4, up to `pinDeepLimit`, the deep balance drift.
+    -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
-    -- No theorem derives it from PQ.
+    -- The limit is 4, so it holds of every run.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
@@ -814,9 +818,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of a call of the caller's list up to this one, at most 40.
-    --
-    -- That call branches at the split, and the state is at most 39 epochs past the split.
+    -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
     PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
@@ -910,9 +912,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     --
     -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
     (transport : PinEndsTransport (e := e) g limit)
-    -- An assumption on the run: past depth 4, up to `pinDeepLimit`, the deep balance drift.
+    -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
-    -- No theorem derives it from PQ.
+    -- The limit is 4, so it holds of every run.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
@@ -961,9 +963,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of a call of the caller's list up to this one, at most 40.
-    --
-    -- That call branches at the split, and the state is at most 39 epochs past the split.
+    -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
     PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
@@ -1065,9 +1065,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     --
     -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
     (transport : PinEndsTransport (e := e) g limit)
-    -- An assumption on the run: past depth 4, up to `pinDeepLimit`, the deep balance drift.
+    -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
-    -- No theorem derives it from PQ.
+    -- The limit is 4, so it holds of every run.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
@@ -1123,9 +1123,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of a call of the caller's list up to this one, at most 40.
-    --
-    -- That call branches at the split, and the state is at most 39 epochs past the split.
+    -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
     PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
@@ -1219,9 +1217,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     --
     -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
     (transport : PinEndsTransport (e := e) g limit)
-    -- An assumption on the run: past depth 4, up to `pinDeepLimit`, the deep balance drift.
+    -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
-    -- No theorem derives it from PQ.
+    -- The limit is 4, so it holds of every run.
     (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
@@ -1270,9 +1268,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     PinCoreSlashed (e := e) g limit ∨
     -- Otherwise core stake on a run past depth 4 was slashed near such a state.
     --
-    -- The window is the depth of a call of the caller's list up to this one, at most 40.
-    --
-    -- That call branches at the split, and the state is at most 39 epochs past the split.
+    -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
     PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=

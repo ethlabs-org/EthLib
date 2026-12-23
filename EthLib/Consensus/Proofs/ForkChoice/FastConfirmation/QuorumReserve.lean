@@ -1174,9 +1174,7 @@ Up to depth 4 an exit in the window was booked before the finalized state's epoc
 
 A validator with an exit keeps its cap (`Run.exited_cap_effective`), so this charge is enough.
 
-Past depth 4 one case stays open.
-
-There a member can gain stake after the finalized state, lower its cap and then exit. -/
+Past depth 4 one case stays open, so the reserve stops at that depth (`pinDeepGuard`). -/
 def pinCohort (state finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range state.validators.data.size with pinCohortMember state finalizedState i,
     max (PinTerms.capAt ⟨fork, state⟩ i) (balanceAt finalizedState i)
@@ -1622,18 +1620,32 @@ def pinCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ
   5 * (3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat + depth * pinCoreChurn config preset) +
     7 * (pinExitEnvelope config preset depth + cohort)
 
-/-- The conservative guard on the depth that the PQ pin reserve charges past depth 4.
+/-- The deepest pin that the reserve charges from PQ: depth 4.
 
-It was set by pq-orbit-swarm task 338.
+So the finalized state is at most two epochs behind the call's.
 
-On mainnet's capped Threshold row the priced cutoff at 80% is depth 108, and the guard stays at 40.
+Up to depth 4 the finalized state already holds every exit of the pin's window.
 
-`review/pq-ring-fcr-l8-depth2/deep_pin2_electra.md`, the 2,048 ETH cap table, prices it. -/
-def pinDeepGuard : ℕ := 40
+A validator with an exit keeps its cap, so `pinCohort` prices each of them.
+
+Past depth 4 that fails, because an owner can lower a cap from Izar on.
+
+A member first gains stake after the finalized state, then lowers its cap.
+
+A partial withdrawal pays that stake out, and the member exits before the call.
+
+On the counted branch it leaves at the higher effective balance.
+
+Its cap at the call and its balance at the finalized state are both lower.
+
+No charge that the call can read pays the difference yet.
+
+The proofs of the deep charge stay, for a limit above 4 once such a charge exists. -/
+def pinDeepGuard : ℕ := 4
 
 /-- The deepest pin that the deep charge covers on a preset: `pinDeepGuard`.
 
-Past `MAX_SEED_LOOKAHEAD + 1` the counted branch's bookings after the split land by its state.
+A guard past `MAX_SEED_LOOKAHEAD + 1` lets the counted branch's bookings land by its state.
 
 `pinPostEnvelope` charges them, so the guard needs no seed bound. -/
 def pinDeepLimit (_preset : Preset) : ℕ :=

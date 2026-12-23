@@ -12,6 +12,7 @@ import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.CoreEntryStep
+import EthLib.Consensus.Proofs.StakeFall.EpochCapRaises
 import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 
@@ -818,7 +819,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
   have nPLe : edge.blockCount + tailP.blockCount ≤ nP := counted
   -- The later state's branch leaves the epoch at one slot, from its last state `z` there.
   obtain ⟨z, z', middleToZ, atEdge, fromZ', splitS, zEpochN, z'EpochN⟩ :=
-    tailS.cross_split (getCurrentEpoch middle.state).toNat (Nat.le_refl _) (by
+    tailS.cross_split (getCurrentEpoch middle).toNat (Nat.le_refl _) (by
       change (getCurrentEpoch middle).toNat < (getCurrentEpoch state).toNat
       rw [← callM]
       omega)

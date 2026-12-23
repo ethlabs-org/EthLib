@@ -1264,7 +1264,9 @@ The named terms are the deep allowance, `pinDeepAllowance`.
 
 The left side adds five times the repricing of the counted branch's bookings after the split.
 
-It is open; no theorem derives it, and its producer belongs to the task 324 family. -/
+`pinDeepLimit` is 4, so no call is at such a depth and every run meets it.
+
+It would be open for a higher limit. -/
 def PinDeepBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
     (pulled anc fin : BeaconState preset fork)
@@ -1347,13 +1349,13 @@ def PinCoreSlashed (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
 
 /-- The window of `PinDeepCoreSlashed` for a call at depth `d`, at least the stage-1 window.
 
-The stage-1 window is `min 5 (MAX_SEED_LOOKAHEAD + 1)`, the limit before the guard rose to 40.
+The stage-1 window is `min 5 (MAX_SEED_LOOKAHEAD + 1)`.
 
-Past it the window is the depth `d` (pq-orbit-swarm task 338). -/
+Past it the window is the depth `d`. -/
 def pinSlashWindow (preset : Preset) (depth : ℕ) : ℕ :=
   max (min 5 (preset.MAX_SEED_LOOKAHEAD.toNat + 1)) depth
 
-/-- At depth 4 the window is the one before task 338, not `pinDeepLimit`; at depth 40 it is 40.
+/-- At depth 4 the window is 5, not `pinDeepLimit`; at depth 40 it would be 40.
 
 Both hold on mainnet and on minimal. -/
 theorem pinSlashWindow_values :
