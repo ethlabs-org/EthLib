@@ -1009,16 +1009,26 @@ theorem bookingCost_append (one two : List (Nat × Nat)) :
     bookingCost (one ++ two) = bookingCost one + bookingCost two := by
   simp [bookingCost]
 
-/-- The largest bid of an admission: the largest of the maxima of an effective balance.
-
-It covers Electra's two maxima and the preset ceiling from Izar. -/
+/-- The largest bid before Izar: the larger of Electra's two maxima of an effective balance. -/
 def bidCap (preset : Preset) : Nat :=
-  max (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat)
-    preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+  max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat
 
-/-- The largest bid of an admission at a fork: `bidCap` at every fork. -/
-def bidCapAt (preset : Preset) (_fork : Base.Fork) : Nat :=
-  bidCap preset
+/-- The largest bid at a fork: `bidCap` before Izar.
+
+From Izar it also covers the preset ceiling `MAX_EFFECTIVE_BALANCE_IZAR`. -/
+def bidCapAt (preset : Preset) (fork : Base.Fork) : Nat :=
+  if .izar ≤ fork then max (bidCap preset) preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+  else bidCap preset
+
+/-- Before Izar the largest bid is `bidCap`. -/
+theorem bidCapAt_of_lt_izar (early : fork < .izar) : bidCapAt preset fork = bidCap preset := by
+  have notIzar : ¬Fork.izar ≤ fork := Nat.not_le_of_lt early
+  simp only [bidCapAt, notIzar, ↓reduceIte]
+
+/-- From Izar the largest bid is the same at every fork. -/
+theorem bidCapAt_of_izar (izar : .izar ≤ fork) :
+    bidCapAt preset fork = max (bidCap preset) preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat := by
+  simp only [bidCapAt, izar, ↓reduceIte]
 
 private theorem getMaxEffectiveBalance_le_bidCap (validator : Validator) :
     (getMaxEffectiveBalance preset validator).toNat ≤ bidCap preset := by
@@ -1032,13 +1042,18 @@ theorem withdrawalMaxEffectiveBalance_le_bidCapAt (electra : .pectra ≤ fork)
     (early : fork < .izar) (validator : Validator) :
     (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤ bidCapAt preset fork := by
   have notIzar : ¬Fork.izar ≤ fork := Nat.not_le_of_lt early
-  simp only [withdrawalMaxEffectiveBalance, bidCapAt, electra, notIzar, ↓reduceIte]
+  rw [bidCapAt_of_lt_izar early]
+  simp only [withdrawalMaxEffectiveBalance, electra, notIzar, ↓reduceIte]
   exact getMaxEffectiveBalance_le_bidCap validator
 
 /-- The largest bid of a fork is at most that of PQ, the largest at any fork. -/
 theorem bidCapAt_le_largest (fork : Base.Fork) :
-    bidCapAt preset fork ≤ bidCapAt preset .pq :=
-  Nat.le_refl _
+    bidCapAt preset fork ≤ bidCapAt preset .pq := by
+  rw [bidCapAt_of_izar (fork := .pq) (by decide)]
+  by_cases izar : .izar ≤ fork
+  · rw [bidCapAt_of_izar izar]
+  · rw [bidCapAt_of_lt_izar (Nat.lt_of_not_le izar)]
+    exact Nat.le_max_left _ _
 
 /-- Take the bound of a validator's effective balance.
 
@@ -1046,7 +1061,7 @@ From Electra it is at most the largest bid of its fork. -/
 theorem capBoundAt_le_bidCapAt (electra : .pectra ≤ fork) (v : Validator) :
     (capBoundAt preset fork v).toNat ≤ bidCapAt preset fork := by
   by_cases izar : .izar ≤ fork
-  · rw [capBoundAt_of_izar izar]
+  · rw [capBoundAt_of_izar izar, bidCapAt_of_izar izar]
     exact Nat.le_max_right _ _
   · have early := Nat.lt_of_not_le izar
     rw [capBoundAt_of_lt_izar early]
@@ -1302,7 +1317,7 @@ theorem consolidationEnvelope_le_epochConsolidationCharge (config : Config)
     have := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat_lt
     have := preset.MIN_ACTIVATION_BALANCE.toNat_lt
     have := preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat_lt
-    omega
+    split <;> omega
   exact Nat.mul_le_mul (Nat.add_le_add_right (Nat.min_le_left _ _) _)
     (Nat.add_le_add_right (Nat.div_le_div_right capLe) 1)
 
@@ -1328,11 +1343,13 @@ theorem processEpoch_consolidation_charged {config : Config} {checks : Signature
 
 Each seat and each deposit bid books at most `bidCap`, at a churn above the activation balance.
 
-The budget term is kept from the earlier charge, whose refill sum it bounded. -/
+The budget term is kept from the earlier charge, whose refill sum it bounded.
+
+An epoch books nothing, so Electra's `bidCap` also serves from Izar. -/
 def epochConsolidationChargeAt (preset : Preset) (config : Config) (budget : Nat) : Nat :=
   budget / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) +
     (config.CORE_SIZE.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
-      (bidCapAt preset .pq / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
+      (bidCap preset / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
 
 -- `capped` keeps its name so that existing readers keep their arguments, named ones included.
 set_option linter.unusedVariables false in
@@ -1360,16 +1377,18 @@ theorem processEpoch_consolidation_chargedAt {config : Config} {checks : Signatu
 
 Each seat and each deposit bid books at most `bidCap`, at a churn above the activation balance.
 
-On mainnet it is `(7168 + 16) * 256`, which is 1,839,104 epochs.
+An epoch books nothing, so Electra's `bidCap` also serves from Izar.
 
-The 256 is one more than 8,192 ETH over 32 ETH and 1 Gwei, rounded down.
+On mainnet it is `(7168 + 16) * 64`, which is 459,776 epochs.
 
-With 32 blocks of at most `blockChargeCapped`, 512 each, an epoch charges 1,855,488 epochs.
+The 64 is one more than 2,048 ETH over 32 ETH and 1 Gwei, rounded down.
 
-From a low anchor, `FAR_FUTURE_EPOCH` is then about `1e13` epochs away, about `1.2e8` years. -/
+With 32 blocks of at most `blockChargeCapped`, 512 each, an epoch charges the queue 476,160 epochs.
+
+From a low anchor, `FAR_FUTURE_EPOCH` is then about `4e13` epochs away, about `5e8` years. -/
 def epochConsolidationChargeCapped (preset : Preset) (config : Config) : Nat :=
   (config.CORE_SIZE.toNat + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat) *
-    (bidCapAt preset .pq / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
+    (bidCap preset / (preset.MIN_ACTIVATION_BALANCE.toNat + 1) + 1)
 
 -- `capped` keeps its name so that existing readers keep their arguments, named ones included.
 set_option linter.unusedVariables false in

@@ -786,6 +786,7 @@ theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
       | exact shaped.participationMatches
       | exact shaped.inactivityScoresMatch
       | exact shaped.capped
+      | exact shaped.storedBound
       | exact shaped.inside
   obtain ⟨_, rfl⟩ := processSlot_ok computed
   exact ⟨holds.started, invariant, shaped, holds.wellFormed, resolved, early, voted, blocksLe,
@@ -891,26 +892,33 @@ The amount counts when the slot crosses Izar: the downward band of each validato
 
 The supply must be within the budget, which covers what the upgrade to Electra queues. -/
 private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconState preset}
-    {budget : Nat} (caps : CapOrder preset) (shaped : Shaped forked.state)
+    {budget : Nat} (caps : CapOrder preset)
+    (order : forked.fork < .izar → .izar ≤ after.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (shaped : Shaped forked.state)
     (budgeted : balanceSum forked.state + pendingDepositSum forked.state ≤ budget)
     (computed : processUpgrades config checks forked = .ok after) (epoch : Nat) :
     sharedPotential after.state epoch + (if after.fork < .pectra then budget else 0) ≤
       sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0) +
         if forked.fork < .izar ∧ .izar ≤ after.fork then
           izarPotentialRise preset after.state.validators.data.size else 0 := by
-  refine (processUpgrades_induction
-    (property := fun state => Shaped state.state ∧ forked.fork ≤ state.fork ∧
-      balanceSum state.state + pendingDepositSum state.state ≤ budget ∧
+  refine ((processUpgrades_induction
+    (property := fun state => forked.fork ≤ state.fork ∧ (state.fork ≤ after.fork →
+      Shaped state.state ∧ balanceSum state.state + pendingDepositSum state.state ≤ budget ∧
       sharedPotential state.state epoch + (if state.fork < .pectra then budget else 0) ≤
         sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0) +
           if forked.fork < .izar ∧ .izar ≤ state.fork then
-            izarPotentialRise preset state.state.validators.data.size else 0)
-    (fun {pre post} ⟨held, ordered, supplied, bound⟩ stepOk => ?_)
-    ⟨shaped, Nat.le_refl _, budgeted, Nat.le_add_right _ _⟩ computed).2.2.2
+            izarPotentialRise preset state.state.validators.data.size else 0))
+    (fun {pre post} ⟨ordered, reached⟩ stepOk =>
+      ⟨Nat.le_trans ordered (Nat.le_of_lt post.property), fun later => ?_⟩)
+    ⟨Nat.le_refl _, fun _ => ⟨shaped, budgeted, Nat.le_add_right _ _⟩⟩ computed).2
+      (Nat.le_refl _)).2.2
   obtain ⟨supplyLe, slashedEq⟩ := upgradeNext_supply_le stepOk
   have forward := post.property
+  obtain ⟨held, supplied, bound⟩ := reached (Nat.le_trans (Nat.le_of_lt forward) later)
   have grows := (upgradeFrame_upgradeNext stepOk).registryGrows
-  refine ⟨upgradeNext_shaped caps stepOk held, Nat.le_trans ordered (Nat.le_of_lt forward),
+  refine ⟨upgradeNext_shaped caps (fun early izar => order
+    (Nat.lt_of_le_of_lt ordered early) (Nat.le_trans izar later)) stepOk held,
     supplyLe.trans supplied, ?_⟩
   have rise := upgradeNext_supplyPotential_le caps held stepOk epoch
   rw [supplyPotential_eq_shared, supplyPotential_eq_shared, slashedEq] at rise
@@ -1682,6 +1690,9 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
         raised) ∧ EffectiveWithinBalances forked.state)
     -- An upgrade to Izar needs a positive unregistered delay, at least the withdrawal delay.
     (delays : .izar ≤ after.fork → config.UpgradeDelayFits)
+    -- It also needs Electra's largest effective balance to be at most Izar's.
+    (order : forked.fork < .izar → .izar ≤ after.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- At the first slot of an epoch, no validator has signed in it yet.
     (quiet : forked.state.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 →
       QuietCurrent forked.state ∧ 0 < (getCurrentEpoch forked.state).toNat)
@@ -1718,8 +1729,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
   have supplyBounded := bounded.supply
   have issuanceLe := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget)
     (by omega : (getCurrentEpoch forked.state).toNat - startEpoch ≤ epochs)
-  have potentialLe := processUpgrades_sharedPotential_le (budget := budget) run.caps holds.shaped
-    (by omega) computed (getCurrentEpoch forked.state).toNat
+  have potentialLe := processUpgrades_sharedPotential_le (budget := budget) run.caps order
+    holds.shaped (by omega) computed (getCurrentEpoch forked.state).toNat
   obtain ⟨supplyLe, slashedEq⟩ := processUpgrades_supply_le computed
   have supplyBefore := charge.supply
   have potentialBefore := charge.potential
@@ -1754,12 +1765,12 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     refine ⟨charge.quotient, slashedEq.trans_le charge.slashed, ?_, ?_⟩ <;>
       rw [epochEq, departed] <;> omega
   refine ⟨?_, (processUpgrades_invariant holds.invariant computed).1,
-    processUpgrades_shaped run.caps computed holds.shaped,
+    processUpgrades_shaped run.caps order computed holds.shaped,
     holds.wellFormed.of_processUpgrades computed, holds.resolved.of_processUpgrades computed,
     holds.early.of_processUpgrades computed, holds.voted.of_processUpgrades computed,
     by rw [slotEq]; exact holds.counted, ?_, ⟨whistled, raised, fresh.charge⟩,
-    (Internal.CapStep.processUpgrades run.caps computed).slashed_exit_assigned run.withdrawable
-      holds.exiting,
+    (Internal.CapStep.processUpgrades run.caps order computed).slashed_exit_assigned
+      run.withdrawable holds.exiting,
     holds.queued.processUpgrades
       (fun _ pq => ⟨(delays pq).delay, Nat.lt_of_lt_of_le run.withdrawable (delays pq).delay⟩)
       computed,
@@ -1809,6 +1820,9 @@ theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
       IzarAlignment preset forked.fork)
     -- An upgrade to Izar needs a positive unregistered delay, at least the withdrawal delay.
     (delays : .izar ≤ next.fork → config.UpgradeDelayFits)
+    -- It also needs Electra's largest effective balance to be at most Izar's.
+    (order : forked.fork < .izar → .izar ≤ next.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (computed : advanceSlotAcross config checks forked = .ok next) :
     ChainHolds config start step budget startEpoch blocks next.state := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
@@ -1830,7 +1844,7 @@ theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
       omega
     exact ⟨advanceSlot_quietCurrent_of_lt advancedOk crossed, by omega⟩
   exact ChainHolds.of_processUpgrades (forked := ⟨forked.fork, advanced⟩) conditions fits
-    advancedEpoch advancedHolds fresh delays quiet upgraded
+    advancedEpoch advancedHolds fresh delays order quiet upgraded
 
 /-- From PQ, at the end of each epoch that a run of slots reaches, `PqEpochSupplyOpenAt` holds.
 
@@ -2432,6 +2446,15 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         exact UpgradeReady.of_run advancedRun bounded shaped resolved (by omega)
           (by rw [epochEq]; omega) (upgradeDraws advanced advancedOk _ passes due heze izar)
           due voted (fun _ => nonzero) heze
+      -- Only the upgrade from Heze crosses Izar, and its bounds order the two maxima.
+      have order (early : reached.fork < .izar) (izar : .izar ≤ next.val.fork) :
+          preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
+        have heze := (upgradeNext_eq_pq_of_crossing nextOk early izar).1
+        clear next nextOk izar
+        obtain ⟨f, pre⟩ := reached
+        dsimp only at heze
+        subst heze
+        exact (indices advanced advancedOk _ passes due pre rfl).2.electra
       have altair := (upgradeNext_altair nextOk).1
       refine ⟨next, nextOk, passes.snoc due nextOk,
         (upgradeFrame_upgradeNext nextOk).slot.trans slotEq,
@@ -2439,7 +2462,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           (fun _ => advancedRun.effective_le_budget (by omega))
           (by rw [epochEq]; exact advancedRun.first_le_ceilingAt fits advancedHolds.started)
           nextOk,
-        upgradeNext_shaped advancedRun.caps nextOk shaped,
+        upgradeNext_shaped advancedRun.caps order nextOk shaped,
         PendingResolved.of_altair altair _, PendingVoted.of_altair altair _⟩)
   exact ⟨after, by simp only [advanceSlotAcross, advancedOk, bind, Except.bind]; exact afterOk⟩
 
