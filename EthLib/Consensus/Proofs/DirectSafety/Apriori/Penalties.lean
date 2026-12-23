@@ -2979,9 +2979,13 @@ private theorem pre_increment_le_ceiling (shared : Run config checks g x)
     (tail : Run config checks x y) (high : Nat) (supported : Supported shared tail high)
     (early : y.fork < .pectra) {t : Nat} (within : t ≤ driftHorizon x high + 1) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high t := by
+  have before : x.fork < .izar := Nat.lt_trans
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) (by decide)
   exact (increment_le_reference shared supported.1
-    (.of_lt_pq shared (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
-      early) (by decide))) supported.2.2.2.1 supported.2.2.2.2.2.2).trans
+    (shared.registrationsPossessed_of_uncrossed (.inl before)) (.of_lt_pq shared before)
+    supported.2.2.2.1
+    (izarAlignment_of_run_of_lt_pq shared supported.1 (Nat.lt_trans before (by decide)))
+    supported.2.2.2.2.2.2).trans
     (pre_reference_le_ceiling shared tail high supported early within)
 
 end
