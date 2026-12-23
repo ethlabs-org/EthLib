@@ -1471,59 +1471,60 @@ theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
     ↓reduceIte, getMaxEffectiveBalance]
   split <;> first | exact values.1 | exact values.2
 
-/-- From Electra, the upgrades of a slot keep the withdrawal credentials at each position.
+/-- An upgrade that reaches the tag `.izar` or a later one reaches `.pq`.
 
-Before Izar they keep the registry, and the upgrade to PQ carries it.
+No upgrade ends at `.izar`: the direct upgrade from Heze ends at `.pq`. -/
+private theorem upgradeNext_pq_of_izar_le {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (late : .izar ≤ post.val.fork) :
+    .pq ≤ post.val.fork := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork
+  case phase0 | dencun | pectra | fusaka | glamsterdam | hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, -, rfl⟩ := computed
+    first
+      | exact Nat.le_refl _
+      | exact absurd late (by dsimp only; decide)
+  case altair | bellatrix | shapella =>
+    simp only [upgradeNext, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact absurd late (by dsimp only; decide)
+  all_goals
+    simp only [upgradeNext] at computed
+    cases computed
 
-The upgrade to Izar keeps the first byte of the credentials at every old index.
+/-- From Electra, the upgrades of a slot that ends before PQ keep the withdrawal credentials at
+each position.
 
-That is all `MergeKeep` records of them; the filter keeps them whole. -/
+Each of them ends before Izar and carries the registry.
+
+The upgrade from Heze to PQ rewrites the credentials, so a slot that ends at PQ is left out. -/
 private theorem processUpgrades_credentials {forked after : ForkedBeaconState preset}
-    (electra : .pectra ≤ forked.fork) (computed : processUpgrades config checks forked = .ok after)
+    (electra : .pectra ≤ forked.fork) (early : after.fork < .pq)
+    (computed : processUpgrades config checks forked = .ok after)
     {i : ℕ} {v : Validator} (found : forked.state.validators.data[i]? = some v) :
     ∃ w, after.state.validators.data[i]? = some w ∧
       w.withdrawalCredentials[0] = v.withdrawalCredentials[0] := by
-  refine (processUpgrades_induction (property := fun u => .pectra ≤ u.fork ∧
+  refine (processUpgrades_induction_within (property := fun u => .pectra ≤ u.fork ∧
       ∃ w, u.state.validators.data[i]? = some w ∧
         w.withdrawalCredentials[0] = v.withdrawalCredentials[0])
-    (fun {pre post} ⟨preElectra, w, read, same⟩ stepOk => ?_) ⟨electra, v, found, rfl⟩
-    computed).2
+    (fun {pre post} ⟨preElectra, w, read, same⟩ stepOk beforePq => ?_) ⟨electra, v, found, rfl⟩
+    computed (PqUncrossed.of_lt_pq early)).2
   refine ⟨Nat.le_trans preElectra (Nat.le_of_lt post.2), ?_⟩
-  by_cases late : .izar ≤ post.val.fork
-  · by_cases started : .izar ≤ pre.fork
-    · -- From Izar the upgrade to PQ carries the registry.
-      rw [upgradeNext_validators_of_izar_le stepOk started]
-      exact ⟨w, read, same⟩
-    -- The upgrade to Izar keeps the credentials at every index of the Heze registry.
-    have size := upgradeNext_validators_size_eq stepOk
-    have izar := upgradeNext_eq_izar_of_crossing stepOk (Nat.lt_of_not_le started) late
-    obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ := upgradeNext_toIzar stepOk izar
-    obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged upgradedOk
-    have positions := removeUnfinalizedPqRegistrations_positions mergeOk
-    have hi : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
-    have old : state.validators.data[i] = w :=
-      Option.some.inj ((Array.getElem?_eq_getElem hi).symm.trans read)
-    obtain ⟨m, mRead, keep⟩ := positions.2.2 i w (old ▸ Array.getElem?_eq_getElem hi)
-    have him : i < merged.validators.data.size := (Array.getElem?_eq_some_iff.mp mRead).1
-    rw [reached] at size ⊢
-    have ho : i < upgraded.validators.data.size := by
-      simp only at size
-      omega
-    obtain ⟨credentials, -⟩ :=
-      computeValidators_kept (upgradeToIzar_validators upgradedOk mergeOk) i him ho
-    have mOld : merged.validators.data[i] = m :=
-      Option.some.inj ((Array.getElem?_eq_getElem him).symm.trans mRead)
-    refine ⟨_, Array.getElem?_eq_getElem ho, ?_⟩
-    rw [credentials, mOld, keep.2.2.2.2.1, same]
-  · rw [upgradeNext_validators_of_electra preElectra stepOk (Nat.lt_of_not_le late)]
-    exact ⟨w, read, same⟩
+  -- A fork before PQ is before Izar, since no upgrade ends at the tag `.izar`.
+  have beforeIzar : post.val.fork < .izar :=
+    Nat.lt_of_not_le fun late => absurd (upgradeNext_pq_of_izar_le stepOk late)
+      (Nat.not_le_of_lt beforePq)
+  rw [upgradeNext_validators_of_electra preElectra stepOk beforeIzar]
+  exact ⟨w, read, same⟩
 
 /-- From Electra, a slot keeps whether each validator of its first state compounds.
 
 It keeps the position of each such validator. -/
 private theorem slot_compounding_kept {m n : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks m = .ok n) (electra : .pectra ≤ m.fork)
-    {i : ℕ} {v : Validator}
+    (early : n.fork < .pq) {i : ℕ} {v : Validator}
     (found : m.state.validators.data[i]? = some v) :
     ∃ w, n.state.validators.data[i]? = some w ∧
       hasCompoundingWithdrawalCredential w = hasCompoundingWithdrawalCredential v := by
@@ -1542,7 +1543,7 @@ private theorem slot_compounding_kept {m n : ForkedBeaconState preset}
       exact ⟨v, found, rfl⟩
   obtain ⟨w, read, sameW⟩ := slotKept
   obtain ⟨u, readU, sameU⟩ :=
-    processUpgrades_credentials (forked := ⟨m.fork, advanced⟩) electra upgraded read
+    processUpgrades_credentials (forked := ⟨m.fork, advanced⟩) electra early upgraded read
   exact ⟨u, readU, by
     simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, sameU, sameW]⟩
 
@@ -1747,7 +1748,7 @@ theorem step_flip_not_slot {m n : ForkedBeaconState preset} (step : Step config 
       (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) found, yes] at flat
     simp at flat
     omega
-  obtain ⟨w', found', same⟩ := slot_compounding_kept ok electra found
+  obtain ⟨w', found', same⟩ := slot_compounding_kept ok electra early found
   have equal := Option.some.inj (found'.symm.trans foundN)
   subst equal
   simp [switched, plain] at same
