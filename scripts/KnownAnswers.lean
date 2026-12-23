@@ -39,7 +39,9 @@ The shuffling and SHA-256 families read their vectors from `tests/`.
 
 The trusted-setup family checks the embedded setup itself, so it reads no file.
 
-The PQ families read the vectors of `tests/consensus/pq`, which the PQ specification wrote.
+The PQ, Heze and Izar families read `tests/consensus/pq`.
+
+The Heze and Izar specifications wrote its cases.
 -/
 
 open EthLib
@@ -186,10 +188,10 @@ Each case directory holds `pre.ssz`, the signed object in `signed_<kind>.ssz` an
 
 The `data.yaml` holds the `output`.
 -/
-def pqSignatureCases (root : System.FilePath) (kind : String)
+def izarSignatureCases (root : System.FilePath) (kind : String)
     (verdict : ByteArray → ByteArray → Option Bool) : IO Tally := do
   let mut tally : Tally := {}
-  for case in ← caseDirs (root / "tests/consensus/pq/minimal/pq/signatures" / kind) do
+  for case in ← caseDirs (root / "tests/consensus/pq/minimal/izar/signatures" / kind) do
     let pre ← IO.FS.readBinFile (case / "pre.ssz")
     let signed ← IO.FS.readBinFile (case / s!"signed_{kind}.ssz")
     let yaml ← IO.FS.readFile (case / "data.yaml")
@@ -199,60 +201,38 @@ def pqSignatureCases (root : System.FilePath) (kind : String)
     tally := tally.add case.toString ok
   return tally
 
-/-- The PQ state of the minimal preset that a case holds, or none when it does not decode. -/
-def pqState (bytes : ByteArray) : Option (Consensus.BeaconState Consensus.Preset.minimal .pq) :=
+/-- The Izar state of the minimal preset that a case holds, or none when it does not decode. -/
+def izarState (bytes : ByteArray) : Option (Consensus.BeaconState Consensus.Preset.minimal .pq) :=
   (Serialization.Ssz.SszType.deserialize _ bytes).toOption
 
-/-- The PQ withdrawal vectors of the minimal preset (pq-fast/gloas-min-ring 41b45ffff).
-
-Each case holds the state before and after one `process_withdrawals`.
-
-The step must give the bytes of the state after it, from the bytes of the state before it. -/
-def pqWithdrawals (root : System.FilePath) : IO Tally := do
-  let mut tally : Tally := {}
-  let dir := root / "tests/consensus/pq/minimal/pq/operations/withdrawals"
-  for case in ← caseDirs dir do
-    -- The reference tests of the same handler sit apart, in `pyspec_tests`.
-    if case.fileName == some "pyspec_tests" then continue
-    let pre ← IO.FS.readBinFile (case / "pre.ssz")
-    let post ← IO.FS.readBinFile (case / "post.ssz")
-    let ok := match pqState pre with
-      | some state =>
-        -- From Gloas the step takes no payload.
-        match Consensus.processWithdrawals state (by decide) fun before =>
-            absurd before (by decide) with
-        | .error _ => false
-        | .ok after => match Serialization.Ssz.SszType.serialize after with
-          | .ok bytes => bytes == post
-          | .error _ => false
-      | none => false
-    tally := tally.add case.toString ok
-  return tally
-
-/-- PQ `verify_execution_payload_envelope_signature`, with the real signature checks. -/
-def pqEnvelopeSignature (root : System.FilePath) : IO Tally :=
-  pqSignatureCases root "execution_payload_envelope" fun pre signed => do
-    let state ← pqState pre
+/-- `verify_execution_payload_envelope_signature`, with the real signature checks. -/
+def izarEnvelopeSignature (root : System.FilePath) : IO Tally :=
+  izarSignatureCases root "execution_payload_envelope" fun pre signed => do
+    let state ← izarState pre
     let signed ← (Serialization.Ssz.SszType.deserialize
       (Consensus.SignedExecutionPayloadEnvelope Consensus.Preset.minimal .pq) signed).toOption
     (Consensus.verifyExecutionPayloadEnvelopeSignature Consensus.Config.minimal
       Consensus.SignatureChecks.bls state (by decide) signed).toOption
 
-/-- The leanXMSS check of a PTC message that PQ `on_payload_attestation_message` runs. -/
-def pqPtcMessageSignature (root : System.FilePath) : IO Tally :=
-  pqSignatureCases root "payload_attestation_message" fun pre signed => do
-    let state ← pqState pre
+/-- The leanXMSS check of a PTC message that `on_payload_attestation_message` runs. -/
+def izarPtcMessageSignature (root : System.FilePath) : IO Tally :=
+  izarSignatureCases root "payload_attestation_message" fun pre signed => do
+    let state ← izarState pre
     let message ← (Serialization.Ssz.SszType.deserialize
       (Consensus.PayloadAttestationMessage .pq) signed).toOption
     (Consensus.isValidPtcMessageXmssSignature Consensus.Config.minimal
       Consensus.SignatureChecks.bls state (by decide) message).toOption
 
-/-- The configuration of the PQ tests of the specification: every fork at epoch 0. -/
+/-- The configuration of the Heze cases: every fork at epoch 0. -/
 def pqTestConfig : Consensus.Config :=
   { Consensus.Config.minimal with
     ALTAIR_FORK_EPOCH := 0, BELLATRIX_FORK_EPOCH := 0, CAPELLA_FORK_EPOCH := 0,
     DENEB_FORK_EPOCH := 0, ELECTRA_FORK_EPOCH := 0, FULU_FORK_EPOCH := 0, GLOAS_FORK_EPOCH := 0,
     HEZE_FORK_EPOCH := 0, IZAR_FORK_EPOCH := 0, PQ_FORK_EPOCH := 0 }
+
+/-- The configuration of the Izar cases: the fork is at epoch 2, and every earlier fork at 0. -/
+def izarTestConfig : Consensus.Config :=
+  { pqTestConfig with IZAR_FORK_EPOCH := 2 }
 
 /-- The bytes of an `ssz_snappy` file of a reference test, or none when it does not decompress. -/
 def snappyFile (path : System.FilePath) : IO (Option ByteArray) := do
@@ -260,7 +240,7 @@ def snappyFile (path : System.FilePath) : IO (Option ByteArray) := do
   return (Networking.Snappy.decompress (← IO.FS.readBinFile path)).toOption
 
 /-- A configuration with the values that a reference test's `config.yaml` overrides. -/
-def pqReftestConfig (base : Consensus.Config) (yaml : String) : Consensus.Config :=
+def reftestConfig (base : Consensus.Config) (yaml : String) : Consensus.Config :=
   let get (key : String) (old : UInt64) : UInt64 :=
     ((field yaml key).bind String.toNat?).map (·.toUInt64) |>.getD old
   { base with
@@ -276,109 +256,148 @@ def pqReftestConfig (base : Consensus.Config) (yaml : String) : Consensus.Config
       get "MIN_VALIDATOR_WITHDRAWABILITY_DELAY" base.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     SHARD_COMMITTEE_PERIOD := get "SHARD_COMMITTEE_PERIOD" base.SHARD_COMMITTEE_PERIOD }
 
-/-- The state after one reference-test step, or none when the step fails.
+/-- The bytes of the state after a step, none when the step rejects, or why the case does not run.
 
-The runner names the kind of step: a block operation, an epoch step or the upgrade. -/
-def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : String) :
-    IO (Option ByteArray) := do
-  let some pre ← snappyFile (case / "pre.ssz_snappy") | return none
-  let encode {fork : Base.Fork} (state : Consensus.BeaconState Consensus.Preset.minimal fork) :
-      Option ByteArray := (Serialization.Ssz.SszType.serialize state).toOption
-  match runner with
-  | "fork" =>
+An input that does not decode, or a handler with no step, has code 0 in an export. -/
+def stepOutcome {fork : Base.Fork}
+    (result : EthLib.Exports.Result (Consensus.BeaconState Consensus.Preset.minimal fork)) :
+    Except String (Option ByteArray) :=
+  match result with
+  | .ok state => match Serialization.Ssz.SszType.serialize state with
+    | .ok bytes => .ok (some bytes)
+    | .error _ => .error "the state after the step has no encoding"
+  | .error (0, reason) => .error reason
+  | .error _ => .ok none
+
+/-- The state after the signed blocks of a case, each taken by the full state transition. -/
+def izarBlocks (config : Consensus.Config) (case : System.FilePath)
+    (pre : Consensus.BeaconState Consensus.Preset.minimal .pq) :
+    IO (Except String (Option ByteArray)) := do
+  let mut state := pre
+  let mut number := 0
+  while ← (case / s!"blocks_{number}.ssz_snappy").pathExists do
+    let some block := (← snappyFile (case / s!"blocks_{number}.ssz_snappy")).bind fun bytes =>
+        (Serialization.Ssz.SszType.deserialize
+          (Consensus.SignedBeaconBlock Consensus.Preset.minimal .pq) bytes).toOption
+      | return .error "a block does not decode"
+    number := number + 1
+    match Consensus.stateTransition config .bls (.constant true) state block with
+    | .ok after => state := after
+    | .error _ =>
+      -- Only the last block of a case can fail.
+      if ← (case / s!"blocks_{number}.ssz_snappy").pathExists then
+        return .error "a block before the last one is rejected"
+      return .ok none
+  if number == 0 then return .error "the case has no block"
+  return stepOutcome (.ok state)
+
+/-- The outcome of one Izar case.
+
+The runner names the kind of step: a block operation, an epoch step, the upgrade, slots or blocks.
+-/
+def izarStep (runner handler : String) (case : System.FilePath) (yaml : String) :
+    IO (Except String (Option ByteArray)) := do
+  let config := reftestConfig izarTestConfig yaml
+  let some pre ← snappyFile (case / "pre.ssz_snappy") | return .error "the case has no state"
+  if runner == "fork" then
     -- Heze upgrades directly to the complete Izar state, tagged `.pq`.
-    let config := pqReftestConfig Consensus.Config.minimal yaml
     let some state := (Serialization.Ssz.SszType.deserialize
-      (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption | return none
+      (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption
+      | return .error "the state does not decode"
     match Consensus.upgradeNext config .bls ⟨.hegota, state⟩ with
-    | .ok post => return if h : post.val.fork = .pq then encode (h ▸ post.val.state) else none
-    | .error _ => return none
-  | _ =>
-  let config := pqReftestConfig pqTestConfig yaml
-  let some state := pqState pre | return none
-  match runner with
-  | "operations" =>
+    | .ok post =>
+      if h : post.val.fork = .pq then return stepOutcome (.ok (h ▸ post.val.state))
+      else return .error "the upgrade gives another fork"
+    | .error _ => return .ok none
+  let some state := izarState pre | return .error "the state does not decode"
+  match runner, handler with
+  | "operations", _ =>
     let operation := (← snappyFile (case / s!"{handler}.ssz_snappy")).getD ByteArray.empty
-    return (Consensus.Exports.runOperation config .bls true handler state operation).toOption.bind
-      encode
-  | "epoch_processing" =>
-    return (Consensus.Exports.runEpochStep config handler state).toOption.bind encode
-  | "sanity" =>
-    -- A slots case runs the slots it names, as the export of `processSlots` does.
-    --
+    match handler with
+    -- The exports have no handler for a voluntary exit request, which only Izar has.
+    | "voluntary_exit_request" =>
+      let .ok request := Serialization.Ssz.SszType.deserialize Consensus.VoluntaryExitRequest
+        operation | return .error "the request does not decode"
+      return stepOutcome (EthLib.Exports.toResult none
+        (Consensus.processVoluntaryExitRequest config state (by decide) request))
+    | _ =>
+      return stepOutcome (Consensus.Exports.runOperation config .bls true handler state operation)
+  | "epoch_processing", _ =>
+    return stepOutcome (Consensus.Exports.runEpochStep config handler state)
+  | "sanity", "slots" =>
     -- The file holds the count on its first line, then the end-of-document marker.
     let text ← IO.FS.readFile (case / "slots.yaml")
-    let some slots := ((text.splitOn "\n").headD "").trimAscii.toString.toNat? | return none
-    let some count := (Base.Uint64.ofNatChecked slots).toOption | return none
-    let some target := (Base.Uint64.addChecked state.slot count).toOption | return none
-    return (Consensus.processSlots config .bls state target).toOption.bind encode
-  | _ => return none
+    let some slots := ((text.splitOn "\n").headD "").trimAscii.toString.toNat?
+      | return .error "the case has no count of slots"
+    return stepOutcome (EthLib.Exports.toResult none
+      (Consensus.processSlots config .bls state (state.slot + slots.toUInt64)))
+  | "sanity", "blocks" => izarBlocks config case state
+  | _, _ => return .error "no such step"
 
-/-- The Heze state after one operation of a reference test, or none when the operation fails. -/
-def hezeOperationStep (handler : String) (case : System.FilePath) (yaml : String) :
-    IO (Option ByteArray) := do
-  let some pre ← snappyFile (case / "pre.ssz_snappy") | return none
-  let some state := (Serialization.Ssz.SszType.deserialize
-    (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption | return none
+/-- The outcome of one operation on a Heze state. -/
+def hezeStep (handler : String) (case : System.FilePath) (yaml : String) :
+    IO (Except String (Option ByteArray)) := do
+  let some state := (← snappyFile (case / "pre.ssz_snappy")).bind fun pre =>
+      (Serialization.Ssz.SszType.deserialize
+        (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption
+    | return .error "the state does not decode"
   let operation := (← snappyFile (case / s!"{handler}.ssz_snappy")).getD ByteArray.empty
-  let config := pqReftestConfig pqTestConfig yaml
-  return (Consensus.Exports.runOperation config .bls true handler state operation).toOption.bind
-    fun post => (Serialization.Ssz.SszType.serialize post).toOption
+  return stepOutcome (Consensus.Exports.runOperation (reftestConfig pqTestConfig yaml) .bls true
+    handler state operation)
 
-/-- The reference tests of pq-fast/gloas-min-ring, at the pins in `tests/consensus/pq/README.md`.
+/-- Run the cases of one runner that have the layout of the reference tests.
 
 Each case holds the state before a step, its input and, when the step succeeds, the state after.
 
-A case agrees when the step gives exactly that state, or fails where no state after is given. -/
-def pqReftests (root : System.FilePath) : IO Tally := do
+A case agrees when the step gives exactly that state, or rejects where no state after is given. -/
+def reftests (runner : System.FilePath)
+    (step : String → System.FilePath → String → IO (Except String (Option ByteArray))) :
+    IO Tally := do
   let mut tally : Tally := {}
-  let base := root / "tests/consensus/pq/minimal/pq"
-  for runner in ["operations", "epoch_processing", "fork", "sanity"] do
-    for handler in ← caseDirs (base / runner) do
-      -- EthLib's own cases of the same runner have no `pyspec_tests` directory.
-      unless ← (handler / "pyspec_tests").pathExists do continue
-      -- The family `pq-slashing-blocks` reads the block cases of `sanity`.
-      if runner == "sanity" && handler.fileName != some "slots" then continue
-      for case in ← caseDirs (handler / "pyspec_tests") do
-        let yaml ← if ← (case / "config.yaml").pathExists then IO.FS.readFile (case / "config.yaml")
-          else pure ""
-        let after ← pqReftestStep runner (handler.fileName.getD "") case yaml
-        let expected ← snappyFile (case / "post.ssz_snappy")
-        tally := tally.add case.toString (after == expected)
-  -- The Heze operations that the ring's pin changes, such as the slot of a builder registration.
-  for handler in ← caseDirs (root / "tests/consensus/pq/minimal/heze/operations") do
+  for handler in ← caseDirs runner do
+    -- The cases of the other Izar families have no `pyspec_tests` directory.
+    unless ← (handler / "pyspec_tests").pathExists do continue
     for case in ← caseDirs (handler / "pyspec_tests") do
       let yaml ← if ← (case / "config.yaml").pathExists then IO.FS.readFile (case / "config.yaml")
         else pure ""
-      let after ← hezeOperationStep (handler.fileName.getD "") case yaml
       let expected ← snappyFile (case / "post.ssz_snappy")
-      tally := tally.add case.toString (after == expected)
+      match ← step (handler.fileName.getD "") case yaml with
+      | .ok after => tally := tally.add case.toString (after == expected)
+      | .error reason => tally := tally.add s!"{case}: {reason}" false
   return tally
 
-/-- The root and the bytes of one PQ container of the minimal preset, from its bytes. -/
-def pqRootAndBytes (α : Type) [Serialization.Ssz.SszType α] (bytes : ByteArray) :
+/-- The steps of the Izar state transition: one runner of the reference tests. -/
+def izarReftests (root : System.FilePath) (runner : String) : IO Tally :=
+  reftests (root / "tests/consensus/pq/minimal/izar" / runner) (izarStep runner)
+
+/-- The two registration requests of Heze, which the upgrade to Izar reads. -/
+def hezeOperations (root : System.FilePath) : IO Tally :=
+  reftests (root / "tests/consensus/pq/minimal/heze/operations") hezeStep
+
+/-- The root and the bytes of one Izar container of the minimal preset, from its bytes. -/
+def izarRootAndBytes (α : Type) [Serialization.Ssz.SszType α] (bytes : ByteArray) :
     Option (ByteArray × ByteArray) := do
   let value ← (Serialization.Ssz.SszType.deserialize α bytes).toOption
   let root ← (Serialization.Ssz.SszType.hashTreeRoot value).toOption
   let again ← (Serialization.Ssz.SszType.serialize value).toOption
   return (ByteArray.mk root.toArray, again)
 
-/-- The PQ attestations whose signature is a list of XMSS signatures (pq-orbit f66bfa8c9).
+/-- The Izar attestations, whose signature is a list of XMSS signatures.
 
 Each case holds the value in `serialized.ssz` and its root in `roots.yaml`.
 
 A case agrees when the bytes decode to a value with that root, and encode again to the same bytes.
 -/
-def pqSszStatic (root : System.FilePath) : IO Tally := do
+def izarSszStatic (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
-  let base := root / "tests/consensus/pq/minimal/pq/ssz_static"
+  let base := root / "tests/consensus/pq/minimal/izar/ssz_static"
   let p := Consensus.Preset.minimal
   for container in ← caseDirs base do
     let read : ByteArray → Option (ByteArray × ByteArray) :=
       match container.fileName with
-      | some "Attestation" => pqRootAndBytes (Consensus.Attestation p .pq)
-      | some "IndexedAttestation" => pqRootAndBytes (Consensus.IndexedAttestation p .pq)
-      | some "AttesterSlashing" => pqRootAndBytes (Consensus.AttesterSlashing p .pq)
+      | some "Attestation" => izarRootAndBytes (Consensus.Attestation p .pq)
+      | some "IndexedAttestation" => izarRootAndBytes (Consensus.IndexedAttestation p .pq)
+      | some "AttesterSlashing" => izarRootAndBytes (Consensus.AttesterSlashing p .pq)
       | _ => fun _ => none
     for suite in ← caseDirs container do
       for case in ← caseDirs suite do
@@ -406,7 +425,7 @@ def blockAttestationsAgree (preset : Consensus.Preset) (checks : Consensus.Signa
   let .ok (slashings :
       Serialization.Ssz.ProgressiveList (Consensus.AttesterSlashing preset .pq)) :=
     Serialization.Ssz.SszType.deserialize _ slashings | return false
-  match Consensus.computeBlockAttestations pqTestConfig checks state singles.data.toList
+  match Consensus.computeBlockAttestations izarTestConfig checks state singles.data.toList
       slashings.data.toList with
   -- The specification raises only where its subtraction of the slashings' signatures underflows.
   | .error (.arith (.underflow ..)) => return expected.isNone
@@ -418,7 +437,7 @@ def blockAttestationsAgree (preset : Consensus.Preset) (checks : Consensus.Signa
     | .ok bytes => return expected == some bytes
     | .error _ => return false
 
-/-- The honest block attestation collector, on calls to it in the tests of pq-orbit 55b1cd6c3.
+/-- The honest block attestation collector, `compute_block_attestations`.
 
 Each case holds the state, the single attestations and the attester slashings of the block.
 
@@ -426,14 +445,14 @@ It also holds the attestations that `compute_block_attestations` returns for the
 
 A case where the specification raises holds no attestations, and says so in `data.yaml`.
 
-`data.yaml` gives the two limits of the call, and whether the test lowered them.
+`data.yaml` gives the three limits of the call, and whether the case lowered them.
 
-A case with lowered limits runs at the minimal preset with those two values.
+A case with lowered limits runs at the minimal preset with those values.
 
-A case of a test without signature checks runs with checks that accept every signature. -/
-def pqBlockAttestations (root : System.FilePath) : IO Tally := do
+A case with placeholder signatures runs with checks that accept every signature. -/
+def izarBlockAttestations (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
-  let dir := root / "tests/consensus/pq/minimal/pq/validator/block_attestations"
+  let dir := root / "tests/consensus/pq/minimal/izar/validator/block_attestations"
   for case in ← caseDirs dir do
     let yaml ← IO.FS.readFile (case / "data.yaml")
     let pre ← snappyFile (case / "pre.ssz_snappy")
@@ -449,18 +468,17 @@ def pqBlockAttestations (root : System.FilePath) : IO Tally := do
       if raises == expected.isSome then return false
       let some signatures :=
         (field yaml "max_attestation_signatures_per_block").bind (·.toNat?) | return false
-      let some attestations := (field yaml "max_attestations_pq").bind (·.toNat?) | return false
+      let some attestations := (field yaml "max_attestations").bind (·.toNat?) | return false
       let some lowered := field yaml "limits_lowered" | return false
       let some xmss := field yaml "xmss_active" | return false
-      -- A case written before pq-orbit f48ccf95a gives no orbit limit: the call read the preset's.
-      let orbit := ((field yaml "max_orbit_attestation_signatures_per_block").bind (·.toNat?)).map
-        (·.toUInt64) |>.getD Consensus.Preset.minimal.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK
-      -- The limits of the minimal preset, unless the test lowered them for this call.
+      let some orbit :=
+        (field yaml "max_orbit_attestation_signatures_per_block").bind (·.toNat?) | return false
+      -- The limits of the minimal preset, unless the case lowered them for this call.
       let preset : Consensus.Preset := if lowered == "true" then
         { Consensus.Preset.minimal with
           MAX_ATTESTATION_SIGNATURES_PER_BLOCK := signatures.toUInt64
           MAX_ATTESTATIONS_PQ := attestations.toUInt64
-          MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK := orbit }
+          MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK := orbit.toUInt64 }
         else Consensus.Preset.minimal
       let checks := if xmss == "true" then Consensus.SignatureChecks.bls
         else Consensus.SignatureChecks.acceptAll
@@ -468,172 +486,20 @@ def pqBlockAttestations (root : System.FilePath) : IO Tally := do
     tally := tally.add case.toString ok
   return tally
 
-/-- The operations of a PQ block with the given attestations, at a preset, one slot after a state.
-
-The other lists of the block body are empty; the body comes from the template block.
-
-The slots advance first, as the state transition does, and the parent is the latest header.
-
-It gives the result, or none when an input does not decode. -/
-def orbitCapOperations (preset : Consensus.Preset) (pre template attestations : ByteArray) :
-    Option (Except Consensus.TransitionError Nat) := do
-  let state ←
-    (Serialization.Ssz.SszType.deserialize (Consensus.BeaconState preset .pq) pre).toOption
-  let block ← (Serialization.Ssz.SszType.deserialize
-    (Consensus.SignedBeaconBlock preset .pq) template).toOption
-  let attestations ← (Serialization.Ssz.SszType.deserialize
-    (Consensus.Attestations preset .pq) attestations).toOption
-  let empty ← (Serialization.Ssz.SszType.deserialize
-    (Consensus.AttesterSlashings preset .pq) (ByteArray.mk #[])).toOption
-  let body := { block.message.body with attesterSlashings := empty, attestations }
-  return do
-    let state ← Consensus.processSlots pqTestConfig .acceptAll state (state.slot + 1)
-    let after ← Consensus.processOperations pqTestConfig .acceptAll state body
-      state.latestBlockHeader.slot
-    -- The orbit count that the cap read, on the state after the attestations.
-    Consensus.liftAccessor (Consensus.getOrbitAttestationSignatureCount after (by decide) body)
-
-/-- The orbit signature cap of a PQ block (pq-orbit f48ccf95a), on the collector cases of its tests.
-
-`stop_at_orbit_limit_0` is the call of `test_block_attestations_stop_at_orbit_limit`.
-
-It runs at an orbit limit of 2, and its attestations hold two orbit signatures.
-
-Its block passes at that limit.
-
-`invalid_block_over_orbit_limit_0` is the call of `test_invalid_block_over_orbit_limit`.
-
-Its attestations hold three orbit signatures, and pass at the preset's limit of 32.
-
-At a limit of 2 the block fails with `tooManyOperations 3 2`, as the test's block fails.
-
-A block body without attester slashings comes from the slashing-limit block case. -/
-def pqOrbitCap (root : System.FilePath) : IO Tally := do
-  let mut tally : Tally := {}
-  let dir := root / "tests/consensus/pq/minimal/pq/validator/block_attestations"
-  let some template ← snappyFile (root /
-      "tests/consensus/pq/minimal/pq/sanity/blocks/pyspec_tests" /
-      "attester_slashings_of_one_validator_at_count_limit" / "blocks_0.ssz_snappy")
-    | throw (IO.userError "orbit cap template block is missing")
-  let lowered : Consensus.Preset :=
-    { Consensus.Preset.minimal with MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK := 2 }
-  let read (name : String) : IO (ByteArray × ByteArray) := do
-    let some pre ← snappyFile (dir / name / "pre.ssz_snappy")
-      | throw (IO.userError s!"{name} has no pre-state")
-    let some attestations ← snappyFile (dir / name / "attestations.ssz_snappy")
-      | throw (IO.userError s!"{name} has no attestations")
-    return (pre, attestations)
-  let (pre, attestations) ← read "stop_at_orbit_limit_0"
-  tally := tally.add "stop_at_orbit_limit_0 passes at limit 2" <|
-    match orbitCapOperations lowered pre template attestations with
-    | some (.ok 2) => true
-    | _ => false
-  let (pre, attestations) ← read "invalid_block_over_orbit_limit_0"
-  tally := tally.add "invalid_block_over_orbit_limit_0 passes at limit 32" <|
-    match orbitCapOperations Consensus.Preset.minimal pre template attestations with
-    | some (.ok 3) => true
-    | _ => false
-  tally := tally.add "invalid_block_over_orbit_limit_0 fails at limit 2" <|
-    match orbitCapOperations lowered pre template attestations with
-    | some (.error (.tooManyOperations 3 2)) => true
-    | _ => false
-  return tally
-
-/-- The PQ slashing-limit block cases, including the specific over-budget rejection. -/
-def pqSlashingBlocks (root : System.FilePath) : IO Tally := do
-  let mut tally : Tally := {}
-  let base := root / "tests/consensus/pq/minimal/pq/sanity/blocks/pyspec_tests"
-  for case in ← caseDirs base do
-    let some pre ← snappyFile (case / "pre.ssz_snappy")
-      | throw (IO.userError "slashing block case has no pre-state")
-    let some state := pqState pre
-      | throw (IO.userError "slashing block pre-state does not decode")
-    let some bytes ← snappyFile (case / "blocks_0.ssz_snappy")
-      | throw (IO.userError "slashing block case has no block")
-    let some block := (Serialization.Ssz.SszType.deserialize
-        (Consensus.SignedBeaconBlock Consensus.Preset.minimal .pq) bytes).toOption
-      | throw (IO.userError "slashing block does not decode")
-    let expected ← snappyFile (case / "post.ssz_snappy")
-    -- These cases set bls_setting to 2: the reference transition accepts every signature.
-    let result := Consensus.stateTransition pqTestConfig .acceptAll (.constant true) state block
-    let agrees := match result, expected with
-      | .ok after, some post =>
-        (Serialization.Ssz.SszType.serialize after).toOption == some post
-      | .error (.tooManyOperations count limit), none =>
-        -- The case's block names the count, and the preset the limit, of the check it fails.
-        --
-        -- As in the spec, the slashing signatures count toward the attestation signatures too.
-        let body := block.message.body
-        let slashings := body.attesterSlashings.data.foldl (fun n slashing =>
-          n + slashing.attestation1.attestingIndices.data.size +
-            slashing.attestation2.attestingIndices.data.size) 0
-        let attestations := body.attestations.data.foldl (fun n attestation =>
-          n + attestation.aggregationBits.bits.count true) 0 + slashings
-        let preset := Consensus.Preset.minimal
-        let attestationLimit := preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
-        let slashingLimit := preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat
-        if attestationLimit < attestations then
-          count == attestations && limit == attestationLimit
-        else
-          slashingLimit < slashings && count == slashings && limit == slashingLimit
-      | _, _ => false
-    tally := tally.add case.toString agrees
-    let .ok stateRoot := Serialization.Ssz.SszType.hashTreeRoot state
-      | throw (IO.userError "slashing block pre-state has no root")
-    let .ok anchor := Consensus.BeaconBlock.genesis Consensus.Preset.minimal .pq stateRoot
-      | throw (IO.userError "slashing block anchor cannot be built")
-    let .ok store := Consensus.getForkchoiceStore pqTestConfig state anchor
-      | throw (IO.userError "slashing block store cannot be built")
-    let .ok time := Consensus.computeTimeAtSlotMs pqTestConfig store.genesisTimeMs
-        block.message.slot
-      | throw (IO.userError "slashing block time overflows")
-    -- Only the budget reason is compared: later checks may reject the at-limit block.
-    let gossip := Consensus.validateGloasBeaconBlock pqTestConfig .acceptAll {} store
-      (by decide) block time
-    let rejected := match gossip with
-      | .ok (.reject reason) => reason == "too many signatures"
-      | _ => false
-    tally := tally.add s!"{case}/gossip" (rejected == expected.isNone)
-    if expected.isSome then
-      let some template := block.message.body.attesterSlashings.data[0]?
-        | throw (IO.userError "slashing block has no slashings")
-      -- These inputs isolate that reason, without claiming acceptance of the remaining checks.
-      for (left, right, over) in [(32, 32, false), (33, 32, true), (1, 64, true)] do
-        let indices1 := (List.range left).toArray.map UInt64.ofNat
-        let indices2 := (List.range right).toArray.map UInt64.ofNat
-        if h1 : indices1.size ≤ Consensus.maxAttesters .minimal .pq then
-          if h2 : indices2.size ≤ Consensus.maxAttesters .minimal .pq then
-            let slashing := { template with
-              attestation1 := { template.attestation1 with attestingIndices := ⟨indices1, h1⟩ }
-              attestation2 := { template.attestation2 with attestingIndices := ⟨indices2, h2⟩ } }
-            let result := Consensus.validateAttesterSlashing pqTestConfig .acceptAll {}
-              store slashing time
-            let rejected := match result with
-              | .ok (.reject reason) => reason == "too many attester slashing signatures"
-              | _ => false
-            tally := tally.add s!"slashing-topic/{left}+{right}" (rejected == over)
-          else throw (IO.userError "second index list exceeds the SSZ limit")
-        else throw (IO.userError "first index list exceeds the SSZ limit")
-  return tally
-
 /-- The leanXMSS check of the `proposer_preferences` gossip topic.
 
 The signing root reads the fork version of the proposal epoch from the schedule.
 
-So the cases run with the schedule of the tests that wrote them. -/
-def pqProposerPreferencesSignature (root : System.FilePath) : IO Tally :=
-  pqSignatureCases root "proposer_preferences" fun pre signed => do
-    let state ← pqState pre
+So the cases run with the schedule of the script that wrote them. -/
+def izarProposerPreferencesSignature (root : System.FilePath) : IO Tally :=
+  izarSignatureCases root "proposer_preferences" fun pre signed => do
+    let state ← izarState pre
     let signed ← (Serialization.Ssz.SszType.deserialize
       (Consensus.SignedProposerPreferences .pq) signed).toOption
-    (Consensus.isValidProposerPreferencesSignature pqTestConfig Consensus.SignatureChecks.bls
+    (Consensus.isValidProposerPreferencesSignature izarTestConfig Consensus.SignatureChecks.bls
       state signed).toOption
 
 /-! ## Izar at 1880af939 -/
-
-/-- The configuration of the Izar cases: the fork is at epoch 2, and every earlier fork at 0. -/
-def izarTestConfig : Consensus.Config :=
-  { pqTestConfig with IZAR_FORK_EPOCH := 2 }
 
 /-- The calls of `xmss_verify` that the specification made on an Izar case, each with its verdict.
 
@@ -785,21 +651,19 @@ def izarAttesterSlashing (root : System.FilePath) : IO Tally := do
         | _ => false
   return tally
 
-/-- The `attester_slashing` topic of Izar, one millisecond before it opens and when it opens.
-
-It opens at `IZAR_FORK_EPOCH`, less the maximum clock disparity of gossip.
-
-The epoch is checked before the count of signatures. -/
-def izarSlashingGossip (root : System.FilePath) : IO Tally := do
+/-- The answers of an Izar gossip topic, each with the reason that the specification gives. -/
+def izarGossip (root : System.FilePath) (topic : String) (Message : Type)
+    [Serialization.Ssz.SszType Message]
+    (validate : Consensus.Store .minimal .pq → Message → UInt64 →
+      Except Consensus.ForkChoiceError Networking.Gossip.ValidationResult) : IO Tally := do
   let mut tally : Tally := {}
-  for case in ← caseDirs (root / "tests/consensus/pq/minimal/izar/gossip/attester_slashing") do
+  for case in ← caseDirs (root / "tests/consensus/pq/minimal/izar/gossip" / topic) do
     let yaml ← IO.FS.readFile (case / "data.yaml")
     let store ← izarStore case
-    let slashing ← izarObject (Consensus.AttesterSlashing .minimal .pq) case "attester_slashing"
+    let message ← izarObject Message case topic
     let some time := (field yaml "time_ms").bind String.toNat?
       | throw (IO.userError s!"{case} has no time")
-    let result := Consensus.validateAttesterSlashing izarTestConfig .bls {} store slashing
-      time.toUInt64
+    let result := validate store message time.toUInt64
     let got : Option (String × String) := match result with
       | .ok .accept => some ("accept", "none")
       | .ok (.ignore reason) => some ("ignore", reason)
@@ -809,6 +673,20 @@ def izarSlashingGossip (root : System.FilePath) : IO Tally := do
     tally := tally.add case.toString
       (got.isSome && got.map (·.1) == field yaml "outcome" && got.map (·.2) == reason)
   return tally
+
+/-- The `attester_slashing` topic of Izar, one millisecond before it opens and when it opens.
+
+It opens at `IZAR_FORK_EPOCH`, less the maximum clock disparity of gossip.
+
+The epoch is checked before the count of signatures. -/
+def izarSlashingGossip (root : System.FilePath) : IO Tally :=
+  izarGossip root "attester_slashing" (Consensus.AttesterSlashing .minimal .pq)
+    (Consensus.validateAttesterSlashing izarTestConfig .bls {})
+
+/-- The `beacon_block` topic of Izar, on blocks at and above the limit of slashing signatures. -/
+def izarBlockGossip (root : System.FilePath) : IO Tally :=
+  izarGossip root "beacon_block" (Consensus.SignedBeaconBlock .minimal .pq)
+    fun store => Consensus.validateGloasBeaconBlock izarTestConfig .bls {} store (by decide)
 
 /-- A block and its payload envelope under the Izar fork digest decode, as gossip and as chunks.
 
@@ -895,7 +773,7 @@ def signedAsExpected {ε : Type} (got : Except ε Consensus.XMSSSignature)
   | .error _, none => true
   | _, _ => false
 
-/-- PQ `xmss_sign`: each case gives a seed, a leaf index, the leaves of the test key and a message.
+/-- `xmss_sign`: each case gives a seed, a leaf index, the leaves of the test key and a message.
 
 The signature must be the case's, byte for byte, or the signer must fail where the case raises. -/
 def pqXmssSign (root : System.FilePath) : IO Tally := do
@@ -910,13 +788,13 @@ def pqXmssSign (root : System.FilePath) : IO Tally := do
     tally := tally.add case.toString ok
   return tally
 
-/-- The signature of a PQ signing duty, from the state and the object of a case.
+/-- The signature of an Izar signing duty, from the state and the object of a case.
 
 It is none when they do not decode. -/
-def pqDutySignature (duty : String) (pre object : ByteArray)
+def izarDutySignature (duty : String) (pre object : ByteArray)
     (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Base.Bytes32) (leaf : UInt64) :
     Option (Except String Consensus.XMSSSignature) := do
-  let state ← pqState pre
+  let state ← izarState pre
   let decode := fun (α : Type) [Serialization.Ssz.SszType α] =>
     (Serialization.Ssz.SszType.deserialize α object).toOption
   let shown {ε : Type} [ToString ε] (result : Except ε Consensus.XMSSSignature) :=
@@ -924,31 +802,31 @@ def pqDutySignature (duty : String) (pre object : ByteArray)
   match duty with
   | "block" =>
     let block ← decode (Consensus.BeaconBlock .minimal .pq)
-    return shown (Consensus.getBlockXmssSignature pqTestConfig state (by decide) block leaves
+    return shown (Consensus.getBlockXmssSignature izarTestConfig state (by decide) block leaves
       privkey leaf)
   | "attestation" =>
     let data ← decode Consensus.AttestationData
-    return shown (Consensus.getAttestationXmssSignature pqTestConfig state (by decide) data leaves
+    return shown (Consensus.getAttestationXmssSignature izarTestConfig state (by decide) data leaves
       privkey leaf)
   | "payload_attestation_message" =>
     let message ← decode (Consensus.PayloadAttestationMessage .pq)
-    return shown (Consensus.getPayloadAttestationMessageXmssSignature pqTestConfig state
+    return shown (Consensus.getPayloadAttestationMessageXmssSignature izarTestConfig state
       (by decide) message leaves privkey leaf)
   | "proposer_preferences" =>
     let preferences ← decode Consensus.ProposerPreferences
-    return shown (Consensus.getProposerPreferencesXmssSignature pqTestConfig state preferences
+    return shown (Consensus.getProposerPreferencesXmssSignature izarTestConfig state preferences
       leaves privkey leaf)
   | "execution_payload_bid" =>
     let bid ← decode (Consensus.ExecutionPayloadBid .minimal .pq)
-    return (Consensus.getExecutionPayloadBidXmssSignature pqTestConfig state bid (by decide)
+    return (Consensus.getExecutionPayloadBidXmssSignature izarTestConfig state bid (by decide)
       leaves privkey leaf).mapError fun _ => "builder signing error"
   | "execution_payload_envelope" =>
     let envelope ← decode (Consensus.ExecutionPayloadEnvelope .minimal .pq)
-    return (Consensus.getExecutionPayloadEnvelopeXmssSignature pqTestConfig state (by decide)
+    return (Consensus.getExecutionPayloadEnvelopeXmssSignature izarTestConfig state (by decide)
       envelope leaves privkey leaf).mapError fun _ => "builder signing error"
   | _ => none
 
-/-- The PQ duties that sign with `xmss_sign`, of the validator guide and of the builder guide.
+/-- The Izar duties that sign with `xmss_sign`, of the validator guide and of the builder guide.
 
 Each case holds the state in `pre.ssz` and the signed object in `object.ssz`.
 
@@ -958,10 +836,10 @@ A case where the specification raises holds `raises: true` in place of the signa
 
 The domains of the preferences and of the bid read the fork version of an epoch from the schedule.
 
-So the cases run with the schedule of the tests that wrote them. -/
-def pqSigning (root : System.FilePath) : IO Tally := do
+So the cases run with the schedule of the script that wrote them. -/
+def izarSigning (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
-  for dutyDir in ← caseDirs (root / "tests/consensus/pq/minimal/pq/signing") do
+  for dutyDir in ← caseDirs (root / "tests/consensus/pq/minimal/izar/signing") do
     let some duty := dutyDir.fileName | continue
     for case in ← caseDirs dutyDir do
       let pre ← IO.FS.readBinFile (case / "pre.ssz")
@@ -969,7 +847,7 @@ def pqSigning (root : System.FilePath) : IO Tally := do
       let yaml ← IO.FS.readFile (case / "data.yaml")
       let ok := match signingInputs yaml with
         | some (privkey, leaf, leaves, expected) =>
-          match pqDutySignature duty pre object leaves privkey leaf with
+          match izarDutySignature duty pre object leaves privkey leaf with
           | some got => signedAsExpected got expected
           | none => false
         | none => false
@@ -1011,14 +889,14 @@ def kzgTrustedSetup : IO Tally := do
       tally := tally.add s!"g1LagrangeBrp[{i}].idft" (actual == expected)
     return tally
 
-/-- The PQ weak subjectivity period on mainnet states, at pq-orbit eda0e51e7.
+/-- The Izar weak subjectivity period on mainnet states.
 
 Each case holds a state with a full core and orbit, and the period the specification returns.
 
 The period and the four churn limits it reads must match. -/
-def pqWsPeriod (root : System.FilePath) : IO Tally := do
+def izarWsPeriod (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
-  let dir := root / "tests/consensus/pq/mainnet/pq/weak_subjectivity/period"
+  let dir := root / "tests/consensus/pq/mainnet/izar/weak_subjectivity/period"
   for case in ← caseDirs dir do
     let yaml ← IO.FS.readFile (case / "data.yaml")
     let want (key : String) : Option Nat := (field yaml key).bind String.toNat?
@@ -1066,25 +944,29 @@ public def main (args : List String) : IO UInt32 := do
   let a ← KnownAnswers.report "shuffling" (KnownAnswers.shuffling root)
   let b ← KnownAnswers.report "sha256" (KnownAnswers.sha256 root)
   let c ← KnownAnswers.report "kzg-trusted-setup" KnownAnswers.kzgTrustedSetup
-  -- The Izar and XMSS families run first, since an old PQ state that does not decode stops the run.
-  let s ← KnownAnswers.report "izar-on-block" (KnownAnswers.izarOnBlock root)
-  let t ← KnownAnswers.report "izar-attester-slashing" (KnownAnswers.izarAttesterSlashing root)
-  let u ← KnownAnswers.report "izar-slashing-gossip" (KnownAnswers.izarSlashingGossip root)
-  let v ← KnownAnswers.report "izar-digest" (KnownAnswers.izarDigest root)
-  let w ← KnownAnswers.report "izar-envelope" (KnownAnswers.izarEnvelope root)
   let d ← KnownAnswers.report "pq-xmss-verify" (KnownAnswers.pqXmssVerify root)
-  let o ← KnownAnswers.report "pq-xmss-sign" (KnownAnswers.pqXmssSign root)
-  let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
-  let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
-  let h ← KnownAnswers.report "pq-proposer-preferences-signature"
-    (KnownAnswers.pqProposerPreferencesSignature root)
-  let i ← KnownAnswers.report "pq-withdrawals" (KnownAnswers.pqWithdrawals root)
-  let j ← KnownAnswers.report "pq-reftests" (KnownAnswers.pqReftests root)
-  let l ← KnownAnswers.report "pq-block-attestations" (KnownAnswers.pqBlockAttestations root)
-  let m ← KnownAnswers.report "pq-slashing-blocks" (KnownAnswers.pqSlashingBlocks root)
-  let n ← KnownAnswers.report "pq-ssz-static" (KnownAnswers.pqSszStatic root)
-  let p ← KnownAnswers.report "pq-signing" (KnownAnswers.pqSigning root)
-  let q ← KnownAnswers.report "pq-orbit-cap" (KnownAnswers.pqOrbitCap root)
-  let r ← KnownAnswers.report "pq-ws-period" (KnownAnswers.pqWsPeriod root)
-  return if a && b && c && d && f && g && h && i && j && l && m && n && o && p && q && r && s &&
-    t && u && v && w then 0 else 1
+  let e ← KnownAnswers.report "pq-xmss-sign" (KnownAnswers.pqXmssSign root)
+  let f ← KnownAnswers.report "heze-operations" (KnownAnswers.hezeOperations root)
+  let mut ok := a && b && c && d && e && f
+  for (name, family) in [
+      ("izar-fork", KnownAnswers.izarReftests root "fork"),
+      ("izar-operations", KnownAnswers.izarReftests root "operations"),
+      ("izar-epoch-processing", KnownAnswers.izarReftests root "epoch_processing"),
+      ("izar-slots-and-blocks", KnownAnswers.izarReftests root "sanity"),
+      ("izar-on-block", KnownAnswers.izarOnBlock root),
+      ("izar-attester-slashing", KnownAnswers.izarAttesterSlashing root),
+      ("izar-envelope", KnownAnswers.izarEnvelope root),
+      ("izar-slashing-gossip", KnownAnswers.izarSlashingGossip root),
+      ("izar-block-gossip", KnownAnswers.izarBlockGossip root),
+      ("izar-digest", KnownAnswers.izarDigest root),
+      ("izar-envelope-signature", KnownAnswers.izarEnvelopeSignature root),
+      ("izar-ptc-message-signature", KnownAnswers.izarPtcMessageSignature root),
+      ("izar-proposer-preferences-signature", KnownAnswers.izarProposerPreferencesSignature root),
+      ("izar-signing", KnownAnswers.izarSigning root),
+      ("izar-block-attestations", KnownAnswers.izarBlockAttestations root),
+      ("izar-ssz-static", KnownAnswers.izarSszStatic root),
+      ("izar-ws-period", KnownAnswers.izarWsPeriod root)] do
+    -- Every family runs, also after one that disagrees.
+    let agrees ← KnownAnswers.report name family
+    ok := ok && agrees
+  return if ok then 0 else 1

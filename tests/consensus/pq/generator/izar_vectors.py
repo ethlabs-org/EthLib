@@ -51,28 +51,29 @@ def privkey(index):
 # So the block is two epochs after the anchor, which is then that ancestor.
 BLOCK_SLOT = izar.Slot(FORK_SLOT + 2 * int(izar.SLOTS_PER_EPOCH) + 1)
 
-# One VRF branch serves every validator, since the block is at one slot.
+# One VRF branch serves every validator, since a validator proposes at one slot.
 VRF_PROOF = izar.VRFProof(
     data=[izar.Bytes40(b"\x07" * 40)] + [izar.Bytes40()] * int(izar.VRF_TREE_DEPTH)
 )
 
 
-def vrf_root():
-    value = izar.compute_vrf_leaf(VRF_PROOF[0], izar.Uint64(BLOCK_SLOT))
+def vrf_root(slot):
+    """The root under which the branch reveals its secret at a slot."""
+    value = izar.compute_vrf_leaf(VRF_PROOF[0], izar.Uint64(slot))
     for height in range(izar.VRF_TREE_DEPTH):
         node = VRF_PROOF[height + 1]
-        value = izar.shake256(node + value if BLOCK_SLOT // (2**height) % 2 else value + node)
+        value = izar.shake256(node + value if slot // (2**height) % 2 else value + node)
     return value
 
 
-def izar_anchor():
-    """The upgraded state of 64 registered validators, and a block with that state."""
+def heze_anchor():
+    """The Heze state at the fork slot, with 64 registered validators."""
     bls.bls_active = False
     pre = create_genesis_state(
         heze, [heze.MAX_EFFECTIVE_BALANCE] * VALIDATORS, heze.MAX_EFFECTIVE_BALANCE
     )
     heze.process_slots(pre, heze.Slot(FORK_SLOT))
-    root = vrf_root()
+    root = vrf_root(BLOCK_SLOT)
     for index in range(VALIDATORS):
         pre.validators[index].withdrawal_credentials = b"\x01" + b"\x00" * 11 + b"\x33" * 20
         pre.validator_pq_registrations.append(
@@ -84,7 +85,12 @@ def izar_anchor():
                 pq_data=bytes(xmss.SkToPk(privkey(index))) + bytes(root),
             )
         )
-    state = izar.upgrade_to_izar(pre)
+    return pre
+
+
+def izar_anchor():
+    """The upgraded state of 64 registered validators, and a block with that state."""
+    state = izar.upgrade_to_izar(heze_anchor())
     body = izar.BeaconBlockBody()
     state.latest_block_header = izar.BeaconBlockHeader(
         slot=state.slot, body_root=izar.hash_tree_root(body)
@@ -259,23 +265,44 @@ def write_slashing(case, state, slashing):
         write(f"operations/attester_slashing/{case}", data, pre=state, attester_slashing=slashing)
 
 
-def write_gossip(case, state, anchor, slashing, time_ms):
+def write_gossip(topic, case, state, anchor, message, time_ms):
+    """What the checks of a topic answer to a message, on the store of the anchor."""
     store = izar.get_forkchoice_store(state, anchor)
+    validate = getattr(izar, f"validate_{topic}_gossip")
     seen = izar.Seen(**{field.name: set() for field in fields(izar.Seen)})
     data = {"time_ms": time_ms, "outcome": "accept", "reason": "none"}
     try:
-        izar.validate_attester_slashing_gossip(seen, store, slashing, izar.Uint64(time_ms))
+        validate(seen, store, message, izar.Uint64(time_ms))
     except izar.GossipIgnore as error:
         data.update(outcome="ignore", reason=str(error))
     except izar.GossipReject as error:
         data.update(outcome="reject", reason=str(error))
     write(
-        f"gossip/attester_slashing/{case}",
+        f"gossip/{topic}/{case}",
         data,
         anchor_state=state,
         anchor_block=anchor,
-        attester_slashing=slashing,
+        **{topic: message},
     )
+
+
+def write_block_gossip(state, anchor, block):
+    """A block below, at and above the limit on the signatures of its slashings."""
+    start = izar.seconds_to_milliseconds(state.genesis_time)
+    time_ms = int(izar.compute_time_at_slot_ms(start, BLOCK_SLOT))
+    write_gossip("beacon_block", "valid", state, anchor, block, time_ms)
+    half = int(izar.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK) // 2
+    epoch = izar.compute_epoch_at_slot(BLOCK_SLOT)
+    for case, first in (("signatures_at_limit", half), ("too_many_signatures", half + 1)):
+        # The topic counts the signatures, and leaves the slashing itself to the block's own checks.
+        message = block.message.copy()
+        slashing = double_vote(state, list(range(first)), list(range(half)))
+        message.body.attester_slashings = izar.AttesterSlashings(data=[slashing])
+        signature = sign(
+            state, message.proposer_index, message, izar.DOMAIN_BEACON_PROPOSER, epoch, 1
+        )
+        signed = izar.SignedBeaconBlock(message=message, signature=signature)
+        write_gossip("beacon_block", case, state, anchor, signed, time_ms)
 
 
 def main():
@@ -320,10 +347,20 @@ def main():
     valid = double_vote(state, [OFFENDER], [OFFENDER])
     limit = int(izar.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK)
     over = double_vote(state, list(range(limit // 2 + 1)), list(range(limit // 2)))
-    write_gossip("before_fork_epoch", state, anchor, valid, opens - 1)
-    write_gossip("at_fork_epoch", state, anchor, valid, opens)
-    write_gossip("too_many_signatures_before_fork_epoch", state, anchor, over, opens - 1)
-    write_gossip("too_many_signatures_at_fork_epoch", state, anchor, over, opens)
+    # The two lists together count against the limit, however they share it.
+    at_limit = double_vote(state, list(range(limit // 2)), list(range(limit // 2)))
+    uneven = double_vote(state, [0], list(range(limit)))
+    for case, slashing, time_ms in [
+        ("before_fork_epoch", valid, opens - 1),
+        ("at_fork_epoch", valid, opens),
+        ("too_many_signatures_before_fork_epoch", over, opens - 1),
+        ("too_many_signatures_at_fork_epoch", over, opens),
+        ("signatures_at_limit", at_limit, opens),
+        ("too_many_signatures_uneven", uneven, opens),
+    ]:
+        write_gossip("attester_slashing", case, state, anchor, slashing, time_ms)
+    write_block_gossip(state, anchor, block)
 
 
-main()
+if __name__ == "__main__":
+    main()
