@@ -216,7 +216,7 @@ theorem moveKeyWeights (window : RingWindow preset)
       (decide (v ∈ voters)) (decide (v ∈ Cc)) (decide (v ∈ O))
       (isActiveAt b0 (getCurrentEpoch b0 + 2) v.toNat) vc others
     unfold MoveWeights at fall ⊢
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;> split_ifs <;> omega
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;> (try split_ifs) <;> omega
   · omega
   · omega
   · -- Depth 4, the counted state in the call's epoch.
@@ -247,8 +247,10 @@ theorem moveKeyWeights (window : RingWindow preset)
     have fall := move_depth4_same (decide (v ∈ Pp)) (decide (v ∈ Pc)) (decide (v ∈ Pn))
       (decide (v ∈ voters)) (decide (v ∈ Cc)) (decide (v ∈ O))
       (isActiveAt b0 (getCurrentEpoch b0 + 2) v.toNat) vc others
-    unfold MoveWeights at fall ⊢
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;> omega
+    have two : (getCurrentEpoch pulled).toNat - c0 = 2 := by omega
+    rw [two]
+    refine Eq.mp ?_ fall
+    simp only [neg_zero, le_max_right, max_eq_left]
   · -- Depth 4, the counted state after the call.
     have kA := branchA.read_zero (by simp)
     have kB := branchB.read_zero (by simp)
@@ -282,7 +284,9 @@ theorem moveKeyWeights (window : RingWindow preset)
       (decide (v ∈ voters)) (decide (v ∈ prevB)) (decide (v ∈ Cc)) (decide (v ∈ O))
       (isActiveAt b0 (getCurrentEpoch b0 + 2) v.toNat)
       (isActiveAt b1 (getCurrentEpoch b1 + 2) v.toNat) vc others
-    unfold MoveWeights at fall ⊢
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;> omega
+    have two : (getCurrentEpoch pulled).toNat - c0 = 2 := by omega
+    rw [two]
+    refine Eq.mp ?_ fall
+    simp only [add_assoc]
 
 end EthLib.Consensus.Models.Network.PinJointRun

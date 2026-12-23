@@ -45,9 +45,9 @@ def pinScale (pq : .pq ≤ fork) (fin : BeaconState preset fork) (i : ℕ) : ℕ
 
 /-- What validator `i` can gain for its own votes, and lose for missing them, over `ends` ends.
 
-Votes earn at most `54 / 64` of the base reward, and missing them costs `40 / 64`. -/
+Votes earn at most `56 / 64` of the base reward, and missing them costs `41 / 64`. -/
 def pinOwnGain (pq : .pq ≤ fork) (fin : BeaconState preset fork) (floor ends i : ℕ) : ℕ :=
-  ends * (pinBase fin floor i * pinScale pq fin i * 54 / 64)
+  ends * (pinBase fin floor i * pinScale pq fin i * 56 / 64)
 
 /-- The inactivity score of validator `i` in `fin`. -/
 def pinScore (pq : .pq ≤ fork) (fin : BeaconState preset fork) (i : ℕ) : ℕ :=
@@ -55,7 +55,7 @@ def pinScore (pq : .pq ≤ fork) (fin : BeaconState preset fork) (i : ℕ) : ℕ
 
 def pinOwnLoss (config : Config) (pq : .pq ≤ fork) (fin : BeaconState preset fork)
     (floor ends i : ℕ) : ℕ :=
-  ends * (pinBase fin floor i * pinScale pq fin i * 40 / 64 +
+  ends * (pinBase fin floor i * pinScale pq fin i * 41 / 64 +
     PinTerms.capAt ⟨fork, fin⟩ i * (pinScore pq fin i + ends * config.INACTIVITY_SCORE_BIAS.toNat) /
       (config.INACTIVITY_SCORE_BIAS.toNat *
         (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat))
@@ -83,6 +83,20 @@ def pinFloor (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState pres
     min (balanceAt fin i) (actualBalanceAt ⟨fork, fin⟩ i)) / 2
   if half ≤ ∑ i ∈ pinSteady fin, pinLowBalance config pq state fin half i then half else 0
 
+/-- Whether own gains and losses are too small to cross a band twice.
+
+On mainnet they are together at most 0.25 ETH.
+
+After a move the balance is within one increment of the effective balance.
+
+So the next rise needs the rest of the upward band, and the next fall the downward band. -/
+def pinQuiet (preset : Preset) (gain loss : ℕ) : Prop :=
+  gain + loss ≤ min preset.downwardBand
+    (preset.upwardBand - preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+
+instance (preset : Preset) (gain loss : ℕ) : Decidable (pinQuiet preset gain loss) :=
+  Nat.decLe _ _
+
 /-- What member `i` can gain and lose by itself over `ends` ends, due withdrawals included. -/
 def pinMemberGain (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
     (ends i : ℕ) : ℕ :=
@@ -97,7 +111,7 @@ def pinMemberRise (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState
   let loss := pinMemberLoss config pq state fin ends i
   let balance := actualBalanceAt ⟨fork, fin⟩ i
   let effective := balanceAt fin i
-  if gain + loss ≤ preset.downwardBand then
+  if pinQuiet preset gain loss then
     if effective + preset.upwardBand < balance + gain then
       min (balance + gain) (PinTerms.capAt ⟨fork, fin⟩ i) - effective else 0
   else gain + (balance - effective) + ends * preset.upwardBand
@@ -110,7 +124,7 @@ def pinMemberFall (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState
   let effective := balanceAt fin i
   let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
   let low := balance - loss
-  if gain + loss ≤ preset.downwardBand then
+  if pinQuiet preset gain loss then
     if effective ≤ low + preset.downwardBand then 0 else effective - (low - low % inc)
   else loss + (effective - balance) + ends * (inc + preset.downwardBand)
 
@@ -157,10 +171,10 @@ def pinPaid (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState prese
   let stake := ∑ i ∈ pinWindowActive state fin, PinTerms.capAt ⟨fork, fin⟩ i +
     (pinTopScale config pq state fin - 1) * config.ORBIT_SIZE.toNat *
       preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
-  -- Each vote pays its proposer once per target epoch, and `ends + 1` targets count.
+  -- At each end the votes for two target epochs pay proposers, each `56 / 448` of its base reward.
   pinDepositCarry fin + ends * config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat +
-    (ends + 1) * (stake / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
-      pinRate config pq state fin) * 54 / 448
+    2 * ends * (stake / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+      pinRate config pq state fin) * 56 / 448
 
 /-- Slashing rewards on one branch.
 
@@ -214,7 +228,7 @@ def pinEntrantCount (config : Config) (pq : .pq ≤ fork) (state fin : BeaconSta
     preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat / 2 +
     preset.MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD.toNat +
     preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat)
-  let ranked := (((pinSteady fin).sort (· ≤ ·)).map
+  let ranked := (((List.range fin.validators.data.size).filter (· ∈ pinSteady fin)).map
     (pinLowBalance config pq state fin (pinFloor config pq state fin))).mergeSort
       fun a b => decide (b ≤ a)
   let lowest := ranked.getD (config.CORE_SIZE.toNat + leaving - 1) 0
@@ -237,8 +251,8 @@ def pinEntrantMoves (config : Config) (pq : .pq ≤ fork) (state fin : BeaconSta
     let scaled := ends * (stake / inc * pinRate config pq state fin *
       pinTopScale config pq state fin)
     let score := (pinWindowActive state fin).sup (pinScore pq fin) + ends * bias
-    (scaled * 54 / 64 + count * (ends + 1) * preset.upwardBand,
-      scaled * 40 / 64 + count * (ends + 1) * (inc + preset.downwardBand) +
+    (scaled * 56 / 64 + count * (ends + 1) * preset.upwardBand,
+      scaled * 41 / 64 + count * (ends + 1) * (inc + preset.downwardBand) +
         ends * (stake * score /
           (bias * (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)) +
         pinOutsideDebts pq state fin)
