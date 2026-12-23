@@ -349,9 +349,10 @@ private theorem Stop.selected_local_replay
   · intro m rest v found
     exact stop.selected_prefix_exit_gt chosen rest v found
       (getCurrentEpoch_succ_lt_farFuture twoSlots stop.state.state)
+
 /-- Before Izar, the effective balance of a key reached from genesis is at most its largest.
 
-From Izar a sweep threshold request can set the largest one below it, until the next epoch. -/
+From Izar, `Run.effectiveBalance_le_maxEffectiveBalance` gives the stored bound. -/
 theorem effectiveAt_le_withdrawalMax (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (early : x.fork < .izar)

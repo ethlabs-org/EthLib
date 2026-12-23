@@ -488,8 +488,7 @@ private theorem processParentExecutionPayload (early : fork < .izar)
   obtain ⟨_, requested, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
   cases computed
-  simp only [processParentRequests, bind_ok_iff,
-    show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt early, ↓reduceDIte] at requested
+  simp only [processParentRequests, bind_ok_iff] at requested
   obtain ⟨_, deposits, _, withdrawals, _, consolidations, _, builders, _, exits, registered⟩ :=
     requested
   exact (held.settleParentPayment settled

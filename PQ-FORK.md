@@ -8,8 +8,12 @@ Izar processes only the first five.
 A full withdrawal request can still initiate an exit.
 
 The stored maximum stays fixed for an existing validator from Izar onward.
-That fact alone does not prove that the effective balance stays below it.
+`Run.effectiveBalance_le_maxEffectiveBalance` separately proves that each effective balance fits its stored maximum on a run from genesis with `CapOrder`, including for exited validators.
 The lowered-maximum example below describes the earlier pin.
+
+The review witness `PqRing.LateWriteWitness` covers only the two-step upgrade (`upgrade_to_izar` then `upgrade_to_pq`).
+The direct upgrade at `IZAR_FORK_EPOCH` has no such example in EthLib.
+The consensus-specs fork test [test_fork_drops_unfinalized_registrations at 0a523c914](https://github.com/ethlabs-org/consensus-specs/blob/0a523c914337c6d275fbac8fed61fecace6a1ff3/tests/core/pyspec/eth_consensus_specs/test/izar/fork/test_izar_fork_finalized_registrations.py#L55-L75) covers that case: the upgrade keeps the validator registration at the finalized slot and drops the one written a slot later.
 
 ## The attester slashing pause from Gloas to Heze is not modeled
 
@@ -60,7 +64,7 @@ The new term `12 · registrySweepExcess fin` pays the excess, and `pinBridgeBoun
 |---|---|---|
 | `pinBalanceDriftWithin_of_transport` | | adds `MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_IZAR`, `4 · downwardBand ≤ EFFECTIVE_BALANCE_INCREMENT`, `MaxEffectiveBalancesAligned` and `IzarAlignment preset .pq`; same conclusion |
 | `effectiveFall_at_crossing_of_pq` | the fall read at `balance − pen`, plus the gap to the maximum | the fall read at `min (balance − pen) maximum`; adds `downwardBand < EFFECTIVE_BALANCE_INCREMENT` and the two alignment premises |
-| `effectiveRise_le_pq_risers_split`, `effectiveRise_le_pq_risers_inside` | an unmarked validator has `capAt z ≤ capAt R` | or `capAt z ≤ capAt P` and its balance at `z` is at most that at `P`; a weaker premise |
+| `effectiveRise_le_pq` and its `_risers`, `_risers_inside`, `_risers_split` and `_credits` forms | a charge for each validator marked `raised`, and premises on the marks and on the maximum at `P` | no charge, no marks and no premise on the maximum: from Izar a run keeps the maximum of every validator already in the registry |
 | `PinJointWithin` | the joint weighted ends | adds `12 · registrySweepExcess fin + pinBridgeBound`, so the bound is weaker |
 | `pinJointWithin_of_run` | withdrawal delay at least 1 | withdrawal delay at least 3, and the four preset premises |
 
@@ -1169,8 +1173,8 @@ windowQueuedCoreExitStake x high ≤ 2 · MAX_EFFECTIVE_BALANCE_ELECTRA
 - **The rise `r` is a separate premise, also unproved: task 459's per-key rise.** It is a position's effective balance at `x` against any booking of its exit, and it is zero in the rows. A key at 2,048 ETH is at the cap and cannot rise. As an illustration, not a bound: at 34,000,000 ETH of active stake the base reward is 347 Gwei per increment, so a key at 2,048 ETH earns about 0.71 mETH an epoch of base reward, about 3.6 mETH over 5 epochs. That figure covers neither other balance credits nor the time between a booking and `x`, so it does not bound `r`.
 
 **The bound against task 483's credit.**
-- It does not recover `queueCredit_mainnet`'s assumed 14 · 512 ETH. The run gives two maximal balances and both churns over the held epochs, 768 ETH an epoch on mainnet.
-- It makes `queueOverfill_mainnet`'s case, 2 · 512 ETH an epoch, unreachable for core members, up to those constants, `XE + XC` and `Σ r`.
+- `queueCredit_mainnet` assumes 14 · 2,048 ETH. The run also charges two maximal balances and both churns over the held epochs, 3,072 ETH an epoch at the Izar ring ceiling.
+- `queueOverfill_mainnet` assumes twice the exit churn, 4,096 ETH an epoch. Comparing rates alone leaves out the two maximal balances, `XE + XC` and `Σ r`.
 
 ### The net law at a ceiling, through one layer
 
@@ -1222,10 +1226,12 @@ The `_card` row is loose by construction: it prices any `K` positions at the lar
 
 **A tighter rise charge stands next to task 381's.** `riseChargesTight` (`CoreBalancePricing.lean`) charges each key held at `u`, at its first position `i` there:
 
-- below its cap at `x`, or absent at `x`: the term of `riseChargesAt`, that is its credits, `windowTerm`, its opening surplus at `x` and `min (capAt u i − capAt x i) (effectiveAt u i)`;
-- at its cap at `x` (`capAt x i ≤ effectiveAt x i`): the smaller of that term and `min (capAt u i − capAt x i) (effectiveAt u i)` plus its penalties, its partials, `windowTerm` and its opening deficit at `x`.
+- below its cap at `x`, or absent at `x`: the term of `riseChargesAt`, that is its credits, `windowTerm`, its opening surplus at `x` and the cap rise;
+- at its cap at `x` (`capAt x i ≤ effectiveAt x i`): the smaller of that term and the cap rise plus its penalties, its partials, `windowTerm` and its opening deficit at `x`.
 
-`riseChargesTight_le` proves it is at most `riseChargesAt`, and `heldKeys_rise_le_tight` proves it bounds each key's rise from its least held price, as `heldKeys_rise_le` does for 381's charge. A key at its cap at `x` ends at most at its cap at `u` (`effectiveAt_le_capAt`). It falls from `x` to its least price by at most its charged fall (`key_fall_of_run`). So its credits drop out, as do the deposit and consolidation credits a key at its cap cannot hold.
+**The opening fork determines the cap rise.** Before Izar, both `riseTightAt` and `riseChargesAt` charge `min (capAt u i − capAt x i) (effectiveAt u i)`. From Izar, both charge zero for this term. `Run.maxEffectiveBalance_eq` keeps the maximum fixed for positions already in the registry at `x`. A new position with a maximum and effective balance of 32 ETH would otherwise cost 32 ETH more in the tight charge than in the ordinary one.
+
+`riseChargesTight_le` proves it is at most `riseChargesAt`, and `heldKeys_rise_le_tight` proves it bounds each key's rise from its least held price, as `heldKeys_rise_le` does for 381's charge. On a run from genesis, `Run.effectiveBalance_le_maxEffectiveBalance` bounds the effective balance by the stored maximum at both `x` and `u`. This rules out opening sweep excess at `x`. A key at its cap at `x` cannot end above that cap, so its fall to its least price (`key_fall_of_run`) bounds its subsequent rise without charging credits.
 
 Below the cap, credits stay in full, and the deposit and consolidation credits add: they come from separate queues with separate churns (`processPendingDeposits` and `processPendingConsolidations`). The gap between balance and effective balance is charged once, through `windowTerm`.
 
@@ -1417,10 +1423,10 @@ A shorter window credits fewer epochs: at q = 10, a one-epoch window credits one
 The lookahead part holds even for empty queues: the old budget counted `windowEpochs` epochs, while no booking lands within the lookahead.
 
 - **A queue held at the PQ churn.** At q = 10 on mainnet, with the window reaching both openings, the queue holds 14 epochs.
-  Its core exits are assumed at most 7,168 ETH, a premise of the control.
-  The direct reading charges them at most 28,672 ETH, and the credit of 4 · 14 · 512 = 28,672 ETH covers them (`queueCredit_mainnet`).
-- **A queue overfilled before the upgrade.** At twice the PQ churn the same 14 epochs are assumed to hold up to 14,336 ETH, charged up to 57,344 ETH.
-  Against the same credit, up to 28,672 ETH stays uncovered (`queueOverfill_mainnet`), since the credit counts epochs at the PQ churn only.
+  Its core exits are assumed at most 28,672 ETH, a premise of the control.
+  The credit of 4 · 14 · 2,048 = 114,688 ETH covers the entire charge (`queueCredit_mainnet`).
+- **A queue overfilled before the upgrade.** At twice the PQ churn the same 14 epochs are assumed to hold up to 57,344 ETH, charged up to 229,376 ETH.
+  Against the same credit, up to 114,688 ETH stays uncovered (`queueOverfill_mainnet`). This is four times the old 28,672 ETH because churn rose from 512 to 2,048 ETH per epoch. That rate assumes every ring member holds 8,192 ETH. A realistic core has much lower churn.
   Fewer queued exits, or the consolidation credit, leave less uncovered.
   What the open epoch carries above the PQ churn stays in `pinCarryExcess`, at weight 4.
 - Both controls take the bound on the queued exits as a premise, and check arithmetic only.

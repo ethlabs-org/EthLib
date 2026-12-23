@@ -337,7 +337,6 @@ theorem upOf_le {checks : SignatureChecks} {g x s t : ForkedBeaconState preset}
   -- From `x` to the end.
   have whole := position_rise genesis history .nil (pre.append rest) pq caps bands
     insideX cover (by rw [Run.nil_append]; exact replayed)
-  rw [Run.nil_append] at whole
   -- From `s` to the end.
   have last := position_rise genesis history pre rest pq caps bands insideS cover replayed
   -- From `x` to `s`, inside the tail's replay.
@@ -346,7 +345,6 @@ theorem upOf_le {checks : SignatureChecks} {g x s t : ForkedBeaconState preset}
   obtain ⟨inner, innerOk, -⟩ := history.balanceEvents_bounded pre genesis high
   have first := position_rise genesis history .nil pre pq caps bands insideX coverS
     (by rw [Run.nil_append]; exact innerOk)
-  rw [Run.nil_append] at first
   have credits := credits_middle_le genesis history .nil pre rest
     (by rw [Run.nil_append]; exact replayed) innerOk i
   omega

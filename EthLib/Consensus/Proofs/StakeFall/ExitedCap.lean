@@ -3,7 +3,7 @@ module
 public import EthLib.Consensus.Proofs.StakeFall.Opening
 public import EthLib.Consensus.Proofs.Transition.Trace
 import EthLib.Consensus.Proofs.StakeFall.RunPath
-import EthLib.Consensus.Proofs.StakeFall.EpochCapRaises
+import EthLib.Consensus.Proofs.Transition.BranchLedger
 
 /-!
 # Proofs: a validator with an exit keeps its stored maximum

@@ -132,26 +132,21 @@ private theorem upgradeAttestingSets_coresUnexited {p q : BeaconState preset .pq
 
 /-- **The cores of the first PQ state hold only validators with no exit.**
 
-The upgrade writes an empty set for the epoch before it.
+The upgrade from Heze writes an empty set for the epoch before it.
 
 The sets of the upgrade epoch and the next take their cores from the upgrade core.
 
 That core holds only candidates that are not exiting. -/
-theorem upgradeToPq_heldCores_unexited {pre : BeaconState preset .izar}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {v : ValidatorIndex}
-    (member : v ∈ heldCores (Nat.le_refl _) post) :
+theorem upgradeToIzar1880_heldCores_unexited {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post)
+    {v : ValidatorIndex} (member : v ∈ heldCores (Nat.le_refl _) post) :
     ∃ w, post.validators.data[v.toNat]? = some w ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
   have held : CoresUnexited post := by
-    -- The redraw writes only the window, and the lookahead no set, which no set read sees.
-    obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPq_redraw ok
-    unfold upgradeToPqLookahead at midOk
-    obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
-    obtain ⟨lookahead, -, midOk⟩ := bind_ok_iff.mp midOk
-    simp only [pure, Except.pure, Except.ok.injEq] at midOk
-    subst midOk
-    rw [liftAccessor, mapError_ok_iff] at setsOk
-    have done := upgradeAttestingSets_coresUnexited setsOk (by rfl)
-    exact done
+    -- The upgrade then sets only the two lookaheads, which no set read sees.
+    obtain ⟨p, q, setsOk, empty, eq⟩ := upgradeToIzar1880_attestingSets ok
+    have kept := upgradeAttestingSets_coresUnexited setsOk empty
+    rw [eq]
+    exact fun read attestingSet readOk => kept read attestingSet readOk
   -- Each of the three cores that the state holds is one that it reads.
   have of_core : ∀ e, v ∈ heldCore (Nat.le_refl _) post e →
       ∃ w, post.validators.data[v.toNat]? = some w ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
@@ -170,7 +165,7 @@ theorem upgradeToPq_heldCores_unexited {pre : BeaconState preset .izar}
 
 /-- **The step that enters PQ ends at a state whose cores hold only validators with no exit.**
 
-Its slot runs the upgrades in turn; the upgrade to PQ starts from an Izar state. -/
+Its slot runs the upgrades in turn; the upgrade to PQ starts from a Heze state. -/
 theorem Step.crossing_heldCores_unexited {m n : ForkedBeaconState preset}
     (step : Step config checks m n) (early : m.fork < .pq)
     (pq : .pq ≤ n.fork) {v : ValidatorIndex} (member : v ∈ heldCores pq n.state) :
@@ -188,7 +183,7 @@ theorem Step.crossing_heldCores_unexited {m n : ForkedBeaconState preset}
         obtain ⟨state, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq stepOk p
         generalize post.val = q at reached p member ⊢
         subst reached
-        exact upgradeToPq_heldCores_unexited upgradeOk member)
+        exact upgradeToIzar1880_heldCores_unexited upgradeOk member)
       (fun p => absurd p (Nat.not_le_of_lt early)) upgrades
     exact reached pq v member
 
@@ -652,7 +647,7 @@ def queueBoundAt (x : ForkedBeaconState preset) (A : Gwei) (X R : Nat) : Nat :=
 The rise `r` of all of `x`'s current and next core positions sums to at most `R`. -/
 theorem Run.windowQueuedCoreExitStake_le_queueBoundAt {g x : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (raised : .izar ≤ fork →
+    (raised : .izar ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (order : ExitChurnOrder config)
@@ -696,7 +691,7 @@ theorem Run.windowQueuedCoreExitStake_le_queueBoundAt {g x : ForkedBeaconState p
       simp only [electra, ↓reduceDIte]
       omega)
   unfold queueBoundAt
-  dsimp only at riseSum ⊢
+  dsimp only at bound riseSum ⊢
   omega
 
 end EthLib.Consensus.DirectSafety

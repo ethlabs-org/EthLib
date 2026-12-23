@@ -15,7 +15,7 @@ A change to an execution address writes `0x01` credentials over `0x00` ones.
 
 Neither is compounding, so the cap stays.
 
-From Izar the cap is the stored maximum, which no request changes.
+From Izar the cap is the stored maximum, which no step of a block changes.
 
 `pinConsolidationInflow` charges a queued source at its cap (pq-orbit-swarm task 349).
 -/

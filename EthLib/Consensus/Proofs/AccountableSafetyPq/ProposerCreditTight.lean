@@ -993,8 +993,10 @@ theorem Run.stepSum_le_attesting {g x y : ForkedBeaconState preset}
         (m.state.previousEpochParticipation (Nat.le_trans (by decide) pqM))
       simp only [fork_eq_pq_of_le pqM] at bound
       have altairM : Fork.altair ≤ m.fork := Nat.le_trans (by decide) pqM
-      refine ⟨⟨readsM, wellFormed, (reach.shaped genesis caps).participationMatches⟩,
-        (reach.shaped genesis caps).participationMatches, ?_⟩
+      refine ⟨⟨readsM, wellFormed, (reach.shaped genesis caps
+          (fun _ => raised (Nat.le_trans (by decide) pq))).participationMatches⟩,
+        (reach.shaped genesis caps
+          (fun _ => raised (Nat.le_trans (by decide) pq))).participationMatches, ?_⟩
       simpa only [previousFlagPotential, dite_eq_left altairM] using bound)
   have pqY : .pq ≤ y.fork := Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)
   have sizedY : AttestingSetsSized config y.state :=

@@ -6,7 +6,6 @@ public import EthLib.Consensus.Proofs.StakeFall.Opening
 -- The payment ledger of a run and the balance floor of one block, which are private there.
 import all EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPartialQueue
 import all EthLib.Consensus.Proofs.Transition.EffectiveFall
-import EthLib.Consensus.Proofs.StakeFall.CapFloor
 import EthLib.Consensus.Proofs.StakeFall.RunPath
 import EthLib.Consensus.Proofs.Transition.Block
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
@@ -290,8 +289,7 @@ private theorem kept_block {g fin : ForkedBeaconState preset} {f : Fork}
       rw [show run.result.validators.data[v.toNat]? = some w from atT, Option.some.injEq] at read
       subst w'
       exact clean)
-  have stored : capAt ⟨f, s⟩ v.toNat ≤ capAt ⟨f, run.result⟩ v.toNat ∨
-      actualBalanceAt ⟨f, s⟩ v.toNat ≤ capAt ⟨f, run.result⟩ v.toNat :=
+  have stored : capAt ⟨f, s⟩ v.toNat ≤ capAt ⟨f, run.result⟩ v.toNat :=
     block_stored izar processed v.toNat
   have same : effectiveAt ⟨f, run.result⟩ v.toNat = effectiveAt ⟨f, s⟩ v.toNat :=
     effectiveKept_processBlock processed v.toNat inside

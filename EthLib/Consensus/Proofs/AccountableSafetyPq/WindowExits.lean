@@ -3144,7 +3144,8 @@ theorem bookedHeld_sum_le (window : RingWindow preset) {fork : Fork} (caps : Cap
     cases readMs
     refine ⟨by rw [keyMs, keyOfMember k inB, key k inB], ?_, ?_⟩
     · refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
-      (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq) possessed)
+        (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq)
+          possessed)
         fun bad => clear (LegacyKeyCollision.mono ?_ bad)
       rw [← split, Run.append_assoc, Run.legacyKeys_append _ rest]
       exact List.subset_append_left _ _
@@ -3269,7 +3270,8 @@ theorem bookedHeld_charged (window : RingWindow preset)
     cases readMs
     refine ⟨by rw [keyMs, keyOfMember k inB, key k inB], ?_, ?_⟩
     · refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
-      (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq) possessed)
+        (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq)
+          possessed)
         fun bad => clear (LegacyKeyCollision.mono ?_ bad)
       rw [← split, Run.append_assoc, Run.legacyKeys_append _ rest]
       exact List.subset_append_left _ _
@@ -5550,11 +5552,12 @@ theorem coreMembershipLawPqNet :
     have entries := Run.CoreLedger.entries_le_budget genesis caps raised order fits shared
       ledgerTail
       high within
+    -- The entry bound names `x` by a nested fork projection; the goal names it by `uf`.
+    dsimp only at entries
     unfold coreMembershipBudgetPqNet
     omega
   · exact coreMembershipDrift_le_of_later_net window caps raised order fits twoSlots genesis pq
-    shared tail
-      possessed clear ledgerTail high within (by omega)
+      shared tail possessed clear ledgerTail high within (by omega)
 
 /-- **The per-tail core membership law holds.**
 

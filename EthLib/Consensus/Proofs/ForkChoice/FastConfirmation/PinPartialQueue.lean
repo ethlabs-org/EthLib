@@ -237,8 +237,8 @@ private theorem parent_payload {fork : Fork} {s t : BeaconState preset fork}
     RequestsKeep (config := config) s t := by
   refine ⟨(frame_processParentExecutionPayload ok).slot, ?_⟩
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
   · exact fun cutoff _ => Inherited.refl cutoff _
   · exact fun cutoff short =>
       (parent_requests settledOk depositsOk withdrawalsOk consolidationsOk

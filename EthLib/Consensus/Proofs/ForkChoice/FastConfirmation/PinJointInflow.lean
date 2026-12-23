@@ -709,7 +709,7 @@ theorem pinBalanceDriftWithin_of_transport {anchor : Store preset fork}
     splitPulled pulledCounted near shallowD callParts.1 callParts.2
     (fun z u computed member crossing => bound z u computed (.inl member) crossing)
     (fun z u computed member crossing => bound z u computed (.inr member) crossing)
-  have uplift := pinUplift_le_pinCohort (split := split) (fin := fin)
+  have uplift := pinUplift_le_pinCohort (split := split) (pulled := pulled) (fin := fin)
     (within ⟨.pq, pulled⟩ ⟨fromFin.append toPulled⟩ le_rfl).indexable
   have cohort := Nat.mul_le_mul_left (pinCohortCoeff (pinDepth pulled fin)) uplift
   have maxLe := Nat.le_max_right (quorumReserve config pulled anc)

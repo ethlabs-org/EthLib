@@ -1454,8 +1454,7 @@ private theorem parentPayload_sitePrefix {fork : Fork} {gloas : .glamsterdam ≤
   ⟨(frame_processParentExecutionPayload ok).registryGrows,
     processParentExecutionPayload_step_of ActiveStep ActiveStep.refl ActiveStep.trans
       (fun frame validators => ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
-      activeStep_processWithdrawalRequest activeStep_processConsolidationRequest
-      activeStep_processVoluntaryExitRequest activeStep_processSetSweepThresholdRequest ok,
+      activeStep_processWithdrawalRequest activeStep_processConsolidationRequest ok,
     (effectiveKept_parentPayload ok).1⟩
 
 /-- The payment of the parent's builder keeps the registry, the slot and both departure queues. -/
@@ -1523,16 +1522,13 @@ private theorem parentPayload_sites {fork : Fork} (electra : .pectra ≤ fork)
         exitChurnLimit config site = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch site) = .ok called.call.first := by
   rcases processParentExecutionPayload_ok ok with ⟨empty, _, rfl⟩ |
-    ⟨full, -, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
-      settledOk, depositedOk, withdrawnOk, consolidatedOk, buildersOk, exitsOk, -, -, parentedEq⟩ |
-    ⟨_, pq, _⟩
+    ⟨full, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
+      settledOk, depositedOk, withdrawnOk, consolidatedOk, buildersOk, exitsOk, -, -, parentedEq⟩
   -- An empty parent runs no request.
   · refine ⟨[], ?_, [], [], .of_data rfl, .nil _ _, .nil _ _, .of_kept rfl, by simp,
       by simp [ConsolidationCallSites], by simp, by simp⟩
     simp only [parentConsolidationSites, ne_eq, empty, not_false_eq_true, ↓reduceIte, pure,
       Except.pure]
-  -- A PQ parent does not occur before Izar.
-  on_goal 2 => exact absurd pq (Nat.not_le_of_lt early)
   obtain ⟨settledPrefix, settledData, settledQueues⟩ := settle_sitePrefix electra settledOk
   have settledIndexable : settled.RegistryIndexable := by
     unfold BeaconState.RegistryIndexable

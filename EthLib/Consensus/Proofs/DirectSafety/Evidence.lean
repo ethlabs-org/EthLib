@@ -226,16 +226,6 @@ private theorem keep {after : BeaconState preset fork} (_ : BlockFrame state aft
     (same : after.validators = state.validators) : SlashedKept state after :=
   of_validators (congrArg (·.data) same)
 
-/-- From Izar, an exit request by an XMSS key keeps the keys and the slashed flags.
-
-It keeps the state or starts an ordinary exit. -/
-private theorem voluntaryExitRequest {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
-    (ok : processVoluntaryExitRequest config state pq request = .ok after) :
-    SlashedKept state after := by
-  rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩
-  · exact SlashedKept.refl _
-  · exact initiateValidatorExit exit
-
 private theorem processJustificationAndFinalization
     (ok : Consensus.processJustificationAndFinalization state = .ok after) :
     SlashedKept state after :=
@@ -302,9 +292,7 @@ private theorem slashedKept_operationsInput {fork : Fork}
   refine ⟨started.step_of SlashedKept .refl (·.trans ·)
     (fun _ ok => processParentExecutionPayload_step_of SlashedKept .refl (·.trans ·)
       SlashedKept.keep (laws.processWithdrawalRequest SlashedKept.keep)
-      (laws.processConsolidationRequest SlashedKept.keep)
-      (fun ok => SlashedKept.voluntaryExitRequest ok)
-      (fun ok => laws.toEpochCoreLaws.processSetSweepThresholdRequest ok) ok)
+      (laws.processConsolidationRequest SlashedKept.keep) ok)
     (fun ok => ?_)
     (fun _ ok => processBlockExecution_step_of SlashedKept .refl (·.trans ·) SlashedKept.keep
       (laws.processWithdrawals SlashedKept.keep) ok)

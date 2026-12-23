@@ -17,6 +17,13 @@ EthLib follows consensus-specs `0a523c914`, where PR 6069 removes request types 
 
 To exit a validator, send a withdrawal request with amount 0 from its execution address. A deposit or a registration still sets the sweep threshold, which no request changes afterward.
 
+### Breaking change: the rise bounds charge no raised maximum
+
+From Izar no request changes a stored maximum, and `Run.capAt_eq_of_izar` keeps it at every position of the first registry. So the bounds on the rise of effective balances over an epoch end no longer charge for one.
+
+- Changed: `effectiveRise_le_pq`, `effectiveRise_le_pq_risers`, `effectiveRise_le_pq_risers_inside`, `effectiveRise_le_pq_risers_split` and `effectiveRise_le_pq_credits` lose the arguments `raised`, `T`, `onPath` and `unraised`, the term `raiseCharge`, and the premise that compares the maximum at `R` with the one at `P`. Drop those arguments at each call.
+- Unchanged: `effectiveRise_le`, the bound before PQ.
+
 ### The direct Izar upgrade preserves total balance
 
 `upgradeToIzar1880_balanceSum` proves that consolidations transfer balance between validators without changing the total. The rest of the upgrade leaves balances unchanged. `upgradeToIzar1880_depositLedger` includes this result.

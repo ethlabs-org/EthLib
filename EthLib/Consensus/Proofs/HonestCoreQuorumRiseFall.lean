@@ -315,6 +315,8 @@ There the sets of the previous and current epochs have at most `U` candidates a 
 theorem flagCreditsWithin_of_orbit {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
     (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
     (caps : CapOrder preset)
+    -- Balances from `x` on are within Izar's maximum only if that is at least Electra's.
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {T U N : Nat} (positive : 0 < T) (Orb : Finset Nat)
     (sized : ∀ {t : BeaconState preset .pq}, Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩ →
@@ -336,9 +338,9 @@ theorem flagCreditsWithin_of_orbit {g : ForkedBeaconState preset} {x : BeaconSta
     (within : (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2) :
     blockFlagCredits config tail ≤ 4 * ((N * capRewardAt preset T +
       Orb.card * ((max U 1 - 1) * capRewardAt preset T)) * flagWeightTotal Fork.pq) / 448 := by
-  have main := Run.stepSum_le_window_orbit genesis history tail (Nat.le_refl _) caps lookahead _
-    (fun _ => rfl) stepFlagCredit_flagPaid positive (sized tail within)
-    (fun pre _ _ => floor pre) (fun pre _ _ => uplift pre) Orb
+  have main := Run.stepSum_le_window_orbit genesis history tail (Nat.le_refl _) caps
+    (fun _ => raised) lookahead _ (fun _ => rfl) stepFlagCredit_flagPaid positive
+    (sized tail within) (fun pre _ _ => floor pre) (fun pre _ _ => uplift pre) Orb
     (fun pre rest _ => orbit pre (Nat.le_trans
       (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)) within))
   rw [← blockFlagCredits_eq_stepSum] at main

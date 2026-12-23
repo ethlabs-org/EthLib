@@ -62,9 +62,9 @@ theorem directChargesPq_eq_net_add_credit (x : ForkedBeaconState preset) (high :
 
 /-- **A queue held at the PQ churn: on mainnet the credit covers its queued exits.**
 
-At `q = 10` the window reaches the opening, and the queued exits are assumed at most 7,168 ETH.
+At `q = 10` the window reaches the opening, and the queued exits are assumed at most 28,672 ETH.
 
-The direct reading charges them at most 28,672 ETH: the exit credit 4 · 14 · 512 ETH. -/
+The direct reading charges them at most 114,688 ETH: the exit credit 4 · 14 · 2,048 ETH. -/
 theorem queueCredit_mainnet (x : ForkedBeaconState Preset.mainnet) (high : Nat)
     (stored : openExitEpoch x = (getCurrentEpoch x.state).toNat + 1 + 4 + 10)
     (exitLate : openExitEpoch x ≤ high + 2)
@@ -83,9 +83,13 @@ theorem queueCredit_mainnet (x : ForkedBeaconState Preset.mainnet) (high : Nat)
 
 /-- **A queue overfilled before the upgrade: the credit counts only PQ churn epochs.**
 
-The same 14 held epochs, assumed to hold up to 14,336 ETH of exits, are charged up to 57,344 ETH.
+At twice the churn, 14 epochs hold up to 57,344 ETH of exits, charged up to 229,376 ETH.
 
-Against the exit credit 4 · 14 · 512 ETH, at most 28,672 ETH stays uncovered. -/
+The exit credit covers 114,688 ETH, leaving at most 114,688 ETH uncovered.
+
+That is four times the old 28,672 ETH because the churn rose from 512 to 2,048 ETH per epoch.
+
+This rate assumes every ring member holds 8,192 ETH. A realistic core has much lower churn. -/
 theorem queueOverfill_mainnet (x : ForkedBeaconState Preset.mainnet) (high : Nat)
     (stored : openExitEpoch x = (getCurrentEpoch x.state).toNat + 1 + 4 + 10)
     (exitLate : openExitEpoch x ≤ high + 2)
@@ -93,7 +97,7 @@ theorem queueOverfill_mainnet (x : ForkedBeaconState Preset.mainnet) (high : Nat
     (queued : windowQueuedCoreExitStake x high ≤
       14 * (2 * pinExitChurn Config.mainnet Preset.mainnet)) :
     4 * windowQueuedCoreExitStake x high + directChargesPqNet Config.mainnet x high ≤
-      directChargesPq Config.mainnet Preset.mainnet (windowEpochs x high) + 28672 * 10 ^ 9 := by
+      directChargesPq Config.mainnet Preset.mainnet (windowEpochs x high) + 114688 * 10 ^ 9 := by
   rw [directChargesPq_eq_net_add_credit x high exitLate consolidationLate, stored]
   rw [pinExitChurn_mainnet] at queued ⊢
   have held : (getCurrentEpoch x.state).toNat + 1 + 4 + 10 -
