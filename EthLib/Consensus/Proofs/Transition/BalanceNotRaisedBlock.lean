@@ -414,7 +414,7 @@ private theorem fixed_slashValidator {slashedIndex : ValidatorIndex}
 private theorem fixed_processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     FixedZ state after := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields computed
   exact FixedZ.of_eq
 
 /-- A partial withdrawal request keeps the fields. -/

@@ -4,7 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.Upgrade
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
-import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
+import EthLib.Consensus.Proofs.Transition.UpgradePq
 
 /-!
 # Preservation of the deposit carry
@@ -136,6 +136,41 @@ private theorem depositCarry_upgradeToElectra {s : BeaconState preset .dencun}
     · cases ok; rfl) compounded
   exact congrFun (two.trans one) (by decide)
 
+/-- The direct upgrade to Izar copies the carry of the Heze state, and no later step writes it. -/
+private theorem depositCarry_upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    post.depositBalanceToConsume (by decide) = pre.depositBalanceToConsume (by decide) := by
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at ok
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, _, -, updated,
+    updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
+  have firstEq : first.depositBalanceToConsume (by decide) =
+      pre.depositBalanceToConsume (by decide) := by
+    unfold IzarUpgrade.initial at firstOk
+    dsimp only at firstOk
+    split at firstOk
+    · cases firstOk
+      rfl
+    · cases firstOk
+  -- The consolidations of the upgrade move only balances.
+  have movedEq : moved.depositBalanceToConsume = first.depositBalanceToConsume := by
+    simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
+    obtain ⟨_, -, folded⟩ := movedOk
+    refine foldlM_ok_invariant
+      (fun s => s.depositBalanceToConsume = first.depositBalanceToConsume) ?_ rfl folded
+    rintro s ⟨source, target⟩ t held step
+    simp only [bind_ok_iff] at step
+    obtain ⟨_, -, _, -, step⟩ := step
+    split at step
+    · simp only [applyConsolidation, bind_ok_iff] at step
+      obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := step
+      exact ((kept_increase raised).trans (kept_decrease lowered)).trans held
+    · cases step
+      exact held
+  change sets.depositBalanceToConsume (by decide) = _
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
+  exact (congrFun movedEq (by decide)).trans firstEq
+
 private theorem kept_upgradeNext {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (ok : upgradeNext config checks s = .ok t) :
@@ -168,34 +203,10 @@ private theorem kept_upgradeNext {s : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
   -- Izar copies the carry of the Heze state into its first state.
-  --
-  -- The filter leaves it alone.
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    replace upgraded := upgradeToIzar_merged upgraded
-    obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgraded
-    subst midPost
-    obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
-    replace upgraded := upgradeToIzarMerged_redraw upgraded
-    obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-    unfold upgradeToIzarMergedLookahead at upgraded
-    obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    dsimp only at upgraded
-    split at upgraded
-    case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-    simp only [pure, Except.pure, bind, Except.bind] at upgraded
-    split at upgraded
-    · cases upgraded
-    simp only [Except.ok.injEq] at upgraded
-    subst upgraded
-    rfl
-  -- PQ copies the carry of the Izar state into its first state.
-  · obtain ⟨_, upgraded, rfl⟩ := ok
-    have carried := (upgradeToPq_carry upgraded).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    simp only [show Fork.pectra ≤ .pq from by decide, show Fork.pectra ≤ .izar from by decide,
+    simp only [show Fork.pectra ≤ .pq from by decide, show Fork.pectra ≤ .hegota from by decide,
       ↓reduceDIte]
-    rw [carried]
+    rw [depositCarry_upgradeToIzar1880 upgraded]
 
 /-- The upgrades of a slot keep the deposit carry, at every fork. -/
 theorem depositCarry_processUpgrades {s t : ForkedBeaconState preset}

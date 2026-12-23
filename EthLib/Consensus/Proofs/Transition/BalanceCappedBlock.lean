@@ -607,7 +607,7 @@ private theorem still_processSetSweepThresholdRequest {izar : .izar ≤ fork}
 private theorem still_processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) (index : Nat) :
     Still index state after := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields computed
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields computed
   exact Still.of_eq rfl rfl rfl index
 
 /-! ## The balance alone -/

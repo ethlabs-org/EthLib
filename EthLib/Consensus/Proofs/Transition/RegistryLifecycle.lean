@@ -1760,9 +1760,8 @@ theorem ChainStep.registrationsReachable {first last : ForkedBeaconState preset}
 
 The step keeps the epoch, or lowers it to the Izar fork epoch from after it.
 
-Only the upgrade to Izar lowers one, and it is due at the Izar fork epoch.
-
-The upgrade to PQ carries the registry. -/
+Only the direct upgrade from Heze to PQ can lower it, at the Izar fork epoch.
+No successful upgrade starts from the intermediate Izar tag. -/
 theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
     (step : ChainStep config checks first last) :
     RegistryLifecycleTo config.IZAR_FORK_EPOCH first.state last.state := by
