@@ -10542,6 +10542,9 @@ That run did not test the separate PQ proposer redraw.
 ### Historical epoch-stage expiry obligation
 
 Izar at 1880af939 has no expiry step, so the following review applies only to the earlier ring.
+The removed names are `EpochStage.preregistrationExpiry`, `EpochStepLaws.preregistrationExpiry`,
+`SilentStage.preregistrationExpiry` and `processPreregistrationExpiry`.
+`epochStages_eq_around_lookahead` keeps its name and ends its suffix at `ptcWindow`.
 The proposal added a field to `EpochStepLaws` requiring `R` to relate each state from PQ onward to its state after expiry.
 The old fields allowed equality of the preregistration lists as the relation, but expiry could remove expired entries.
 The proposal preserved `epochEdge` at PQ without requiring preservation across arbitrary list writes.
