@@ -596,7 +596,10 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
       have uElectra : .pectra ≤ u.fork :=
         Nat.le_trans rElectra (fork_le_of_chainSteps inner.chainSteps)
       have rEpoch := congrArg UInt64.toNat same
-      have aligned := (run_justified_separated (shared.append toR) genesis).1.aligned maxAligned
+      have rIzar : r.fork < .izar := Nat.lt_trans
+        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) uEarly) (by decide)
+      have aligned := ((run_justified_separated (shared.append toR) genesis).1.aligned
+        maxAligned fun izar => absurd izar (Nat.not_le_of_lt rIzar)).1
       obtain ⟨issue, next⟩ :=
           epoch_issuance_actual inner same rElectra boundary lEarly crossing high
         duringOk addedOk aligned inc ((unit.trans (mono (Nat.zero_le _))))
@@ -2062,7 +2065,7 @@ private theorem FloorTrace.slot_transport {g x y : ForkedBeaconState preset}
   have kept : effectiveAt y i = effectiveAt ⟨x.fork, advanced⟩ i := by
     rcases route with (activated | electra) | fixed
     · -- The slot ends before PQ, so no upgrade to PQ runs.
-      exact balanceDrift_upgrades_active upgrades i u found
+      exact balanceDrift_upgrades_active upgrades (.inl endIzar) i u found
         (by rwa [life.activationEpoch activated])
     · simp only [effectiveAt, processUpgrades_validators_of_electra (s := ⟨x.fork, advanced⟩)
         electra upgrades endIzar]
@@ -2071,12 +2074,13 @@ private theorem FloorTrace.slot_transport {g x y : ForkedBeaconState preset}
     (Array.getElem?_eq_some_iff.mp initial).1 early balance high
   have tail : Run config checks x y := Run.nil.snoc (.slot ok)
   obtain ⟨z, located, mono⟩ := tail.validatorCap_mono caps
-    i v initial
+    (fun _ late => absurd late (Nat.not_le_of_lt endIzar)) i v initial
   have equal := Option.some.inj (located.symm.trans final)
   subst z
-  have endpoint := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps endEarly w
+  have endpoint := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps endIzar w
       (Array.mem_of_getElem? final)
-  rw [capBoundAt_of_lt_pq early, capBoundAt_of_lt_pq endEarly] at mono
+  rw [capBoundAt_of_lt_izar (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) endIzar),
+    capBoundAt_of_lt_izar endIzar] at mono
   have old := capped.trans (UInt64.le_iff_toNat_le.mp mono)
   have current : effectiveAt y i ≤ (withdrawalMaxEffectiveBalance preset y.fork w).toNat := by
     simpa [effectiveAt, final] using UInt64.le_iff_toNat_le.mp endpoint
@@ -2267,12 +2271,14 @@ theorem FloorTrace.step_general_of_route {g x m y : ForkedBeaconState preset}
         positive quotient_le
     have tail : Run config checks ⟨fork, s⟩ ⟨fork, t⟩ := .snoc .nil (.block engine signed due ok)
     obtain ⟨z, located, mono⟩ := tail.validatorCap_mono caps
+      (fun _ late => absurd late (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
       i.toNat u middle
     have same := Option.some.inj (located.symm.trans final)
     subst z
     have pqEarly : fork < .pq := Nat.lt_trans early (by decide)
     dsimp only at mono
-    rw [capBoundAt_of_lt_pq pqEarly, capBoundAt_of_lt_pq pqEarly] at mono
+    rw [capBoundAt_of_lt_izar (Nat.lt_trans early (by decide)),
+      capBoundAt_of_lt_izar (Nat.lt_trans early (by decide))] at mono
     refine ⟨last, done, balance', debt, ?_, ?_, by omega, ?_, ?_, marks, ?_⟩
     · obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
       rw [kept, effectiveKept_processBlock run.processedOk i.toNat

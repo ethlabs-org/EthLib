@@ -2708,8 +2708,7 @@ private theorem withdrawable_of_clean_run (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) (i : ℕ)
     {c : BeaconState preset fork} (inside : i < c.validators.data.size)
     (clean : ∀ u, c.validators.data[i]? = some u → u.slashed = false)
-    (start : SlashedActivated c ∧ ∀ (heze : .hegota ≤ fork) (before : fork < .izar),
-      RegisteredValidatorsEligible c ⟨heze, before⟩)
+    (start : SlashedActivated c)
     {a : ForkedBeaconState preset} (run : Run config checks ⟨fork, c⟩ a)
     (u : Validator)
     (foundU : a.state.validators.data[i]? = some u) (flag : u.slashed = true) :

@@ -10,6 +10,7 @@ import EthLib.Consensus.Proofs.DirectSafety.FundingSlot
 import EthLib.Consensus.Proofs.DirectSafety.Provenance
 import EthLib.Consensus.Proofs.DirectSafety.Cohorts
 public import EthLib.Consensus.Proofs.Transition.SlashedPersistence
+import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.BalanceCappedBlock
@@ -2156,7 +2157,6 @@ private theorem intervalLoss_sites_upgradeNext {s : ForkedBeaconState preset}
       repeat' split
       all_goals first
         | exact .inl rfl
-        | exact absurd ‹v.exitEpoch = FAR_FUTURE_EPOCH› set
         | -- A legacy validator exits at the earlier of its exit and the upgrade epoch.
           change min v.exitEpoch _ = _ ∨ _ ∧ min v.exitEpoch _ = _
           rw [UInt64.min_def]
@@ -4275,18 +4275,35 @@ private theorem intervalLoss_rounding (before after deficit increment : Nat)
     · omega
   · omega
 
+/-- Before PQ a state of a chain has no Izar caps to align, since none has the tag `.izar`. -/
+theorem izarAlignment_of_run_of_lt_pq {g x : ForkedBeaconState preset}
+    (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (early : x.fork < .pq) : IzarAlignment preset x.fork := by
+  intro izar
+  have only : ∀ fork : Fork, .izar ≤ fork → fork < .pq → fork = .izar := by
+    intro fork
+    cases fork <;> decide
+  exact absurd (only _ izar early) (run.fork_ne_izar genesis)
+
 /-- Every effective balance of a reachable state is a whole number of increments.
 
-This holds when the largest effective balances of the preset are whole numbers of increments. -/
+This holds when the largest effective balances of the preset are whole numbers of increments.
+
+From Izar it also assumes the alignment of Izar's cap (`IzarAlignment`).
+
+For example, take an increment of 1 ETH and an Izar cap of 8,192.5 ETH.
+
+From Izar a deposit can store that cap, and the effective balance can stop at it. -/
 theorem reachable_effective_alignment {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (aligned : MaxEffectiveBalancesAligned preset) (v : Validator)
-    (found : v ∈ x.state.validators.data.toList) :
+    (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset x.fork)
+    (v : Validator) (found : v ∈ x.state.validators.data.toList) :
     v.effectiveBalance.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
   have member : v ∈ x.state.validators.data := by simpa using found
   obtain ⟨i, hi, eq⟩ := Array.mem_iff_getElem.mp member
   have read : x.state.validators.data[i]? = some v := by simp [hi, eq]
-  simpa [effectiveAt, read] using (run.invariant genesis.invariant).effective_aligned aligned i
+  simpa [effectiveAt, read] using
+    (run.invariant genesis.invariant).effective_aligned aligned params i
 
 private theorem intervalLoss_effective_loss {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
@@ -4301,10 +4318,14 @@ private theorem intervalLoss_effective_loss {g x y : ForkedBeaconState preset}
     (risen : ∀ p ∈ tail.balancePath,
       actualBalanceAt p i ≤ actualBalanceAt x i + balanceRise i events) :
     effectiveAt x i - effectiveAt y i ≤ keyLoss x i events := by
-  have first := reachable_effective_alignment shared genesis aligned v
+  have startEarly : x.fork < .pq :=
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
+  have first := reachable_effective_alignment shared genesis aligned
+    (izarAlignment_of_run_of_lt_pq shared genesis startEarly) v
     (by simpa using Array.mem_of_getElem? found)
   obtain ⟨w, located, _⟩ := tail.registryLifecycleTo.validators i v found
-  have last := reachable_effective_alignment (shared.append tail) genesis aligned w
+  have last := reachable_effective_alignment (shared.append tail) genesis aligned
+    (izarAlignment_of_run_of_lt_pq (shared.append tail) genesis early) w
     (by simpa using Array.mem_of_getElem? located)
   rcases Nat.eq_zero_or_pos preset.EFFECTIVE_BALANCE_INCREMENT.toNat with zero | increment
   · -- With a zero increment, aligned effective balances are zero, so nothing is lost.
