@@ -822,7 +822,8 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
     obtain ⟨_, upgraded, rfl⟩ := computed
     -- At Heze, the alignment of Izar's cap says nothing.
     exact holds.of_upgradeToIzar invariant.balancesMatch
-      (invariant.aligned aligned fun izar => absurd izar (by decide)).1 first load upgraded
+      (invariant.aligned aligned fun izar =>
+        absurd (show Fork.izar ≤ Fork.hegota from izar) (by decide)).1 first load upgraded
   all_goals simp only [upgradeNext] at computed; cases computed
 
 /-- The upgrades due at a slot keep the bounds of a run, with the same number of epochs.
