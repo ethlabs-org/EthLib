@@ -2,11 +2,24 @@
 >
 > **The executable model builds and passes four upgrade tests.** Four direct Heze-to-Izar upgrades matched all 42 fields and the native state root. These checks do not establish transition equivalence.
 >
-> **The first comparison covered the state transition. It did not cover fork choice or peer-to-peer gossip.** Independent reviews confirmed five fixes: removal of obsolete preregistration fields, request layout and sweep dispatch, builder deposit credentials, legacy builder exits, and reward and penalty scaling for slashed orbit members. A broader source review found three remaining differences from the Izar specification.
+> **The first comparison covered the state transition. It did not cover fork choice or peer-to-peer gossip.** Independent reviews confirmed five fixes: removal of obsolete preregistration fields, request layout and sweep dispatch, builder deposit credentials, legacy builder exits, and reward and penalty scaling for slashed orbit members. Broader checks found the following differences from the Izar specification.
 >
 > 1. **Fork choice cannot import a new Izar block.** `addBlock` calls `recordBlockPtcVotes`, which returns `forkNotYetSpecified` from `.pq` (Izar) onward. Even if the state transition succeeds, the handler cannot grow the store beyond its anchor. Already-known blocks can still take the no-op path. Do not rely on fork choice, fast confirmation or safety results about these stores to describe a growing Izar chain.
 > 2. **An attester slashing can name a validator outside the registry.** The specification rejects the invalid index. `isValidIndexedAttestation` instead passes an all-zero XMSS key to the signature checker. With `SignatureChecks.acceptAll` the model can accept a block the specification rejects. Agreement here would require that no signature verifies under the zero key. This has not been proved.
 > 3. **Attester-slashing gossip lacks the Izar clock check.** With an Izar store and a clock before `IZAR_FORK_EPOCH`, the specification says to ignore the message. `validateAttesterSlashing` takes no clock argument and can accept it.
+> 4. **The network decoders reject Izar messages.** The gossip decoder rejects the PQ fork digest. The request and response protocols also reject that digest for beacon blocks and execution payload envelopes.
+> 5. **The XMSS verifier is incompatible with the pinned implementation.** EthLib follows `py-lean-pq` 0.24.0b1.
+>    The pinned specification uses 0.26.0.
+>    In interoperability tests each verifier rejected the other's signatures.
+>    With real signature checks, EthLib cannot import Izar blocks signed with the pinned implementation.
+>
+> **Four fast-confirmation statements apply to no run.** In `FastConfirmationSafety.lean`, the mainnet and minimal forms of `confirmedWalk_end_on_honest_heads_pq`, including both `_of_windowsRead` variants, require `config.PQ_FORK_EPOCH < getCurrentEpoch anchorState`.
+> `ScheduledFrom` sets the fork epochs through Izar but leaves `PQ_FORK_EPOCH` at `FAR_FUTURE_EPOCH` on both presets.
+> No epoch exceeds that value, even when Izar has a finite start epoch.
+>
+> **The slot proofs assume success of a different upgrade.** In `Totality/ChainHolds.lean`, `PqUpgradeOkAt` asks for `upgradeToIzar` at Heze and `upgradeToPq` at the intermediate `.izar` tag.
+> `upgradeNext` calls `upgradeToIzar1880` directly from Heze to `.pq`.
+> The `PqUpgradesOk` premise therefore does not supply success of the upgrade that runs.
 >
 > **Earlier proof checks do not carry over.** Some proofs still refer to removed preregistration fields. In `Transition/OrbitScale.lean`, the statements of `scaleOrbitDeltas_ok`, `scaleOrbitDeltas_eq_of_ok` and `scaleOrbitDeltas_ok_iff` are false for mixed orbits. With five candidates and two seats they predict a penalty of 7 for a slashed member whose penalty stays at 3. This also affects `Transition/Totality/Rewards.lean`.
 >
