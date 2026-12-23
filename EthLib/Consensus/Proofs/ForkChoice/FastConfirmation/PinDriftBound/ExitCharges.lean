@@ -2262,6 +2262,7 @@ theorem joinedKeys_class {g : ForkedBeaconState preset}
         · right
           have slashed : w.slashed = true := by simpa using unslashed
           have delayed := Internal.slashed_waits (rf.append rs) h.genesis
+            ((rf.append rs).registrationsPossessed_of_uncrossed (.inl (Setting.beforeIzar h)))
             (.of_lt_pq (rf.append rs) (Setting.beforeIzar h)) rp rc h.caps
             (Internal.Setting.delay h)
             found slashed (by simp [foundU, uUnslashed])
@@ -2440,6 +2441,8 @@ theorem exit_charged (h : Setting config checks g split fin pulled anc counted V
       cases slashed : w.slashed
       · exact .inl rfl
       · have delayed := Internal.slashed_waits (shared.append fromFin) h.genesis
+          ((shared.append fromFin).registrationsPossessed_of_uncrossed
+            (.inl (Setting.beforeIzar h)))
           (.of_lt_pq (shared.append fromFin) (Setting.beforeIzar h)) toPulled tailC
           h.caps (Internal.Setting.delay h) foundW slashed (by simp [foundU, unslashedC])
         have := UInt64.le_iff_toNat_le.mp h.finalized
@@ -3158,8 +3161,9 @@ private theorem slashed_deposit_held (h : Setting config checks g split fin pull
     · exact ⟨_, Array.getElem?_eq_getElem inside⟩
     · have nEarly : n.fork < .izar :=
         Nat.lt_of_le_of_lt (fork_le_of_chainSteps postR.chainSteps) (Setting.beforeIzar h)
+      have mEarly := Nat.lt_of_le_of_lt step.chainStep.fork_le nEarly
       have := Internal.fresh_unslashed toM step h.genesis
-        (.of_lt_pq toM (Nat.lt_of_le_of_lt step.chainStep.fork_le nEarly))
+        (toM.registrationsPossessed_of_uncrossed (.inl mEarly)) (.of_lt_pq toM mEarly)
         (Nat.le_of_not_lt inside) foundN
       simp [this] at slashedN
   have cleanM : bm.slashed = false := by

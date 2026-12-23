@@ -43,7 +43,7 @@ theorem effective_le_origin_max {fork : Fork} {fin split : BeaconState preset fo
 
 An owner can lower a cap, but not below the balance.
 
-So a floor of the balances on the path is also a floor of every cap on it. -/
+Every cap on the path is at least the lesser of the starting cap and the balance floor. -/
 theorem min_cap_floor_on_balance_path {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (pq : .pq ≤ x.fork) {i : Nat}
     (inside : i < x.state.validators.data.size) {floor : Nat}

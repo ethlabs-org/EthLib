@@ -1007,8 +1007,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
            min (pc v + deposit v) (below v)) + gap v.toNat := by
       refine bound.trans (Nat.add_le_add (Nat.add_le_add ?_ ?_) (Nat.le_of_eq ?_))
       rotate_left 2
-      · change (if balanceAt pulled v.toNat ≤ _ then balanceAt pulled v.toNat - _ else _) = _
-        rw [kept]
+      · rw [kept]
       · -- The fall at the voter's factor is at most the fall at the reserve's factor.
         have factor := Nat.mul_le_mul_left
           ((getBaseReward pulled baseTotal (UInt64.ofNat v.toNat)).toOption.getD 0).toNat
