@@ -7,6 +7,17 @@ For `config := { Config.mainnet with PQ_FORK_EPOCH := 3 }`, epoch 3 is neither z
 So `config.PQ_FORK_EPOCH ∈ config.digestEpochs` is false.
 Keep the Izar conjunct of `forkEpochs_mem_digestEpochs` and drop the separate PQ conjunct.
 
+`proposalAtUpgrade_mainnet` cannot give the two tags separate upgrade epochs either.
+With `IZAR_FORK_EPOCH = 1` and `PQ_FORK_EPOCH = 2`, both tags ignore preferences for epoch 1, not epoch 2.
+The two claims for `.pq` that reverse those answers are false.
+
+## Izar withdrawals read the stored address
+
+Consider a validator with zero withdrawal credentials, a nonzero execution address, an effective balance and stored maximum of 32 ETH each, and a balance of 33 ETH.
+From Izar it has a withdrawal address and qualifies for a partial withdrawal, although neither credential prefix matches.
+The credential tests in `hasWithdrawalAddress_eq_true_iff` and `isPartiallyWithdrawableValidator_eq_true_iff_of_pectra` apply only before Izar.
+Their `_of_izar` counterparts use the stored address and, for the partial withdrawal, the stored maximum.
+
 ## The Izar maximum changes draws and rank deficits
 
 Izar raises the sampling maximum `M` from 2,048 to 8,192 ETH.
