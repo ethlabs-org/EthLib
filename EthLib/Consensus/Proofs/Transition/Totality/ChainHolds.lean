@@ -1799,7 +1799,13 @@ The chain then ends by the last epoch of the conditions.
 
 At the end of an epoch before PQ, the signers hold at most the active balance.
 
-From PQ it takes `PqEpochSupplyOpenAt` at the end of an epoch. -/
+From PQ it takes `PqEpochSupplyOpenAt` at the end of an epoch.
+
+A slot that crosses Izar needs Electra's largest effective balance to be at most Izar's (`order`).
+
+Take a preset whose Izar maximum is 1,024 ETH, and a validator with 2,048 ETH.
+
+The upgrade stores a maximum of at least its effective balance, which is then above 1,024 ETH. -/
 theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks : Nat} {forked next : ForkedBeaconState preset}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
