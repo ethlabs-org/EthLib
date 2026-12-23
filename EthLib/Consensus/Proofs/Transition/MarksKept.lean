@@ -210,7 +210,7 @@ private theorem marksKept_processBuilderDepositRequest {gloas : .glamsterdam ≤
     {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     MarksKept state after := by
-  obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders computed
+  obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders computed
   exact MarksKept.of_data
 
 private theorem marksKept_processBuilderExitRequest {gloas : .glamsterdam ≤ fork}
@@ -224,17 +224,6 @@ private theorem marksKept_processBuilderExitRequest {gloas : .glamsterdam ≤ fo
     obtain ⟨_, rfl⟩ := setBuilder_ok set
     exact MarksKept.of_data
 
-private theorem marksKept_processValidatorPreregistrationRequest {pq : .izar ≤ fork}
-    {request : ValidatorPreregistrationRequest}
-    (computed : processValidatorPreregistrationRequest state pq request = .ok after) :
-    MarksKept state after := by
-  unfold processValidatorPreregistrationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact MarksKept.of_data)
-
 /-- From Izar, a voluntary exit request keeps the marks. -/
 theorem marksKept_processVoluntaryExitRequest {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
@@ -247,6 +236,20 @@ theorem marksKept_processVoluntaryExitRequest {pq : .izar ≤ fork}
     | (cases computed; done)
     | (cases computed; exact MarksKept.refl _)
     | exact marksKept_liftInitiateValidatorExit computed
+
+/-- From Izar, a sweep threshold request keeps the marks.
+
+It writes at most the stored maximum effective balance of one validator. -/
+private theorem marksKept_processSetSweepThresholdRequest {pq : .izar ≤ fork}
+    {request : SetSweepThresholdRequest}
+    (computed : processSetSweepThresholdRequest state pq request = .ok after) :
+    MarksKept state after := by
+  rcases processSetSweepThresholdRequest_frame computed with rfl | ⟨position, -, rfl⟩
+  · exact MarksKept.refl _
+  · exact MarksKept.setValidatorAt (index := position.val) (old := state.validators.data[position])
+      (validator := { state.validators.data[position] with
+        maxEffectiveBalance := request.threshold })
+      (by simp [getValidatorAt]) (by simp [BeaconState.setValidatorAt]) rfl rfl
 
 private theorem marksKept_processValidatorPqRegistrationRequest
     {heze : .hegota ≤ fork ∧ fork < .izar}
@@ -289,13 +292,11 @@ private theorem marksKept_processParentRequests {gloas : .glamsterdam ≤ fork}
     (MarksKept.foldlM (fun _ _ _ ok => marksKept_processBuilderExitRequest ok) exitsOk).trans ?_
   split at computed
   · simp only [bind_ok_iff] at computed
-    obtain ⟨_, registeredOk, _, builderRegisteredOk, exitedOk⟩ := computed
-    exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processValidatorPreregistrationRequest ok)
-      registeredOk).trans <|
-      (MarksKept.foldlM (fun _ _ _ ok => by
-        obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq ok
-        exact MarksKept.of_data) builderRegisteredOk).trans
-      (MarksKept.foldlM (fun _ _ _ ok => marksKept_processVoluntaryExitRequest ok) exitedOk)
+    obtain ⟨_, exitedOk, thresholdsOk⟩ := computed
+    exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processVoluntaryExitRequest ok)
+      exitedOk).trans
+      (MarksKept.foldlM (fun _ _ _ ok => marksKept_processSetSweepThresholdRequest ok)
+        thresholdsOk)
   · unfold processParentPqRegistrations at computed
     split at computed
     · simp only [bind_ok_iff, ← Array.foldlM_toList] at computed
