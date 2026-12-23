@@ -78,21 +78,21 @@ section RiseMin
 open Cryptography.Bls
 
 /-- The rise charge of position `i` per key: the smaller of `riseCapRiseAt` and `creditRiseAt`. -/
-noncomputable def riseMinAt {x u : ForkedBeaconState preset} (tail : Run config checks x u)
-    (i : Nat) (events : List (BalanceEvent preset)) : Nat :=
-  min (riseCapRiseAt tail i events) (creditRiseAt x i events)
+noncomputable def riseMinAt (x u : ForkedBeaconState preset) (i : Nat)
+    (events : List (BalanceEvent preset)) : Nat :=
+  min (riseCapRiseAt x u i events) (creditRiseAt x i events)
 
 /-- The rise charge per key is at most task 500's `riseCapRiseAt`. -/
-theorem riseMinAt_le_capRise {x u : ForkedBeaconState preset} (tail : Run config checks x u)
-    (i : Nat) (events : List (BalanceEvent preset)) :
-    riseMinAt tail i events ≤ riseCapRiseAt tail i events :=
+theorem riseMinAt_le_capRise (x u : ForkedBeaconState preset) (i : Nat)
+    (events : List (BalanceEvent preset)) :
+    riseMinAt x u i events ≤ riseCapRiseAt x u i events :=
   Nat.min_le_left _ _
 
 /-- The rise charge per key is at most task 494's `riseCapAt`. -/
-theorem riseMinAt_le_cap {x u : ForkedBeaconState preset} (tail : Run config checks x u)
-    (i : Nat) (events : List (BalanceEvent preset)) :
-    riseMinAt tail i events ≤ riseCapAt x u i events :=
-  (riseMinAt_le_capRise tail i events).trans (riseCapRiseAt_le tail i events)
+theorem riseMinAt_le_cap (x u : ForkedBeaconState preset) (i : Nat)
+    (events : List (BalanceEvent preset)) :
+    riseMinAt x u i events ≤ riseCapAt x u i events :=
+  (riseMinAt_le_capRise x u i events).trans (riseCapRiseAt_le x u i events)
 
 /-- **From PQ, a key held at `u` rises from its least held price by at most `riseMinAt`.**
 
@@ -111,7 +111,7 @@ theorem key_rise_min {g x u : ForkedBeaconState preset}
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
     effectiveWeight u.state k - (minWeight tail k).getD 0 ≤
-      riseMinAt tail (keyPosition u.state k) events :=
+      riseMinAt x u (keyPosition u.state k) events :=
   le_min
     (key_rise_capRise genesis history tail pq caps bands fits withdrawDelay twoSlots lookahead
       unique room inHorizon held cover replayed)
@@ -133,15 +133,15 @@ theorem heldKeys_rise_le_min {g x u : ForkedBeaconState preset}
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
     ∑ k ∈ S, (effectiveWeight u.state k - (minWeight tail k).getD 0) ≤
-      ∑ k ∈ S, riseMinAt tail (keyPosition u.state k) events :=
+      ∑ k ∈ S, riseMinAt x u (keyPosition u.state k) events :=
   Finset.sum_le_sum fun _ member =>
     key_rise_min genesis history tail pq caps bands fits withdrawDelay twoSlots lookahead unique
       room inHorizon (sub member) cover replayed
 
 /-- The rise charges per key of the keys `S` held at `u`. -/
-noncomputable def riseChargesMin {x u : ForkedBeaconState preset} (tail : Run config checks x u)
-    (S : Finset BLSPubkey) (events : List (BalanceEvent preset)) : Nat :=
-  ∑ k ∈ S, riseMinAt tail (keyPosition u.state k) events
+noncomputable def riseChargesMin (x u : ForkedBeaconState preset) (S : Finset BLSPubkey)
+    (events : List (BalanceEvent preset)) : Nat :=
+  ∑ k ∈ S, riseMinAt x u (keyPosition u.state k) events
 
 /-- The balance charges a tail observes, per key.
 
@@ -149,17 +149,17 @@ It is `balanceChargesCapRise` with `riseChargesMin` for the rises. -/
 noncomputable def balanceChargesMin {x u : ForkedBeaconState preset}
     (tail : Run config checks x u) (high : Nat) : Nat :=
   2 * fallChargesAt x (tailEvents tail high) +
-    riseChargesMin tail (recentRefKeys u.state) (tailEvents tail high) +
-    2 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) (tailEvents tail high)
+    riseChargesMin x u (recentRefKeys u.state) (tailEvents tail high) +
+    2 * riseChargesMin x u (recentRefKeys u.state \ refKeys u.state) (tailEvents tail high)
 
 /-- The balance charges per key are at most task 500's `balanceChargesCapRise`. -/
 theorem balanceChargesMin_le {x u : ForkedBeaconState preset} (tail : Run config checks x u)
     (high : Nat) : balanceChargesMin tail high ≤ balanceChargesCapRise tail high := by
   unfold balanceChargesMin balanceChargesCapRise riseChargesMin riseChargesCapRise
   have one := Finset.sum_le_sum fun k (_ : k ∈ recentRefKeys u.state) =>
-    riseMinAt_le_capRise tail (keyPosition u.state k) (tailEvents tail high)
+    riseMinAt_le_capRise x u (keyPosition u.state k) (tailEvents tail high)
   have two := Finset.sum_le_sum fun k (_ : k ∈ recentRefKeys u.state \ refKeys u.state) =>
-    riseMinAt_le_capRise tail (keyPosition u.state k) (tailEvents tail high)
+    riseMinAt_le_capRise x u (keyPosition u.state k) (tailEvents tail high)
   omega
 
 end RiseMin
@@ -241,24 +241,25 @@ theorem Run.balanceChargesMin_le_perKey {g x u : ForkedBeaconState preset}
         partialsOf x (refKeys x.state) events := by
     simp only [fallChargesAt, partialsOf, Finset.sum_add_distrib]
   -- The rises: the boundary keys are among the recent keys, which split at `C`.
-  have boundary : riseChargesMin tail ((recentRefKeys u.state) \ refKeys u.state) events ≤
-      riseChargesMin tail (recentRefKeys u.state) events :=
+  have boundary : riseChargesMin x u ((recentRefKeys u.state) \ refKeys u.state) events ≤
+      riseChargesMin x u (recentRefKeys u.state) events :=
     Finset.sum_le_sum_of_subset Finset.sdiff_subset
-  have split := Finset.sum_sdiff sub (f := fun k => riseMinAt tail (keyPosition u.state k) events)
-  have credited : ∑ k ∈ C, riseMinAt tail (keyPosition u.state k) events ≤
+  have split := Finset.sum_sdiff sub (f := fun k => riseMinAt x u (keyPosition u.state k) events)
+  have credited : ∑ k ∈ C, riseMinAt x u (keyPosition u.state k) events ≤
       ∑ k ∈ C, creditRiseAt x (keyPosition u.state k) events :=
     Finset.sum_le_sum fun _ _ => Nat.min_le_right _ _
   -- Each other recent key pays at most its headroom form.
-  have each : ∀ k ∈ (recentRefKeys u.state \ C), riseMinAt tail (keyPosition u.state k) events ≤
+  have each : ∀ k ∈ (recentRefKeys u.state \ C), riseMinAt x u (keyPosition u.state k) events ≤
       (if keyPosition u.state k < x.state.validators.data.size then
           StakeFall.penalties (keyPosition u.state k) events else 0) +
         StakeFall.partials (keyPosition u.state k) events + StakeFall.windowTerm preset +
         (if keyPosition u.state k < x.state.validators.data.size then
             StakeFall.capAt u (keyPosition u.state k) - effectiveAt x (keyPosition u.state k)
-          else StakeFall.capAt u (keyPosition u.state k)) +
-        openingDeficitAt x (keyPosition u.state k) := by
+          else effectiveAt u (keyPosition u.state k)) +
+        (openingDeficitAt x (keyPosition u.state k) +
+          StakeFall.openingSweepExcessAt x (keyPosition u.state k)) := by
     intro k _
-    refine (riseMinAt_le_cap tail _ events).trans ((Nat.min_le_right _ _).trans ?_)
+    refine (riseMinAt_le_cap x u _ events).trans ((Nat.min_le_right _ _).trans ?_)
     by_cases here : keyPosition u.state k < x.state.validators.data.size
     · simp only [here, ↓reduceIte]
       omega
@@ -297,7 +298,7 @@ theorem Run.balanceChargesMin_le_perKey {g x u : ForkedBeaconState preset}
   unfold balanceChargesMin
   rw [tailEv]
   unfold riseChargesMin at boundary ⊢
-  simp only [partialsOf, headroomOf, deficitOf] at fallEq riseSum ⊢
+  simp only [partialsOf, headroomOf, deficitOf, Finset.sum_add_distrib] at fallEq riseSum ⊢
   omega
 
 open DirectSafety.Apriori.Internal in

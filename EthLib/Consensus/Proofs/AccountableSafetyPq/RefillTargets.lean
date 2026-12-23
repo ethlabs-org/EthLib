@@ -6,7 +6,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.ProposerCreditTight
 /-!
 # Proofs: the refill row's observed term narrowed by target, and its instantiation
 
-A consolidation credit into a key at the compounding cap at `x` refills it at most to that cap.
+A consolidation credit into a key at Izar's maximum cap at `x` refills it at most to that cap.
 
 So such a key pays the smaller of its consolidation credits and the rest of its headroom form.
 
@@ -81,47 +81,54 @@ theorem credits_sum_le_sources_at (P : Finset Nat) (events : List (BalanceEvent 
     simp [not]
   omega
 
-/-! ## A key at the compounding cap at `x`: the minimum on its consolidation credits -/
+/-! ## A key at Izar's maximum cap at `x`: the minimum on its consolidation credits -/
 
 /-- The consolidation charge of position `i` at the cap at `x`: the smaller of two prices.
 
 One is its consolidation credits.
 
-The other is the rest of its headroom form: headroom at `x`, penalties, partials, opening deficit.
+The other is the rest of its headroom form: its headroom at `x`, its penalties and its partials.
+
+It also has the opening deficit and the opening sweep excess at `x`.
 
 No consolidation credit to the position suffices for it to be 0.
 
 Even with positive credits, it is 0 if the other price is 0.
 
-That needs no headroom and no opening deficit at `x`, and no penalty and no partial on the tail.
+That needs no headroom, no opening deficit and no sweep excess at `x`.
 
-Starting at the compounding cap alone does not force 0. -/
+It also needs no penalty and no partial on the tail.
+
+Starting at the maximum cap alone does not force 0. -/
 noncomputable def consolidationMinAt (x : ForkedBeaconState preset) (i : Nat)
     (events : List (BalanceEvent preset)) : Nat :=
   min (consolidationCreditsAt i events)
     (StakeFall.capAt x i - effectiveAt x i + StakeFall.penalties i events +
-      StakeFall.partials i events + openingDeficitAt x i)
+      StakeFall.partials i events + openingDeficitAt x i + StakeFall.openingSweepExcessAt x i)
 
-/-- **From Electra, a position at the compounding cap at `x` pays its consolidations at a minimum.**
+/-- **From Izar, a position at the maximum cap at `x` pays its consolidations at a minimum.**
 
 Its rise charge and consolidation credits are within its credits, window term and opening surplus.
 
 They also take `consolidationMinAt`.
 
-The cap stays (`capAt_eq_of_max`), so the headroom form charges no credits. -/
-theorem riseMinAt_add_consolidations_le {x u : ForkedBeaconState preset}
-    (tail : Run config checks x u) (caps : CapOrder preset) (electra : .pectra ≤ x.fork) {i : Nat}
+The cap does not rise (`capAt_le_of_max`), so the headroom form charges no credits. -/
+theorem riseMinAt_add_consolidations_le {g x u : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x u) (caps : CapOrder preset)
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (izar : .izar ≤ x.fork) {i : Nat}
     (inside : i < x.state.validators.data.size)
-    (atMax : StakeFall.capAt x i = preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (atMax : StakeFall.capAt x i = preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
     (events : List (BalanceEvent preset)) :
-    riseMinAt tail i events + consolidationCreditsAt i events ≤
+    riseMinAt x u i events + consolidationCreditsAt i events ≤
       StakeFall.credits i events + StakeFall.windowTerm preset + openingSurplusAt x i +
         consolidationMinAt x i events := by
-  have stays := capAt_eq_of_max tail caps electra inside atMax
+  have stays := capAt_le_of_max genesis history tail caps raised izar atMax
   have split := credits_eq_consolidations i events
-  have byHeadroom : riseMinAt tail i events ≤ headroomRiseAt tail i events :=
+  have byHeadroom : riseMinAt x u i events ≤ headroomRiseAt x u i events :=
     (Nat.min_le_left _ _).trans (Nat.min_le_right _ _)
-  have byCredits : riseMinAt tail i events ≤ creditRiseAt x i events := Nat.min_le_right _ _
+  have byCredits : riseMinAt x u i events ≤ creditRiseAt x i events := Nat.min_le_right _ _
   simp only [headroomRiseAt, inside, stays, ↓reduceIte] at byHeadroom
   simp only [creditRiseAt] at byCredits
   unfold consolidationMinAt
@@ -129,10 +136,10 @@ theorem riseMinAt_add_consolidations_le {x u : ForkedBeaconState preset}
 
 /-! ## The recent keys split by target -/
 
-/-- The recent keys at `u` that are present at `x` with their cap at the compounding cap there. -/
+/-- The recent keys at `u` that are present at `x` with their cap at Izar's maximum there. -/
 noncomputable def cappedRecentKeys (x u : ForkedBeaconState preset) : Finset BLSPubkey :=
   (recentRefKeys u.state).filter fun k => keyPosition u.state k < x.state.validators.data.size ∧
-    StakeFall.capAt x (keyPosition u.state k) = preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+    StakeFall.capAt x (keyPosition u.state k) = preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
 
 open DirectSafety.Apriori.Internal in
 /-- **The recent keys' credit rises, each capped key at its consolidation minimum.**
@@ -145,12 +152,14 @@ It is `Run.recentCreditRises_le_depositChurn` without the whole tail's consolida
 theorem Run.recentCreditRises_le_targets {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (unique : PubkeysDistinct x.state)
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {high : Nat} (within : (getCurrentEpoch u.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
-    riseChargesMin tail (recentRefKeys u.state) events ≤
+    riseChargesMin x u (recentRefKeys u.state) events ≤
       ∑ j ∈ (recentRefKeys u.state).image (keyPosition u.state),
           (events.map (rewardCredit j)).sum +
         (x.state.depositBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
@@ -171,17 +180,18 @@ theorem Run.recentCreditRises_le_targets {g x u : ForkedBeaconState preset}
     rw [same, read'] at read
     rw [← key, ← key', Option.some.inj read]
   -- A capped key pays its consolidation minimum; every other key pays its credit form.
-  have capped : ∑ k ∈ cappedRecentKeys x u, (riseMinAt tail (keyPosition u.state k) events +
+  have capped : ∑ k ∈ cappedRecentKeys x u, (riseMinAt x u (keyPosition u.state k) events +
         consolidationCreditsAt (keyPosition u.state k) events) ≤
       ∑ k ∈ cappedRecentKeys x u, (StakeFall.credits (keyPosition u.state k) events +
         StakeFall.windowTerm preset + openingSurplusAt x (keyPosition u.state k) +
         consolidationMinAt x (keyPosition u.state k) events) :=
     Finset.sum_le_sum fun k member => by
       obtain ⟨-, inside, atMax⟩ := Finset.mem_filter.mp member
-      exact riseMinAt_add_consolidations_le tail caps (Nat.le_trans (by decide) pq) inside atMax
-        events
+      have izar : .izar ≤ x.fork := Nat.le_trans (by decide) pq
+      exact riseMinAt_add_consolidations_le genesis history tail caps (raised izar) izar inside
+        atMax events
   have others : ∑ k ∈ recentRefKeys u.state \ cappedRecentKeys x u,
-        riseMinAt tail (keyPosition u.state k) events ≤
+        riseMinAt x u (keyPosition u.state k) events ≤
       ∑ k ∈ recentRefKeys u.state \ cappedRecentKeys x u,
         creditRiseAt x (keyPosition u.state k) events :=
     Finset.sum_le_sum fun _ _ => Nat.min_le_right _ _
@@ -210,7 +220,7 @@ theorem Run.recentCreditRises_le_targets {g x u : ForkedBeaconState preset}
       obtain ⟨k, inR, rfl⟩ := Finset.mem_image.mp member
       exact live_of_recentRefKeys genesis (history.append tail) pqU lookahead uniqueU inR)
   have riseSplit := Finset.sum_sdiff sub
-    (f := fun k => riseMinAt tail (keyPosition u.state k) events)
+    (f := fun k => riseMinAt x u (keyPosition u.state k) events)
   have creditSplit := Finset.sum_sdiff sub
     (f := fun k => StakeFall.credits (keyPosition u.state k) events)
   have consolidationSplit := Finset.sum_sdiff sub
@@ -265,7 +275,7 @@ theorem Run.balanceChargesMinNoPartials_le_targets {g x u : ForkedBeaconState pr
         ∑ k ∈ cappedRecentKeys x u, consolidationMinAt x (keyPosition u.state k) events +
         (recentRefKeys u.state).card * StakeFall.windowTerm preset +
         ∑ k ∈ recentRefKeys u.state, openingSurplusAt x (keyPosition u.state k) +
-        2 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) events := by
+        2 * riseChargesMin x u (recentRefKeys u.state \ refKeys u.state) events := by
   classical
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -282,8 +292,8 @@ theorem Run.balanceChargesMinNoPartials_le_targets {g x u : ForkedBeaconState pr
       exact member.2 ⟨v, Array.mem_toList_iff.mpr (Array.mem_of_getElem? read), key, flagged⟩)
     positive floor uplift
   rw [noSlashing, Nat.zero_mul, Nat.add_zero] at fallPen
-  have rises := Run.recentCreditRises_le_targets genesis history tail pq caps lookahead unique
-    delay within replayed
+  have rises := Run.recentCreditRises_le_targets genesis history tail pq caps raised lookahead
+    unique delay within replayed
   have slashings := Run.slashingCredits_eq_zero genesis history tail pq caps raised replayed
     noSlashing
   unfold balanceChargesMinNoPartials fallPenaltiesAt
@@ -543,7 +553,7 @@ private theorem balanceChargesMinNoPartials_le_refillPrice {g x u : ForkedBeacon
         n * epochRewardPrice preset (S * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
           (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T U +
         n * depositChurnCap config .pq +
-        2 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) events +
+        2 * riseChargesMin x u (recentRefKeys u.state \ refKeys u.state) events +
         (Run.blockRewardCredits ((recentRefKeys u.state).image (keyPosition u.state)) tail +
           (x.state.depositBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
           sourceCredits .consolidations events +
@@ -604,7 +614,7 @@ theorem Run.balanceChargesMinNoPartials_le_refillRow {checks : SignatureChecks}
     (noSlashing : (newlySlashed x u).card = 0)
     {n L : Nat} (epochs : epochAt u - epochAt x ≤ n) (leaks : tail.leakEpochs ≤ L) :
     balanceChargesMinNoPartials tail high ≤
-      refillRowMainnet n L (riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) events)
+      refillRowMainnet n L (riseChargesMin x u (recentRefKeys u.state \ refKeys u.state) events)
         (Run.blockRewardCredits ((recentRefKeys u.state).image (keyPosition u.state)) tail +
           (x.state.depositBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
           sourceCredits .consolidations events +
@@ -655,7 +665,7 @@ private theorem balanceChargesMinNoPartials_le_narrowPrice {g x u : ForkedBeacon
         n * epochRewardPrice preset (S * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat)
           (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) T U +
         n * depositChurnCap config .pq +
-        2 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) events +
+        2 * riseChargesMin x u (recentRefKeys u.state \ refKeys u.state) events +
         (blockRewardPrice preset config T U n +
           ((x.state.depositBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
             ∑ k ∈ recentRefKeys u.state \ cappedRecentKeys x u,
@@ -762,7 +772,7 @@ theorem Run.balanceChargesMinNoPartials_le_narrowRow {checks : SignatureChecks}
     (noSlashing : (newlySlashed x u).card = 0)
     {n L : Nat} (epochs : epochAt u - epochAt x ≤ n) (leaks : tail.leakEpochs ≤ L) :
     balanceChargesMinNoPartials tail high ≤
-      narrowRowMainnet n L (riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) events)
+      narrowRowMainnet n L (riseChargesMin x u (recentRefKeys u.state \ refKeys u.state) events)
         ((x.state.depositBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
           ∑ k ∈ recentRefKeys u.state \ cappedRecentKeys x u,
             consolidationCreditsAt (keyPosition u.state k) events +
