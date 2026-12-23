@@ -227,6 +227,21 @@ theorem gloasWeightedChurn_orbit32 {fork : Fork} (pq : .pq ≤ fork)
   simp only [active, pq, gloas, ↓reduceIte]
   rfl
 
+/-- At a ring where every member holds 8,192 ETH the weighted churn is 3,157.333333332 ETH.
+
+No such ring is expected on mainnet.
+
+The exit and core entry churn is 2,048 ETH, activation 256 ETH and consolidation 1,024 ETH. -/
+theorem gloasWeightedChurn_maxRing {fork : Fork} (pq : .pq ≤ fork)
+    {s : BeaconState Preset.mainnet fork}
+    (active : getTotalActiveBalance s = .ok (67108864 * 10 ^ 9)) :
+    gloasWeightedChurn Config.mainnet s = .ok 3157333333332 := by
+  unfold gloasWeightedChurn getExitChurnLimit getActivationChurnLimit getConsolidationChurnLimit
+    getCoreEntryChurnLimit getExitChurnLimit
+  have gloas : Fork.glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  simp only [active, pq, gloas, ↓reduceIte]
+  rfl
+
 /-- At a core total of 14,680,064 ETH the period is 1,116 epochs, or 1,223 with a 32 ETH orbit.
 
 That is 860 and 967 epochs of churn. -/
@@ -237,23 +252,35 @@ theorem balanceChurnPeriod_mainnet :
         758333333332 = .ok 1223 :=
   ⟨rfl, rfl⟩
 
-/-- On mainnet the churn-variation term vanishes exactly from a churn of 682.666666667 ETH.
+/-- On mainnet the churn-variation term vanishes exactly from a churn of 2,730.666666667 ETH.
 
-There six times the churn reaches 4,096 ETH. -/
+There six times the churn reaches 16,384 ETH. -/
 theorem churnShortfall_mainnet_eq_zero (c : Nat) :
-    churnShortfall Config.mainnet Preset.mainnet c = 0 ↔ 682666666667 ≤ c := by
+    churnShortfall Config.mainnet Preset.mainnet c = 0 ↔ 2730666666667 ≤ c := by
   unfold churnShortfall
   rw [pinExitChurn_mainnet, pinConsolidationChurn_mainnet]
   omega
 
-/-- At both reference states the churn-variation term is zero.
+/-- **At both reference states the churn-variation term is not zero from Izar on.**
 
-Six times the churn is 5,120 ETH and 4,549.999999992 ETH, against 4,096 ETH. -/
+The period theorem `accountable_safety_of_wsPeriodPq` therefore no longer gets it for free there.
+
+The general bound allows 2,048 ETH of exits and 1,024 ETH of consolidations in each epoch.
+
+That charges 16,384 ETH an epoch, against 5,120 ETH and 4,550 ETH that the period pays.
+
+The term is about 11,264 ETH an epoch with a full orbit, and 11,834 ETH with a 32 ETH orbit.
+
+It is zero at a ring where every member holds 8,192 ETH, which is not expected on mainnet.
+
+`churnShortfallAt_reference` gives the term at the churn of the actual stake. -/
 theorem churnShortfall_mainnet_reference :
-    churnShortfall Config.mainnet Preset.mainnet 853333333332 = 0 ∧
-      churnShortfall Config.mainnet Preset.mainnet 758333333332 = 0 :=
-  ⟨(churnShortfall_mainnet_eq_zero _).mpr (by decide),
-    (churnShortfall_mainnet_eq_zero _).mpr (by decide)⟩
+    churnShortfall Config.mainnet Preset.mainnet 853333333332 = 11264000000008 ∧
+      churnShortfall Config.mainnet Preset.mainnet 758333333332 = 11834000000008 ∧
+      churnShortfall Config.mainnet Preset.mainnet 3157333333332 = 0 := by
+  unfold churnShortfall
+  rw [pinExitChurn_mainnet, pinConsolidationChurn_mainnet]
+  decide
 
 /-! ## The direct reading of the drift bound over a window -/
 
@@ -747,9 +774,11 @@ theorem periodShare_mainnet :
         7 * (300 * maxRingCore) := by
   decide
 
-/-- **The heavy-orbit control, at a capped ring with zero turnover.**
+/-- **The heavy-orbit control, at a ring where every member holds 8,192 ETH, with zero turnover.**
 
-The orbit's 2,097,152 ETH is over 7.5% of the 14,680,064 ETH core: the first conjunct.
+No such ring is expected on mainnet, and this says nothing about a real core.
+
+The orbit's 8,388,608 ETH is over 7.5% of the 58,720,256 ETH core: the first conjunct.
 
 So the old `change` premise fails there (`weakSubjectivityChange_not_of_heavyOrbit`).
 
@@ -757,10 +786,10 @@ The new charge reads the orbit only through the churn, and its churn term is zer
 
 Its other terms read core keys at `x` or the tails; at zero turnover only the budgets remain. -/
 theorem wsHeavyOrbit_control :
-    3 * (Config.mainnet.CORE_SIZE.toNat * 2048) <
-        40 * (Config.mainnet.ORBIT_SIZE.toNat * 2048) ∧
-      churnShortfall Config.mainnet Preset.mainnet 853333333332 = 0 :=
-  ⟨by decide, churnShortfall_mainnet_reference.1⟩
+    3 * (Config.mainnet.CORE_SIZE.toNat * 8192) <
+        40 * (Config.mainnet.ORBIT_SIZE.toNat * 8192) ∧
+      churnShortfall Config.mainnet Preset.mainnet 3157333333332 = 0 :=
+  ⟨by decide, churnShortfall_mainnet_reference.2.2⟩
 
 /-! ## The churn at a ceiling on the attesting stake (pq-orbit-swarm task 484)
 
@@ -776,5 +805,29 @@ def churnShortfallAt (config : Config) (preset : Preset) (A : Gwei) (churn : Nat
 theorem churnShortfallAt_pinCoreTotal (churn : Nat) :
     churnShortfallAt config preset (pinCoreTotal config preset) churn =
       churnShortfall config preset churn := rfl
+
+/-- **A ceiling on the actual stake shrinks the churn-variation term but does not remove it.**
+
+At 24,510,464 ETH of attesting stake the exit churn is 748 ETH an epoch, about what is expected.
+
+The term is then about 864 ETH an epoch with a full orbit, and 1,434 ETH with a 32 ETH orbit.
+
+This is what `StakeCeiling` should restore, from 11,264 ETH and 11,834 ETH.
+
+The term is zero only below a ceiling of 20,971,520 ETH at the first state.
+
+At the second state that ceiling is 18,644,992 ETH.
+
+The core and an orbit that a draw fills at 8,192 ETH a member already hold 23,068,672 ETH. -/
+theorem churnShortfallAt_reference :
+    churnShortfallAt Config.mainnet Preset.mainnet (24510464 * 10 ^ 9) 853333333332 =
+        864000000008 ∧
+      churnShortfallAt Config.mainnet Preset.mainnet (24510464 * 10 ^ 9) 758333333332 =
+        1434000000008 ∧
+      churnShortfallAt Config.mainnet Preset.mainnet (20971519 * 10 ^ 9) 853333333332 = 0 ∧
+      churnShortfallAt Config.mainnet Preset.mainnet (20971520 * 10 ^ 9) 853333333332 ≠ 0 ∧
+      churnShortfallAt Config.mainnet Preset.mainnet (18644991 * 10 ^ 9) 758333333332 = 0 ∧
+      churnShortfallAt Config.mainnet Preset.mainnet (18644992 * 10 ^ 9) 758333333332 ≠ 0 := by
+  decide
 
 end EthLib.Consensus.DirectSafety

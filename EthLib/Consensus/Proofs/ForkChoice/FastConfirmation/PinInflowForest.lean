@@ -354,7 +354,7 @@ Add what the counted entries it leaves can still move.
 
 The sum is at most what the counted entries could move before the pass.
 
-The counted sources are distinct, and each source's effective balance is within its cap.
+The counted sources are distinct.
 
 The unslashed sources withdraw in queue order, so every entry that can pay is read.
 
@@ -364,8 +364,6 @@ theorem passPendingConsolidations_potential (counted : ℕ → Prop) [DecidableP
     ∀ {list : List PendingConsolidation} {s : BeaconState preset fork} {result},
       passPendingConsolidations next s list = .ok result →
       (list.map (·.sourceIndex)).Nodup →
-      (∀ c ∈ list, ∀ v, s.validators.data[c.sourceIndex.toNat]? = some v →
-        v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v) →
       list.Pairwise (fun a b => ∀ v w, s.validators.data[a.sourceIndex.toNat]? = some v →
         s.validators.data[b.sourceIndex.toNat]? = some w → v.slashed = false →
           v.withdrawableEpoch ≤ w.withdrawableEpoch) →
@@ -374,11 +372,11 @@ theorem passPendingConsolidations_potential (counted : ℕ → Prop) [DecidableP
       (list.map fun c => if c.targetIndex.toNat = T then consolidationGain s next c else 0).sum +
           inflowPotential counted result.1 (list.drop result.2) ≤
         inflowPotential counted s list
-  | [], _, _, computed, _, _, _, _ => by
+  | [], _, _, computed, _, _, _ => by
     simp only [passPendingConsolidations, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
     simp
-  | consolidation :: rest, s, result, computed, nodup, capped, sorted, closed => by
+  | consolidation :: rest, s, result, computed, nodup, sorted, closed => by
     obtain ⟨notRest, restNodup⟩ := List.nodup_cons.mp nodup
     obtain ⟨headOrder, restSorted⟩ := List.pairwise_cons.mp sorted
     have restClosed : ∀ c ∈ rest, 0 < consolidationGain s next c →
@@ -398,7 +396,7 @@ theorem passPendingConsolidations_potential (counted : ℕ → Prop) [DecidableP
       rename_i recur
       cases computed
       have ih := passPendingConsolidations_potential counted notCounted recur restNodup
-        (fun c member => capped c (List.mem_cons_of_mem _ member)) restSorted restClosed
+        restSorted restClosed
       have zero : consolidationGain s next consolidation = 0 := by
         simp [consolidationGain, sourceRead, flagged]
       simp only [List.map_cons, List.sum_cons, zero, ite_self, Nat.zero_add,
@@ -454,7 +452,6 @@ theorem passPendingConsolidations_potential (counted : ℕ → Prop) [DecidableP
       intro c
       simp only [consolidationGain, validators]
     have ih := passPendingConsolidations_potential counted notCounted recur restNodup
-      (by rw [validators]; exact fun c member => capped c (List.mem_cons_of_mem _ member))
       (by rw [validators]; exact restSorted)
       (by simpa only [gains] using restClosed)
     simp only [gains] at ih
@@ -472,8 +469,6 @@ theorem passPendingConsolidations_potential (counted : ℕ → Prop) [DecidableP
       simp [consolidationGain, sourceRead, clear, due]
     have movedLe : (min balance source.effectiveBalance).toNat ≤ source.effectiveBalance.toNat :=
       by rw [UInt64.min_def]; split <;> simp_all [UInt64.le_iff_toNat_le]
-    have capLe :=
-      UInt64.le_iff_toNat_le.mp (capped consolidation List.mem_cons_self source sourceRead)
     have massHead :
         source.effectiveBalance.toNat ≤ pinInflowMass s consolidation.sourceIndex.toNat := by
       unfold pinInflowMass balanceAt
@@ -513,7 +508,7 @@ variable {config : Config} {checks : SignatureChecks}
 
 /-- A step keeps what the inflow reads of each validator that has an exit.
 
-Its effective balance, credentials, slashed flag and exit stay.
+Its effective balance, credentials, stored maximum, slashed flag and exit stay.
 
 Its withdrawable epoch stays while it is unslashed. -/
 def ExitedKept (s t : BeaconState preset fork) : Prop :=
@@ -521,20 +516,21 @@ def ExitedKept (s t : BeaconState preset fork) : Prop :=
     ∃ w, t.validators.data[i]? = some w ∧ w.effectiveBalance = v.effectiveBalance ∧
       w.withdrawalCredentials = v.withdrawalCredentials ∧ w.slashed = v.slashed ∧
       w.exitEpoch = v.exitEpoch ∧ v.withdrawableEpoch ≤ w.withdrawableEpoch ∧
-      (v.slashed = false → w.withdrawableEpoch = v.withdrawableEpoch)
+      (v.slashed = false → w.withdrawableEpoch = v.withdrawableEpoch) ∧
+      w.maxEffectiveBalance = v.maxEffectiveBalance
 
 theorem ExitedKept.of_validators {s t : BeaconState preset fork}
     (same : t.validators = s.validators) : ExitedKept s t :=
   fun _ v found _ => ⟨v, by rw [same]; exact found, rfl, rfl, rfl, rfl,
-    UInt64.le_iff_toNat_le.mpr le_rfl, fun _ => rfl⟩
+    UInt64.le_iff_toNat_le.mpr le_rfl, fun _ => rfl, rfl⟩
 
 theorem ExitedKept.trans {s m t : BeaconState preset fork} (one : ExitedKept s m)
     (two : ExitedKept m t) : ExitedKept s t := by
   intro i v found exited
-  obtain ⟨w, wFound, e1, c1, s1, x1, l1, d1⟩ := one i v found exited
-  obtain ⟨u, uFound, e2, c2, s2, x2, l2, d2⟩ := two i w wFound (by rw [x1]; exact exited)
+  obtain ⟨w, wFound, e1, c1, s1, x1, l1, d1, m1⟩ := one i v found exited
+  obtain ⟨u, uFound, e2, c2, s2, x2, l2, d2, m2⟩ := two i w wFound (by rw [x1]; exact exited)
   exact ⟨u, uFound, e2.trans e1, c2.trans c1, s2.trans s1, x2.trans x1, UInt64.le_trans l1 l2,
-    fun clear => (d2 (s1.trans clear)).trans (d1 clear)⟩
+    fun clear => (d2 (s1.trans clear)).trans (d1 clear), m2.trans m1⟩
 
 /-- A potential does not rise when each counted source keeps to its earlier state.
 
@@ -589,7 +585,7 @@ From PQ, an epoch moves into a key `T` outside the counted sources at most what 
 
 The read is each queued entry's `consolidationGain` at the epoch's input, for entries into `T`.
 
-Every queued source has an exit and an effective balance within its cap.
+Every queued source has an exit.
 
 The sources are distinct and withdraw in queue order, unless slashed.
 
@@ -603,8 +599,7 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
     (nodup : (((c.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList).map
       (·.sourceIndex)).Nodup)
     (sources : ∀ e ∈ (c.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList,
-      ∃ v, c.validators.data[e.sourceIndex.toNat]? = some v ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-        v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v)
+      ∃ v, c.validators.data[e.sourceIndex.toNat]? = some v ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH)
     (sorted : (c.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList.Pairwise
       (fun a b => ∀ v w, c.validators.data[a.sourceIndex.toNat]? = some v →
         c.validators.data[b.sourceIndex.toNat]? = some w → v.slashed = false →
@@ -720,8 +715,10 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
         obtain ⟨w', wFound', life⟩ := registry.life.validators i v found
         obtain rfl := Option.some.inj (wFound.symm.trans wFound')
         obtain ⟨later, same⟩ := registry.withdrawable i v w found wFound exited
+        have stored := stored_registryUpdates electra computed i
+        rw [found, wFound] at stored
         refine ⟨w, wFound, effective, credentials, flag, life.exitEpoch exited, later,
-          fun clear => ?_⟩
+          fun clear => ?_, Option.some.inj stored⟩
         rcases same with flagged | same
         · rw [flag] at flagged; rw [clear] at flagged; cases flagged
         · exact same
@@ -753,7 +750,7 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
       ((ExitedKept.of_validators bValidators).trans rKept.2.1)
   have cdKept : ExitedKept c d := crKept.trans fun i v found _ =>
     ⟨v, processPendingDeposits_getElem? depEdge i v found, rfl, rfl, rfl, rfl,
-      UInt64.le_iff_toNat_le.mpr le_rfl, fun _ => rfl⟩
+      UInt64.le_iff_toNat_le.mpr le_rfl, fun _ => rfl, rfl⟩
   -- A counted, unslashed source keeps its balance up to the pass.
   have dLe : ∀ e ∈ (c.pendingConsolidations electra).data.toList, counted e.sourceIndex.toNat →
       ∀ v, c.validators.data[e.sourceIndex.toNat]? = some v → v.slashed = false →
@@ -761,9 +758,9 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
           actualBalanceAt ⟨fork, c⟩ e.sourceIndex.toNat := by
     intro e member counts v found clear
     obtain ⟨ineligible, held⟩ := quiet e member counts v found clear
-    obtain ⟨v', found', exited, -⟩ := sources e member
+    obtain ⟨v', found', exited⟩ := sources e member
     obtain rfl : v = v' := Option.some.inj (found.symm.trans found')
-    obtain ⟨w, wFound, -, -, -, wExit, -, wHeld⟩ := crKept _ v found exited
+    obtain ⟨w, wFound, -, -, -, wExit, -, wHeld, -⟩ := crKept _ v found exited
     have dBalance : d.balances.data[e.sourceIndex.toNat]? = r.balances.data[e.sourceIndex.toNat]? :=
       PinDrift.Internal.processPendingDeposits_exited_balance depEdge wFound
         (by
@@ -796,21 +793,24 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
   have tailKept : t.balances = n.balances ∧ t.pendingConsolidations = n.pendingConsolidations ∧
       ∀ (i : ℕ) (w : Validator), n.validators.data[i]? = some w → ∃ u,
         t.validators.data[i]? = some u ∧ u.withdrawalCredentials = w.withdrawalCredentials ∧
-          u.slashed = w.slashed ∧
-          u.effectiveBalance.toNat ≤
-            max w.effectiveBalance.toNat (actualBalanceAt ⟨fork, n⟩ i) := by
+          u.maxEffectiveBalance = w.maxEffectiveBalance ∧ u.slashed = w.slashed ∧
+          u.effectiveBalance.toNat ≤ max w.effectiveBalance.toNat (min (actualBalanceAt ⟨fork, n⟩ i)
+            (withdrawalMaxEffectiveBalance preset fork w).toNat) := by
     refine tail3.transport
       (R := fun x y : BeaconState preset fork =>
         y.balances = x.balances ∧ y.pendingConsolidations = x.pendingConsolidations ∧
           ∀ (i : ℕ) (w : Validator), x.validators.data[i]? = some w → ∃ u,
             y.validators.data[i]? = some u ∧ u.withdrawalCredentials = w.withdrawalCredentials ∧
+              u.maxEffectiveBalance = w.maxEffectiveBalance ∧
               u.slashed = w.slashed ∧ u.effectiveBalance.toNat ≤
-                max w.effectiveBalance.toNat (actualBalanceAt ⟨fork, x⟩ i))
-      (fun x => ⟨rfl, rfl, fun i w found => ⟨w, found, rfl, rfl, Nat.le_max_left _ _⟩⟩)
+                max w.effectiveBalance.toNat (min (actualBalanceAt ⟨fork, x⟩ i)
+                  (withdrawalMaxEffectiveBalance preset fork w).toNat))
+      (fun x => ⟨rfl, rfl, fun i w found => ⟨w, found, rfl, rfl, rfl, Nat.le_max_left _ _⟩⟩)
       (fun one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1, fun i w found => by
-        obtain ⟨u, uFound, c1, s1, e1⟩ := one.2.2 i w found
-        obtain ⟨u', uFound', c2, s2, e2⟩ := two.2.2 i u uFound
-        refine ⟨u', uFound', c2.trans c1, s2.trans s1, ?_⟩
+        obtain ⟨u, uFound, c1, m1, s1, e1⟩ := one.2.2 i w found
+        obtain ⟨u', uFound', c2, m2, s2, e2⟩ := two.2.2 i u uFound
+        refine ⟨u', uFound', c2.trans c1, m2.trans m1, s2.trans s1, ?_⟩
+        rw [withdrawalMaxEffectiveBalance_of_credentials c1 fun _ => m1] at e2
         simp only [actualBalanceAt, one.1] at e1 e2 ⊢
         omega⟩) ?_
     intro k member x y step
@@ -822,25 +822,33 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
       have frame := processEffectiveBalanceUpdates_frame computed
       refine ⟨by rw [frame], by rw [frame], fun i w found => ?_⟩
       obtain ⟨balance, owned⟩ := processEffectiveBalanceUpdates_owned computed found
-      obtain ⟨effective, read, updated⟩ :=
-        processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap computed found owned
-      refine ⟨_, read, rfl, rfl, ?_⟩
-      have le := updatedEffectiveBalance_le_max updated
+      obtain ⟨cap, effective, which, -, read, updated⟩ :=
+        processEffectiveBalanceUpdates_effectiveBalance_eq_cap computed found owned
+      refine ⟨_, read, rfl, rfl, rfl, ?_⟩
       simp only [actualBalanceAt, owned, Option.map_some, Option.getD_some]
-      exact le
+      -- The update keeps the old value or writes the rounded balance, at most the cap.
+      have le := updatedEffectiveBalance_le_max updated
+      have written : effective = w.effectiveBalance ∨ effective.toNat ≤ cap.toNat := by
+        rcases updatedEffectiveBalance_cases updated with same | capped
+        · exact .inl same
+        · rw [capped, UInt64.toNat_min]
+          exact .inr (Nat.min_le_right _ _)
+      rcases written with rfl | below
+      · exact Nat.le_max_left _ _
+      rcases which with rfl | rfl <;> omega
     all_goals first
       | exact absurd member (by decide)
       | exact
           (have records := edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
           ⟨records.2.1, records.2.2.1, fun i w found =>
-            ⟨w, by rw [records.1]; exact found, rfl, rfl, Nat.le_max_left _ _⟩⟩)
+            ⟨w, by rw [records.1]; exact found, rfl, rfl, rfl, Nat.le_max_left _ _⟩⟩)
   -- The read at the pass is the read at the epoch's input.
   have gains : ∀ e ∈ (c.pendingConsolidations electra).data.toList,
       consolidationGain d' (getCurrentEpoch d' + 1) e =
         consolidationGain c (getCurrentEpoch c + 1) e := by
     intro e member
-    obtain ⟨v, found, exited, -⟩ := sources e member
-    obtain ⟨w, wFound, effective, -, flag, -, -, held⟩ := cdKept _ v found exited
+    obtain ⟨v, found, exited⟩ := sources e member
+    obtain ⟨w, wFound, effective, -, flag, -, -, held, -⟩ := cdKept _ v found exited
     rw [dEpoch]
     unfold consolidationGain
     simp only [found, wFound]
@@ -852,33 +860,24 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
   -- What the pass reads at each queued source.
   have readD : ∀ e ∈ (c.pendingConsolidations electra).data.toList, ∀ w,
       d'.validators.data[e.sourceIndex.toNat]? = some w → ∃ v,
-        c.validators.data[e.sourceIndex.toNat]? = some v ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-        v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v ∧
-        w.effectiveBalance = v.effectiveBalance ∧
-        w.withdrawalCredentials = v.withdrawalCredentials ∧ w.slashed = v.slashed ∧
+        c.validators.data[e.sourceIndex.toNat]? = some v ∧ w.slashed = v.slashed ∧
         v.withdrawableEpoch ≤ w.withdrawableEpoch ∧
         (v.slashed = false → w.withdrawableEpoch = v.withdrawableEpoch) := by
     intro e member w wRead
-    obtain ⟨v, found, exited, capped⟩ := sources e member
-    obtain ⟨w', wFound, effective, credentials, flag, -, later, held⟩ := cdKept _ v found exited
+    obtain ⟨v, found, exited⟩ := sources e member
+    obtain ⟨w', wFound, -, -, flag, -, later, held, -⟩ := cdKept _ v found exited
     obtain rfl := Option.some.inj (wFound.symm.trans wRead)
-    exact ⟨v, found, exited, capped, effective, credentials, flag, later, held⟩
+    exact ⟨v, found, flag, later, held⟩
   have pass := passPendingConsolidations_potential counted notCounted
     (list := (d'.pendingConsolidations electra).data.toList)
     passed
     (by rw [queueList]; exact nodup)
     (by
       rw [queueList]
-      intro e member w wRead
-      obtain ⟨v, -, -, capped, effective, credentials, -, -, -⟩ := readD e member w wRead
-      rw [effective, withdrawalMaxEffectiveBalance_of_credentials credentials]
-      exact capped)
-    (by
-      rw [queueList]
       refine sorted.imp_of_mem fun {a b} aMember bMember order => ?_
       intro v' w' vRead wRead clear
-      obtain ⟨v, vFound, -, -, -, -, vFlag, -, vHeld⟩ := readD a aMember v' vRead
-      obtain ⟨w, wFound, -, -, -, -, -, wLater, -⟩ := readD b bMember w' wRead
+      obtain ⟨v, vFound, vFlag, -, vHeld⟩ := readD a aMember v' vRead
+      obtain ⟨w, wFound, -, wLater, -⟩ := readD b bMember w' wRead
       have vClear : v.slashed = false := by rw [← vFlag]; exact clear
       rw [vHeld vClear]
       exact UInt64.le_trans (order v w vFound wFound vClear) wLater)
@@ -891,8 +890,8 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
   have potentialD : inflowPotential counted d' (c.pendingConsolidations electra).data.toList ≤
       inflowPotential counted c (c.pendingConsolidations electra).data.toList := by
     refine inflowPotential_le_of_le counted _ fun e member counts unsl => ?_
-    obtain ⟨v, found, exited, -⟩ := sources e member
-    obtain ⟨w, wFound, effective, credentials, flag, -, -, -⟩ := cdKept _ v found exited
+    obtain ⟨v, found, exited⟩ := sources e member
+    obtain ⟨w, wFound, effective, credentials, flag, -, -, -, stored⟩ := cdKept _ v found exited
     have wClear : w.slashed = false := by simpa [unslashedAt, wFound] using unsl
     have vClear : v.slashed = false := by rw [← flag]; exact wClear
     refine ⟨by simp [unslashedAt, found, vClear], ?_⟩
@@ -901,7 +900,7 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
     unfold actualBalanceAt at balance
     dsimp only at balance
     simp only [found, wFound, Option.map_some, Option.getD_some, effective,
-      withdrawalMaxEffectiveBalance_of_credentials credentials]
+      withdrawalMaxEffectiveBalance_of_credentials credentials fun _ => stored]
     omega
   -- The stages after the pass raise no mass of a source.
   have potentialT : inflowPotential counted t (t.pendingConsolidations electra).data.toList ≤
@@ -913,13 +912,13 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
     rw [tQueue]
     refine inflowPotential_le_of_le counted _ fun e member counts unsl => ?_
     have member' := List.mem_of_mem_drop member
-    obtain ⟨v, found, exited, -⟩ := sources e member'
-    obtain ⟨w, wFound, -, -, -, -, -, -⟩ := cdKept _ v found exited
+    obtain ⟨v, found, exited⟩ := sources e member'
+    obtain ⟨w, wFound, -⟩ := cdKept _ v found exited
     have nFound : n.validators.data[e.sourceIndex.toNat]? = some w := by
       rw [nValidators]; exact wFound
     have rFound : result.1.validators.data[e.sourceIndex.toNat]? = some w := by
       rw [resultValidators]; exact wFound
-    obtain ⟨u, uFound, credentials, flag, effective⟩ := tailKept.2.2 _ w nFound
+    obtain ⟨u, uFound, credentials, stored, flag, effective⟩ := tailKept.2.2 _ w nFound
     have uClear : u.slashed = false := by simpa [unslashedAt, uFound] using unsl
     refine ⟨by simp [unslashedAt, rFound, ← flag, uClear], ?_⟩
     have balance : actualBalanceAt ⟨fork, n⟩ e.sourceIndex.toNat =
@@ -932,7 +931,7 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
     unfold actualBalanceAt at balance balanceT effective
     dsimp only at balance balanceT effective
     simp only [uFound, rFound, Option.map_some, Option.getD_some,
-      withdrawalMaxEffectiveBalance_of_credentials credentials]
+      withdrawalMaxEffectiveBalance_of_credentials credentials fun _ => stored]
     omega
   have sums : (((c.pendingConsolidations electra).data.toList).map fun e =>
         if e.targetIndex.toNat = T then consolidationGain c (getCurrentEpoch c + 1) e else 0) =

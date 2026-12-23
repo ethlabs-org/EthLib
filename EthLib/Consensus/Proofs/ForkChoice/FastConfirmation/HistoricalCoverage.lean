@@ -317,6 +317,8 @@ That would be a collision of SHAKE256. -/
 public theorem Execution.rootViableAt_of_checked [DecidablePred (· ∈ J)]
     {anchor : Store preset fork} {Δ time : ℕ} {anchorEpoch horizon : Epoch} {margin : ℕ}
     {g : ForkedBeaconState preset} (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (admitted : BlocksAdmitted e 0 Δ time) (fits : DelayFits fork config genesisTimeMs Δ)
     (prompt : Prompt e time) (votes : ValidatedDutyVotes (e := e) time)
@@ -396,12 +398,12 @@ public theorem Execution.rootViableAt_of_checked [DecidablePred (· ∈ J)]
         (e.world n).time = begin.toNat := ⟨slot, begin, slotOk, beginOk, timeEq⟩
     have route := ((e.justified_comparable_of_checked anchored sound anchorSlot anchorBoundary
       start slots fits windows parameters incrementPositive anchorEpochOk bounded roots
-      absent genesis pre heldEarly enough terminal pinned signedAll caller callerUpToDate
+      absent genesis pre possessed heldEarly enough terminal pinned signedAll caller callerUpToDate
           atSlot
       headOk callerEpochOk inputs low high startCovers covers holds receiver atTime upToDate hdOk
       early).resolve_right keys).resolve_right (not_or.mpr ⟨collide, cross⟩)
     refine (route_of_split route fun above different => ?_).imp_right fun inTree => ⟨inTree, early⟩
-    exact ((e.rootInFilteredTree_of_checked pre sync slots admitted fits prompt votes
+    exact ((e.rootInFilteredTree_of_checked pre possessed sync slots admitted fits prompt votes
         windows fit ringWindow callerWindows ring anchored sound anchorSlot anchorBoundary start
         anchorEpochOk bounded
         room roots
@@ -454,6 +456,8 @@ That would be a collision of SHAKE256. -/
 public theorem Execution.rootViableAt_of_checked_or_evidence [DecidablePred (· ∈ J)]
     {anchor : Store preset fork} {Δ time : ℕ} {anchorEpoch horizon : Epoch} {margin : ℕ}
     {g : ForkedBeaconState preset} (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (admitted : BlocksAdmitted e 0 Δ time) (fits : DelayFits fork config genesisTimeMs Δ)
     (prompt : Prompt e time) (votes : ValidatedDutyVotes (e := e) time)
@@ -529,10 +533,10 @@ public theorem Execution.rootViableAt_of_checked_or_evidence [DecidablePred (· 
   rcases (e.callRolloverRead_or_evidence sync slots admitted fits prompt votes
       anchored start
       anchorSlot anchorBoundary (anchorEpochOk ▸ signedAll) roots absent bounded parameters genesis
-      pre heldEarly enough terminal ceiling scoreFits fit.seeds caller n head.root room weights
-      supply lookahead ringWindow (fun _ => fit)).resolve_right keys with
+      pre possessed heldEarly enough terminal ceiling scoreFits fit.seeds caller n head.root room
+      weights supply lookahead ringWindow (fun _ => fit)).resolve_right keys with
     rollover | collision | historical
-  · rcases (e.rootViableAt_of_checked pre sync slots admitted fits prompt votes
+  · rcases (e.rootViableAt_of_checked pre possessed sync slots admitted fits prompt votes
       windows fit
         ringWindow callerWindows ring incrementPositive anchored sound anchorSlot anchorBoundary
         start anchorEpochOk bounded
@@ -752,6 +756,8 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (parameters : DirectSafety.Parameters preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
@@ -808,7 +814,8 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
   -- The same-store finalized family, or the evidence alternative, once for the horizon.
   rcases (e.finalizedFamily_or_historical_evidence anchored start sound anchorSlot
       anchorBoundary
-      slots bounded roots absent parameters genesis pre heldEarly enough terminal caller callerTime
+      slots bounded roots absent parameters genesis pre possessed heldEarly enough terminal caller
+      callerTime
     ).resolve_right keys with family | evidence
   swap
   · exact .inr (.inr evidence)
@@ -1017,7 +1024,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
           (fun w hw j hj => roots w hw j (by omega))
           (fun w hw j st hj => unslashed w hw j st (by omega))
           (fun w hw j c st hj => ceiling w hw j c st (by omega))
-          parameters genesis pre
+          parameters genesis pre possessed
           (fun w hw j hj => heldEarly w hw j (by omega))
           (fun w hw j hj => enough w hw j (by omega))
           (fun w hw j hj => terminal w hw j (by omega))
@@ -1074,7 +1081,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
           (first := (e.world n).time) (time := T)
           (fun v hv w hw i j hj => admitted v hv w hw i j (by omega))
           fits (prompt.of_le high) anchored sound anchorSlot anchorBoundary start started
-          parameters genesis pre
+          parameters genesis pre possessed
           (fun w hw j hj => heldEarly w hw j (by omega))
           (fun w hw j hj => enough w hw j (by omega))
           (fun w hw j hj => terminal w hw j (by omega))
@@ -1251,7 +1258,9 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
     discountOk adversaryOk callerTime sourceReads drift reserve reference referenceTime
     referenceUpToDate referenceSlotOk finishOk bounded roots unslashed ceiling scoreFits
-    parameters genesis pre heldEarly enough terminal headDescends historicalBelow callerEpochOk
+    parameters genesis pre (pre.registrationsPossessed_of_uncrossed
+      (.of_lt_izar (Nat.lt_trans preGloas (by decide)))) heldEarly enough terminal headDescends
+      historicalBelow callerEpochOk
     historicalEpochOk near epochStartOk epochStartTimeOk historyCovers absent parentCovers fit
     -- The assumed viability gives no epoch, so the largest epoch is the bound.
     (bound := UInt64.ofNat (2 ^ 64 - 1))
@@ -1413,7 +1422,9 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
     discountOk adversaryOk callerTime sourceReads drift reserve reference referenceTime
     referenceUpToDate referenceSlotOk finishOk bounded roots unslashed ceiling scoreFits
-    parameters genesis pre heldEarly enough terminal headDescends historicalBelow callerEpochOk
+    parameters genesis pre (pre.registrationsPossessed_of_uncrossed
+      (.of_lt_izar (Nat.lt_trans preGloas (by decide)))) heldEarly enough terminal headDescends
+      historicalBelow callerEpochOk
     historicalEpochOk near epochStartOk epochStartTimeOk historyCovers absent parentCovers fit
     (fun T low high covers w receiver k nodes hd atTime upToDate headOk tree => by
       have lowK : (e.world n).time ≤ (e.world k).time := atTime ▸ low
@@ -1573,7 +1584,8 @@ public theorem Execution.honestHeadsCover_of_byzantine_bound [DecidablePred (· 
     historicalEpochOk near epochStartOk epochStartTimeOk historyCovers absent parentCovers fit
     consistent leaf
     ((Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader anchorZero slots
-        parameters ringWindow delay genesis pre
+        parameters ringWindow delay genesis pre (pre.registrationsPossessed_of_uncrossed
+      (.of_lt_izar (Nat.lt_trans preGloas (by decide))))
         roots absent heldEarly bounded enough terminal afterAnchor
         byzantine
         ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide))))
@@ -1646,6 +1658,8 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
     -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
     (ringWindow : .pq ≤ fork → RingWindow preset)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (keys : NoLegacyKeyCollision pre)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
@@ -1709,15 +1723,15 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
     rw [← anchorEpochOk, anchorJustified]
     exact UInt64.le_refl _
   have signedAll := (Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader
-    anchorZero slots parameters ringWindow delay genesis pre roots absent heldEarly bounded
-    enough terminal
+    anchorZero slots parameters ringWindow delay genesis pre possessed roots absent heldEarly
+    bounded enough terminal
     afterAnchor byzantine).resolve_right keys
   -- Every honest store has a head, unless stores collide or historical evidence holds.
   have signed : JustifiedHonestlySigned (e := e) anchor.justifiedCheckpoint.epoch 0 time :=
     anchorEpochOk ▸ signedAll
   rcases (e.honestHeadsExist_or_evidence_of_gated sync slots admitted fits prompt votes
       anchored start anchorSlot anchorBoundary signed roots absent bounded parameters genesis pre
-      heldEarly enough terminal ceiling scoreFits fit.seeds room weights supply lookahead
+      possessed heldEarly enough terminal ceiling scoreFits fit.seeds room weights supply lookahead
       ringWindow (fun _ => fit) (e.world n).time).resolve_right keys with
     exist | collision | evidence
   rotate_left
@@ -1752,7 +1766,7 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
     reserve reference
     referenceTime referenceUpToDate referenceSlotOk finishOk headDescends historicalBelow
     callerEpochOk historicalEpochOk near absent ringWindow
-  rcases (e.rootHeld_of_honest_vote pre sync slots fits admitted prompt
+  rcases (e.rootHeld_of_honest_vote pre possessed sync slots fits admitted prompt
       anchored sound anchorSlot anchorBoundary start bounded roots absent parameters genesis
       heldEarly enough terminal caller beginOk timeEq callerTime known rootStored recency vote
       ).resolve_right keys with
@@ -1770,7 +1784,7 @@ private theorem viableAt_or_alternative_of_checked_call [DecidablePred (· ∈ J
   by_cases heldEvidence : HeldStateFinalityEvidence (e := e) pre time
   · exact .inr (.inr (.inr (.inr heldEvidence)))
   refine .inl ⟨fun T low high covers => ?_, exist⟩
-  exact ((e.rootViableAt_of_checked_or_evidence pre sync slots admitted fits prompt
+  exact ((e.rootViableAt_of_checked_or_evidence pre possessed sync slots admitted fits prompt
       votes
       windows fit ringWindow callerWindows ring incrementPositive anchored anchorSlot
       anchorBoundary start anchorEpochOk
@@ -1862,6 +1876,8 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
     -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
     (ringWindow : .pq ≤ fork → RingWindow preset)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
@@ -1957,7 +1973,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
       caller callerUpToDate slotOk beginOk timeEq blockOk parentOk firstOk lastOk maximumOk
       registry aligned increment supportOk discountOk adversaryOk marginLt callerTime reserve
       reference referenceTime referenceUpToDate referenceSlotOk finishOk bounded roots unslashed
-      parameters genesis pre keys heldEarly enough terminal headDescends historicalBelow
+      parameters genesis pre possessed keys heldEarly enough terminal headDescends historicalBelow
       callerEpochOk
       historicalEpochOk near absent anchorEpochOk pinned anchorHeader anchorZero delay byzantine
       included quorumDrift anchorGenesis incrementPositive headOk inputs walked realized
@@ -1980,6 +1996,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
         chargedMarginLt
       callerTime sourceReads drift reserve reference referenceTime referenceUpToDate
       referenceSlotOk finishOk bounded roots unslashed ceiling scoreFits parameters genesis pre
+      possessed
       heldEarly enough terminal headDescends historicalBelow callerEpochOk historicalEpochOk near
       epochStartOk epochStartTimeOk historyCovers absent parentCovers fit viable.1 reads exits
       late).resolve_right keys with
@@ -2070,6 +2087,8 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
     -- From PQ the preset has the ring window (`RingWindow.mainnet`, `RingWindow.minimal`).
     (ringWindow : .pq ≤ fork → RingWindow preset)
     (genesis : Genesis config checks g) (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
+    (possessed : pre.RegistrationsPossessed)
     (heldEarly : HeldStatesBeforeUpgrade (e := e) time)
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
@@ -2168,7 +2187,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
       increment supportOk discountOk adversaryOk chargedMarginLt callerTime sourceReads drift
         reserve
       reference referenceTime referenceUpToDate referenceSlotOk finishOk bounded roots unslashed
-      ceiling scoreFits parameters genesis pre heldEarly enough terminal headDescends
+      ceiling scoreFits parameters genesis pre possessed heldEarly enough terminal headDescends
       historicalBelow callerEpochOk historicalEpochOk near epochStartOk epochStartTimeOk
       historyCovers absent parentCovers fit anchorEpochOk pinned anchorHeader anchorZero delay
       byzantine included quorumDrift anchorGenesis incrementPositive headOk headEq inputs walked
@@ -2187,7 +2206,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
       caller callerUpToDate slotOk beginOk timeEq blockOk parentOk firstOk lastOk maximumOk
       registry aligned increment supportOk discountOk adversaryOk marginLt callerTime reserve
       reference referenceTime referenceUpToDate referenceSlotOk finishOk bounded roots unslashed
-      parameters genesis pre keys heldEarly enough terminal headDescends historicalBelow
+      parameters genesis pre possessed keys heldEarly enough terminal headDescends historicalBelow
       callerEpochOk
       historicalEpochOk near absent anchorEpochOk pinned anchorHeader anchorZero delay byzantine
       included quorumDrift anchorGenesis incrementPositive headOk inputs walked realized

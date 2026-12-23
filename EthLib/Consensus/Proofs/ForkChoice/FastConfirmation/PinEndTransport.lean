@@ -259,7 +259,7 @@ theorem _root_.EthLib.Consensus.Run.pinInflowBefore_le_share {g fin y : ForkedBe
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g fin) (run : Run config checks fin y) (pq : .pq ≤ fin.fork)
     (call : BeaconState preset fin.fork)
-    (delays : config.UpgradeDelayFits) (caps : CapOrder preset)
+    (delays : config.UpgradeDelayFits)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (depth : pinDepth call fin.state - 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -273,7 +273,7 @@ theorem _root_.EthLib.Consensus.Run.pinInflowBefore_le_share {g fin y : ForkedBe
       have succ := ChainStep.epoch_le_succ step.chainStep
       have lt := UInt64.lt_iff_toNat_lt.mp before
       exact ((pre.snoc step).pinInflowBefore_le _ T).trans
-        (Run.pinInflow_le_share genesis history (pre.snoc step) pq call delays caps apart
+        (Run.pinInflow_le_share genesis history (pre.snoc step) pq call delays apart
           lookahead depth (by omega) outside)
     · simp only [Run.pinInflowBefore, Step.pinInflowBefore, before, ↓reduceIte, Nat.add_zero]
       exact ih
@@ -287,14 +287,14 @@ theorem _root_.EthLib.Consensus.Run.pinInflowBefore_le_share_of_split
     (history : Run config checks g fin) (toSplit : Run config checks fin split)
     (run : Run config checks split y) (pq : .pq ≤ fin.fork)
     (call : BeaconState preset fin.fork)
-    (delays : config.UpgradeDelayFits) (caps : CapOrder preset)
+    (delays : config.UpgradeDelayFits)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (depth : pinDepth call fin.state - 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {T : ℕ} (outside : ¬ pinInflowCharged call fin.state T) :
     run.pinInflowBefore (getCurrentEpoch call) T ≤ pinInflowShare call fin.state T := by
   have whole := Run.pinInflowBefore_le_share genesis history (toSplit.append run) pq call delays
-    caps apart lookahead depth outside
+    apart lookahead depth outside
   rw [Run.pinInflowBefore_append] at whole
   omega
 
@@ -438,6 +438,16 @@ At a slot step of either run that ends an epoch, read the pin-only reserve at th
 Its falls are at most the call's (`pinCallParts`), and so is its kept rise from the call's epoch on.
 
 Before the call's epoch its kept rise without the due stake, `dueFreeRise`, is at most the call's.
+
+One branch can break this premise, and it then says nothing about the run.
+
+A branch end reads more kept rise than the call when one more validator is past its upward band.
+
+A single proposer reward on that branch can do it, and no adversary or fork is needed.
+
+The counted state can be an epoch after the call, so an ordinary chain can break it too.
+
+At Izar a branch can also include an honest validator's threshold raise that the other lacks.
 
 Route (J) of pq-orbit-swarm task 349 proves `PinBalanceDriftWithin` from it at depth 4 or less. -/
 def PinEndsTransport (g : ForkedBeaconState preset) (last : ℕ) : Prop :=

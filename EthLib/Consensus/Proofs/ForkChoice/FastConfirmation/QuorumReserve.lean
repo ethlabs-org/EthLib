@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinConsolidationInflow
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SweepReserve
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Bound
 public import EthLib.Consensus.Churn
 public import EthLib.Consensus.Participation
@@ -137,8 +138,9 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
   let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
   let cap (i : ℕ) :=
     ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset fork v).toNat).getD 0
-  -- Each fork's largest effective balance: from PQ, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-  let capMax := if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  -- Each fork's largest effective balance: from Izar, `MAX_EFFECTIVE_BALANCE_IZAR`.
+  let capMax := if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+    else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
     else preset.MAX_EFFECTIVE_BALANCE.toNat
   let current (i : ℕ) := isActiveAt state epoch i
   let upcoming (i : ℕ) := isActiveAt state (epoch + 1) i
@@ -1108,13 +1110,13 @@ It is the depth that `pinTerms` reads as `depthFin`. -/
 def pinDepth (state finalizedState : BeaconState preset fork) : ℕ :=
   (getCurrentEpoch state).toNat + 2 - (getCurrentEpoch finalizedState).toNat
 
-/-- The largest PQ total: `CORE_SIZE + ORBIT_SIZE` members at `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+/-- The largest PQ total: `CORE_SIZE + ORBIT_SIZE` members at `MAX_EFFECTIVE_BALANCE_IZAR`.
 
 As `get_total_active_balance` does, it reads at least one increment. -/
 def pinCoreTotal (config : Config) (preset : Preset) : Gwei :=
   UInt64.ofNat (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
     ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat))
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat))
 
 /-- The largest core entry churn of one PQ epoch, at the largest PQ total.
 
@@ -1127,7 +1129,7 @@ def pinCoreChurn (config : Config) (preset : Preset) : ℕ :=
   max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
     (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
       ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) /
+        preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) /
       config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat)
 
 /-- What the exit and consolidation queues can land in `epochs` epochs at the largest PQ total.
@@ -1142,7 +1144,7 @@ def pinExitEnvelope (config : Config) (preset : Preset) (epochs : ℕ) : ℕ :=
       (pinCoreTotal config preset / config.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat +
     (roundToIncrement preset
       (pinCoreTotal config preset / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) +
-  2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
 
 /-- Whether a validator of the call's state exits in the pin's window.
 
@@ -1154,12 +1156,30 @@ def pinCohortMember (state finalizedState : BeaconState preset fork) (i : ℕ) :
     decide ((getCurrentEpoch finalizedState).toNat < v.exitEpoch.toNat) &&
       decide (v.exitEpoch.toNat ≤ (getCurrentEpoch state).toNat + 1)
 
-/-- The near-exit cohort charge: the caps of the validators that exit in the pin's window.
+/-- The near-exit cohort charge, over the validators that exit in the pin's window.
 
-It is a read of the call's state, with no bound on the number of members. -/
+It has no bound on the number of members.
+
+Each member costs its cap at the call, or its effective balance at the finalized state if larger.
+
+Before Izar the cap is always the larger one.
+
+From Izar an owner can set the cap below the effective balance and then exit.
+
+Take four members with 8,000 ETH effective and a cap of 100 ETH, at depth 4 on mainnet.
+
+They weigh 32,000 ETH, but the churn allowance and their caps pay 28,672 + 400 = 29,072 ETH.
+
+Up to depth 4 an exit in the window was booked before the finalized state's epoch.
+
+A validator with an exit keeps its cap (`Run.exited_cap_effective`), so this charge is enough.
+
+Past depth 4 one case stays open.
+
+There a member can gain stake after the finalized state, lower its cap and then exit. -/
 def pinCohort (state finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range state.validators.data.size with pinCohortMember state finalizedState i,
-    PinTerms.capAt ⟨fork, state⟩ i
+    max (PinTerms.capAt ⟨fork, state⟩ i) (balanceAt finalizedState i)
 
 /-- The factor by which the epoch transition can scale a validator's flag deltas, for the pin.
 
@@ -1309,8 +1329,9 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
   let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
   let cap (i : ℕ) :=
     ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset fork v).toNat).getD 0
-  -- Each fork's largest effective balance: from PQ, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-  let capMax := if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  -- Each fork's largest effective balance: from Izar, `MAX_EFFECTIVE_BALANCE_IZAR`.
+  let capMax := if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+    else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
     else preset.MAX_EFFECTIVE_BALANCE.toNat
   let current (i : ℕ) := isActiveAt state epoch i
   let before (i : ℕ) := isActiveAt state (getPreviousEpoch state) i
@@ -1598,7 +1619,7 @@ That is at most `5 * b + 2 * U_call + 5 * U_counted`, below `5 * b + 7 * (envelo
 
 It is a bound, not a claim that the coefficients are the least possible. -/
 def pinCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ :=
-  5 * (3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + depth * pinCoreChurn config preset) +
+  5 * (3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat + depth * pinCoreChurn config preset) +
     7 * (pinExitEnvelope config preset depth + cohort)
 
 /-- The conservative guard on the depth that the PQ pin reserve charges past depth 4.
@@ -1698,7 +1719,7 @@ That is `6 * b + 4 * U_call + 5 * U_counted`, at most `6 * b + 9 * cohort + 5 * 
 
 The post bookings include `carry` once, what the queues carry above the PQ churns. -/
 def pinDeepCoreCharge (config : Config) (preset : Preset) (depth cohort carry : ℕ) : ℕ :=
-  6 * (3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + depth * pinCoreChurn config preset) +
+  6 * (3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat + depth * pinCoreChurn config preset) +
     9 * cohort +
     5 * pinPostEnvelope config preset depth carry
 
@@ -1769,9 +1790,18 @@ def pinBridgeExposure (state finalizedState : BeaconState preset fork) (i : ℕ)
   pinPartialDueAmount state finalizedState i + pinOriginDeficit finalizedState i +
     (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1)
 
-/-- Five times the exposure of the finalized-state envelope, without the cohort uplift. -/
+/-- Five times the exposure of the finalized-state envelope, without the cohort uplift.
+
+From Izar the origin deficit counts twelve times.
+
+A maximum can be lowered to the balance after a payment, before a credit refills it.
+
+The later drop is then as large as that deficit, and it can happen on both branches. -/
 def pinBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
-  5 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i
+  5 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i +
+    if .izar ≤ fork then
+      7 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinOriginDeficit finalizedState i
+    else 0
 
 /-- The falls of the validators with a partial due in the window, three times on each branch.
 
@@ -2019,7 +2049,11 @@ At depth 5 one key's events weigh at most `5` on the counted branch and `3` on t
 
 At every depth `keyBridge_le` bounds one key's events by `3` per branch (`PinDeepGeneric.lean`). -/
 def pinDeepBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
-  8 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i
+  8 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i +
+    -- From Izar the origin deficit counts twelve times, as in `pinBridgeBound`.
+    if .izar ≤ fork then
+      4 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinOriginDeficit finalizedState i
+    else 0
 
 /-- The rise of keys that the branches fund past their fixed epochs, at depth `d`.
 
@@ -2173,8 +2207,28 @@ theorem quorumReserve_le_pinReserve (config : Config)
 variable {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
   genesisTimeMs) J}
 
-/-- An honest voter set of a call keeps its stake in each counting state, up to the quorum reserve.
--/
+/-- What a call reserves: its pin reserve and what stored maxima can move.
+
+Before Izar it is the pin reserve.
+
+The pin reserve reads the target block's state only for its queue of partial withdrawals.
+
+Epoch updates keep that queue, so every term agrees with the target's checkpoint state. -/
+noncomputable def callReserve (config : Config) (checks : SignatureChecks)
+    (state ancestor finalizedState : BeaconState preset fork) : ℕ :=
+  pinReserve config state ancestor finalizedState +
+    sweepReserve (targetStart config checks ancestor (getCurrentEpoch state)) finalizedState
+
+/-- Before Izar a call reserves its pin reserve. -/
+theorem callReserve_of_lt_izar (early : fork < .izar) (config : Config) (checks : SignatureChecks)
+    (state ancestor finalizedState : BeaconState preset fork) :
+    callReserve config checks state ancestor finalizedState =
+      pinReserve config state ancestor finalizedState := by
+  rw [callReserve, sweepReserve_of_lt_izar early, Nat.add_zero]
+
+/-- An honest voter set of a call keeps its stake in each counting state, up to a reserve.
+
+The reserve is the quorum reserve, and from Izar also what stored maxima can move. -/
 def QuorumDriftWithin (horizon : Epoch) (last : ℕ) : Prop :=
   ∀ u ∈ J, ∀ n (head : Root) (pulled anc : BeaconState preset fork) (target : Checkpoint),
     (e.world n).time ≤ last →
@@ -2199,7 +2253,8 @@ def QuorumDriftWithin (horizon : Epoch) (last : ℕ) : Prop :=
     -- Then the stake of unslashed active voters of the call drifts by at most the call's reserve.
     2 * total.toNat + 3 * stake (fun v => balanceAt pulled v.toNat) voters ≤
         2 * pulledTotal.toNat + 3 * stake (fun v => balanceAt state v.toNat) voters +
-          quorumReserve config pulled anc ∨
+          (quorumReserve config pulled anc +
+            sweepDrift (targetStart config checks anc (getCurrentEpoch pulled))) ∨
       -- The reserve reads the call's block at the target root.
       --
       -- So two honest stores may collide instead.

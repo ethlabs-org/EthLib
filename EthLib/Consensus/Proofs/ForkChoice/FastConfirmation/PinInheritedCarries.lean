@@ -27,16 +27,16 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 theorem pinExitEnvelope_eq_churns (config : Config) (preset : Preset) (epochs : ℕ) :
     pinExitEnvelope config preset epochs =
       epochs * (pinExitChurn config preset + pinConsolidationChurn config preset) +
-        2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+        2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat :=
   rfl
 
-/-- On mainnet one epoch's exit churn at `pinCoreTotal` is 512 ETH. -/
-theorem pinExitChurn_mainnet : pinExitChurn Config.mainnet Preset.mainnet = 512 * 10 ^ 9 := by
+/-- On mainnet one epoch's exit churn at `pinCoreTotal` is 2,048 ETH. -/
+theorem pinExitChurn_mainnet : pinExitChurn Config.mainnet Preset.mainnet = 2048 * 10 ^ 9 := by
   decide
 
-/-- On mainnet one epoch's consolidation churn at `pinCoreTotal` is 256 ETH. -/
+/-- On mainnet one epoch's consolidation churn at `pinCoreTotal` is 1,024 ETH. -/
 theorem pinConsolidationChurn_mainnet :
-    pinConsolidationChurn Config.mainnet Preset.mainnet = 256 * 10 ^ 9 := by
+    pinConsolidationChurn Config.mainnet Preset.mainnet = 1024 * 10 ^ 9 := by
   decide
 
 end EthLib.Consensus.Models.Network

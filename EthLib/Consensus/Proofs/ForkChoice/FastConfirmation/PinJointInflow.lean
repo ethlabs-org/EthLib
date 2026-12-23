@@ -149,7 +149,7 @@ theorem endAmount_pinInflowRead_le_share {g : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g ⟨.pq, fin⟩) (toSplit : Run config checks ⟨.pq, fin⟩ ⟨.pq, split⟩)
     (run : Run config checks ⟨.pq, split⟩ y)
-    (delays : config.UpgradeDelayFits) (caps : CapOrder preset)
+    (delays : config.UpgradeDelayFits)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (depth : pinDepth pulled fin - 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -161,7 +161,7 @@ theorem endAmount_pinInflowRead_le_share {g : ForkedBeaconState preset}
     exact Int.natCast_nonneg _
   · refine (endAmount_pinInflowRead_le pulled fin v run).trans (Int.ofNat_le.mpr ?_)
     exact Run.pinInflowBefore_le_share_of_split (fin := ⟨.pq, fin⟩) genesis history toSplit run
-      (Nat.le_refl _) pulled delays caps apart lookahead depth chargedV
+      (Nat.le_refl _) pulled delays apart lookahead depth chargedV
 
 /-- The charge at coefficient `6` is six times the charge at `1`. -/
 theorem pinConsolidationInflow_six (state finalizedState : BeaconState preset .pq) :
@@ -181,7 +181,7 @@ theorem inflowTerm_le {g : ForkedBeaconState preset}
     (history : Run config checks g ⟨.pq, fin⟩) (toSplit : Run config checks ⟨.pq, fin⟩ ⟨.pq, split⟩)
     (runA : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩)
     (runB : Run config checks ⟨.pq, split⟩ ⟨.pq, counted⟩)
-    (delays : config.UpgradeDelayFits) (caps : CapOrder preset)
+    (delays : config.UpgradeDelayFits)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (depth : pinDepth pulled fin - 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -211,9 +211,9 @@ theorem inflowTerm_le {g : ForkedBeaconState preset}
   have each : ∀ v ∈ U, max (runA.endAmount fun z w => (pinInflowRead pulled fin v z w : ℤ))
       (runB.endAmount fun z w => (pinInflowRead pulled fin v z w : ℤ)) ≤
         (pinInflowShare pulled fin v.toNat : ℤ) := fun v _ =>
-    max_le (endAmount_pinInflowRead_le_share genesis history toSplit runA delays caps apart
+    max_le (endAmount_pinInflowRead_le_share genesis history toSplit runA delays apart
         lookahead depth v)
-      (endAmount_pinInflowRead_le_share genesis history toSplit runB delays caps apart
+      (endAmount_pinInflowRead_le_share genesis history toSplit runB delays apart
         lookahead depth v)
   have shares :
       ∑ v ∈ U, pinInflowShare pulled fin v.toNat ≤ pinConsolidationInflow 1 pulled fin := by
@@ -414,7 +414,7 @@ theorem jointDrift_le_inflowEnds {g : ForkedBeaconState preset}
     (pinRestRise config pulled) (pinInflowRead pulled fin)
     (fun v z w late => pinInflowRead_guard pulled fin v z w late) (rise (by omega)) (rise near)
   refine ⟨runA, runB, joint.trans ?_⟩
-  have inflow := inflowTerm_le genesis history fromFin runA runB delays caps apart lookahead depth
+  have inflow := inflowTerm_le genesis history fromFin runA runB delays apart lookahead depth
     finSplit (jointKeys config pq pulled counted fin voters updatesA updatesB)
   linarith
 
@@ -675,6 +675,8 @@ theorem pinBalanceDriftWithin_of_transport {anchor : Store preset fork}
     unfold pinCallAllowance
     omega
   have allowanceZ := Int.ofNat_le.mpr allowance
+  -- The sweep excess only adds to the bound: the ends' falls do not read it yet.
+  have excess := Int.natCast_nonneg (StakeFall.registrySweepExcess ⟨.pq, fin⟩)
   push_cast at joint allowanceZ ⊢
   linarith
 
