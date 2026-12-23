@@ -254,10 +254,13 @@ def pinEntryBudget (config : Config) (pq : .pq ≤ fork) (fin : BeaconState pres
 
 /-- A bound on the number of validators that enter a core on one branch.
 
-Each entrant costs its effective balance, so at least the smallest one in the window. -/
+Each entrant costs its effective balance, so at least the smallest one in the window.
+
+If that is `0`, every active validator counts. -/
 def pinEntrantCount (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
     (ends : ℕ) : ℕ :=
-  pinEntryBudget config pq fin ends / max 1 (pinLeastBalance config pq state fin)
+  let least := pinLeastBalance config pq state fin
+  if least = 0 then (pinWindowActive state fin).card else pinEntryBudget config pq fin ends / least
 
 /-- A bound on the stake of these entrants at any time in the window.
 

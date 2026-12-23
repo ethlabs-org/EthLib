@@ -113,7 +113,8 @@ theorem votes_run (setup : Setup history state) {y : ForkedBeaconState preset}
       (fin.inactivityScores altair).data[j]? = some s → s.toNat ≤ b)
     (positive : 0 < T)
     (bounds : ∀ {m : ForkedBeaconState preset} (_pre : Run config checks ⟨.pq, fin⟩ m)
-      (_rest : Run config checks m y), getCurrentEpoch m.state < getCurrentEpoch y.state →
+      (_rest : Run config checks m y), run = _pre.append _rest →
+      getCurrentEpoch m.state < getCurrentEpoch y.state →
       ∑ j ∈ S, effectiveAt m j ≤ E ∧
         (∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat) ∧
         ∀ (late : .pq ≤ m.fork) set,
@@ -137,8 +138,8 @@ theorem votes_run (setup : Setup history state) {y : ForkedBeaconState preset}
     have mz := UInt64.le_iff_toNat_le.mp
       (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
     dsimp only at fm
-    obtain ⟨earned, missed⟩ := ih (by omega) fun p rest lt =>
-      bounds p (rest.snoc step) (UInt64.lt_iff_toNat_lt.mpr (by
+    obtain ⟨earned, missed⟩ := ih (by omega) fun p rest joined lt =>
+      bounds p (rest.snoc step) (congrArg (fun run => run.snoc step) joined) (UInt64.lt_iff_toNat_lt.mpr (by
         have := UInt64.lt_iff_toNat_lt.mp lt
         omega))
     simp only [runSum, Finset.sum_add_distrib]
@@ -165,7 +166,7 @@ theorem votes_run (setup : Setup history state) {y : ForkedBeaconState preset}
       · exact idle fun j _ => by
           simp [stepEarned, stepMissed, stepGain, stepLoss, same, none, credits, charged]
       have next : (getCurrentEpoch m.state).toNat + 1 = (getCurrentEpoch z.state).toNat := next
-      obtain ⟨weight, floor, sets⟩ := bounds pre (Run.nil.snoc (Step.slot ok))
+      obtain ⟨weight, floor, sets⟩ := bounds pre (Run.nil.snoc (Step.slot ok)) rfl
         (UInt64.lt_iff_toNat_lt.mpr (by omega))
       have sizes := registryGrows_of_chainSteps pre.chainSteps
       -- Outside the orbit the votes count once.
@@ -345,7 +346,7 @@ theorem own_votes (setup : Setup history state) {y : ForkedBeaconState preset}
     (fun j member altair s found => by
       obtain rfl := Finset.mem_singleton.mp member
       simp [pinScore, found])
-    (by omega) fun {m} pre rest lt => by
+    (by omega) fun {m} pre rest _ lt => by
       have ltNat := UInt64.lt_iff_toNat_lt.mp lt
       refine ⟨by simpa using setup.effective_le_cap pre inside, fun total totalOk => ?_,
         fun late set read => ?_⟩
