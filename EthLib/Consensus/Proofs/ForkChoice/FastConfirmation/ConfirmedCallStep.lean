@@ -1688,13 +1688,13 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
       else keys (Nat.le_of_not_lt izar))
 
 
-/-- `Execution.confirmedRoot_covers_of_lt_pq` with the Izar and PQ fork epochs equal.
+/-- `Execution.confirmedRoot_covers_of_lt_pq` for a run in which no state is at Izar.
 
 It takes neither the upgrade-delay premise nor the legacy-key premise from Izar.
 
 No state of the run to the anchor is at Izar (`Run.fork_ne_izar`), and the anchor is before PQ.
 -/
-theorem Execution.confirmedRoot_covers_of_lt_pq_of_izar_eq_pq [DecidablePred (· ∈ J)] {Δ : ℕ}
+theorem Execution.confirmedRoot_covers_of_lt_pq_of_no_izar [DecidablePred (· ∈ J)] {Δ : ℕ}
     {anchor : Store preset fork} {limit : ℕ} {horizon anchorEpoch : Epoch}
     {g : ForkedBeaconState preset}
     -- The execution verifies signatures with BLS, as the pulled-up head state of the rule does.
@@ -1785,8 +1785,6 @@ theorem Execution.confirmedRoot_covers_of_lt_pq_of_izar_eq_pq [DecidablePred (·
     (early : fork < .pq)
     (band : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- The Izar and PQ fork epochs are equal.
-    (schedule : config.IZAR_FORK_EPOCH = config.PQ_FORK_EPOCH)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
     (included : TargetIncluded (e := e) limit) (stale : StaleHeadVotersInWindow (e := e) limit)
@@ -1831,7 +1829,7 @@ theorem Execution.confirmedRoot_covers_of_lt_pq_of_izar_eq_pq [DecidablePred (·
         HeldStateFinalityEvidence (e := e) pre limit := by
   -- No state of the run to the anchor is at Izar, so a state from Izar is at PQ.
   have atPq : .izar ≤ fork → .pq ≤ fork := fun izar =>
-    pre.pq_le_of_izar_le schedule genesis izar
+    pre.pq_le_of_izar_le genesis izar
   exact e.confirmedRoot_covers_of_lt_pq
     pre bls anchorGenesis sync slots minLookahead exitWindow ring room weights supply ringWindow
     windowsRead callerWindows counts admitted half long maxAligned votes fits prompt windows fit
