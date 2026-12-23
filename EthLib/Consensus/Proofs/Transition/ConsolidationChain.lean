@@ -52,17 +52,18 @@ open Base Cryptography.Bls Serialization.Ssz
 def key (i : Nat) : BLSPubkey :=
   ⟨Vector.ofFn fun n => if n.val = 47 then UInt8.ofNat (i + 1) else 0⟩
 
-/-- Compounding credentials that name the zero address. -/
-def credentials : Bytes32 :=
-  Vector.ofFn fun n => if n.val = 0 then 2 else 0
+/-- The execution address of every validator, which each source's request names. -/
+def address : ExecutionAddress := Vector.replicate 20 1
 
 /-- `n` ETH in Gwei. -/
 def ether (n : Nat) : Gwei := UInt64.ofNat (n * 10 ^ 9)
 
-/-- An active validator with compounding credentials, active from epoch 0 and not exiting. -/
+/-- An active validator from epoch 0 that is not exiting, with the largest `max_effective_balance`.
+
+Izar has no withdrawal credentials, so they are zero. -/
 def validator (i : Nat) (balance : Gwei) : Validator where
   pubkey := key i
-  withdrawalCredentials := credentials
+  withdrawalCredentials := Validator.zeroCredentials
   effectiveBalance := balance
   slashed := false
   activationEligibilityEpoch := 0
@@ -71,6 +72,12 @@ def validator (i : Nat) (balance : Gwei) : Validator where
   withdrawableEpoch := FAR_FUTURE_EPOCH
   xmssPubkey := (key i).bytes.extract 8 48
   vrfRoot := Vector.replicate 40 0
+  executionAddress := address
+  -- A request needs the target's maximum plus one increment to cover both balances.
+  --
+  -- `S8 → T` holds 256 + 2,048 ETH, which `MAX_EFFECTIVE_BALANCE_IZAR` covers.
+  maxEffectiveBalance := Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR
+  version := 0
 
 /-- Eight sources of 256 ETH at positions 0 to 7, then the target `T` and two others of 2,048 ETH.
 
@@ -143,8 +150,6 @@ def start : BeaconState Preset.minimal .pq where
   ptcWindow := fun _ => RootedVector.ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun h => absurd h (by decide)
   builderPqRegistrations := fun h => absurd h (by decide)
-  validatorPreregistrations := fun _ => ⟨#[]⟩
-  builderPreregistrations := fun _ => ⟨#[]⟩
   attestingSets := fun _ => Vector.replicate 3 attestingSet
   coreEntryBalance := fun _ => 0
 
@@ -189,7 +194,7 @@ theorem sumMarked_eq_zipWith (validators : Array Validator) (marked : Array Bool
 
 /-- The request that consolidates position `i` into position `i + 1`; position 8 is `T`. -/
 def request (i : Nat) : ConsolidationRequest :=
-  ⟨Vector.replicate 20 0, key i, key (i + 1)⟩
+  ⟨address, key i, key (i + 1)⟩
 
 /-- The state after the eight requests, in one epoch. -/
 def booked : Except TransitionError (BeaconState Preset.minimal .pq) :=
