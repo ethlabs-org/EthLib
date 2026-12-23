@@ -345,16 +345,16 @@ theorem certifiedWindow_mainnet :
 
 The direct charges read at `ceilingMainnet`, with the observed terms at zero. -/
 
-/-- The rows' ceiling: the core, an orbit at 2,048 ETH a member, and entries for 1,200 epochs.
+/-- The rows' ceiling: the core, an orbit at 8,192 ETH a member, and entries for 1,200 epochs.
+
+From Izar an orbit member can hold 8,192 ETH, and a draw can fill the whole orbit with such members.
 
 The entries are 2,048 ETH an epoch, the largest entry churn of any Izar ring.
 
-From Izar an orbit member can hold 8,192 ETH, so a run can exceed this ceiling.
-
-The rows are arithmetic at this value, not a guarantee. -/
+No theorem here shows that a run stays below this value, so the rows are arithmetic only. -/
 def ceilingMainnet (m : Nat) : Gwei :=
   UInt64.ofNat (coreMainnetAt m +
-    Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     1200 * pinExitChurn Config.mainnet Preset.mainnet)
 
 /-- Whether the charges at the ceiling over `W` epochs fit the 10% decay target of the core. -/
@@ -367,22 +367,22 @@ instance (m W : Nat) : Decidable (certifiedAtMainnet m W) := by
 
 /-- **The rows at the ceiling, with the observed terms at zero.**
 
-For members at 1,024, 512 and 128 ETH, 704, 470 and 88 epochs are the largest windows.
+For members at 1,024, 512 and 128 ETH, 460, 266 and 40 epochs are the largest windows.
 
-The churns at the ceilings are 363/181, 251/125 and 167/83 ETH.
+The churns at the ceilings are 555/277, 443/221 and 359/179 ETH.
 
-The 1,024 ETH ceiling is 11,894,784 ETH, so `UInt64.ofNat` does not wrap. -/
+The 1,024 ETH ceiling is 18,186,240 ETH, so `UInt64.ofNat` does not wrap. -/
 theorem certifiedAtMainnet_rows :
-    certifiedAtMainnet 1024 704 ∧ ¬ certifiedAtMainnet 1024 705 ∧
-      certifiedAtMainnet 512 470 ∧ ¬ certifiedAtMainnet 512 471 ∧
-      certifiedAtMainnet 128 88 ∧ ¬ certifiedAtMainnet 128 89 ∧
-      (ceilingMainnet 1024).toNat = 11894784 * 10 ^ 9 ∧
-      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 1024) = 363 * 10 ^ 9 ∧
-      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 1024) = 181 * 10 ^ 9 ∧
-      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 512) = 251 * 10 ^ 9 ∧
-      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 512) = 125 * 10 ^ 9 ∧
-      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 128) = 167 * 10 ^ 9 ∧
-      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 128) = 83 * 10 ^ 9 := by
+    certifiedAtMainnet 1024 460 ∧ ¬ certifiedAtMainnet 1024 461 ∧
+      certifiedAtMainnet 512 266 ∧ ¬ certifiedAtMainnet 512 267 ∧
+      certifiedAtMainnet 128 40 ∧ ¬ certifiedAtMainnet 128 41 ∧
+      (ceilingMainnet 1024).toNat = 18186240 * 10 ^ 9 ∧
+      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 1024) = 555 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 1024) = 277 * 10 ^ 9 ∧
+      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 512) = 443 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 512) = 221 * 10 ^ 9 ∧
+      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 128) = 359 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 128) = 179 * 10 ^ 9 := by
   decide
 
 /-- **A core of 32 ETH members is not covered over any window, at any ceiling.**
@@ -456,24 +456,24 @@ instance (m W : Nat) : Decidable (certifiedNetAtMainnet m W) := by
 
 /-- **The net rows at the ceiling, with the queued exits bounded from the run.**
 
-For members at 1,024, 512 and 128 ETH, 681, 436 and 38 epochs are the largest windows.
+For members at 1,024, 512 and 128 ETH, 445, 247 and 17 epochs are the largest windows.
 
-They are shorter than the gross rows (704, 470 and 88), whose queued exits are observed at zero.
+They are shorter than the gross rows (460, 266 and 40), whose queued exits are observed at zero.
 
 The queue bound charges 5 epochs of both churns and two maximal balances, four times.
 
 Counting from the openings saves 4 epochs of both, four times. -/
 theorem certifiedNetAtMainnet_rows :
-    certifiedNetAtMainnet 1024 681 ∧ ¬ certifiedNetAtMainnet 1024 682 ∧
-      certifiedNetAtMainnet 512 436 ∧ ¬ certifiedNetAtMainnet 512 437 ∧
-      certifiedNetAtMainnet 128 38 ∧ ¬ certifiedNetAtMainnet 128 39 := by
+    certifiedNetAtMainnet 1024 445 ∧ ¬ certifiedNetAtMainnet 1024 446 ∧
+      certifiedNetAtMainnet 512 247 ∧ ¬ certifiedNetAtMainnet 512 248 ∧
+      certifiedNetAtMainnet 128 17 ∧ ¬ certifiedNetAtMainnet 128 18 := by
   decide
 
 /-- **The windows at the ceiling against the spec's period, at nine reference states.**
 
 Each reference state is a ring of 7,168 core members at 1,024, 512 or 128 ETH.
 
-Its orbit of 1,024 members is at 2,048 ETH a member, at the core's balance, or at 32 ETH.
+Its period is read with an orbit at 2,048 ETH a member, at the core's balance, or at 32 ETH.
 
 Its period `P` is pinned by a `pq-ws-period` known answer from the executable specification.
 
