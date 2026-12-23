@@ -3734,13 +3734,13 @@ theorem effectiveFall_le_of_scales_risers
 
 That fall is read at the last state `z` of the epoch.
 
-It is its balance less any penalty `pen` at least its own there.
+It reads the smaller of its largest effective balance there and its balance less a penalty.
 
-It also falls by its gap to its largest effective balance at `z`, if that is below.
+The penalty `pen` is at least its own at `z`.
 
-It is `effectiveFall_le_of_scales_risers`'s bound with the call's state at `z`.
+So a largest effective balance below the effective balance lowers it only as far as itself.
 
-So no queue enters. -/
+It reads the epoch's last state, so no queue enters. -/
 theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g z)
     (ok : advanceSlotAcross config checks z = .ok z') (pq : .pq ≤ z.fork)
@@ -3750,6 +3750,9 @@ theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (delays : config.UpgradeDelayFits)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- Both balances are whole numbers of increments, and the downward band is less than one.
+    (small : preset.downwardBand < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset z.fork)
     -- `max 1 (scale i)` bounds the orbit scaling of member `i`'s penalty at the epoch end.
     {scale : ValidatorIndex → ℕ}
     (orbit : ∀ set, getAttestingSet z.state pq (getPreviousEpoch z.state) = .ok set →
@@ -3767,14 +3770,11 @@ theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
     let inactivity := effective * (score + config.INACTIVITY_SCORE_BIAS.toNat) /
       (config.INACTIVITY_SCORE_BIAS.toNat *
         (parameters preset z.fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
-    let low := actualBalanceAt z v.toNat - pen
+    -- Its largest effective balance can be below its effective one.
+    let low := min (actualBalanceAt z v.toNat - pen) (capAt z v.toNat)
     base * max 1 (scale (UInt64.ofNat v.toNat)) + inactivity ≤ pen →
     effective ≤ effectiveAt z' v.toNat +
-      (if effective ≤ low + preset.downwardBand then 0 else effective - (low - low % inc)) +
-      -- Its largest effective balance can be below its effective one.
-      (if effective ≤ actualBalanceAt z v.toNat + preset.downwardBand then
-        effective - capAt z v.toNat
-      else actualBalanceAt z v.toNat - capAt z v.toNat) := by
+      (if effective ≤ low + preset.downwardBand then 0 else effective - (low - low % inc)) := by
   intro state inc effective total base score inactivity low penLe
   have altairZ : .altair ≤ z.fork := Nat.le_trans (by decide) pq
   have delayPos : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := withdrawDelay
@@ -3875,11 +3875,18 @@ theorem effectiveFall_at_crossing_of_pq {g z z' : ForkedBeaconState preset}
   have rewardedLow : low ≤ actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat := by
     simp only [low, inactivity, actualBalanceAt] at bound penLe ⊢
     omega
+  have izar : .izar ≤ z.fork := Nat.le_trans (by decide) pq
   have capZ : capAt z v.toNat = (withdrawalMaxEffectiveBalance preset z.fork old).toNat := by
     simp [capAt, found]
-  have fall := fallZ low (actualBalanceAt z v.toNat) (capAt z v.toNat) rewardedLow
-    (Nat.sub_le _ _) (.inl (Nat.le_of_eq capZ))
-  rw [mergeZero, Nat.add_zero, ← Nat.add_assoc] at fall
+  have whole := inv.aligned aligned params
+  have wholeE := congrArg UInt64.toNat (whole.1 old (Array.mem_of_getElem? found))
+  have wholeC := congrArg UInt64.toNat (whole.2 izar old (Array.mem_of_getElem? found))
+  rw [UInt64.toNat_mod] at wholeE wholeC
+  have fall := fallZ low low effective rewardedLow (Nat.le_refl _)
+    (.inr ⟨capZ ▸ Nat.min_le_right _ _, small, wholeE,
+      by simpa only [withdrawalMaxEffectiveBalance, izar, ↓reduceIte, UInt64.toNat_zero]
+        using wholeC⟩)
+  rw [mergeZero, Nat.add_zero, capGap_self, Nat.add_zero] at fall
   exact fall
 
 /-- The fall of the effective balance of a voter that is never slashed, over the end of an epoch.
