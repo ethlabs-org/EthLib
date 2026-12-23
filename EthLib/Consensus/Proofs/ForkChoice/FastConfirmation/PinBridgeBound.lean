@@ -352,6 +352,7 @@ theorem restricted_sum_le {fin split pulled counted : BeaconState preset fork} (
         pinBridgeExposure pulled fin v.toNat :=
     Finset.sum_image (fun _ _ _ _ eq => UInt64.toNat_inj.mp eq)
   unfold pinBridgeBound
+  refine Nat.le_trans ?_ (Nat.le_add_right _ _)
   apply Nat.mul_le_mul_left
   rw [← sumImage]
   exact Finset.sum_le_sum_of_subset covered

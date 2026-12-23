@@ -883,10 +883,11 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
             (coreSetAt pulled pq (getCurrentEpoch pulled)) +
           3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
           3 * stake (pinPrice split pulled fin) voters +
-          pinTurnover pulled pq + pinCallAllowance config pulled anc fin : ℕ) : ℤ))
+          pinTurnover pulled pq + pinCallAllowance config pulled anc fin +
+        12 * StakeFall.registrySweepExcess ⟨fork, fin⟩ : ℕ) : ℤ))
     {total pulledTotal : Gwei} (totalOk : getTotalCoreBalance counted pq = .ok total)
     (pulledTotalOk : getTotalCoreBalance pulled pq = .ok pulledTotal) {margin : ℕ}
-    (quorum : pulledTotal.toNat + (margin + pinReserve config pulled anc fin) <
+    (quorum : pulledTotal.toNat + (margin + callReserve config checks pulled anc fin) <
       3 * stake (fun v => balanceAt pulled v.toNat) voters) :
     3 * stake (fun v => balanceAt counted v.toNat) {v ∈ quorumVoters counted | ¬ v ∈ voters} <
       2 * total.toNat := by
@@ -963,7 +964,9 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
   have totalC := stake_core_le_total pq totalOk
   have totalP := stake_core_le_total pq pulledTotalOk
   rw [← Finset.sdiff_eq_filter]
-  rw [reserveEq, chargeEq] at quorum
+  rw [callReserve, reserveEq, chargeEq] at quorum
+  have sweep := twelve_excess_le_sweepReserve (Nat.le_trans (by decide) pq)
+    (targetStart config checks anc (getCurrentEpoch pulled)) fin
   omega
 
 /-- From PQ past depth 4, up to `pinDeepLimit`, the call's voters keep a count the quorum misses.
@@ -1019,10 +1022,11 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
             (coreSetAt pulled pq (getCurrentEpoch pulled)) +
           3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
           3 * stake (pinPrice split pulled fin) voters +
-          pinTurnover pulled pq + pinDeepAllowance config pulled anc fin : ℕ) : ℤ))
+          pinTurnover pulled pq + pinDeepAllowance config pulled anc fin +
+        12 * StakeFall.registrySweepExcess ⟨fork, fin⟩ : ℕ) : ℤ))
     {total pulledTotal : Gwei} (totalOk : getTotalCoreBalance counted pq = .ok total)
     (pulledTotalOk : getTotalCoreBalance pulled pq = .ok pulledTotal) {margin : ℕ}
-    (quorum : pulledTotal.toNat + (margin + pinReserve config pulled anc fin) <
+    (quorum : pulledTotal.toNat + (margin + callReserve config checks pulled anc fin) <
       3 * stake (fun v => balanceAt pulled v.toNat) voters) :
     3 * stake (fun v => balanceAt counted v.toNat) {v ∈ quorumVoters counted | ¬ v ∈ voters} <
       2 * total.toNat := by
@@ -1156,7 +1160,9 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
   have totalC := stake_core_le_total pq totalOk
   have totalP := stake_core_le_total pq pulledTotalOk
   rw [← Finset.sdiff_eq_filter]
-  rw [reserveEq, chargeEq] at quorum
+  rw [callReserve, reserveEq, chargeEq] at quorum
+  have sweep := twelve_excess_le_sweepReserve (Nat.le_trans (by decide) pq)
+    (targetStart config checks anc (getCurrentEpoch pulled)) fin
   omega
 
 section Execution
@@ -1188,6 +1194,10 @@ The ledgers are those of any core updates of the branches, with their credits cl
 It covers every pair of branches, including those that part before the target's epoch.
 
 The named terms are the call's allowance `pinCallAllowance`, one quorum reserve per epoch end.
+
+Twelve times the sweep excess at the finalized state pays the drops to a lowered maximum.
+
+One drop costs at most nine times its size within depth 4, and the excess is at least 3/4 of it.
 
 No core member of the split state or of either branch's state is slashed there. -/
 def PinBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
@@ -1239,7 +1249,8 @@ def PinBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
         stake (fun v => balanceAt pulled v.toNat) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
         3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
         3 * stake (pinPrice split pulled fin) voters +
-        pinTurnover pulled pq + pinCallAllowance config pulled anc fin : ℕ) : ℤ)
+        pinTurnover pulled pq + pinCallAllowance config pulled anc fin +
+        12 * StakeFall.registrySweepExcess ⟨fork, fin⟩ : ℕ) : ℤ)
 
 /-- An assumption on the run, the balance side of the PQ pin past depth 4, up to `pinDeepLimit`.
 
@@ -1309,7 +1320,8 @@ def PinDeepBalanceDriftWithin (g : ForkedBeaconState preset) (last : ℕ) : Prop
         stake (fun v => balanceAt pulled v.toNat) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
         3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
         3 * stake (pinPrice split pulled fin) voters +
-        pinTurnover pulled pq + pinDeepAllowance config pulled anc fin : ℕ) : ℤ)
+        pinTurnover pulled pq + pinDeepAllowance config pulled anc fin +
+        12 * StakeFall.registrySweepExcess ⟨fork, fin⟩ : ℕ) : ℤ)
 
 /-- From PQ, core stake was slashed near a state that an honest store reads by the limit.
 
@@ -1538,7 +1550,7 @@ theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Sto
         (coreSetAt pulled pq (getCurrentEpoch pulled)) := by
       simp only [pinCoreReserve, pq, shallow, guarded, ↓reduceDIte, ↓reduceIte]
     have inside := stake_mono (w := fun v => balanceAt pulled v.toNat) votersCore
-    unfold pinReserve at quorum
+    unfold callReserve pinReserve at quorum
     omega
   obtain ⟨anchorRoot, -, -, -, anchorJustified, -⟩ := getForkchoiceStore_anchor anchored
   have anchorEpochEq : getCurrentEpoch anchorState = anchorEpoch := by

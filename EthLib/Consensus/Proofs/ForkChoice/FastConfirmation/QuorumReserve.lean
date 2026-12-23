@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinConsolidationInflow
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SweepReserve
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Bound
 public import EthLib.Consensus.Churn
 public import EthLib.Consensus.Participation
@@ -1769,9 +1770,18 @@ def pinBridgeExposure (state finalizedState : BeaconState preset fork) (i : ℕ)
   pinPartialDueAmount state finalizedState i + pinOriginDeficit finalizedState i +
     (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1)
 
-/-- Five times the exposure of the finalized-state envelope, without the cohort uplift. -/
+/-- Five times the exposure of the finalized-state envelope, without the cohort uplift.
+
+From Izar the origin deficit counts twelve times.
+
+A maximum can be lowered to the balance after a payment, before a credit refills it.
+
+The later drop is then as large as that deficit, and it can happen on both branches. -/
 def pinBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
-  5 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i
+  5 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i +
+    if .izar ≤ fork then
+      7 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinOriginDeficit finalizedState i
+    else 0
 
 /-- The falls of the validators with a partial due in the window, three times on each branch.
 
@@ -2019,7 +2029,11 @@ At depth 5 one key's events weigh at most `5` on the counted branch and `3` on t
 
 At every depth `keyBridge_le` bounds one key's events by `3` per branch (`PinDeepGeneric.lean`). -/
 def pinDeepBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
-  8 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i
+  8 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i +
+    -- From Izar the origin deficit counts twelve times, as in `pinBridgeBound`.
+    if .izar ≤ fork then
+      4 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinOriginDeficit finalizedState i
+    else 0
 
 /-- The rise of keys that the branches fund past their fixed epochs, at depth `d`.
 
@@ -2173,8 +2187,28 @@ theorem quorumReserve_le_pinReserve (config : Config)
 variable {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
   genesisTimeMs) J}
 
-/-- An honest voter set of a call keeps its stake in each counting state, up to the quorum reserve.
--/
+/-- What a call reserves: its pin reserve and what stored maxima can move.
+
+Before Izar it is the pin reserve.
+
+The pin reserve reads the target block's state only for its queue of partial withdrawals.
+
+Epoch updates keep that queue, so every term agrees with the target's checkpoint state. -/
+noncomputable def callReserve (config : Config) (checks : SignatureChecks)
+    (state ancestor finalizedState : BeaconState preset fork) : ℕ :=
+  pinReserve config state ancestor finalizedState +
+    sweepReserve (targetStart config checks ancestor (getCurrentEpoch state)) finalizedState
+
+/-- Before Izar a call reserves its pin reserve. -/
+theorem callReserve_of_lt_izar (early : fork < .izar) (config : Config) (checks : SignatureChecks)
+    (state ancestor finalizedState : BeaconState preset fork) :
+    callReserve config checks state ancestor finalizedState =
+      pinReserve config state ancestor finalizedState := by
+  rw [callReserve, sweepReserve_of_lt_izar early, Nat.add_zero]
+
+/-- An honest voter set of a call keeps its stake in each counting state, up to a reserve.
+
+The reserve is the quorum reserve, and from Izar also what stored maxima can move. -/
 def QuorumDriftWithin (horizon : Epoch) (last : ℕ) : Prop :=
   ∀ u ∈ J, ∀ n (head : Root) (pulled anc : BeaconState preset fork) (target : Checkpoint),
     (e.world n).time ≤ last →
@@ -2199,7 +2233,8 @@ def QuorumDriftWithin (horizon : Epoch) (last : ℕ) : Prop :=
     -- Then the stake of unslashed active voters of the call drifts by at most the call's reserve.
     2 * total.toNat + 3 * stake (fun v => balanceAt pulled v.toNat) voters ≤
         2 * pulledTotal.toNat + 3 * stake (fun v => balanceAt state v.toNat) voters +
-          quorumReserve config pulled anc ∨
+          (quorumReserve config pulled anc +
+            sweepDrift (targetStart config checks anc (getCurrentEpoch pulled))) ∨
       -- The reserve reads the call's block at the target root.
       --
       -- So two honest stores may collide instead.

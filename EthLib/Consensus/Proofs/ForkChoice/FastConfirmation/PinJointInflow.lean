@@ -675,6 +675,8 @@ theorem pinBalanceDriftWithin_of_transport {anchor : Store preset fork}
     unfold pinCallAllowance
     omega
   have allowanceZ := Int.ofNat_le.mpr allowance
+  -- The sweep excess only adds to the bound: the ends' falls do not read it yet.
+  have excess := Int.natCast_nonneg (StakeFall.registrySweepExcess ⟨.pq, fin⟩)
   push_cast at joint allowanceZ ⊢
   linarith
 
