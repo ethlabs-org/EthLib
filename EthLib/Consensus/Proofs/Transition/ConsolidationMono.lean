@@ -262,7 +262,7 @@ private theorem cursorKept_processAttestation {electra : .pectra ≤ fork}
 private theorem cursorKept_processDepositRequest {electra electra' : .pectra ≤ fork}
     {s t : BeaconState preset fork} {request : DepositRequest}
     (ok : processDepositRequest s electra' request = .ok t) : CursorKept electra s t := by
-  obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
+  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields ok
   rfl
 
 private theorem cursorKept_processBlockExecution {electra : .pectra ≤ fork}
@@ -819,18 +819,41 @@ theorem runCharged_advanceSlotAcross {epochCharge : Nat}
     rw [Nat.zero_mul, Nat.add_zero]
     exact high
 
-/-- The upgrade from Izar to PQ carries the end of the consolidation queue and the slot.
-
-Since spec 1747ff569 neither upgrade restarts a departure queue: both carry them. -/
-theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .izar}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+/-- The upgrade to Izar carries the earliest consolidation epoch and the slot. -/
+theorem upgradeToIzar1880_earliestConsolidationEpoch {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
       post.slot = pre.slot := by
-  obtain ⟨-, -, -, -, -, -, -, -, slot, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, carried, -⟩ :=
-    upgradeToPq_carry ok
-  exact ⟨carried, slot⟩
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at ok
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, _, -, updated,
+    updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
+  -- The consolidations of the upgrade move only balances.
+  have movedEq : moved = { first with balances := moved.balances } := by
+    simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
+    obtain ⟨_, -, folded⟩ := movedOk
+    refine foldlM_ok_invariant (fun s => s = { first with balances := s.balances }) ?_ rfl folded
+    rintro s ⟨source, target⟩ t held step
+    simp only [bind_ok_iff] at step
+    obtain ⟨_, -, _, -, step⟩ := step
+    split at step
+    · simp only [applyConsolidation, bind_ok_iff] at step
+      obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := step
+      obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+      obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+      have swap : ∀ balances, { s with balances } = { first with balances } := fun _ => by rw [held]
+      exact swap _
+    · cases step
+      exact held
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk, movedEq]
+  unfold IzarUpgrade.initial at firstOk
+  dsimp only at firstOk
+  split at firstOk
+  · cases firstOk
+    exact ⟨rfl, rfl⟩
+  · cases firstOk
 
-/-- The slot that crosses from Heze to PQ: the run bound starts at the first PQ state.
+/-- The slot that crosses from Heze to Izar: the run bound starts at the first Izar state.
 
 Its queue end is at most the later of the Heze queue end and the first epoch, plus a charge.
 
@@ -844,25 +867,13 @@ theorem runCharged_crossing {epochCharge : Nat}
   obtain ⟨epochs, low, high⟩ := advanceSlot_charged law (by decide) advancedOk
   rw [processUpgrades] at upgraded
   split at upgraded
-  · obtain ⟨izar, izarOk, upgraded⟩ := bind_ok_iff.mp upgraded
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at izarOk
-    obtain ⟨mid, izarOk, rfl⟩ := izarOk
-    -- The slot reaches PQ only through Izar, and both upgrades carry the queue and the slot.
-    have izarCarried := (upgradeToIzar_departureQueues izarOk).2.2.2
-    have izarSlot := upgradeToIzar_slot izarOk
-    rw [processUpgrades] at upgraded
-    split at upgraded
-    rotate_left
-    · cases upgraded
-      dsimp only at pq
-      exact absurd pq (by decide)
-    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp upgraded
+  · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp upgraded
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
     obtain ⟨post, postOk, rfl⟩ := nextOk
     rw [processUpgrades_of_not_due (upgradeDue_of_pq (x := ⟨.pq, post⟩) (Nat.le_refl _))] at rest
     cases rest
-    obtain ⟨carried, slot⟩ := upgradeToPq_earliestConsolidationEpoch postOk
-    have slot : post.slot = advanced.slot := slot.trans izarSlot
+    -- The upgrade carries the queue end and the slot.
+    obtain ⟨carried, slot⟩ := upgradeToIzar1880_earliestConsolidationEpoch postOk
     have epoch : getCurrentEpoch post = getCurrentEpoch advanced := by
       unfold getCurrentEpoch; rw [slot]
     have after : queueEnd ⟨.pq, post⟩ = (post.earliestConsolidationEpoch (by decide)).toNat :=
@@ -871,9 +882,9 @@ theorem runCharged_crossing {epochCharge : Nat}
       rfl
     refine ⟨pq, ?_, ?_, ?_⟩
     · unfold epochOf; dsimp only; rw [epoch]; exact epochs
-    · rw [after, before, carried, izarCarried]
+    · rw [after, before, carried]
       exact low
-    · rw [after, before, carried, izarCarried]
+    · rw [after, before, carried]
       unfold epochOf; dsimp only
       rw [epoch, Nat.zero_mul, Nat.add_zero]
       exact high
@@ -1233,7 +1244,7 @@ private theorem consolidationCharged_applyParentExecutionPayload_capped
     exact capped
   have cappedDeposited : EffectiveBalancesCapped deposited :=
     capped_foldlM (fun ok held => by
-      obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
+      obtain ⟨_, _, rfl⟩ := processDepositRequest_fields ok
       exact held) depositsOk cappedSettled
   have cappedWithdrawn : EffectiveBalancesCapped withdrawn :=
     capped_foldlM (fun ok held => (Internal.CapStep.withdrawalRequest ok).1.capped held)
