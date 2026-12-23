@@ -224,6 +224,153 @@ private theorem slashing_run_support {config : Config} {checks : SignatureChecks
     · cases rest
       exact previous
 
+/-- At every fork, the replay of a run newly slashes an index at most once, and only if the run
+does. -/
+private theorem slashing_run_count_le_any {config : Config} {checks : SignatureChecks}
+    {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
+    (tail : Run config checks x y) (genesis : Genesis (config := config) (checks := checks) g)
+    (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    (i : Nat) :
+    (events.countP fun e =>
+      !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
+        (e.after.state.validators.data[i]?.map (·.slashed)).getD false) ≤
+      if (y.state.validators.data[i]?.map (·.slashed)).getD false then 1 else 0 := by
+  induction tail generalizing events with
+  | nil => cases replayed; simp
+  | @snoc middle last pre step ih =>
+    have selected := (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le).trans endEpoch
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, rest⟩ := replayed
+    simp only [selected, ↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+    obtain ⟨added, addedOk, rfl⟩ := rest
+    have previous := ih selected priorOk
+    have next := (step.balanceEvents_whistleblower_any_fork
+      (run_justified_separated (shared.append pre) genesis).1 addedOk).2 i
+    rw [List.countP_append]
+    cases flag : (middle.state.validators.data[i]?.map (·.slashed)).getD false with
+    | false =>
+      simp only [flag, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+        at previous next
+      omega
+    | true =>
+      have marked : (last.state.validators.data[i]?.map (·.slashed)).getD false = true := by
+        cases found : middle.state.validators.data[i]? with
+        | none => simp [found] at flag
+        | some v =>
+          have was : v.slashed = true := by simpa [found] using flag
+          obtain ⟨w, final, slashed⟩ := step.slashedPersistence i v found was
+          simp [final, slashed]
+      simp only [flag, marked, Bool.not_true, Bool.false_and, Bool.false_eq_true,
+        ↓reduceIte] at previous next ⊢
+      omega
+
+/-- At every fork, bounds at the inputs of the run's steps support one charge per newly slashed
+index. -/
+private theorem slashing_run_support_any {config : Config} {checks : SignatureChecks}
+    {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
+    (tail : Run config checks x y) (genesis : Genesis (config := config) (checks := checks) g)
+    (high : Nat) (keys : Finset Nat) (charge : Nat → Nat)
+    (bounded : ∀ {a b} (step : Step config checks a b), tail.Contains step →
+      ∀ i ∈ Finset.range b.state.validators.data.size,
+        (!(a.state.validators.data[i]?.map (·.slashed)).getD false &&
+          (b.state.validators.data[i]?.map (·.slashed)).getD false) = true →
+        i ∈ keys ∧
+          effectiveAt a i /
+            (EthLib.Consensus.parameters preset a.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat ≤
+              charge i)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    ∀ e ∈ events, (if e.source = .slashings then e.creditLimit else 0) ≤
+      ∑ i ∈ keys, if !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
+          (e.after.state.validators.data[i]?.map (·.slashed)).getD false then charge i else 0 := by
+  induction tail generalizing events with
+  | nil => cases replayed; simp
+  | @snoc middle last pre step ih =>
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, rest⟩ := replayed
+    have previous := ih (fun one member => bounded one (.earlier member step)) priorOk
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨added, addedOk, rfl⟩ := rest
+      intro e member
+      rcases List.mem_append.mp member with old | new
+      · exact previous e old
+      by_cases source : e.source = .slashings
+      swap
+      · simp [source]
+      simp only [source, ↓reduceIte]
+      have holds := (run_justified_separated (shared.append pre) genesis).1
+      have whistle := step.balanceEvents_whistleblower_any_fork holds addedOk
+      have persists := (step.balanceEvents_slashings_any_fork holds addedOk e new source).2
+      let selected (i : Nat) : Bool :=
+        !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
+          (e.after.state.validators.data[i]?.map (·.slashed)).getD false
+      -- An index the event newly slashes is newly slashed by the step, and stays in the registry.
+      have charged (i : Nat) (chosen : selected i = true) :
+          i ∈ keys ∧ effectiveAt middle i /
+            (EthLib.Consensus.parameters preset middle.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat ≤
+              charge i := by
+        have positive : 0 < added.countP (fun event =>
+            !(event.before.state.validators.data[i]?.map (·.slashed)).getD true &&
+              (event.after.state.validators.data[i]?.map (·.slashed)).getD false) :=
+          List.countP_pos_iff.mpr ⟨e, new, chosen⟩
+        have counted := whistle.2 i
+        have active : (!(middle.state.validators.data[i]?.map (·.slashed)).getD false &&
+            (last.state.validators.data[i]?.map (·.slashed)).getD false) = true := by
+          split at counted
+          · assumption
+          · omega
+        have inside : i ∈ Finset.range last.state.validators.data.size := by
+          have flags : (e.after.state.validators.data[i]?.map (·.slashed)).getD false = true := by
+            simpa only [selected, Bool.and_eq_true] using (Bool.and_eq_true _ _).mp chosen |>.2
+          cases found : e.after.state.validators.data[i]? with
+          | none => simp [found] at flags
+          | some v =>
+            have was : v.slashed = true := by simpa [found] using flags
+            obtain ⟨w, read, -⟩ := persists i v found was
+            exact Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp read).1
+        exact bounded step (.last pre step) i inside active
+      apply (whistle.1 e new source).trans
+      change (∑ i ∈ Finset.range e.before.state.validators.data.size,
+        if selected i then _ else _) ≤ ∑ i ∈ keys, if selected i then charge i else 0
+      rw [← Finset.sum_filter, ← Finset.sum_filter]
+      apply le_trans (Finset.sum_le_sum fun i inside =>
+        (charged i (Finset.mem_filter.mp inside).2).2)
+      apply Finset.sum_le_sum_of_subset
+      intro i inside
+      exact Finset.mem_filter.mpr ⟨(charged i (Finset.mem_filter.mp inside).2).1,
+        (Finset.mem_filter.mp inside).2⟩
+    · cases rest
+      exact previous
+
+/-- **At every fork, uniform per-index bounds over step inputs pay all slashing credits only
+once.**
+
+This holds across Gloas, Heze and the direct upgrade to Izar. The credit limit of each slashing
+event is the whistleblower reward of the keys it newly slashes, at the effective balance of its
+step's start. A replay newly slashes an index at most once over the run. -/
+theorem slashing_credits_le_any {config : Config} {checks : SignatureChecks}
+    {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
+    (tail : Run config checks x y) (genesis : Genesis (config := config) (checks := checks) g)
+    (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (keys : Finset Nat) (charge : Nat → Nat)
+    (bounded : ∀ {a b} (step : Step config checks a b), tail.Contains step →
+      ∀ i ∈ Finset.range b.state.validators.data.size,
+        (!(a.state.validators.data[i]?.map (·.slashed)).getD false &&
+          (b.state.validators.data[i]?.map (·.slashed)).getD false) = true →
+        i ∈ keys ∧
+          effectiveAt a i /
+            (EthLib.Consensus.parameters preset a.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat ≤
+              charge i)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    (events.map fun e => if e.source = .slashings then e.creditLimit else 0).sum ≤
+      ∑ i ∈ keys, charge i := by
+  apply once_only_charge_le events keys _ _ charge
+    (slashing_run_support_any shared tail genesis high keys charge bounded replayed)
+  intro i _
+  exact (slashing_run_count_le_any shared tail genesis high endEpoch replayed i).trans
+    (by split <;> omega)
+
 /-- Uniform per-index bounds over step inputs pay all slashing credits only once. -/
 theorem slashing_credits_le {config : Config} {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
@@ -314,17 +461,18 @@ private theorem slashing_credits_le_newly_slashed {config : Config} {checks : Si
     | none => simp [effectiveAt, found]
     | some v =>
       have bounded := (shared.append pre).effectiveBalance_capped genesis caps
+        (fun late => absurd (Nat.lt_of_le_of_lt late aEarly) (by decide))
         v (Array.mem_of_getElem? found)
       have largest : capMaxAt preset a.fork ≤
           (if .pectra ≤ x.fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA
             else preset.MAX_EFFECTIVE_BALANCE) := by
         -- Before PQ the largest cap is that of the regime, which `x` shares.
-        have notPq : ¬ Fork.pq ≤ a.fork := Nat.not_le_of_lt (Nat.lt_trans aEarly (by decide))
+        have notIzar : ¬ Fork.izar ≤ a.fork := Nat.not_le_of_lt (Nat.lt_trans aEarly (by decide))
         unfold capMaxAt
         by_cases electra : .pectra ≤ x.fork
-        · simp only [sameRegime.mpr electra, electra, ↓reduceIte]
+        · simp only [notIzar, sameRegime.mpr electra, electra, ↓reduceIte]
           exact UInt64.le_refl _
-        · simp [electra, mt sameRegime.mp electra]
+        · simp [notIzar, electra, mt sameRegime.mp electra]
       simpa [effectiveAt, found, apply_ite UInt64.toNat] using UInt64.le_iff_toNat_le.mp
         (UInt64.le_trans bounded largest)
   simpa [EthLib.Consensus.parameters, sameRegime, apply_ite UInt64.toNat] using Nat.div_le_div_right
@@ -553,12 +701,14 @@ private theorem pooled_of_step {u v : ForkedBeaconState preset}
   simp only [pooled, found, Option.map_some, Option.getD_some, unslashed, Bool.not_false,
     Bool.true_and, decide_eq_true_eq]
   by_contra withdrawn
-  have kept := (EthLib.Consensus.Internal.CapStep.run (Run.nil.snoc step) caps).1
+  have kept := (EthLib.Consensus.Internal.CapStep.run (Run.nil.snoc step) caps
+    fun _ late => absurd late (Nat.not_le_of_lt early)).1
   obtain ⟨z, read, _⟩ := kept.monotone i w found
   have exited : w.exitEpoch ≤ getCurrentEpoch u.state :=
     UInt64.le_trans (holds.exitsOrdered w (Array.mem_of_getElem? found))
       (UInt64.not_lt.mp withdrawn)
-  obtain ⟨flag, _, same⟩ := kept.retired (fun pq => absurd pq (Nat.not_le_of_lt early)) i w z
+  obtain ⟨flag, _, same⟩ := kept.retired
+    ⟨fun pq => absurd pq (Nat.not_le_of_lt early), .inl early⟩ i w z
     found read exited unslashed
     (UInt64.not_lt.mp withdrawn)
   have forward := kept.forward
