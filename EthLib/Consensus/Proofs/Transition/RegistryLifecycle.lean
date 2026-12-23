@@ -1725,14 +1725,12 @@ theorem registryLifecycleTo_upgradeNext_pq {pre : ForkedBeaconState preset}
   · simp only [legacy, ↓reduceIte]
     unfold legacyValidatorExit
     by_cases slashed : v.slashed = true
-    · rw [if_pos slashed]
-      exact .inl rfl
+    · simp [slashed]
     by_cases withdrawn : v.withdrawableEpoch < getCurrentEpoch state
-    · rw [if_neg slashed, if_pos withdrawn]
-      exact .inl rfl
+    · simp [slashed, withdrawn]
     by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
     · exact absurd far assigned
-    · rw [if_neg slashed, if_neg withdrawn, if_neg far]
+    · simp only [slashed, withdrawn, far, ↓reduceIte]
       exact min_lowered _ _
   · simp [legacy]
 

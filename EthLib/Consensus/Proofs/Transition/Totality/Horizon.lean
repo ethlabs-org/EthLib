@@ -131,25 +131,26 @@ theorem Preset.horizon_anti (preset : Preset) (config : Config) (scoreStart : Na
   unfold Preset.horizon
   exact Nat.div_le_div_right (Nat.sub_le_sub_right (Nat.div_le_div_left le positive) _)
 
-/-- On mainnet, from scores of zero, the horizon is at least `2.25 * 10^6` epochs at every fork.
+/-- On mainnet, from scores of zero, the horizon is at least `2.25 * 10^6` epochs before Izar.
 
-It is read at the largest cap of the fork, which PQ keeps at `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+It is read at the largest cap of the fork.
+
+From Izar that cap is four times larger, and the horizon is 562949 epochs.
 
 An epoch of mainnet lasts 6.4 minutes, so that is about 27 years. -/
-theorem Preset.horizon_mainnet {fork : Base.Fork} :
+theorem Preset.horizon_mainnet {fork : Base.Fork} (early : fork < .izar) :
     2250000 ≤ Preset.mainnet.horizon Config.mainnet 0 (capMaxAt Preset.mainnet fork).toNat := by
   refine Nat.le_trans ?_ (Preset.mainnet.horizon_anti Config.mainnet 0 ?_
-    (capMaxAt_le_electra CapOrder.mainnet))
+    (capMaxAt_le_electra CapOrder.mainnet early))
   · decide
-  · exact Nat.lt_of_lt_of_le (by decide) (capMaxAt_ge CapOrder.mainnet fork)
+  · exact Nat.lt_of_lt_of_le (by decide) (capMaxAt_ge CapOrder.mainnet fork fun _ => by decide)
 
-/-- On minimal, from scores of zero, the horizon is at least `2.25 * 10^6` epochs at every fork.
--/
-theorem Preset.horizon_minimal {fork : Base.Fork} :
+/-- On minimal, from scores of zero, the horizon is at least `2.25 * 10^6` epochs before Izar. -/
+theorem Preset.horizon_minimal {fork : Base.Fork} (early : fork < .izar) :
     2250000 ≤ Preset.minimal.horizon Config.minimal 0 (capMaxAt Preset.minimal fork).toNat := by
   refine Nat.le_trans ?_ (Preset.minimal.horizon_anti Config.minimal 0 ?_
-    (capMaxAt_le_electra CapOrder.minimal))
+    (capMaxAt_le_electra CapOrder.minimal early))
   · decide
-  · exact Nat.lt_of_lt_of_le (by decide) (capMaxAt_ge CapOrder.minimal fork)
+  · exact Nat.lt_of_lt_of_le (by decide) (capMaxAt_ge CapOrder.minimal fork fun _ => by decide)
 
 end EthLib.Consensus
