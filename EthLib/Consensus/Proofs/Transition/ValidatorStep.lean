@@ -6572,11 +6572,12 @@ theorem CapStep.processBlock {f : Fork} {s t : BeaconState preset f}
     (ok : processBlock config checks engine s block = .ok t) : CapStep config s t :=
   (CapStepR.block caps ok).1.toCapStep
 
-/-- A block lowers no validator's own cap.
+/-- Before Izar, a block lowers no validator's own cap.
 
-From PQ a switch to compounding credentials raises the stored maximum to the PQ maximum.
+A conversion moves a validator from the activation balance to at least that.
 
-A conversion moves a validator from the activation balance to at least that. -/
+From Izar the cap is the stored maximum, which a sweep threshold request can lower; there
+`maxEffectiveBalance_le_izar_processParentExecutionPayload` bounds it instead. -/
 theorem withdrawalMaxEffectiveBalance_processBlock {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f} (caps : CapOrder preset)
     (early : f < .izar)
@@ -6586,7 +6587,9 @@ theorem withdrawalMaxEffectiveBalance_processBlock {f : Fork} {s t : BeaconState
       withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
   (CapStepR.block caps ok).1.capRises (Nat.le_refl _) early i v found
 
-/-- From Gloas, the payload of the parent lowers no validator's own cap. -/
+/-- From Gloas and before Izar, the payload of the parent lowers no validator's own cap.
+
+From Izar a sweep threshold request can lower a stored maximum. -/
 theorem withdrawalMaxEffectiveBalance_processParentExecutionPayload {f : Fork}
     {s t : BeaconState preset f} {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f}
     (caps : CapOrder preset) (early : f < .izar)
@@ -6724,49 +6727,193 @@ private theorem RetiredClean.upgrades {s t : ForkedBeaconState preset} (caps : C
     cases ok
     exact .of (CapStep.refl (config := config) _) delay
 
+/-- An unslashed validator that has exited and is withdrawable strictly before the current
+epoch keeps that margin.
+
+The direct upgrade to Izar keeps the dates of such a validator: it skips those withdrawable
+before the fork. -/
+private def RetiredStrict {f h : Fork} (s : BeaconState preset f) (t : BeaconState preset h) :
+    Prop :=
+  (∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+    ∃ w, t.validators.data[i]? = some w) ∧
+  ∀ (i : Nat) (v w : Validator), s.validators.data[i]? = some v →
+    t.validators.data[i]? = some w → v.exitEpoch ≤ getCurrentEpoch s → v.slashed = false →
+    v.withdrawableEpoch < getCurrentEpoch s →
+    w.slashed = false ∧ w.exitEpoch ≤ getCurrentEpoch t ∧ w.withdrawableEpoch < getCurrentEpoch t
+
+private theorem RetiredStrict.refl {f : Fork} (s : BeaconState preset f) : RetiredStrict s s :=
+  ⟨fun _ v found => ⟨v, found⟩, fun _ v w before after exited clean withdrawn => by
+    obtain rfl := Option.some.inj (before.symm.trans after)
+    exact ⟨clean, exited, withdrawn⟩⟩
+
+private theorem RetiredStrict.trans {f h k : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} {u : BeaconState preset k}
+    (one : RetiredStrict s t) (two : RetiredStrict t u) : RetiredStrict s u := by
+  refine ⟨fun i v found => ?_, fun i v z before after exited clean withdrawn => ?_⟩
+  · obtain ⟨w, read⟩ := one.1 i v found
+    exact two.1 i w read
+  · obtain ⟨w, middle⟩ := one.1 i v before
+    obtain ⟨flag, exit, withdrawal⟩ := one.2 i v w before middle exited clean withdrawn
+    exact two.2 i w z middle after exit flag withdrawal
+
+/-- One upgrade keeps a validator withdrawable strictly before the current epoch, the direct
+upgrade to Izar too. -/
+private theorem RetiredStrict.upgrade {s : ForkedBeaconState preset}
+    {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
+    (caps : CapOrder preset) (ok : upgradeNext config checks s = .ok t)
+    (delay : .izar ≤ t.val.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    RetiredStrict s.state t.val.state := by
+  have frame := upgradeFrame_upgradeNext ok
+  have epoch : getCurrentEpoch t.val.state = getCurrentEpoch s.state := by
+    rw [getCurrentEpoch, getCurrentEpoch, frame.slot]
+  by_cases cross : s.fork < .izar ∧ .izar ≤ t.val.fork
+  · have pq : Fork.pq ≤ t.val.fork :=
+      (upgradeNext_eq_pq_of_crossing ok cross.1 cross.2).2 ▸ Nat.le_refl _
+    obtain ⟨state, sEq, -, size, each⟩ := upgradeNext_validators_of_pq ok pq
+    have reads (i : Nat) (v : Validator) (found : s.state.validators.data[i]? = some v) :
+        ∃ w, t.val.state.validators.data[i]? = some w := by
+      subst sEq
+      have inside := (Array.getElem?_eq_some_iff.mp found).1
+      exact ⟨_, Array.getElem?_eq_getElem (size ▸ inside)⟩
+    refine ⟨reads, fun i v w before after exited clean withdrawn => ?_⟩
+    subst sEq
+    obtain ⟨slashed, -, -, exit, withdraw⟩ := each i v w before after
+    -- The legacy exit skips a validator withdrawable before the upgrade epoch.
+    have same := legacyValidatorExit_withdrawn
+      (withdrawable := getCurrentEpoch state + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)
+      (v := v) withdrawn
+    have dates : w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch := by
+      by_cases legacy : IzarUpgrade.legacy v w = true
+      · simp only [legacy, ↓reduceIte, same] at exit withdraw
+        exact ⟨exit, withdraw⟩
+      · simp only [legacy, Bool.false_eq_true, ↓reduceIte] at exit withdraw
+        exact ⟨exit, withdraw⟩
+    rw [epoch]
+    exact ⟨slashed.trans clean, dates.1 ▸ exited, dates.2 ▸ withdrawn⟩
+  · have none : s.fork < .izar → .izar ≤ t.val.fork → False := fun e l => cross ⟨e, l⟩
+    have step := (CapStep.upgrade caps (fun e l => (none e l).elim) ok
+      (fun e l => (none e l).elim)).1
+    have uncrossed : IzarUncrossed s.fork t.val.fork := by
+      by_cases late : Fork.izar ≤ s.fork
+      · exact .inr late
+      · exact .inl (Nat.lt_of_not_le fun l => none (Nat.lt_of_not_le late) l)
+    refine ⟨fun i v found => ?_, fun i v w before after exited clean withdrawn => ?_⟩
+    · obtain ⟨w, read, -⟩ := step.monotone i v found
+      exact ⟨w, read⟩
+    · obtain ⟨flag, exit, withdrawal⟩ := step.retired ⟨delay, uncrossed⟩ i v w before after
+        exited clean (UInt64.le_of_lt withdrawn)
+      rw [epoch]
+      exact ⟨flag, exit ▸ exited, withdrawal ▸ withdrawn⟩
+
+private theorem RetiredStrict.upgrades {s t : ForkedBeaconState preset} (caps : CapOrder preset)
+    (delay : .izar ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (ok : processUpgrades config checks s = .ok t) : RetiredStrict s.state t.state := by
+  fun_induction processUpgrades config checks s generalizing t with
+  | case1 s due ih =>
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    have reaches : next.val.fork ≤ t.fork := processUpgrades_fork_le (forked := next.val) rest
+    exact (RetiredStrict.upgrade caps nextOk fun pq => delay (Nat.le_trans pq reaches)).trans
+      (ih next delay rest)
+  | case2 s notDue =>
+    cases ok
+    exact .refl _
+
+/-- Upgrades that change the fork start with one that is due. -/
+private theorem processUpgrades_due {s t : ForkedBeaconState preset}
+    (ok : processUpgrades config checks s = .ok t) (moved : s.fork < t.fork) :
+    upgradeDue config s = true := by
+  fun_induction processUpgrades config checks s generalizing t with
+  | case1 s due _ => exact due
+  | case2 s notDue =>
+    cases ok
+    exact absurd moved (Nat.lt_irrefl _)
+
+/-- A slot whose upgrades are due ends an epoch, so the epoch rises. -/
+private theorem advanceSlot_epoch_lt_of_due {f : Fork} {s t : BeaconState preset f}
+    (ok : advanceSlot config checks s = .ok t) (due : upgradeDue config ⟨f, t⟩ = true) :
+    getCurrentEpoch s < getCurrentEpoch t := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps ok
+  simp only [upgradeDue, Bool.and_eq_true, beq_iff_eq] at due
+  have epochs := nextSlot_epoch_of_boundary run.next_toNat due.1
+  apply UInt64.lt_iff_toNat_lt.mpr
+  rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat]
+  change _ < run.next.toNat / _
+  omega
+
+/-- A slot with its upgrades keeps a retired validator, across the direct upgrade to Izar too.
+
+The slot that reaches the fork epoch ends the epoch before it, so a validator retired before the
+slot is withdrawable strictly before the upgrade, which then keeps its dates. -/
+private theorem RetiredClean.slot {m last : ForkedBeaconState preset}
+    {advanced : BeaconState preset m.fork} (caps : CapOrder preset)
+    (slotOk : advanceSlot config checks m.state = .ok advanced)
+    (upgrades : processUpgrades config checks ⟨m.fork, advanced⟩ = .ok last)
+    (delay : .izar ≤ last.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    RetiredClean m.state last.state := by
+  have reaches := processUpgrades_fork_le upgrades
+  have slotStep := CapStep.advanceSlot (config := config) slotOk
+  have slotDelay : .izar ≤ m.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat :=
+    fun pq => delay (Nat.le_trans pq reaches)
+  by_cases cross : m.fork < .izar ∧ .izar ≤ last.fork
+  · -- The slot that crosses ends an epoch, so a retired validator is strictly before it.
+    have moved : m.fork < last.fork := Nat.lt_of_lt_of_le cross.1 cross.2
+    have rising := advanceSlot_epoch_lt_of_due slotOk (processUpgrades_due upgrades moved)
+    have strict := RetiredStrict.upgrades caps delay upgrades
+    refine ⟨fun i v found => ?_, fun i v z before after exited clean withdrawn => ?_⟩
+    · obtain ⟨w, read, -⟩ := slotStep.monotone i v found
+      exact strict.1 i w read
+    · obtain ⟨w, middle, -⟩ := slotStep.monotone i v before
+      obtain ⟨flag, exit, withdrawal⟩ := slotStep.retired ⟨slotDelay, .refl _⟩ i v w before
+        middle exited clean withdrawn
+      obtain ⟨flag', exit', withdrawal'⟩ := strict.2 i w z middle after
+        (exit ▸ UInt64.le_trans exited (UInt64.le_of_lt rising)) flag
+        (withdrawal ▸ UInt64.lt_of_le_of_lt withdrawn rising)
+      exact ⟨flag', exit', UInt64.le_of_lt withdrawal'⟩
+  · -- Without a crossing each part keeps a retired validator.
+    have uncrossed : IzarUncrossed m.fork last.fork := by
+      by_cases late : Fork.izar ≤ m.fork
+      · exact .inr late
+      · exact .inl (Nat.lt_of_not_le fun l => cross ⟨Nat.lt_of_not_le late, l⟩)
+    exact (RetiredClean.of slotStep ⟨slotDelay, .refl _⟩).trans
+      (RetiredClean.upgrades (s := ⟨m.fork, advanced⟩) caps ⟨delay, uncrossed⟩ upgrades)
+
 private theorem RetiredClean.run {s t : ForkedBeaconState preset}
     (run : Run config checks s t) (caps : CapOrder preset)
-    (delay : (.izar ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) ∧
-      IzarUncrossed s.fork t.fork) :
+    (delay : .izar ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     RetiredClean s.state t.state := by
   induction run with
-  | nil => exact .of (CapStep.refl (config := config) _) delay
+  | nil => exact .of (CapStep.refl (config := config) _) ⟨delay, .refl _⟩
   | snoc pre step ih =>
     have later := step.chainStep.fork_le
-    have start := Run.fork_le' pre
-    refine (ih ⟨fun pq => delay.1 (Nat.le_trans pq later), delay.2.prefix later⟩).trans ?_
-    have rest := delay.2.suffix start
+    refine (ih fun pq => delay (Nat.le_trans pq later)).trans ?_
     cases step with
     | block engine signed due ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-      exact .of (CapStep.processBlock caps blockRun.processedOk) ⟨delay.1, rest⟩
+      exact .of (CapStep.processBlock caps blockRun.processedOk) ⟨delay, .refl _⟩
     | slot ok =>
       obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
-      have reaches := processUpgrades_fork_le (forked := ⟨_, advanced⟩) upgrades
-      exact (RetiredClean.of (CapStep.advanceSlot slotOk)
-          ⟨fun pq => delay.1 (Nat.le_trans pq reaches), .refl _⟩).trans
-        (RetiredClean.upgrades (s := ⟨_, advanced⟩) caps ⟨delay.1, rest⟩ upgrades)
+      exact RetiredClean.slot caps slotOk upgrades delay
 
 /-- Take an unslashed validator that has exited and is withdrawable.
 
-Along any run that does not cross into Izar, it stays unslashed, and its two epochs stay at
-most the current epoch.
+Along any run from any start, it stays unslashed, and its two epochs stay at most the current
+epoch.
 
-A run that crosses can lose it: the direct upgrade gives a legacy validator withdrawable at the
-fork epoch a later withdrawable epoch.
+That holds across the direct upgrade to Izar too. The upgrade skips a legacy validator that is
+withdrawable before the fork epoch, and a run reaches the fork epoch only by a slot that ends
+the epoch before it, so a validator already retired is withdrawable strictly before the fork.
 
 From Izar the withdrawal delay must be positive. -/
 theorem CapStep.run_retired_unslashed {s t : ForkedBeaconState preset}
     (run : Run config checks s t) (caps : CapOrder preset)
     (delay : .izar ≤ t.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (uncrossed : IzarUncrossed s.fork t.fork)
     (i : Nat) (v w : Validator) (before : s.state.validators.data[i]? = some v)
     (after : t.state.validators.data[i]? = some w)
     (exited : v.exitEpoch ≤ getCurrentEpoch s.state) (clean : v.slashed = false)
     (withdrawn : v.withdrawableEpoch ≤ getCurrentEpoch s.state) :
     w.slashed = false ∧ w.exitEpoch ≤ getCurrentEpoch t.state ∧
       w.withdrawableEpoch ≤ getCurrentEpoch t.state :=
-  (RetiredClean.run run caps ⟨delay, uncrossed⟩).2 i v w before after exited clean withdrawn
+  (RetiredClean.run run caps delay).2 i v w before after exited clean withdrawn
 
 end Internal
 
