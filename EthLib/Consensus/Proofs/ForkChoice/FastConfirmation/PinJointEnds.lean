@@ -163,7 +163,7 @@ theorem end_bounds {g : ForkedBeaconState preset} {b split last anc : BeaconStat
   · exact pinEndFall_le_falls (anc := anc) (windowEnd := windowEnd) (Nat.le_refl _) genesis
       (toSt.append fromSt) computed .nil rfl (by
         have h3 : (getCurrentEpoch z).toNat = (getCurrentEpoch st).toNat := congrArg _ epochM
-        dsimp only; omega) within bands withdrawDelay window delays quarter aligned params known
-      risers clean
+        dsimp only; omega) within bands withdrawDelay caps window delays quarter aligned params
+      known risers clean
 
 end EthLib.Consensus.Models.Network.PinBranchDrift

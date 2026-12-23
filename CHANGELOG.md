@@ -28,6 +28,14 @@ From Izar no request changes a stored maximum, and `Run.capAt_eq_of_izar` keeps 
 
 `Run.balanceCorrections_of_same_epoch` loses its clause on the stored maximum from Izar. Use `Run.capAt_eq_of_izar` for a validator in the first registry, or `Run.capAt_le_of_izar` for every position. A pattern that names a later clause has one component fewer.
 
+### Breaking change: the fall bounds charge no maximum below the effective balance
+
+From Izar every effective balance on a run from genesis is within its stored maximum (`Run.effectiveBalance_le_maxEffectiveBalance`). So the bounds on the fall of effective balances over an epoch end no longer charge for the opposite case.
+
+- Changed: `effectiveFall_le`, `effectiveFall_le_of_scales` and `effectiveFall_le_of_scales_risers` lose the premises `small`, `aligned` and `params`, and the last term of the bound. Drop those arguments at each call.
+- Changed: `effectiveFall_at_crossing_of_pq` loses the same three premises and takes `caps : CapOrder preset` just before `within`. Its bound reads the balance less the penalty, without the maximum.
+- Changed: `PinBranchDrift.pinEndFall_le_falls` takes `caps : CapOrder preset` just before `window`. Its bound is the same.
+
 ### The direct Izar upgrade preserves total balance
 
 `upgradeToIzar1880_balanceSum` proves that consolidations transfer balance between validators without changing the total. The rest of the upgrade leaves balances unchanged. `upgradeToIzar1880_depositLedger` includes this result.

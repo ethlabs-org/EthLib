@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.BranchLedger
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCapGap
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
+import EthLib.Base.Proofs.Nat
 import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.Genesis
@@ -361,7 +362,7 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
     (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z).toNat + 1)
     (within : z.RegistryWithinLimit) (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (window : RingWindow preset) (delays : config.UpgradeDelayFits)
+    (caps : CapOrder preset) (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (quarter : 4 * preset.downwardBand ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset fork)
     {keys : Finset ValidatorIndex}
@@ -396,8 +397,6 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
       simp only [read, UInt64.ofNat_toNat, Array.contains_iff_mem.mpr member, ↓reduceIte]
       exact Nat.le_max_right _ _
     exact (le_ceil_mul positive).trans (Nat.mul_le_mul_right _ factor)
-  have small : preset.downwardBand < preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
-    have := bands.1; omega
   have whole := (Run.invariant genesis.invariant history).aligned aligned params
   unfold pinEndGainLoss reserveGainLoss
   extract_lets epoch inc slots p positions validator effective actual cap capMax current before
@@ -425,9 +424,9 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
       rest.effectiveKept_of_same_epoch same v.toNat (Nat.lt_of_lt_of_le inside growsZ')
     have effZ : balanceAt z v.toNat = old.effectiveBalance.toNat := by
       simp only [balanceAt, found, Option.map_some, Option.getD_some]
-    have cross := effectiveFall_at_crossing_of_pq genesis history ok pq withinZ next bands
-      withdrawDelay delays window.seedRoom small aligned params (scale := sc) scFit found exits
-      unslashed (penalty v.toNat)
+    have cross := effectiveFall_at_crossing_of_pq genesis history ok pq caps withinZ next bands
+      withdrawDelay delays window.seedRoom (scale := sc) scFit found exits unslashed
+      (penalty v.toNat)
     dsimp only at cross
     have penLe := cross (by
       simp only [penalty, reservePenalty, altair, notIzar, and_false, ↓reduceIte, ↓reduceDIte,
@@ -443,6 +442,9 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
       have one := congrArg UInt64.toNat (whole.2 izar old (Array.mem_of_getElem? found))
       rw [UInt64.toNat_mod] at one
       simpa [StakeFall.capAt, found, withdrawalMaxEffectiveBalance, izar] using one
+    -- A read that the maximum also bounds is lower, so its fall is at least as large.
+    have floors := Base.rounded_mono preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+      (Nat.min_le_left (actual v.toNat - penalty v.toNat) (StakeFall.capAt ⟨fork, z⟩ v.toNat))
     -- The drop is the reserve's fall and what the due partials do not pay of the gap.
     have split := PinCapGap.fall_split (E := old.effectiveBalance.toNat)
       (C := StakeFall.capAt ⟨fork, z⟩ v.toNat) (act := actual v.toNat) (pen := penalty v.toNat)
@@ -451,8 +453,8 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
       (drop := old.effectiveBalance.toNat - effectiveAt z' v.toNat) quarter bands.1 wholeE wholeC
       (by
         have same : actual v.toNat = actualBalanceAt ⟨fork, z⟩ v.toNat := rfl
-        rw [same]
-        omega)
+        rw [← same] at penLe
+        split at penLe <;> split <;> omega)
     have fallEq : fall v.toNat = (if effective v.toNat ≤ min (actual v.toNat - syncP v.toNat)
         (effective v.toNat) - (partials v.toNat + penalty v.toNat) + preset.downwardBand then 0
         else effective v.toNat - ((min (actual v.toNat - syncP v.toNat) (effective v.toNat) -

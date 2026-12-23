@@ -41,7 +41,7 @@ open Base DirectSafety
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- A slot starting at PQ runs no more upgrades. Only blocks can lower a stored maximum. -/
+/-- A slot starting at PQ runs no more upgrades and lowers no stored maximum. -/
 theorem slot_cap_le {s t : ForkedBeaconState preset} (pq : .pq ≤ s.fork)
     (ok : advanceSlotAcross config checks s = .ok t) (i : Nat) : capAt s i ≤ capAt t i := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
