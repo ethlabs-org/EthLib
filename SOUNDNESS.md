@@ -10060,6 +10060,12 @@ For a chain already at Izar, `processSlotsAcross_exists_ok_of_chain_pqMainnet` p
 It budgets extra issuance and assumes stake floors and a limit on previous participation alongside the block and run conditions.
 `Config.mainnet` has no Izar date, so neither theorem covers a run from genesis through the upgrade.
 
+The 1,894-epoch theorem leaves out many mainnet windows, as mainnet stood on 2026-12-24 at epoch 498,162.
+A block may deposit at most 10,000 ETH and the whole chain at most 1,000,000 ETH. Since May 2025, 321 mainnet blocks deposited more than 10,000 ETH, up to 163,200 ETH. They fall in 52 of 72 windows of 1,894 epochs, and 7 windows exceed the total.
+The starting allowance for balances and pending deposits is 36 million ETH. Mainnet held 44,881,456 ETH.
+Counting the chain from 633 epochs before the start state suffices for that bound, leaving at least 1,261 epochs under this limit alone.
+Each inactivity score may be at most 4 for each epoch since `startEpoch`. Two weeks without finality span 3,150 epochs, more than one application of the theorem covers.
+
 The root of a voluntary exit request (`voluntaryExitDomain_of_requestSigningRoot`) holds for the fork info of the state under one hypothesis (`exitForkVersion_ofState`).
 The fork epoch of the state must be at least `DENEB_FORK_EPOCH` exactly when the state is from Deneb on, since the signer can tell a fork info from Deneb only by that epoch.
 EthLib does not prove that every state that the transition reaches meets it; a Capella state of a schedule that starts Capella and Deneb at the same epoch does not.

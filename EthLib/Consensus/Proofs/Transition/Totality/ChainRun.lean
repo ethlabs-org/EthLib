@@ -1434,6 +1434,22 @@ theorem misses normal Izar histories because its zero allowance fails at populat
 epoch ends. `Config.mainnet` has no Izar date, so neither theorem covers a run from
 genesis through the upgrade.
 
+Three limits keep many mainnet windows out. The mainnet figures were read on 2026-12-24, at
+epoch 498162.
+
+- A block deposits at most 10,000 ETH, and all blocks of the chain at most 1,000,000 ETH.
+  Since May 2025, 321 mainnet blocks deposited more than 10,000 ETH, up to 163,200 ETH.
+  They fall in 52 of 72 windows of 1,894 epochs, and 7 windows pass the total.
+- The starting allowance for balances and pending deposits is 36 million ETH.
+  Mainnet held 44,881,456 ETH.
+  Setting `startEpoch` 633 epochs before the start state suffices for this bound.
+  That leaves at least 1,261 epochs under this limit alone.
+- An inactivity score is at most 4 for each epoch from `startEpoch` to the start state.
+  A validator that exits during a leak can keep its score, so a past leak can cost epochs.
+  Two weeks without finality are 3,150 epochs, more than the theorem covers.
+
+A chain outside these limits can still advance. The theorem then says nothing about it.
+
 The chain's blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap.
 
 `PqBlockCharge.of_floor` gives that under the scenario assumption `TotalActiveFloor`.

@@ -9970,6 +9970,12 @@ Retired or changed by the port of the base reward total and the handover:
     This is a reward step on constructed inputs, not a run from genesis.
     For a chain already at Izar, `processSlotsAcross_exists_ok_of_chain_pqMainnet` proves slot advancement through `startEpoch + 1894` under the scenario conditions below. The block history and final advance share this horizon (60,640 possible block slots including the starting epoch).
     `Config.mainnet` has no Izar date, so neither mainnet chain theorem covers a run from genesis through the upgrade.
+
+    **The 1,894-epoch theorem leaves out many mainnet windows.** The mainnet figures were read on 2026-12-24, at epoch 498,162.
+    `BlockLimits.mainnet` allows 10,000 ETH of deposits in a block and `BlockStep.pqMainnet` allows 1,000,000 ETH in all. Since May 2025, 321 mainnet blocks deposited more than 10,000 ETH, up to 163,200 ETH. They fall in 52 of 72 windows of 1,894 epochs, and 7 windows pass the total.
+    `RunStart.mainnet` allows 36 million ETH in balances and pending deposits at the start. Mainnet held 44,881,456 ETH. Setting `startEpoch` 633 epochs before the start state suffices for this bound, leaving at least 1,261 epochs under this limit alone. Earlier blocks and departures can add to the allowance.
+    `RunStart.mainnet` starts every inactivity score at 0, so a score is at most 4 for each epoch from `startEpoch`. From Izar, a validator outside the previous epoch's attesting set keeps its score unless slashed and not yet withdrawable (`getEligibleValidatorIndices`). An exited validator can therefore retain a score from a past leak. Two weeks without finality are 3,150 epochs, more than the horizon.
+
     At `2^57` Gwei, PQ block flag weight including the orbit is 34,060,912,696,096,832; division by 448 gives 76,028,822,982,359 Gwei, 177,017,641 below the 76,029 ETH cap.
     The cached epoch-end floor and participation allowance add no block charge.
 
@@ -10002,7 +10008,7 @@ Retired or changed by the port of the base reward total and the handover:
     Only the candidate floor is assumed before each PQ block; a successful block preserves it.
     Supply and shared potential use the same extra epoch allowance: 10,884,609,863,680 Gwei for the orbit plus 6,518,894,144 Gwei for the ordinary excess.
     The scaled-orbit root also counts the excess before scaling: the per-scale ceiling is 30,814,898,240 Gwei.
-    The absolute 13 ETH floor at cached PQ epoch ends bounds the checked numerator; active stake on mainnet is about 34 million ETH.
+    The absolute 13 ETH floor at cached PQ epoch ends bounds the checked numerator. Mainnet active stake was 44,239,852 ETH at epoch 498,162 on 2026-12-24.
     A positive orbit candidate count already implies at least 16 ETH under the candidate floor, so only a zero count needs the absolute term.
     Carrying core sizing in `ChainHolds` could reduce the absolute floor to 2 ETH; a numerical law for loss of active stake could remove it.
   - **Historical before `6a1619b43`: 2,078 epochs under the old weights, candidate floor and zero-slack signer premise.** The figures below describe that version only.
