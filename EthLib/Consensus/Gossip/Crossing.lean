@@ -178,18 +178,9 @@ def votedBlockOutcome (root : Root) : ValidationResult :=
   (ignoreUnless (view.header? root).isSome "block being voted for has not been seen").andThen
     fun _ => rejectUnless (view.state? root).isSome "block being voted for failed validation"
 
-/-- The last checks of a vote: its ancestors, then the payload that it sees. -/
-def voteOutcome (statuses : PayloadStatuses) (data : AttestationData) :
-    Except ForkChoiceError ValidationResult := do
-  -- REJECT unless the target root is the ancestor of the block voted for at the target epoch.
-  let targetBlock ← view.checkpointBlock data.beaconBlockRoot data.target.epoch
-  (rejectUnless (targetBlock == data.target.root)
-    "target block is not an ancestor of LMD vote block").andThenM fun _ => do
-  -- IGNORE unless the finalized root is its ancestor at the finalized epoch.
-  let finalized := view.izar.finalizedCheckpoint
-  let finalizedBlock ← view.checkpointBlock data.beaconBlockRoot finalized.epoch
-  (ignoreUnless (finalizedBlock == finalized.root)
-    "finalized checkpoint is not an ancestor of block").andThenM fun _ => do
+/-- The checks of the payload that a vote sees. -/
+def payloadOutcome (statuses : PayloadStatuses) (data : AttestationData) :
+    Except ForkChoiceError ValidationResult :=
   match view.header? data.beaconBlockRoot with
   | none => .error (.unknownBlock data.beaconBlockRoot)
   | some (blockSlot, _) =>
@@ -205,6 +196,20 @@ def voteOutcome (statuses : PayloadStatuses) (data : AttestationData) :
     return (ignoreUnless (status != PAYLOAD_STATUS_NOT_VALIDATED)
       "attested payload is optimistic").andThen fun _ =>
       rejectUnless (status != PAYLOAD_STATUS_INVALIDATED) "attested payload is invalid"
+
+/-- The last checks of a vote: its ancestors, then the payload that it sees. -/
+def voteOutcome (statuses : PayloadStatuses) (data : AttestationData) :
+    Except ForkChoiceError ValidationResult := do
+  -- REJECT unless the target root is the ancestor of the block voted for at the target epoch.
+  let targetBlock ← view.checkpointBlock data.beaconBlockRoot data.target.epoch
+  (rejectUnless (targetBlock == data.target.root)
+    "target block is not an ancestor of LMD vote block").andThenM fun _ => do
+  -- IGNORE unless the finalized root is its ancestor at the finalized epoch.
+  let finalized := view.izar.finalizedCheckpoint
+  let finalizedBlock ← view.checkpointBlock data.beaconBlockRoot finalized.epoch
+  (ignoreUnless (finalizedBlock == finalized.root)
+    "finalized checkpoint is not an ancestor of block").andThenM fun _ => do
+  view.payloadOutcome statuses data
 
 /-- The checks of an Izar vote on the attestation subnet, with a head of either fork.
 
