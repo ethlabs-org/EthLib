@@ -11,7 +11,7 @@ Not yet released.
 
 PQ-FORK.md describes the model and its limits.
 
-- Added: `CrossingView`, a Heze store and an Izar store with a head, and its checks `validateSingleAttestation`, `validatePayloadAttestationMessage`, `validateBeaconBlock` and `validateProposerPreferences`, in `Gossip/Crossing.lean`.
+- Added: `CrossingView`, a Heze store and an Izar store with a head, and its checks `validateSingleAttestation`, `validatePayloadAttestationMessage`, `validateBeaconBlock`, `validateProposerPreferences`, `validateProposerSlashing` and `validateAttesterSlashing`, in `Gossip/Crossing.lean`.
 - Added: `ForkedBeaconState.izarStateAt`, the Izar state at a slot from a state of either fork.
 - Added: theorems on the topics, the clock, the votes, the preferences and the attester slashing pause at the switch, in `Proofs/Gossip/IzarSwitch.lean`.
 - Added: theorems on what the crossing checks read, in `Proofs/Gossip/Crossing.lean`.

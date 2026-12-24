@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.Store
 public import EthLib.Consensus.Proofs.Gossip.Attestation
 public import EthLib.Consensus.Proofs.Gossip.Block
 public import EthLib.Consensus.Proofs.Gossip.IzarSwitch
+public import EthLib.Consensus.Proofs.Gossip.Operations
 public import EthLib.Consensus.Proofs.Gossip.Payload
 public import EthLib.Consensus.Proofs.Gossip.ProposerPreferences
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
@@ -453,6 +454,31 @@ theorem validateProposerPreferences_of_onlyIzar {seen : Seen}
     simp only [Option.map_some, Option.map_none, lookahead]
   rfl
 
+/-- **On an Izar store the crossing checks of a proposer slashing are those of the topic.** -/
+theorem validateProposerSlashing_of_onlyIzar {seen : Seen} {slashing : ProposerSlashing .pq}
+    {node : ForkChoiceNode} (headOf : view.izar.getHead config = .ok node)
+    (same : node.root = view.head)
+    (late : ∀ state, view.izar.blockStates[view.head]? = some state →
+      config.IZAR_FORK_EPOCH ≤ getCurrentEpoch state) :
+    view.validateProposerSlashing config checks seen slashing =
+      EthLib.Consensus.validateProposerSlashing config checks seen view.izar slashing := by
+  unfold validateProposerSlashing EthLib.Consensus.validateProposerSlashing
+  rw [headState_of_onlyIzar only headOf same late]
+  rfl
+
+/-- **On an Izar store the crossing checks of an attester slashing are those of the topic.** -/
+theorem validateAttesterSlashing_of_onlyIzar {seen : Seen}
+    {slashing : AttesterSlashing preset .pq} {currentTimeMs : UInt64} {node : ForkChoiceNode}
+    (headOf : view.izar.getHead config = .ok node) (same : node.root = view.head)
+    (late : ∀ state, view.izar.blockStates[view.head]? = some state →
+      config.IZAR_FORK_EPOCH ≤ getCurrentEpoch state) :
+    view.validateAttesterSlashing config checks seen slashing currentTimeMs =
+      EthLib.Consensus.validateAttesterSlashing config checks seen view.izar slashing
+        currentTimeMs := by
+  unfold validateAttesterSlashing EthLib.Consensus.validateAttesterSlashing
+  rw [headState_of_onlyIzar only headOf same late]
+  rfl
+
 end Agreement
 
 /-! ## What each check reads of the head, the parent and the dependent block -/
@@ -774,6 +800,73 @@ theorem izarLookaheadState_crosses {dependent : BeaconState preset .hegota} {sta
   split at stateOf
   · exact ForkedBeaconState.izarStateAt_crosses stateOf
   · cases stateOf
+
+/-- **With a Heze head from before `F`, `headState` is the head's state across the upgrade.** -/
+theorem headState_crosses {head : BeaconState preset .hegota} {state : BeaconState preset .pq}
+    (headOf : view.blockState view.head = .ok ⟨.hegota, head⟩)
+    (stateOf : view.headState config = .ok state) :
+    ∃ pre post count, upgradeToIzar1880 config pre = .ok post ∧
+      computeEpochAtSlot preset pre.slot = config.IZAR_FORK_EPOCH ∧
+      pre.slot % preset.SLOTS_PER_EPOCH = 0 ∧
+      advanceSlots config .bls count post = .ok state := by
+  unfold headState at stateOf
+  simp only [headOf, bind, Except.bind] at stateOf
+  split at stateOf
+  · split at stateOf
+    · cases stateOf
+    · exact ForkedBeaconState.izarStateAt_crosses stateOf
+  · cases stateOf
+
+/-- **PSL: when a proposer slashing is accepted, with a head of either fork.**
+
+The proposer, its key and the epoch are those of the head state.
+
+So a Heze head is no reason to reject. -/
+theorem proposerSlashing_accept_iff {slashing : ProposerSlashing .pq}
+    {state : BeaconState preset .pq} {proposer : Validator} {valid1 valid2 : Bool}
+    (stateOf : view.headState config = .ok state)
+    (found : state.validators.data[slashing.signedHeader1.message.proposerIndex.toNat]? =
+      some proposer)
+    (first : isValidHeaderSignature config checks state proposer.pubkey
+      slashing.signedHeader1.message.proposerIndex slashing.signedHeader1 = .ok valid1)
+    (second : isValidHeaderSignature config checks state proposer.pubkey
+      slashing.signedHeader1.message.proposerIndex slashing.signedHeader2 = .ok valid2) :
+    view.validateProposerSlashing config checks seen slashing = .ok accept ↔
+      slashing.signedHeader1.message.proposerIndex ∉ seen.proposerSlashingIndices ∧
+        slashing.signedHeader1.message.slot = slashing.signedHeader2.message.slot ∧
+        slashing.signedHeader1.message.proposerIndex =
+          slashing.signedHeader2.message.proposerIndex ∧
+        slashing.signedHeader1.message ≠ slashing.signedHeader2.message ∧
+        isSlashableValidator proposer (getCurrentEpoch state) = true ∧
+        valid1 = true ∧ valid2 = true := by
+  unfold validateProposerSlashing
+  simp only [stateOf, found, first, second, bind, Except.bind, andThenM_eq_ok_accept,
+    ignoreUnless_eq_accept, rejectUnless_eq_accept, pure, Except.pure, Except.ok.injEq]
+  simp [seenKeys_contains_eq_false]
+
+/-- **ASL: when an attester slashing is accepted, with a head of either fork.**
+
+The registry, the keys and the epoch are those of the head state. -/
+theorem attesterSlashing_accept_iff {slashing : AttesterSlashing preset .pq}
+    {state : BeaconState preset .pq} {valid1 valid2 : Bool} {paused : Bool}
+    (clock : view.izar.attesterSlashingsPaused config currentTimeMs = .ok paused)
+    (stateOf : view.headState config = .ok state)
+    (first : isValidIndexedAttestation config checks state slashing.attestation1 = .ok valid1)
+    (second : isValidIndexedAttestation config checks state slashing.attestation2 = .ok valid2) :
+    view.validateAttesterSlashing config checks seen slashing currentTimeMs = .ok accept ↔
+      paused = false ∧ attesterSlashingSignaturesFit slashing = true ∧
+        (slashableIndices slashing).any (!seen.attesterSlashingIndices.contains ·) = true ∧
+        isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true ∧
+        indicesInRange state slashing.attestation1 = true ∧
+        indicesInRange state slashing.attestation2 = true ∧
+        indexedAttestationStructure (by decide) 1 slashing.attestation1 = accept ∧
+        indexedAttestationStructure (by decide) 2 slashing.attestation2 = accept ∧
+        (slashableIndices slashing).any (isSlashableIndex state) = true ∧
+        valid1 = true ∧ valid2 = true := by
+  unfold validateAttesterSlashing
+  simp only [clock, stateOf, first, second, bind, Except.bind, Except.mapError,
+    andThenM_eq_ok_accept, ignoreUnless_eq_accept, rejectUnless_eq_accept, pure, Except.pure,
+    Except.ok.injEq, Bool.not_eq_true']
 
 end Reads
 
