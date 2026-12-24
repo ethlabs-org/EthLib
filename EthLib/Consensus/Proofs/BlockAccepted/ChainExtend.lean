@@ -34,6 +34,9 @@ structure ChainRoom (builders index : Nat) (state : BeaconState Preset.mainnet .
   payments : PaymentsWithin builders ⟨.pq, state⟩
   /-- The queued partial withdrawals fit, and the next withdrawal index is at most `index`. -/
   queues : QueuesWithin index ⟨.pq, state⟩
+  /-- They also fit with the least balance to activate, which a request adds to them. -/
+  partials : ∀ index, Preset.mainnet.MIN_ACTIVATION_BALANCE.toNat +
+    queuedPartialSum state (by decide) index < 2 ^ 64
   /-- Each effective balance is at most the maximum that its validator stores. -/
   stored : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance
   /-- Each pending payment has room for the validators that may still weigh it. -/
@@ -65,14 +68,13 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
     (deposits : builderBalanceSum state (by decide) +
       (((block.body.parentExecutionRequests (by decide)).builderDeposits
         (by decide)).data.toList.map (·.amount.toNat)).sum < 2 ^ 64)
-    (requests : ParentRequestsPass config state block.body)
     -- The slot has a proposer in the registry.
     (proposer : ∃ index, getBeaconProposerIndex state = .ok index ∧
       index.toNat < state.validators.data.size) :
     IzarBlockRoom config checks engine state block
       (attestationBudget config (start.spend spent) (step.spend spent) limits budget epochs)
       (start.scores + config.INACTIVITY_SCORE_BIAS.toNat * epochs) scale := by
-  have member := scheduled.eq
+  have member : MainnetMember config := scheduled.eq
   have conditions := (numbers.conditionsAt member).spend spentLe
   have covers := (numbers.covers .pq (Nat.le_refl _)).spend spentLe
   have size := holds.bounded.size_le
@@ -84,8 +86,30 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
   have delay : config.MIN_BUILDER_WITHDRAWABILITY_DELAY.toNat ≤
       Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat := by
     obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := member
-    decide
+    have mainnet : Config.mainnet.MIN_BUILDER_WITHDRAWABILITY_DELAY.toNat ≤
+        Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat := by decide
+    exact mainnet
+  have period : config.SHARD_COMMITTEE_PERIOD.toNat ≤
+      Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := member
+    have mainnet : Config.mainnet.SHARD_COMMITTEE_PERIOD.toNat ≤
+        Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat := by decide
+    exact mainnet
   have late : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have funded := holds.supply_le_budget conditions raised within
+  -- The balances fit with one churn, and the balances of two validators fit.
+  have baseRun := conditions.at (elapsed := (getCurrentEpoch state).toNat - startEpoch)
+    (Nat.le_of_succ_le raised) (by omega)
+  have effectiveLe := holds.bounded.effective_le baseRun (by omega)
+  have churnRoom := baseRun.churnRoom
+  have tripled := baseRun.tripled
+  have churn : exitChurnCeiling config state ≤
+      exitChurnBound Preset.mainnet config budget := by
+    unfold exitChurnCeiling exitChurnBound
+    omega
+  have least : budget ≤ exitChurnBound Preset.mainnet config budget := by
+    unfold exitChurnBound
+    omega
   exact
     { start :=
         { invariant := holds.invariant
@@ -100,13 +124,19 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
           early := fun same => by
             have := congrArg UInt64.toNat same
             omega }
-      requests := requests
+      requests :=
+        { exits := holds.exitRoom conditions (Nat.le_refl _) covers (by decide) raised within
+            (partialExitCost_le_limits bounded ((Nat.le_add_right _ _).trans funded))
+          matched := holds.invariant.balancesMatch
+          served := by omega
+          partials := room.partials
+          balances := by omega
+          doubled := by omega
+          storedBound := holds.shaped.storedBound (by decide)
+          capRoom := by decide }
       nodup := holds.sets.nodup
       slashings := holds.slashingRoom conditions (Nat.le_refl _) covers (by decide) (by decide)
         (by decide) raised within proposer
-      exits := holds.exitRoom conditions (Nat.le_refl _) covers (by decide) raised within
-        (partialExitCost_le_limits bounded ((Nat.le_add_right _ _).trans
-          (holds.supply_le_budget conditions raised within)))
       attesting := fun _ turned => holds.attestationRoom conditions (Nat.le_refl _) raised within
         bounded (by omega) (by rw [member.orbitSize]; omega) rewards room.stored room.paid turned }
 

@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Accessors
 public import EthLib.Consensus.Proofs.BlockAccepted.Attestations
+public import EthLib.Consensus.Proofs.BlockAccepted.ChainExtend
 public import EthLib.Consensus.Proofs.BlockAccepted.ChainRoom
 public import EthLib.Consensus.Proofs.BlockAccepted.Operations
 public import EthLib.Consensus.Proofs.LegacyKeccakKeys

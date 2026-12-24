@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.BlockAccepted.Attestations
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Requests
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Start
 import EthLib.Consensus.Proofs.Gossip.BlockAttestationCount
 import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
@@ -274,13 +275,12 @@ structure IzarBlockRoom (config : Config) (checks : SignatureChecks)
   /-- The steps before the operations have room. -/
   start : StartRoom config state block.body
   /-- So do the withdrawal and consolidation requests of the parent payload. -/
-  requests : ParentRequestsPass config state block.body
+  requests : ParentRequestsRoom config state
+    (partialExitCost preset (balanceSum state) block.body)
   /-- No attesting set repeats a member. -/
   nodup : AttestingSetsNodup state
   /-- The slashings have room. -/
   slashings : SlashingRoom config state
-  /-- The exits have room after the withdrawal requests of the parent payload. -/
-  exits : ExitRoom config state (partialExitCost preset (balanceSum state) block.body)
   /-- The state after the slashings has room for the attestations. -/
   attesting : ∀ first, SlashingTurn config checks engine state block
       block.body.attesterSlashings.data.size first →
@@ -298,11 +298,12 @@ theorem processBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody preset .
     (room : IzarBlockRoom config checks engine state block budget scoreBound scale) :
     ∃ after, processBlock config checks engine state block = .ok after := by
   obtain ⟨input, started⟩ := operationsInput_exists_of_valid (engine := engine) slots fits
-    valid.header valid.parent valid.bid room.start room.requests
+    valid.header valid.parent valid.bid room.start
+    (parentRequestsPass_of_room (owed := 0) (Nat.le_refl _) room.requests)
   obtain ⟨after, operated⟩ := processOperations_exists_ok_of_valid apart
     room.start.invariant.exitsOrdered room.slashings.exits.inRange room.nodup valid.operations
     started
-    (room.slashings.operationsInput apart room.exits started)
+    (room.slashings.operationsInput apart room.requests.exits started)
     (fun proposed first proposedOk slashedOk => room.attesting first ⟨input, proposed, started,
       by rw [← Array.foldlM_toList]; exact proposedOk,
       by rw [List.take_of_length_le (by simp)]; exact slashedOk⟩)
