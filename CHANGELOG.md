@@ -15,6 +15,13 @@ Not yet released.
   It derives the order on blocks, the conflict of the finalized blocks, the maps of active sets and the start of the window.
   No existing statement changes.
 
+- In Lean, `tracksPromise_of_receiveRpc` (new, `Networking/Proofs/Gossip/Promises.lean`) follows one IWANT promise across scored router calls, including disconnections and decay ([#7238](https://github.com/ethereum/EthLib/pull/7238)).
+  `OneExtraPromise.tracksPromise` (new, same file) states the same for two scored routers with the same router state, whose scores differ by one promise occurrence.
+  A first delivery fulfils the promise, and decay can erase it when the advertiser's retained score expires.
+  A promise still pending at the first heartbeat past its deadline is removed there.
+  The advertiser's behaviour penalty counter is then one higher than in the same run without that promise, and no other entry differs.
+  No existing statement changes.
+
 - In Lean, from Glamsterdam, SELFDESTRUCT with less gas than the price that it checks before it reads the beneficiary halts the frame ([#7236](https://github.com/ethereum/EthLib/pull/7236)).
   `price_shortG_of_selfdestruct` and `price_short_of_selfdestruct` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) state that, with the one-counter gas meter, the frame halts out of gas, or in a static frame on the write, and keeps its starting state and substate.
   Besides the opcode, the premises are that the fork is Glamsterdam or later and that the gas is below the price for a beneficiary that gets no new account: 5000, plus 3000 when the beneficiary is cold.
@@ -729,6 +736,13 @@ Not yet released.
   `ProposalAt.extendsPayload_of_timely_of_votes` (new, same file) uses the two payload committee majorities and a viable full node to show that the proposal builds on the payload.
   `Store.isAncestor_getHead_of_stakeAgainstNode_add_lt_of_gloas` (new, `Consensus/Proofs/ForkChoice/ProposerBoost.lean`) states the step in the store.
   Votes at or below a block that outweigh all conflicting votes plus the boost put it on the head's chain.
+
+- In Lean, from Gloas, later honest heads descend from an honest child and the full node of its parent under explicit vote, timing and stake conditions ([#7239](https://github.com/ethereum/EthLib/pull/7239), part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  `ProposalAt.isAncestor_full_on_honest_heads_of_timely_of_votes` (new, `Consensus/Proofs/ForkChoice/BuilderReveal.lean`) covers up-to-date receivers from the start of the slot after the child through a time limit.
+  Each receiver must hold the child and read its target at the start of that slot, and no such store may hold a block at the parent root of the anchor.
+  At each such event the child must stay viable, and supporters must outweigh all conflicting stake plus the proposer boost there.
+  The supporters are honest voters for the child at its slot or honest validators with a later latest vote; support survives vote replacement.
+  No existing statement changes.
 
 - In Lean, an honest proposal of the next slot above a block whose payload came on time applies that payload and queues the payment that its builder owes ([#7032](https://github.com/ethereum/EthLib/pull/7032)).
   `ProposalAt.paymentRelease_of_timely` (new, `Consensus/Proofs/ForkChoice/BuilderReveal.lean`) needs a parent other than the anchor block and a head through it.

@@ -4949,6 +4949,14 @@ The theorems in `Networking/Proofs/Gossip/Scoring.lean` state these properties.
 - A step adds a promise for each IWANT that it sends, on an ID that the IWANT asks for, with a lawful choice (`promise_mem`).
 - Breaking the promises adds exactly one to the behaviour penalty of a peer for each of its promises past its deadline (`breakPromises_count`, `breakPromises_penalty`), and a first delivery of the ID fulfils it (`apply_firstDelivery_promises`).
   The scored heartbeat breaks them after its events (`scored_heartbeat_eq`).
+- `tracksPromise_of_receiveRpc` (`Networking/Proofs/Gossip/Promises.lean`) follows one newly opened IWANT promise through any finite sequence of scored router calls.
+  It compares the same calls with and without that occurrence, even when two promises have the same peer, ID and deadline.
+  `OneExtraPromise.tracksPromise` states the same comparison from any two scores that differ by one promise occurrence.
+  The promise stays pending until one of three events occurs.
+  A first delivery of the ID from any peer or a decay that forgets the advertiser makes the two routers equal.
+  The first heartbeat strictly past the deadline removes the promise if it is still pending.
+  At that heartbeat the advertiser's behaviour penalty counter is one higher than in the run without that occurrence.
+  The routers, the deliveries, the remaining promises and the entries of the other peers agree.
 - `P₆` counts the connected peers of the table on the IP address of the peer (`countersWithColocation_ipColocated`).
 - A peer that reconnects within `RetainScore` of its disconnection gets its counters back (`connect_disconnect`, `connect_retained`), and one after it starts from the default counters (`connect_expired`).
 - A decay keeps the counters of each peer still remembered, each decayed (`decay_entry`).
@@ -13961,6 +13969,34 @@ Once the walk reaches the block, the two majorities suffice to select its viable
 The majorities do not replace the stake bound: with no boost, a sibling of weight 41 ETH beats a branch of 40 ETH, so the walk never reaches the block.
 `ProposalAt.extendsPayload_of_timely_of_votes` (`Consensus/Proofs/ForkChoice/BuilderReveal.lean`) combines the two steps.
 
+`ProposalAt.isAncestor_full_on_honest_heads_of_timely_of_votes` (same file) follows the honest proposal through a time limit.
+For example, take a Gloas block at slot 100 and the honest proposal at slot 101 under the conditions above.
+Take a second set of honest voters who vote for the proposed child at the deadline of slot 101.
+Their votes must pass the committee check and share a target root.
+The delay bound applies to both slots, and the honest stores must agree on blocks at each root through the limit.
+
+Consider each event from the start of slot 102 through the limit where an honest receiver is up to date.
+By that event the receiver must have been up to date at the start of slot 102.
+At that boundary its store must hold the proposed child and read the same target checkpoint on it.
+At each such event the store must have a viable node of the child.
+The parent root of the anchor must name no block there.
+The store must also name a set of supporters, active and unslashed in its justified state.
+Each supporter is one of the second set of voters, or an honest validator whose latest vote there is from slot 102 or later.
+The stake of the supporters must exceed all stake against the child plus the applicable proposer boost in that store.
+The bound counts the boost against the child even when the boost goes to a descendant of the child.
+For example, 64 ETH beats 32 ETH of conflicting votes plus a boost of 16 ETH.
+A boost of 32 ETH instead would give a tie and fail the bound.
+Honest votes of later slots count as supporters, so the bound can keep holding as the adversary's votes accumulate over an epoch.
+
+The theorem derives support for the child from the votes at slot 101, even when later votes replace them.
+For example, with 32 slots per epoch, a voter from slot 101 can vote again at slot 128, in the next epoch.
+If the receiver counts that vote at slot 129, the voter chose its head strictly earlier, within the interval.
+Induction on time shows that this head descends from the child, so the new vote still supports the child.
+The same induction gives the support of each supporter whose latest vote is from slot 102 or later.
+Every head the receiver computes at such an event descends from the child's pending node and the parent's full node.
+This gives no finality guarantee.
+For instance, a justified checkpoint that conflicts with the child removes the child from the filtered tree.
+
 `VoteAt.head_full_of_timely` (same file) states the step of an honest attester of the next slot.
 This theorem assumes that the attester's head goes through the block.
 It also requires a viable full node and both majorities in the attester's store.
@@ -13991,7 +14027,7 @@ No theorem states these remaining cases of reveal safety:
 
 - A dishonest proposal in the next slot.
 - Several skipped slots after the block.
-- The child staying in the chain at later slots.
+- The child staying in the chain at later slots from an honest stake fraction alone, without a stake lead assumed in each later store.
 
 `processParentExecutionPayload_ok` (`Consensus/Proofs/Transition/ParentPayload.lean`) is the step of the state that includes the payload: when the bid of a block builds on the block hash of the latest bid, the block applies the payload of its parent.
 `processBlock_paymentRelease_of_full` (`Consensus/Proofs/Transition/PaymentReleaseBlock.lean`) gives its effect on the payment of the parent.
