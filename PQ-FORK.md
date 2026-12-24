@@ -1,5 +1,61 @@
 # Minimal PQ fork
 
+## The anchor's registry room follows from a run from genesis
+
+`AnchorRegistryRoom preset anchorState horizon` says that the anchor's registry, plus `MAX_PENDING_DEPOSITS_PER_EPOCH` for each epoch up to the horizon, fits `VALIDATOR_REGISTRY_LIMIT`.
+It is a premise of the fast-confirmation theorems.
+On a run from genesis to the anchor it now follows from a bound on the genesis registry (pq-orbit-swarm task 448).
+
+### How fast the registry grows
+
+Two paths append to the registry of validators:
+- **Block deposits (`processDeposit`), from Phase 0 to Electra.** A block carries at most `MAX_DEPOSITS`, each adds at most one validator, and a run has at most one block per slot. In Electra a new validator still joins at once, with balance 0. From Fulu a block must carry none, and from Gloas its list limit is 0.
+- **Pending deposits (`processPendingDeposits`), from Electra on.** The end of an epoch reads at most `MAX_PENDING_DEPOSITS_PER_EPOCH`, and each adds at most one validator.
+
+Deposit requests only queue.
+Builder deposits and the onboarding at Gloas write the registry of builders, and the PQ registrations of Heze are separate lists.
+Consolidations add no validator.
+Every upgrade keeps the size of the registry, the direct upgrade from Heze to Izar included (`upgradeNext_validators_size_eq`).
+
+| Forks | Most added per epoch, mainnet | Minimal |
+|---|---|---|
+| Phase 0 to Deneb | 512 | 128 |
+| Electra | 528 | 144 |
+| Fulu to Izar | 16 | 16 |
+
+`Run.validators_size_le` (`Proofs/Transition/RegistryGrowth.lean`) uses one rate for every fork.
+It counts `MAX_DEPOSITS * SLOTS_PER_EPOCH` for each epoch the run touches, and `MAX_PENDING_DEPOSITS_PER_EPOCH` for each epoch it crosses.
+A run inside one epoch crosses none but touches one, since its blocks can still add validators.
+From Fulu the bound is loose, because blocks then add none.
+
+### The room
+
+`Proofs/ForkChoice/AnchorRegistryRoomRun.lean` derives the room.
+- `AnchorRegistryRoom.of_run` starts from any state with a run to the anchor.
+- `AnchorRegistryRoom.of_genesis` starts from genesis, at epoch 0.
+- `AnchorRegistryRoom.of_genesis_mainnet` and `AnchorRegistryRoom.of_genesis_minimal` take a genesis registry of at most `2^20` validators, an anchor within the horizon and a horizon below `2^30` epochs. On mainnet `2^20 + (512 + 16) * 2^30 < 2^40`, and on minimal `2^20 + (128 + 16) * 2^30 < 2^40`.
+
+The anchor can be past the horizon in the first two, so they count pending deposits up to the later of the two epochs.
+
+### The ten theorems with a second form
+
+Each has a form with the suffix `_of_genesisRoom` that replaces `room` and keeps every other premise and the conclusion:
+
+| Theorem | Replaces `room` by |
+|---|---|
+| `Execution.confirmedWalk_end_on_honest_heads_pq` | the bound of `of_genesis` |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead` | the bound of `of_genesis` |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` | the three bounds of `of_genesis_mainnet` |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead` | the three bounds of `of_genesis_mainnet` |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_minimal` | the three bounds of `of_genesis_minimal` |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead` | the three bounds of `of_genesis_minimal` |
+| `Execution.isAncestor_getHead_of_duty_epoch_or_accountable` | the bound of `of_genesis`, asked only from Gloas |
+| `Execution.callerEpochWindowsRead_of_run` | the bound of `of_genesis` |
+| `Execution.quorumDriftWithin` | the bound of `of_genesis`, asked only from Gloas |
+| `Execution.quorumDriftWithin_of_pq` | the bound of `of_genesis` |
+
+Every other reader of `AnchorRegistryRoom` still takes it as a premise, the accountable-safety theorems included, even where it has a run from genesis.
+
 ## The block collector checks the data of each single attestation
 
 At [Izar 51803c2f4](https://github.com/ethlabs-org/consensus-specs/tree/51803c2f41f84883a442a33faa5cd90dbee8bcbf/specs/izar) (PR 6077), `is_valid_single_attestation_for_block` also checks the data of a single attestation (`specs/izar/validator.md`).
@@ -2245,7 +2301,7 @@ With the priced terms read along the run, `quorum_of_genesis_band_sums` needs 76
 
 - `PenaltiesWithin` bounds the penalties of any `K` registry positions unslashed at the end. `penaltiesWithin_of_genesis` gives it from task 459's `Run.penalties_sum_le_of_room` at `Pen = 2 · epochPenaltyPrice E O T U bound 2`. Its inputs are the scores at `x`, the base-reward floor `T`, the orbit uplift `U`, the eligible weight `E` of any `K` positions, their weight `O` in the previous orbit, and `AnchorRegistryRoom` at a horizon two epochs past `x`. `penaltiesWithin_card` discharges `E` at `K · MAX_EFFECTIVE_BALANCE_ELECTRA` and the orbit weight `O` at `ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA`, through task 459's `eligibleWeight_le_max` and `orbitWeight_le_orbitSize`.
 - `PartialsWithin` and `CreditsWithin` bound the window sums over any `K` core members. They are premises: `PartialsWithin` is owned by task 495 ([entry](#the-partial-withdrawals-of-a-tail-from-pq-are-tied-to-the-run-and-priced-by-the-exit-churn-pq-orbit-swarm-task-495-part-1)), and `CreditsWithin` by task 495, part 2. `BlockCreditWithin` bounds the window's block credits. `blockCreditWithin_of_window` gives it from a flag bound and a whistleblower bound. `flagCreditsWithin_of_orbit` gives the flag bound from task 459's `Run.stepSum_le_window_orbit`, with its floor, uplift, registry size and orbit-union inputs. `blockWhistleblower_le` gives the whistleblower bound: at most `MAX_EFFECTIVE_BALANCE_ELECTRA / WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA` per position in task 459's `newlySlashed x t`, proved on the block ledger's states from `Run.slashedPersistence` and the cap on effective balances. The window's count of newly slashed stays an input.
-- `AnchorRegistryRoom`: premise, shared with task 381; discharged when task 448 lands.
+- `AnchorRegistryRoom`: premise, shared with task 381. Task 448 [derives it on a run from genesis](#the-anchors-registry-room-follows-from-a-run-from-genesis), but adds no form of this theorem that uses it.
 - `HonestUnslashed`: honesty model: honest validators are never slashed; not a protocol fact. It covers only the honest set. `quorum_of_x` and `quorum_of_genesis_top` do not imply it, since their `active` premise allows a slashed validator.
 
 Old → new: no existing statement changes.
@@ -5573,7 +5629,7 @@ The premises that were gated on a fork are stated without the gate.
 | `pqFits` | four attesting sets at the PQ cap fit a Gwei value | proved on both presets (`windowVoterStakeFits_mainnet`, `_minimal`) | L1 |
 | `ringWindow : RingWindow preset` | the ring window of the preset | proved on both presets (`RingWindow.mainnet`, `RingWindow.minimal`) | |
 | `weights : config.HeadWeightsFit preset (2 * 10 ^ 17)` | the head weights of the configuration fit | proved on both (`Config.headWeightsFit_mainnet`, `_minimal`) | |
-| `room : AnchorRegistryRoom preset anchorState horizon` | the anchor's registry leaves room up to the horizon | an assumption on the anchor, as from Gloas | |
+| `room : AnchorRegistryRoom preset anchorState horizon` | the anchor's registry leaves room up to the horizon | an assumption on the anchor, as from Gloas; the `_of_genesisRoom` forms [replace it by a bound on the genesis registry](#the-anchors-registry-room-follows-from-a-run-from-genesis) | |
 
 `ledger`, `exits` and `balance` replace the two premises `pinned` and `pinOrGuard` of the theorem before Gloas, whose guard route (`justifiedPinned_of_setting`) holds from Electra up to Gloas only.
 The headline derives the pin from them with `justifiedPinned_of_pq_setting`.

@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Supporters
 public import EthLib.Consensus.Proofs.ForkChoice.VoteDelivery
 public import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
+import EthLib.Consensus.Proofs.ForkChoice.AnchorRegistryRoomRun
 import EthLib.Consensus.Proofs.ForkChoice.HonestVotes
 import EthLib.Consensus.Proofs.ForkChoice.CheckpointBlocks
 import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
@@ -1528,5 +1529,133 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ : ℕ} (sy
       tree coverage margin headOk)
   · exact .inr evidence
   · exact absurd collision keys
+
+/-- This form derives the anchor's registry room from the run from genesis.
+
+It replaces that premise of `isAncestor_getHead_of_duty_epoch_or_accountable`.
+
+From Gloas, the genesis registry plus the run's growth up to the horizon must fit the limit. -/
+theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable_of_genesisRoom
+    {Δ : ℕ} (sync : e.Synchronous Δ)
+    (slots : 0 < config.SLOT_DURATION_MS)
+    {first time : ℕ} (admitted : BlocksAdmitted e 0 Δ time)
+    (fits : DelayFits fork config genesisTimeMs Δ) (prompt : Prompt e time)
+    {anchor : Store preset fork}
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (anchorBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
+    (start : ∀ w ∈ J, e.start w = anchor) (started : e.startTime ≤ first)
+    {horizon : Epoch}
+    (parameters : DirectSafety.Parameters preset)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (pre : Run config checks g ⟨fork, anchorState⟩)
+    (possessed : pre.RegistrationsPossessed)
+    (early : ∀ w ∈ J, ∀ k, (e.world k).time ≤ time →
+      ∀ next ∈ config.nextFork fork, ∀ (root : Root) (state : BeaconState preset fork),
+      ((e.world k).state w).blockStates[root]? = some state →
+      state.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    (enough : ∀ w ∈ J, ∀ k, (e.world k).time ≤ time →
+      ∀ (root : Root) (state : BeaconState preset fork),
+      ((e.world k).state w).blockStates[root]? = some state →
+      ∀ tail : Run config checks ⟨fork, anchorState⟩ ⟨fork, state⟩,
+      DirectSafety.EnoughStake (pre.append tail) horizon.toNat)
+    (heldEnough : ∀ w ∈ J, ∀ k, (e.world k).time ≤ time →
+      ∀ (root : Root) (state : BeaconState preset fork),
+      ((e.world k).state w).blockStates[root]? = some state →
+      (getCurrentEpoch state).toNat ≤ horizon.toNat + 1 →
+      GENESIS_EPOCH + 1 < getCurrentEpoch state →
+      3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
+        2 * Models.stake (DirectSafety.effectiveWeight state)
+          (DirectSafety.justificationKeys state))
+    (inHorizon : ∀ w ∈ J, ∀ k epoch, (e.world k).time ≤ time →
+      ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch → epoch ≤ horizon)
+    -- From Gloas, the genesis registry plus the run's growth to the horizon fits the limit.
+    (genesisRoom : .glamsterdam ≤ fork → g.state.validators.data.size +
+        preset.MAX_DEPOSITS.toNat *
+          (((getCurrentEpoch anchorState).toNat + 1) * preset.SLOTS_PER_EPOCH.toNat) +
+        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+          max horizon.toNat (getCurrentEpoch anchorState).toNat ≤
+      preset.VALIDATOR_REGISTRY_LIMIT.toNat)
+    (nonzero : ∀ w ∈ J, ∀ k, (e.world k).time ≤ time →
+      ∀ (r : Root) (b : BeaconBlock preset fork),
+        ((e.world k).state w).blocks[r]? = some b → b.stateRoot ≠ Vector.replicate 32 0)
+    (anchorParent : ∀ w ∈ J, ∀ k, (e.world k).time ≤ time →
+      ((e.world k).state w).blocks[anchorBlock.parentRoot]? = none)
+    {root : Root}
+    (safe : ∀ earlier, first ≤ earlier → earlier < time → ∀ u ∈ J, ∀ n head,
+      (e.world n).time = earlier →
+      UpToDate config checks sources (e.world n).time ((e.world n).view u)
+        ((e.world n).state u) →
+      ((e.world n).state u).getHead config = .ok head →
+      ((e.world n).state u).isAncestor head ⟨root, .pending⟩ = .ok true)
+    {block : BeaconBlock preset fork}
+    (parentSafe : ∀ u ∈ J, ∀ n head, (e.world n).time = time →
+      UpToDate config checks sources (e.world n).time ((e.world n).view u)
+        ((e.world n).state u) →
+      ((e.world n).state u).getHead config = .ok head →
+      ((e.world n).state u).isAncestor head ⟨block.parentRoot, .pending⟩ = .ok true)
+    {w : ValidatorIndex} (receiver : w ∈ J) {k : ℕ} (atTime : (e.world k).time = time)
+    (upToDate : UpToDate config checks sources (e.world k).time ((e.world k).view w)
+      ((e.world k).state w))
+    (known : ((e.world k).state w).blocks[root]? = some block)
+    {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
+    (stateOk : ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint =
+      .ok state)
+    (tree : ((e.world k).state w).getFilteredNodeTree config = .ok nodes)
+    (coverage : ((e.world k).state w).isAncestor
+      ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
+      (⟨root, .pending⟩ : ForkChoiceNode) ∈ nodes)
+    [DecidablePred (· ∈ J)]
+    (margin : ∃ (epoch : Epoch) (begin next : Slot) (beginTime endTime : UInt64),
+      computeStartSlotAtEpoch preset epoch = .ok begin ∧
+      addChecked begin preset.SLOTS_PER_EPOCH = .ok next ∧
+      computeTimeAtSlotMs config genesisTimeMs begin = .ok beginTime ∧
+      computeTimeAtSlotMs config genesisTimeMs next = .ok endTime ∧
+      first ≤ beginTime.toNat ∧ endTime.toNat ≤ time ∧
+      VotesInSlots e begin next ∧
+      -- From PQ the epoch is the upgrade epoch or later (spec 11946ee99).
+      (.pq ≤ fork → config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset begin) ∧
+      -- The voters of fork choice in the justified state carry the majority.
+      ∃ balances, Store.forkChoiceBalances state = .ok balances ∧
+      Models.stake (fun v => balanceAt state v.toNat) (balances.map (·.1)).toFinset +
+          ((e.world k).state w).boostScore config <
+        2 * Models.stake (fun v => balanceAt state v.toNat)
+          {v ∈ (balances.map (·.1)).toFinset | v ∈ J ∧
+            ∃ slot committeeIndex, begin ≤ slot ∧ slot < next ∧
+              assignment.committee v slot = some committeeIndex})
+    (headOk : ((e.world k).state w).getHead config = .ok head) :
+    ((((e.world k).state w).isAncestor head ⟨root, .pending⟩ = .ok true ∨
+    ∃ u ∈ J, ∃ v ∈ J, ∃ n m, (e.world n).time ≤ time ∧ (e.world m).time ≤ time ∧
+      ∃ root collision, Store.findBlockCollision ((e.world n).state u)
+        ((e.world m).state v) [root] = some collision) ∨
+    ∃ w ∈ J, ∃ i k, i ≤ k ∧ (e.world k).time ≤ time ∧
+      ((e.world i).state w).finalizedCheckpoint.epoch ≤
+        ((e.world k).state w).justifiedCheckpoint.epoch ∧
+      ((e.world k).state w).getCheckpointBlock ((e.world k).state w).justifiedCheckpoint.root
+        ((e.world i).state w).finalizedCheckpoint.epoch ≠
+          .ok ((e.world i).state w).finalizedCheckpoint.root ∧
+      ∃ (stateA stateB : BeaconState preset fork)
+        (left : Run config checks ⟨fork, anchorState⟩ ⟨fork, stateA⟩)
+        (right : Run config checks ⟨fork, anchorState⟩ ⟨fork, stateB⟩)
+        (va : DirectSafety.TerminalView ⟨fork, stateA⟩)
+        (vb : DirectSafety.TerminalView ⟨fork, stateB⟩),
+        (∃ rootA : Root, ((e.world i).state w).blockStates[rootA]? = some stateA) ∧
+        (∃ rootB : Root, ((e.world k).state w).blockStates[rootB]? = some stateB) ∧
+        va.state.finalizedCheckpoint = ((e.world i).state w).finalizedCheckpoint ∧
+        vb.state.currentJustifiedCheckpoint = ((e.world k).state w).justifiedCheckpoint ∧
+        -- 3 times the accountable stake plus twice the drift covers the unslashed reference stake.
+        --
+        -- The drift counts from the anchor.
+        --
+        -- With enough churn since the anchor, the evidence holds with no accountable key.
+        DirectSafety.AccountableOrHashEvidence pre left right
+          ((e.world k).state w).justifiedCheckpoint.epoch.toNat) ∨
+    LegacyKeyCollision pre.legacyKeys :=
+  Execution.isAncestor_getHead_of_duty_epoch_or_accountable
+    (room := fun gloas =>
+      AnchorRegistryRoom.of_genesis genesis pre parameters.slots (genesisRoom gloas))
+    sync slots admitted fits prompt anchored sound anchorSlot anchorBoundary start started
+    parameters genesis pre possessed early enough heldEnough inHorizon nonzero anchorParent safe
+    parentSafe receiver atTime upToDate known stateOk tree coverage margin headOk
 
 end EthLib.Consensus.Models.Network
