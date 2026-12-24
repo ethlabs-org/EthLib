@@ -200,8 +200,8 @@ def _scheduled_forks() -> list[str]:
     return forks
 
 
-def test_schedule_ends_with_izar_then_pq() -> None:
-    assert _scheduled_forks()[-3:] == ["hegota", "izar", "pq"]
+def test_schedule_ends_with_hegota_then_pq() -> None:
+    assert _scheduled_forks()[-3:] == ["glamsterdam", "hegota", "pq"]
 
 
 # The transition exports, each called with an empty state at a fork.

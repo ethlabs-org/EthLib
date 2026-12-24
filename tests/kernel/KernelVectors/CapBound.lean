@@ -1,6 +1,7 @@
 module
 
 import EthLib.Consensus.Proofs.Transition.Totality.Bound
+import EthLib.Consensus.Transition.UpgradeIzar
 
 /-!
 # The cap of a compounding key across the PQ upgrade, in the kernel
@@ -9,7 +10,9 @@ Each case is a mainnet compounding key whose credentials store a count of increm
 
 Bytes 1 and 2 of the credentials hold the count.
 
-From pq-orbit c49bb00df PQ keeps Electra's cap and no longer reads the count.
+At Izar without a registration, the upgrade stores Electra's cap, not the count.
+
+See `upgrade_validators_to_izar` in `specs/izar/fork.md` at 0df637d5f.
 
 The kernel computes the caps, so a case holds only if the definitions give the stated values.
 -/
@@ -39,26 +42,26 @@ theorem capBound_pre_pq_reading_fails :
       withdrawalMaxEffectiveBalance Preset.mainnet .hegota (capBoundKey 0x20 8192000000000) := by
   decide
 
-/-- From PQ the key keeps Electra's cap, 2,048 ETH, and exceeds it: PQ reads no stored count.
+/-- The record after the direct upgrade without a registration. -/
+def capBoundUpgraded (high : UInt8) (effective : Gwei) : Validator :=
+  IzarUpgrade.record (izarValidatorOfLegacy Preset.mainnet (fun _ => Validator.zeroKey)
+    (fun _ => Validator.zeroKey) (capBoundKey high effective))
 
-Before c49bb00df the PQ cap read the stored 8,192 ETH, and the key met it. -/
+/-- At 8,192 ETH the key exceeds the 2,048 ETH cap that the upgrade stored. -/
 theorem capBound_pq_reading_fails :
-    ¬ (capBoundKey 0x20 8192000000000).effectiveBalance ≤
-      withdrawalMaxEffectiveBalance Preset.mainnet .pq (capBoundKey 0x20 8192000000000) := by
+    ¬ (capBoundUpgraded 0x20 8192000000000).effectiveBalance ≤
+      withdrawalMaxEffectiveBalance Preset.mainnet .pq (capBoundUpgraded 0x20 8192000000000) := by
   decide
 
 /-- A key at 2,048 ETH meets the PQ cap, whatever count it stores. -/
 theorem capBound_pq_electra_holds :
-    (capBoundKey 0x20 2048000000000).effectiveBalance ≤
-      withdrawalMaxEffectiveBalance Preset.mainnet .pq (capBoundKey 0x20 2048000000000) := by
+    (capBoundUpgraded 0x20 2048000000000).effectiveBalance ≤
+      withdrawalMaxEffectiveBalance Preset.mainnet .pq (capBoundUpgraded 0x20 2048000000000) := by
   decide
 
-/-- At PQ the bound and the cap are 2,048 ETH for each of four stored counts.
-
-The counts are 8,192 ETH, 2,048 ETH, zero and 0xff00 increments.
-
-Before c49bb00df the first case read 8,192 ETH. -/
+/-- The fork permits 8,192 ETH, but the four unregistered keys each keep a 2,048 ETH cap. -/
 theorem capBound_eq_cap_pq_cases : ∀ high ∈ [0x20, 0x08, 0x00, 0xff],
-    capBoundAt Preset.mainnet .pq (capBoundKey high 0) = 2048000000000 ∧
-      withdrawalMaxEffectiveBalance Preset.mainnet .pq (capBoundKey high 0) = 2048000000000 := by
+    capBoundAt Preset.mainnet .pq (capBoundUpgraded high 0) = 8192000000000 ∧
+      withdrawalMaxEffectiveBalance Preset.mainnet .pq (capBoundUpgraded high 0) =
+        2048000000000 := by
   decide
