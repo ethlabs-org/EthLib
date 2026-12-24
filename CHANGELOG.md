@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, at every fork, a call of `eth_simulateV1` whose sender has the nonce `2^64 - 1` gives no result, with validation or without ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+  `fillCall_ne_ok_of_nonce_eq_max` (new, `Execution/Proofs/Rpc/SimulateBlocks.lean`) states it, with the nonce read after the earlier calls of the block; a call that names no sender runs from the zero address.
+  The check of inclusion that each call runs through rejects such a sender, by `checkInclusion_sender_nonce_ne`.
+  No existing statement changes.
+
 - In Lean, MCOPY from Dencun and RETURNDATACOPY from Byzantium with less gas than their price with the growth of memory halt the frame ([#7264](https://github.com/ethereum/EthLib/pull/7264)).
   `price_shortG_of_mcopy`, `price_shortG_of_returndatacopy` and their `Spec` forms `price_short_of_mcopy` and `price_short_of_returndatacopy` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) state that, with the one-counter gas meter, the frame halts out of gas and keeps its starting state and substate.
   The premises are the fork, Dencun or later for MCOPY (EIP-5656) and Byzantium or later for RETURNDATACOPY (EIP-211), the opcode at a program counter inside the code, three words on top of the stack, and gas below a price.
