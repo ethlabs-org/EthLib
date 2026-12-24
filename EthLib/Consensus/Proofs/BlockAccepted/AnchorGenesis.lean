@@ -209,7 +209,11 @@ theorem AnchorRoom.of_genesis {builders index budget : Nat}
             (fun _ => validatorsFit) (fun _ => counted.trans buildersFit) gloas
           builders := counted }
       queues := { gloas, sums := run.partialSumsFit genesis, index := indexed }
-      weights }
+      weights
+      committees := run.ptcMembersInside genesis
+      keys := run.syncKeysInside fun during =>
+        absurd during.1 (by rw [genesis.phase0]; decide)
+      votes := run.eth1VotesWithin genesis }
   stored := run.effectiveBalance_le_maxEffectiveBalance genesis .mainnet
 
 end EthLib.Consensus

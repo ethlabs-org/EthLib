@@ -79,7 +79,7 @@ theorem PendingRoom.advanceSlotsAcross (positive : preset.PaymentQuorumPositive)
         fun early => (holds.committees (Nat.lt_of_le_of_lt (ChainStep.slot reachedOk).fork_le
           early)).advanceSlotAcross early reachedOk,
         holds.keys.advanceSlotAcross reachedOk,
-        holds.votes.advanceSlotAcross (Nat.le_trans (by decide) holds.payments.gloas) reachedOk⟩
+        holds.votes.advanceSlotAcross reachedOk⟩
       shifted rest
 
 section Chain

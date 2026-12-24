@@ -715,13 +715,17 @@ private theorem stage_reset {a b : BeaconState preset fork}
     exact SameDraws.laws.refl _
 
 /-- A stage other than the three updates and the reset keeps the committees, draws and votes. -/
-private theorem stage_same (altair : .altair ≤ fork) {k : EpochStage}
+private theorem stage_same {k : EpochStage}
     (other : k ≠ .syncCommittees) (look : k ≠ .proposerLookahead)
     (window : k ≠ .ptcWindow) (reset : k ≠ .eth1Reset) {a b : BeaconState preset fork}
     (edge : EpochStage.Edge config checks k a b) : SameSyncCommittees a b := by
-  cases k <;> simp only [EpochStage.Edge, altair, ↓reduceDIte] at edge
+  cases k <;> simp only [EpochStage.Edge] at edge
   case justification => exact (SameSyncCommittees.processJustificationAndFinalization edge)
-  case inactivity => exact (SameSyncCommittees.processInactivityUpdates edge)
+  case inactivity =>
+    split at edge
+    · exact SameSyncCommittees.processInactivityUpdates edge
+    · subst edge
+      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   case rewards => exact (SameSyncCommittees.processRewardsAndPenalties edge)
   case registry => exact (SameSyncCommittees.processRegistryUpdates edge)
   case slashings => exact (SameSyncCommittees.processSlashings edge)
@@ -750,8 +754,12 @@ private theorem stage_same (altair : .altair ≤ fork) {k : EpochStage}
     · exact (SameSyncCommittees.processHistoricalSummariesUpdate edge)
     · exact (SameSyncCommittees.processHistoricalRootsUpdate edge)
   case participation =>
-    subst edge
-    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+    split at edge
+    · subst edge
+      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+    · simp only [processParticipationRecordUpdates, pure, Except.pure, Except.ok.injEq] at edge
+      subst edge
+      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   case syncCommittees => exact absurd rfl other
   case proposerLookahead => exact absurd rfl look
   case ptcWindow => exact absurd rfl window
@@ -771,7 +779,7 @@ private theorem stage_same (altair : .altair ≤ fork) {k : EpochStage}
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Every epoch stage but the committee update keeps both committees. -/
-private theorem stage_keeps (altair : .altair ≤ fork) {k : EpochStage}
+private theorem stage_keeps {k : EpochStage}
     (other : k ≠ .syncCommittees) {a b : BeaconState preset fork}
     (edge : EpochStage.Edge config checks k a b) : KeepsCommittees a b := by
   by_cases window : k = .ptcWindow
@@ -796,10 +804,10 @@ private theorem stage_keeps (altair : .altair ≤ fork) {k : EpochStage}
   by_cases reset : k = .eth1Reset
   · subst reset
     exact ⟨(stage_reset edge).1, (stage_reset edge).2.1⟩
-  · exact (stage_same altair other look window reset edge).keeps
+  · exact (stage_same other look window reset edge).keeps
 
 /-- Every epoch stage but the lookahead update keeps the lookahead. -/
-private theorem stage_lookahead (altair : .altair ≤ fork) {k : EpochStage}
+private theorem stage_lookahead {k : EpochStage}
     (look : k ≠ .proposerLookahead) {a b : BeaconState preset fork}
     (edge : EpochStage.Edge config checks k a b) : b.proposerLookahead = a.proposerLookahead := by
   by_cases window : k = .ptcWindow
@@ -824,7 +832,7 @@ private theorem stage_lookahead (altair : .altair ≤ fork) {k : EpochStage}
   by_cases reset : k = .eth1Reset
   · subst reset
     exact (stage_reset edge).2.2.1
-  · exact (stage_same altair sync look window reset edge).2.2.1
+  · exact (stage_same sync look window reset edge).2.2.1
 
 /-- An epoch keeps committee provenance and the slot.
 
@@ -849,7 +857,7 @@ private theorem processEpochStep
   have life := edge.registryLifecycle (Nat.lt_trans before (by decide : Fork.izar < .pq))
   have slot := edge.slot_eq
   have keeps : k ≠ .syncCommittees → KeepsCommittees a b := fun other =>
-    stage_keeps altair other edge
+    stage_keeps other edge
   have forward : (getCurrentEpoch a).toNat ≤ (getCurrentEpoch b).toNat := by
     simp only [getCurrentEpoch, slot, Nat.le_refl]
   cases k <;> simp only [EpochStage.Edge, altair, before, and_self, ↓reduceDIte] at edge
@@ -981,7 +989,7 @@ private theorem epoch_mod_iff (epoch period : UInt64) :
     simpa only [UInt64.toNat_mod, UInt64.toNat_zero] using zero
 
 /-- A run of epoch stages without the committee update keeps both committees and the slot. -/
-private theorem stages_keep (altair : .altair ≤ fork) {stages : List EpochStage}
+private theorem stages_keep {stages : List EpochStage}
     (absent : EpochStage.syncCommittees ∉ stages) {a b : BeaconState preset fork}
     (trace : EpochTrace (EpochStage.action config checks) stages a b) :
     b.slot = a.slot ∧ KeepsCommittees a b :=
@@ -993,7 +1001,7 @@ private theorem stages_keep (altair : .altair ≤ fork) {stages : List EpochStag
     (fun k member _ _ computed =>
       have edge := EpochStage.action_cases.mp computed
       ⟨edge.slot_eq,
-        stage_keeps altair (fun same => absurd (by rw [← same]; exact member) absent) edge⟩)
+        stage_keeps (fun same => absurd (by rw [← same]; exact member) absent) edge⟩)
 
 /-- An epoch that ends a period of sync committees makes the next committee the current one. -/
 private theorem processEpoch_boundary (altair : .altair ≤ fork ∧ fork < .izar)
@@ -1001,8 +1009,8 @@ private theorem processEpoch_boundary (altair : .altair ≤ fork ∧ fork < .iza
     (ok : Consensus.processEpoch config checks state = .ok after) :
     after.currentSyncCommittee altair = state.nextSyncCommittee altair := by
   obtain ⟨mid, _, early, update, later⟩ := processEpoch_cut .syncCommittees ok
-  have first := stages_keep altair.1 (by decide) early
-  have last := stages_keep altair.1 (by decide) later
+  have first := stages_keep (by decide) early
+  have last := stages_keep (by decide) later
   have edge := EpochStage.action_cases.mp update
   simp only [EpochStage.Edge, altair] at edge
   have epoch : getCurrentEpoch mid = getCurrentEpoch state := by
@@ -1284,7 +1292,7 @@ theorem processBlock_ptcWindow {block : BeaconBlock preset fork}
   (SameSyncCommittees.processBlock ok).2.2.2
 
 /-- A run of epoch stages without the lookahead update keeps the slot and the lookahead. -/
-private theorem stages_lookahead (altair : .altair ≤ fork) {stages : List EpochStage}
+private theorem stages_lookahead {stages : List EpochStage}
     (absent : EpochStage.proposerLookahead ∉ stages) {a b : BeaconState preset fork}
     (trace : EpochTrace (EpochStage.action config checks) stages a b) :
     b.slot = a.slot ∧ b.proposerLookahead = a.proposerLookahead :=
@@ -1296,7 +1304,7 @@ private theorem stages_lookahead (altair : .altair ≤ fork) {stages : List Epoc
     (fun k member _ _ computed =>
       have edge := EpochStage.action_cases.mp computed
       ⟨edge.slot_eq,
-        SyncCommitteeKeys.stage_lookahead altair
+        SyncCommitteeKeys.stage_lookahead
           (fun same => absurd (by rw [← same]; exact member) absent) edge⟩)
 
 /-- From Fulu, an epoch draws its new last epoch of proposers from a state just before the draw.
@@ -1313,8 +1321,8 @@ theorem processEpoch_lookahead_cut (fulu : .fusaka ≤ fork)
       after.proposerLookahead = looked.proposerLookahead ∧ after.slot = state.slot := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) fulu
   obtain ⟨m, _, early, draw, rest⟩ := processEpoch_cut .proposerLookahead ok
-  have kept := stages_lookahead altair (by decide) early
-  have last := stages_lookahead altair (by decide) rest
+  have kept := stages_lookahead (by decide) early
+  have last := stages_lookahead (by decide) rest
   -- The stages after the lookahead keep the registry.
   have registry := (EpochTrace.records (by decide) rest).1
   have drawEdge := EpochStage.action_cases.mp draw
@@ -1327,7 +1335,7 @@ theorem processEpoch_lookahead_cut (fulu : .fusaka ≤ fork)
   exact ⟨by rw [registry], last.2, slot⟩
 
 /-- An epoch stage other than the window update keeps the window of payload committees. -/
-private theorem stage_window (altair : .altair ≤ fork) {k : EpochStage}
+private theorem stage_window {k : EpochStage}
     (window : k ≠ .ptcWindow) {a b : BeaconState preset fork}
     (edge : EpochStage.Edge config checks k a b) : b.ptcWindow = a.ptcWindow := by
   by_cases sync : k = .syncCommittees
@@ -1353,7 +1361,7 @@ private theorem stage_window (altair : .altair ≤ fork) {k : EpochStage}
   by_cases reset : k = .eth1Reset
   · subst reset
     exact (SyncCommitteeKeys.stage_reset edge).2.2.2
-  · exact (SyncCommitteeKeys.stage_same altair sync look window reset edge).2.2.2.1
+  · exact (SyncCommitteeKeys.stage_same sync look window reset edge).2.2.2.1
 
 /-- From Gloas, an epoch moves the window of payload committees as its last step.
 
@@ -1370,7 +1378,7 @@ theorem processEpoch_ptcWindow_cut (gloas : .glamsterdam ≤ fork)
       intro _ _ _ ab bc
       exact bc.trans ab)
     (fun _ member _ _ computed =>
-      stage_window altair (by
+      stage_window (by
         rintro rfl
         exact absent member) (EpochStage.action_cases.mp computed))
   have edge := EpochStage.action_cases.mp move

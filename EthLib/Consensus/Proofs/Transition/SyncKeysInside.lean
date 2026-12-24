@@ -54,7 +54,7 @@ private theorem SyncKeysInside.of_assigned (assigned : SyncCommitteeKeys state) 
     fun key member => project key _ ((assigned during).2 key member)⟩
 
 /-- A stage of an epoch keeps the property: only one stage changes a committee, by a draw. -/
-private theorem SyncKeysInside.epochStage (altair : .altair ≤ fork) {stage : EpochStage}
+private theorem SyncKeysInside.epochStage {stage : EpochStage}
     (inside : SyncKeysInside state) (edge : EpochStage.Edge config checks stage state after) :
     SyncKeysInside after := by
   by_cases sync : stage = .syncCommittees
@@ -74,7 +74,7 @@ private theorem SyncKeysInside.epochStage (altair : .altair ≤ fork) {stage : E
         exact inside
     · cases edge
       exact inside
-  have kept := SyncCommitteeKeys.stage_keeps altair sync edge
+  have kept := SyncCommitteeKeys.stage_keeps sync edge
   refine inside.of_kept kept.1 kept.2 ?_
   by_cases first : stage = .justification
   · subst first
@@ -86,8 +86,6 @@ private theorem SyncKeysInside.epochStage (altair : .altair ≤ fork) {stage : E
 /-- A slot keeps the property. -/
 private theorem SyncKeysInside.advanceSlot (inside : SyncKeysInside state)
     (computed : advanceSlot config checks state = .ok after) : SyncKeysInside after := by
-  by_cases altair : .altair ≤ fork
-  case neg => exact fun during => absurd during.1 altair
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   have cached : SyncKeysInside run.cached := by
     obtain ⟨_, same⟩ := processSlot_ok run.cachedOk
@@ -99,7 +97,7 @@ private theorem SyncKeysInside.advanceSlot (inside : SyncKeysInside state)
   · exact (processEpoch_trace epochOk).transport
       (fun a b => SyncKeysInside a → SyncKeysInside b) (fun _ held => held)
       (fun one two held => two (one held))
-      (fun _ _ _ _ ok held => held.epochStage altair (EpochStage.action_cases.mp ok)) cached
+      (fun _ _ _ _ ok held => held.epochStage (EpochStage.action_cases.mp ok)) cached
   · rw [same]
     exact cached
 

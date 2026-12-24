@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
+public import EthLib.Consensus.Proofs.Transition.Trace
 import EthLib.Consensus.Proofs.Transition.PayloadInputs
 -- The proofs use the private frame of the sync committees, which also keeps the votes.
 import all EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
@@ -81,9 +82,8 @@ theorem Eth1VotesWithin.processBlock {engine : ExecutionEngine preset fork}
   rw [slot, header', ite_eq_left atSlot, tail, operations, added]
   exact Nat.succ_le_succ votes
 
-/-- An epoch stage other than the reset keeps the votes, from Altair on. -/
-private theorem stage_votes (altair : .altair ≤ fork) {stage : EpochStage}
-    (reset : stage ≠ .eth1Reset) (edge : EpochStage.Edge config checks stage state after) :
+/-- An epoch stage other than the reset keeps the votes. -/
+private theorem stage_votes {stage : EpochStage} (reset : stage ≠ .eth1Reset) (edge : EpochStage.Edge config checks stage state after) :
     after.eth1DataVotes = state.eth1DataVotes := by
   by_cases sync : stage = .syncCommittees
   · subst sync
@@ -114,10 +114,10 @@ private theorem stage_votes (altair : .altair ≤ fork) {stage : EpochStage}
       rfl
     · subst edge
       rfl
-  · exact (SyncCommitteeKeys.stage_same altair sync look window reset edge).2.2.2.2
+  · exact (SyncCommitteeKeys.stage_same sync look window reset edge).2.2.2.2
 
 /-- A trace of stages without the reset keeps the slot and the votes. -/
-private theorem trace_votes (altair : .altair ≤ fork) {stages : List EpochStage}
+private theorem trace_votes {stages : List EpochStage}
     (absent : EpochStage.eth1Reset ∉ stages)
     (trace : EpochTrace (EpochStage.action config checks) stages state after) :
     after.slot = state.slot ∧ after.eth1DataVotes = state.eth1DataVotes :=
@@ -128,18 +128,18 @@ private theorem trace_votes (altair : .altair ≤ fork) {stages : List EpochStag
       exact ⟨two.1.trans one.1, two.2.trans one.2⟩)
     fun _ member _ _ computed =>
       have edge := EpochStage.action_cases.mp computed
-      ⟨edge.slot_eq, stage_votes altair (by rintro rfl; exact absent member) edge⟩
+      ⟨edge.slot_eq, stage_votes (by rintro rfl; exact absent member) edge⟩
 
 /-- An epoch clears the votes when the next epoch starts a voting period, and else keeps them. -/
-private theorem processEpoch_votes (altair : .altair ≤ fork) (before : fork < .hegota)
+private theorem processEpoch_votes (before : fork < .hegota)
     (computed : processEpoch config checks state = .ok after) :
     ((getCurrentEpoch state).toNat + 1) % preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat = 0 ∧
         (after.eth1DataVotes before).data.size = 0 ∨
       ((getCurrentEpoch state).toNat + 1) % preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat ≠ 0 ∧
         after.eth1DataVotes = state.eth1DataVotes := by
   obtain ⟨middle, next, early, reset, late⟩ := processEpoch_cut .eth1Reset computed
-  have first := trace_votes altair (by decide) early
-  have last := trace_votes altair (by decide) late
+  have first := trace_votes (by decide) early
+  have last := trace_votes (by decide) late
   have edge := EpochStage.action_cases.mp reset
   simp only [EpochStage.Edge, before, ↓reduceDIte, processEth1DataReset, bind_ok_iff,
     liftAccessor_ok, liftArith, mapError_ok_iff] at edge
@@ -170,7 +170,7 @@ private theorem succ_mod_of_ne {position cycle : Nat} (inside : (position + 1) %
   · exact absurd (by rw [show position % cycle + 1 = cycle from last, Nat.mod_self]) inside
 
 /-- A slot takes the votes within the slots of the period before the new slot. -/
-private theorem advanceSlot_votes (altair : .altair ≤ fork) (before : fork < .hegota)
+private theorem advanceSlot_votes (before : fork < .hegota)
     (within : Eth1VotesWithin state)
     (computed : advanceSlot config checks state = .ok after) :
     (after.eth1DataVotes before).data.size ≤ after.slot.toNat %
@@ -200,7 +200,7 @@ private theorem advanceSlot_votes (altair : .altair ≤ fork) (before : fork < .
     have epoch : (getCurrentEpoch run.cached).toNat =
         state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat := by
       rw [getCurrentEpoch_toNat, cached.2]
-    rcases processEpoch_votes altair before epochOk with ⟨-, cleared⟩ | ⟨period, kept⟩
+    rcases processEpoch_votes before epochOk with ⟨-, cleared⟩ | ⟨period, kept⟩
     · rw [cleared]
       exact Nat.zero_le _
     · refine moved (fun zero => period ?_) (kept.trans cached.1)
@@ -213,16 +213,21 @@ private theorem advanceSlot_votes (altair : .altair ≤ fork) (before : fork < .
     exact Nat.mod_eq_zero_of_dvd
       (Nat.dvd_trans (Nat.dvd_mul_left _ _) (Nat.dvd_of_mod_eq_zero zero))
 
-/-- An upgrade between Altair and Gloas keeps the votes. -/
+/-- An upgrade up to Gloas keeps the votes. -/
 private theorem upgradeNext_votes {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (altair : .altair ≤ pre.fork) (ok : upgradeNext config checks pre = .ok post)
+    (ok : upgradeNext config checks pre = .ok post)
     (before : post.val.fork < .hegota) :
     (post.val.state.eth1DataVotes before).data.size =
       (pre.state.eth1DataVotes (Nat.lt_trans post.property before)).data.size := by
   obtain ⟨fork, state⟩ := pre
   cases fork
-  case phase0 => exact absurd altair (by change ¬Fork.altair ≤ Fork.phase0; decide)
+  case phase0 =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain ⟨_, translated, _, rfl⟩ := upgradeToAltair_ok upgraded
+    obtain ⟨_, rfl, -⟩ := foldlM_translateAttestation translated
+    rfl
   case altair | bellatrix | shapella =>
     simp only [upgradeNext, pure, Except.pure, Except.ok.injEq] at ok
     subst ok
@@ -258,20 +263,55 @@ private theorem upgradeNext_votes {pre : ForkedBeaconState preset}
     exact absurd before (by dsimp only; decide)
   all_goals simp only [upgradeNext] at ok; cases ok
 
-/-- **A slot keeps the bound on the votes**, across upgrades, from Altair on. -/
+/-- **A slot keeps the bound on the votes**, across upgrades. -/
 theorem Eth1VotesWithin.advanceSlotAcross {x y : ForkedBeaconState preset}
-    (altair : .altair ≤ x.fork) (within : Eth1VotesWithin x.state)
-    (computed : advanceSlotAcross config checks x = .ok y) : Eth1VotesWithin y.state := by
+    (within : Eth1VotesWithin x.state) (computed : advanceSlotAcross config checks x = .ok y) :
+    Eth1VotesWithin y.state := by
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp computed
-  obtain ⟨-, bound⟩ := processUpgrades_induction (property := fun s : ForkedBeaconState preset =>
-      .altair ≤ s.fork ∧ ∀ before : s.fork < .hegota, (s.state.eth1DataVotes before).data.size ≤
+  have bound := processUpgrades_induction (property := fun s : ForkedBeaconState preset =>
+      ∀ before : s.fork < .hegota, (s.state.eth1DataVotes before).data.size ≤
         s.state.slot.toNat %
           (preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat))
     (forked := ⟨x.fork, advanced⟩)
-    (fun {_ post} held ok => ⟨Nat.le_trans held.1 (Nat.le_of_lt post.property), fun before => by
-      rw [upgradeNext_votes held.1 ok before, (upgradeFrame_upgradeNext ok).slot]
-      exact held.2 _⟩)
-    ⟨altair, fun before => advanceSlot_votes altair before within slotOk⟩ upgrades
+    (fun held ok before => by
+      rw [upgradeNext_votes ok before, (upgradeFrame_upgradeNext ok).slot]
+      exact held _)
+    (fun before => advanceSlot_votes before within slotOk) upgrades
   exact fun before => Nat.le_trans (bound before) (Nat.le_add_right _ _)
+
+/-- A genesis state holds no vote. -/
+private theorem genesis_votes {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (before : g.fork < .hegota) : (g.state.eth1DataVotes before).data.size = 0 := by
+  obtain ⟨_, _, _, _, initialized⟩ := genesis
+  obtain ⟨_, _, _, _, _, depositedOk, activatedOk, same⟩ :=
+    initializeBeaconStateFromEth1_ok initialized
+  rw [same]
+  have deposited := foldlM_ok_invariant
+    (fun s => (s.eth1DataVotes before).data.size = 0)
+    (fun _ _ _ empty ok => by
+      simp only [genesisDeposit, bind_ok_iff] at ok
+      obtain ⟨_, _, ok⟩ := ok
+      exact (writesRegistry_processDeposit ok).keeps
+        (R := fun a b => (a.eth1DataVotes before).data.size = 0 →
+          (b.eth1DataVotes before).data.size = 0) (fun _ _ => id) empty) rfl depositedOk
+  exact foldlM_ok_invariant (fun s => (s.eth1DataVotes before).data.size = 0)
+    (fun _ _ _ empty ok => by
+      simp only [activateAtGenesis, bind_ok_iff, liftAccessor_ok] at ok
+      obtain ⟨_, _, _, _, set⟩ := ok
+      exact (writesRegistry_setValidatorAt set).keeps
+        (R := fun a b => (a.eth1DataVotes before).data.size = 0 →
+          (b.eth1DataVotes before).data.size = 0) (fun _ _ => id) empty) deposited activatedOk
+
+/-- **In a state that a run from genesis reaches, the votes are within the slots of the period.** -/
+theorem Run.eth1VotesWithin {g x : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (run : Run config checks g x) : Eth1VotesWithin x.state := by
+  induction run with
+  | nil => exact fun before => Nat.le_trans (Nat.le_of_eq (genesis_votes genesis before)) (Nat.zero_le _)
+  | snoc _ step ih =>
+    cases step with
+    | slot ok => exact ih.advanceSlotAcross ok
+    | block engine signed due ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      exact ih.processBlock blockRun.processedOk
 
 end EthLib.Consensus

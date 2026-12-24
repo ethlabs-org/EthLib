@@ -9,7 +9,7 @@ import all EthLib.Consensus.Proofs.Transition.Totality.ChainRun
 import all EthLib.Consensus.Proofs.Transition.Totality.ChainRunEmpty
 
 /-!
-# Proofs: from genesis, a list of valid Izar blocks and its slots process
+# Proofs: from genesis, a list of valid blocks and its slots process
 
 The history from genesis proves every structural fact of the state where the list starts.
 
@@ -32,10 +32,10 @@ variable {config : Config} {start : RunStart} {step : BlockStep} {limits : Block
 /-- The conditions on the next block of a chain with a history from genesis.
 
 They are those of `ValidNextBlock` that the history does not prove. -/
-structure ValidNextBlockOfHistory (config : Config) (limits : BlockLimits) (least : Nat)
-    (engine : ExecutionEngine Preset.mainnet .pq) (validateResult : Bool)
+structure ValidNextBlockOfHistory {fork : Fork} (config : Config) (limits : BlockLimits) (least : Nat)
+    (engine : ExecutionEngine Preset.mainnet fork) (validateResult : Bool)
     (reached : ForkedBeaconState Preset.mainnet)
-    (signed : SignedBeaconBlock Preset.mainnet .pq) : Prop where
+    (signed : SignedBeaconBlock Preset.mainnet fork) : Prop where
   /-- The block is at a later slot. -/
   later : reached.state.slot < signed.message.slot
   /-- Its body is within the limits. -/
@@ -49,31 +49,32 @@ structure ValidNextBlockOfHistory (config : Config) (limits : BlockLimits) (leas
   /-- An upgrade to Izar on the way has enough registered validators. -/
   izarInputs : IzarUpgradeInputs config .bls reached
     (signed.message.slot.toNat - reached.state.slot.toNat)
-  /-- The block is valid on the Izar state that the slots reach. -/
+  /-- The block is from Gloas, and valid on the state of its fork that the slots reach. -/
   valid : ∀ advanced, processSlotsAcross config .bls reached signed.message.slot =
-    .ok advanced → ∃ state, advanced = ⟨.pq, state⟩ ∧
-      ValidIzarBlock config .bls state signed.message ∧
+    .ok advanced → ∃ (gloas : .glamsterdam ≤ fork) (state : BeaconState Preset.mainnet fork),
+      advanced = ⟨fork, state⟩ ∧ ValidBlock config .bls state gloas signed.message ∧
       -- When the transition validates its result, the signature and the state root count too.
-      (validateResult = true → ValidIzarEnvelope config .bls engine state signed) ∧
-      -- The candidates of the orbit are within the active stake.
-      TotalActiveFloor config state
+      (validateResult = true → ValidEnvelope config .bls engine state signed) ∧
+      -- From PQ the candidates of the orbit are within the active stake.
+      (.pq ≤ fork → TotalActiveFloor config state)
 
 /-- Each block of a list is valid after the ones before it, on a history from genesis. -/
-def ValidIzarBlocksOfHistory (config : Config) (limits : BlockLimits) (least : Nat)
-    (engine : ExecutionEngine Preset.mainnet .pq) (validateResult : Bool) :
-    List (SignedBeaconBlock Preset.mainnet .pq) → ForkedBeaconState Preset.mainnet → Prop
+def ValidBlocksOfHistory (config : Config) (limits : BlockLimits) (least : Nat)
+    (engine : ∀ fork, ExecutionEngine Preset.mainnet fork) (validateResult : Bool) :
+    List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork) →
+      ForkedBeaconState Preset.mainnet → Prop
   | [], _ => True
-  | signed :: rest, reached =>
-    ValidNextBlockOfHistory config limits least engine validateResult reached signed ∧
-      ∀ after, stateTransitionAcross config .bls engine reached signed validateResult =
-        .ok after → ValidIzarBlocksOfHistory config limits least engine validateResult rest
-          ⟨.pq, after⟩
+  | ⟨fork, signed⟩ :: rest, reached =>
+    ValidNextBlockOfHistory config limits least (engine fork) validateResult reached signed ∧
+      ∀ after, stateTransitionAcross config .bls (engine fork) reached signed validateResult =
+        .ok after → ValidBlocksOfHistory config limits least engine validateResult rest
+          ⟨fork, after⟩
 
 /-- A history from genesis proves the conditions that `ValidNextBlockOfHistory` leaves out. -/
-private theorem ValidNextBlockOfHistory.validNextBlock
-    {engine : ExecutionEngine Preset.mainnet .pq} {validateResult : Bool}
+private theorem ValidNextBlockOfHistory.validNextBlock {fork : Fork}
+    {engine : ExecutionEngine Preset.mainnet fork} {validateResult : Bool}
     {g forked reached : ForkedBeaconState Preset.mainnet}
-    {signed : SignedBeaconBlock Preset.mainnet .pq} (member : MainnetMember config)
+    {signed : SignedBeaconBlock Preset.mainnet fork} (member : MainnetMember config)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale .pq)
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
@@ -134,22 +135,23 @@ private theorem ValidNextBlockOfHistory.validNextBlock
       valid := next.valid }
 
 /-- On a history from genesis, valid blocks meet the conditions with no history. -/
-private theorem validIzarBlocks_of_history {engine : ExecutionEngine Preset.mainnet .pq}
+private theorem validBlocks_of_history {engine : ∀ fork, ExecutionEngine Preset.mainnet fork}
     {validateResult : Bool} {g forked reached : ForkedBeaconState Preset.mainnet}
-    {items : List (SignedBeaconBlock Preset.mainnet .pq)} (member : MainnetMember config)
+    {items : List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork)} (member : MainnetMember config)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale .pq)
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (chain : ScenarioChainAboveFloor config limits least .bls forked count spent reached)
-    (spentLe : (items.map fun signed => blockSpend signed.message.body).foldl (· + ·) spent ≤
+    (spentLe : (items.map fun signed => blockSpend signed.2.message.body).foldl (· + ·) spent ≤
       step.allowance)
-    (within : ∀ signed ∈ items, signed.message.slot.toNat /
+    (within : ∀ signed ∈ items, signed.2.message.slot.toNat /
       Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
-    (valid : ValidIzarBlocksOfHistory config limits least engine validateResult items reached) :
-    ValidIzarBlocks config limits least .bls engine validateResult items reached := by
+    (valid : ValidBlocksOfHistory config limits least engine validateResult items reached) :
+    ValidBlocks config limits least .bls engine validateResult items reached := by
   induction items generalizing count spent reached with
   | nil => trivial
-  | cons signed rest ih =>
+  | cons item rest ih =>
+    obtain ⟨fork, signed⟩ := item
     obtain ⟨next, later⟩ := valid
     -- What the blocks so far spend is at most what the whole list spends.
     have grows : ∀ (items : List ChainSpend) (first : ChainSpend),
@@ -164,22 +166,22 @@ private theorem validIzarBlocks_of_history {engine : ExecutionEngine Preset.main
     have priorLe : spent ≤ step.allowance :=
       ⟨(grows _ _).1.trans spentLe.1, (grows _ _).2.trans spentLe.2⟩
     refine ⟨next.validNextBlock member numbers genesis run holds chain priorLe
-      (within signed List.mem_cons_self), fun after ok => ?_⟩
-    refine ih (.block chain next.bounded next.ends (fun _ advanced advancedOk => ?_) ok) spentLe
+      (within ⟨fork, signed⟩ List.mem_cons_self), fun after ok => ?_⟩
+    refine ih (.block chain next.bounded next.ends (fun pq advanced advancedOk => ?_) ok) spentLe
       (fun other member => within other (List.mem_cons_of_mem _ member)) (later after ok)
     -- The slots before the block reach the state on which the block is valid.
     have slotsOk : processSlotsAcross config .bls reached signed.message.slot =
-        .ok ⟨.pq, advanced⟩ := by
+        .ok ⟨fork, advanced⟩ := by
       have ensured : ensure (reached.state.slot < signed.message.slot)
           (TransitionError.slotNotAfter signed.message.slot reached.state.slot) = .ok () :=
         ensure_ok_iff.mpr next.later
       simp only [processSlotsAcross, ensured, bind, Except.bind]
       exact advancedOk
-    obtain ⟨state, same, -, -, floor⟩ := next.valid _ slotsOk
+    obtain ⟨-, state, same, -, -, floor⟩ := next.valid _ slotsOk
     cases same
-    exact floor
+    exact floor pq
 
-/-- **From genesis, every slot and block of a list of valid Izar blocks processes.**
+/-- **From genesis, every slot and block of a list of valid blocks processes.**
 
 A run from genesis with BLS checks reaches the start state, at Gloas or later.
 
@@ -193,9 +195,9 @@ The history proves the structure of that state, so its conditions are only numbe
 The list lasts at most 4441 epochs, and spends at most the allowance of the scenario.
 
 After its last block, the slots of the same window process too, under conditions on them only. -/
-theorem exists_ok_of_validBlocks_of_genesis {engine : ExecutionEngine Preset.mainnet .pq}
+theorem exists_ok_of_validBlocks_of_genesis {engine : ∀ fork, ExecutionEngine Preset.mainnet fork}
     {validateResult : Bool} {g forked : ForkedBeaconState Preset.mainnet}
-    {items : List (SignedBeaconBlock Preset.mainnet .pq)}
+    {items : List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork)}
     (scheduled : config.ScheduledFrom Config.mainnet)
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
     (gloas : .glamsterdam ≤ forked.fork)
@@ -208,19 +210,20 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ExecutionEngine Preset.mai
     (weights : WeightsWithin (171 * 10 ^ 15) forked)
     -- The builders hold and receive at most 100 times 128 million ETH.
     (ether : builderBalanceSum forked.state gloas +
-      (items.map fun signed => blockBuilderDeposits signed.message.body).sum ≤
+      (items.map fun signed => blockBuilderDeposits signed.2.message.body).sum ≤
         builderEtherMainnetWide)
     -- The blocks are within the allowance and the window, and each is valid.
     (few : items.length ≤ 2 ^ 32)
-    (spentLe : (items.map fun signed => blockSpend signed.message.body).foldl (· + ·) 0 ≤
+    (spentLe : (items.map fun signed => blockSpend signed.2.message.body).foldl (· + ·) 0 ≤
       BlockStep.pqMainnetWide.allowance)
-    (within : ∀ signed ∈ items, signed.message.slot.toNat /
+    (within : ∀ signed ∈ items, signed.2.message.slot.toNat /
       Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ (getCurrentEpoch forked.state).toNat + 4441)
-    (valid : ValidIzarBlocksOfHistory config BlockLimits.mainnetWide (16 * 10 ^ 9) engine
+    (valid : ValidBlocksOfHistory config BlockLimits.mainnetWide (16 * 10 ^ 9) engine
       validateResult items forked) :
     ∃ last, items.foldlM (fun state signed => do
-        let after ← stateTransitionAcross config .bls engine state signed validateResult
-        return ⟨.pq, after⟩) forked = .ok last ∧
+        let after ← stateTransitionAcross config .bls (engine signed.1) state signed.2
+          validateResult
+        return ⟨signed.1, after⟩) forked = .ok last ∧
       ∀ slot : Slot, last.state.slot < slot →
         slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
           (getCurrentEpoch forked.state).toNat + 4441 →
@@ -254,7 +257,7 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ExecutionEngine Preset.mai
   have anchor := AnchorRoom.of_genesis genesis run gloas (by omega) (by decide) counted indexed
     weights
   obtain ⟨last, ran, chain⟩ := exists_scenarioChain_of_valid_pqMainnetWide scheduled early holds
-    anchor few (fun _ => ether) spentLe within (validIzarBlocks_of_history member
+    anchor few (fun _ => ether) spentLe within (validBlocks_of_history member
       (scenarioNumbers_pqMainnetWide early .pq) genesis run holds .start spentLe within valid)
   refine ⟨last, ran, fun slot later slotWithin signers floors draws izarInputs => ?_⟩
   obtain ⟨after, ok, -⟩ :=
