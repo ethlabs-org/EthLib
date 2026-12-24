@@ -33,10 +33,11 @@ Take keys with no exit at a PQ split, each of which gets one on a run to `last`.
 
 Each exit lands after the split's epoch plus the seed lookahead, and by `last`'s epoch.
 
-Then the amounts their bookings charge fit two caps of Izar and a churn per epoch past that
-lookahead.
+Then the booking charges fit the following sum.
 
-They also fit, once, what the queues of the finalized state `fin` carry above the PQ churns.
+- Two caps of Izar.
+- A churn per epoch past that lookahead.
+- Once, what the queues of the finalized state `fin` carry above the PQ churns.
 
 Each booking is a departure charge on the run, `PinPostBooked`.
 

@@ -6,8 +6,9 @@ import EthLib.Consensus.Transition.UpgradeIzar
 /-!
 # Replaying the Izar fork fixtures of consensus-specs 1880af939
 
-`lake exe izar-fork-fixtures CASE...` reads each case directory, with its `pre.ssz_snappy`,
-`post.ssz_snappy` and optional `data.yaml`.
+`lake exe izar-fork-fixtures CASE...` reads each case directory.
+
+Each directory holds its `pre.ssz_snappy`, `post.ssz_snappy` and optional `data.yaml`.
 
 A case must round-trip and match the upgrade output in every field and at the state root.
 -/
@@ -29,8 +30,7 @@ private def replay (fixture : IzarForkCase) : Except String (List String) := do
   return checkIzarForkCase fixture (fun name => actual.lookup name) ++
     (if root == fixture.postRoot then [] else ["state root"])
 
-/-- Reads each case, prints its verdict and exits
-with 1 when any case fails. -/
+/-- Reads each case, prints its verdict and exits with 1 when any case fails. -/
 public def main (args : List String) : IO UInt32 := do
   if args.isEmpty then
     IO.eprintln "usage: izar-fork-fixtures CASE..."

@@ -644,12 +644,21 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
 
 /-- The legacy mainnet theorem gives slot advancement through `startEpoch + 6500`.
 
-It misses normal Izar histories once a block crosses an epoch end with a populated previous
-orbit candidate set at mainnet scale and a large validator. `ChainReaches` gives each such
-end zero extra orbit allowance. `EpochsBeforePq` restricts only the final advance.
-For chains already at Izar, `processSlotsAcross_exists_ok_of_chain_pqMainnet` gives 1,894
-epochs under its scenario assumptions. `Config.mainnet` has no Izar date, so neither
-theorem covers a run from genesis through the upgrade.
+It misses normal Izar histories once a block crosses a certain kind of epoch end.
+
+Such an end has a populated previous orbit candidate set at mainnet scale and a large validator.
+
+`ChainReaches` gives each such end zero extra orbit allowance.
+
+`EpochsBeforePq` restricts only the final advance.
+
+For chains already at Izar, `processSlotsAcross_exists_ok_of_chain_pqMainnet` gives 1,894 epochs.
+
+It needs its scenario assumptions.
+
+`Config.mainnet` has no Izar date.
+
+So neither theorem covers a run from genesis through the upgrade.
 
 The chain starts from a state that keeps the facts of a chain, with the mainnet start and step.
 
@@ -1798,13 +1807,19 @@ theorem ChainHolds.movedRoom_pqMainnet {last fork : Fork}
 
 /-- For a chain already at Izar, the scenario gives slot advancement through `startEpoch + 1894`.
 
-This includes the block history and the final advance together. The legacy 6,500-epoch
-theorem misses normal Izar histories because its zero allowance fails at populated Izar
-epoch ends. `Config.mainnet` has no Izar date, so neither theorem covers a run from
-genesis through the upgrade.
+This includes the block history and the final advance together.
 
-Three limits keep many mainnet windows out. The mainnet figures were read on 2026-12-24, at
-epoch 498162.
+The legacy 6,500-epoch theorem misses normal Izar histories.
+
+That is because its zero allowance fails at populated Izar epoch ends.
+
+`Config.mainnet` has no Izar date.
+
+So neither theorem covers a run from genesis through the upgrade.
+
+Three limits keep many mainnet windows out.
+
+The mainnet figures were read on 2026-12-24, at epoch 498162.
 
 - A block deposits at most 10,000 ETH, and all blocks of the chain at most 1,000,000 ETH.
   Since May 2025, 321 mainnet blocks deposited more than 10,000 ETH, up to 163,200 ETH.

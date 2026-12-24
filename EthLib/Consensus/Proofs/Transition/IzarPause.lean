@@ -7,9 +7,12 @@ public import EthLib.Consensus.Proofs.Transition.RegistrationPause
 # The registration stop at the Izar registry rewrite
 
 The histories give the post-state of each Heze slot, including missed slots.
-Equality at the common finalized block comes from the shared prefix. Later
-exits, balances and finalized epochs may differ. The stop is a run assumption
-until the registration fork is specified.
+
+Equality at the common finalized block comes from the shared prefix.
+
+Later exits, balances and finalized epochs may differ.
+
+The stop is a run assumption until the registration fork is specified.
 -/
 
 @[expose] public section
@@ -41,8 +44,9 @@ private theorem applied_eq {a b : Slot} {rs : List ValidatorPQRegistration}
     rw [List.foldl_cons, List.foldl_cons, same]
     exact ih (fun x hx => dated x (List.mem_cons_of_mem _ hx)) _
 
-/-- A common finalized block after the stop fixes the XMSS key of every common
-validator. The two records need only agree on their original BLS public key. -/
+/-- A common finalized block after the stop fixes the XMSS key of every common validator.
+
+The two records need only agree on their original BLS public key. -/
 theorem upgrade_keys_eq {izar root : Nat} {left right : Nat → BeaconState preset .hegota}
     (ha : noWrites left izar) (hb : noWrites right izar)
     (lo : stopSlot izar preset.SLOTS_PER_EPOCH.toNat ≤ root)

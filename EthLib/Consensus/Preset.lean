@@ -212,8 +212,9 @@ structure Preset where
   MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK : UInt64
   /-- From PQ: the most attester slashings in one block. -/
   MAX_ATTESTER_SLASHINGS_PQ : UInt64
-  /-- From Izar: the largest sweep threshold, and the cap of a deposit's effective balance
-  (izar/beacon-chain.md). -/
+  /-- From Izar: the largest sweep threshold, and the cap of a deposit's effective balance.
+
+  Source: izar/beacon-chain.md. -/
   MAX_EFFECTIVE_BALANCE_IZAR : Gwei
   deriving DecidableEq, Repr
 

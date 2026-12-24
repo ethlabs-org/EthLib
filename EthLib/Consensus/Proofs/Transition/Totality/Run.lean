@@ -12,8 +12,11 @@ Each state that it reaches keeps the invariant, the shape of the state and the b
 
 So every slot advance within the horizon succeeds, under hypotheses on the states reached.
 
-The `_pq` forms replace the cut before PQ with open inputs in the first two epochs and the run's
-arithmetic at Izar's cap after them; the other hypotheses stay.
+The `_pq` forms replace the cut before PQ with open inputs in the first two epochs.
+
+After them they use the run's arithmetic at Izar's cap.
+
+The other hypotheses stay.
 -/
 
 @[expose] public section
@@ -254,8 +257,11 @@ An epoch it ends may be from PQ.
 
 In the first two epochs of the run such an end meets its open inputs.
 
-After them no one has signed, and the run's arithmetic at Izar's cap replaces the open inputs; the
-other premises stay. -/
+After them no one has signed.
+
+The run's arithmetic at Izar's cap then replaces the open inputs.
+
+The other premises stay. -/
 theorem RunHolds.advanceSlotAcross_exists_ok_pq
     [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
@@ -667,8 +673,9 @@ theorem advanceSlotsAcross_exists_ok_of_run_pq
     (consolidation : epochConsolidationChargeAt preset config budget ≤ start.exitStep preset budget)
     (draws : DrawsEnd config checks forked count) (sized : StatesSized config checks forked count)
     (limit : EpochLimitBeforeAltair forked count)
-    -- At a due upgrade from Heze, each stored index names an entry, and the preset meets three
-    -- bounds (`IzarUpgradeIndices`).
+    -- At a due upgrade from Heze, each stored index names an entry.
+    --
+    -- At that upgrade the preset also meets three bounds (`IzarUpgradeIndices`).
     (indices : IzarUpgradeIndices config checks forked count)
     -- At each due upgrade from Heze, enough validators are registered and the draws end.
     (izarInputs : IzarUpgradeInputs config checks forked count) :

@@ -6,11 +6,15 @@ public import EthLib.Consensus.Transition.Requests
 /-!
 # Proofs: an exit and a consolidation keep the PQ registrations of validators
 
-From Heze a validator keeps its PQ registrations when it starts to exit or becomes the source of
-a pending consolidation.
+From Heze a validator keeps its PQ registrations when it starts to exit.
 
-`initiateValidatorExit_validatorPqRegistrations`, in `Proofs/Mutators.lean`, states this for an
-exit, and `queueConsolidation_validatorPqRegistrations` for a consolidation.
+From Heze it also keeps them when it becomes the source of a pending consolidation.
+
+`initiateValidatorExit_validatorPqRegistrations` states this for an exit.
+
+It is in `Proofs/Mutators.lean`.
+
+`queueConsolidation_validatorPqRegistrations` states it for a consolidation.
 -/
 
 @[expose] public section

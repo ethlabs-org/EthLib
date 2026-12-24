@@ -12,8 +12,11 @@ import Mathlib.Tactic.Ring
 /-!
 # From PQ, the flag deltas under the orbit scaling
 
-From PQ, `processRewardsAndPenalties` scales the flag deltas of the previous orbit's unslashed
-members by `C / K`. Slashed members keep their deltas.
+From PQ, `processRewardsAndPenalties` scales some flag deltas by `C / K`.
+
+They are the deltas of the previous orbit's unslashed members.
+
+Slashed members keep their deltas.
 
 Here `C = orbitCandidateCount`, and `K` is the number of validators in the orbit.
 
@@ -350,8 +353,9 @@ theorem scaledAt_getD_le {state : BeaconState preset fork} {pq : .pq ≤ fork} {
   · exact Nat.le_trans bounded (Nat.le_max_left _ _)
 
 
-/-- A mixed entry times 64 is at most the raw bound off the unslashed orbit, or `bw * scale` on
-it.
+/-- A mixed entry times 64 is at most the raw bound off the unslashed orbit.
+
+On it, the bound is `bw * scale`.
 
 Slashed members keep their raw entry, so `low` covers them. -/
 theorem scaledAtUnslashed_getD_le {state : BeaconState preset fork} {pq : .pq ≤ fork}
@@ -511,8 +515,9 @@ theorem sum_unslashed_scaled_le_count {state : BeaconState preset fork}
     _ ≤ r * set.orbitCandidateCount.toNat := Nat.mul_div_le _ _
     _ = set.orbitCandidateCount.toNat * r := Nat.mul_comm _ _
 
-/-- Assume `C ≤ scale * K`. The unslashed scaled orbit rewards total at most `scale` times the
-raw orbit rewards.
+/-- Assume `C ≤ scale * K`.
+
+The unslashed scaled orbit rewards total at most `scale` times the raw orbit rewards.
 
 Each unslashed entry `d * C / K` is at most `scale * d`, and slashed entries are not counted. -/
 theorem sum_unslashed_scaled_le_scale {state : BeaconState preset fork}

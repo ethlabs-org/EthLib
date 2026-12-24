@@ -261,8 +261,9 @@ From Izar the places of the two sync committees stay empty.
 
 So do those of the two PQ registration lists, 46 and 47 (3d396fa7a beacon-chain.md:659).
 
-The direct Izar upgrade uses `.pq`, with attesting sets and core entry balance at 48 and 49
-(1880af939, izar/beacon-chain.md:645–699).
+The direct Izar upgrade uses `.pq`, with attesting sets and core entry balance at 48 and 49.
+
+Source: 1880af939, izar/beacon-chain.md:645–699.
 -/
 def activeFields (fork : Fork) : List Bool :=
   if .izar ≤ fork then

@@ -236,8 +236,9 @@ theorem processEffectiveBalanceUpdates_keeps {fork : Fork} {s t : BeaconState pr
       rw [rEq, lower]
       exact Nat.min_le_right _ _
 
-/-- A property of every validator record after the conversion holds after the direct upgrade,
-when the exits and the effective balance update keep it. -/
+/-- Take a property of every validator record after the conversion.
+
+It holds after the direct upgrade when the exits and the effective balance update keep it. -/
 private theorem upgradeToIzar1880_of_records {pre : BeaconState preset .hegota}
     {config : Config} {post : BeaconState preset .pq} (property : Validator → Prop)
     (exitKeeps : ∀ v w : Validator, w.withdrawalCredentials = v.withdrawalCredentials →
@@ -278,8 +279,9 @@ private theorem upgradeToIzar1880_of_records {pre : BeaconState preset .hegota}
 
 /-- **After the direct upgrade, every stored maximum is at most `MAX_EFFECTIVE_BALANCE_IZAR`.**
 
-It needs the Electra cap at most the Izar cap, and the Heze effective balances at most the Izar
-cap. -/
+It needs the Electra cap at most the Izar cap.
+
+It also needs the Heze effective balances at most the Izar cap. -/
 theorem upgradeToIzar1880_capsBounded {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq}
     (ordered : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
@@ -320,8 +322,9 @@ theorem upgradeToIzar1880_effectiveBalance_le {pre : BeaconState preset .hegota}
       · exact within old (Array.mem_of_getElem? before)
       · exact effective_le_upgradeSweepThreshold
 
-/-- **After the direct upgrade, every validator has zero withdrawal credentials**, and an
-effective balance at most `MAX_EFFECTIVE_BALANCE_IZAR` when the Heze effective balances are.
+/-- **After the direct upgrade, every validator has zero withdrawal credentials.**
+
+Each effective balance is then at most `MAX_EFFECTIVE_BALANCE_IZAR`, if the Heze ones are.
 
 The effective balance needs the stored maxima bounded too, which `capsBounded` gives. -/
 theorem upgradeToIzar1880_credentials_effective {pre : BeaconState preset .hegota}

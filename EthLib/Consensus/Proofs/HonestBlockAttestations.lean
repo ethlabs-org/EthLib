@@ -41,8 +41,8 @@ This file proves three facts about a successful run.
 
 It also gives the reads of the attestation step of an emitted group.
 
-* `collectCheck_of_pqSignedDuty`: a signed duty is eligible when its data passes the block checks
-  and the attesting sets are in range.
+* `collectCheck_of_pqSignedDuty`: a signed duty is eligible when its data passes the block checks.
+  This needs the attesting sets in range.
 * `CollectedGroup.transport`: a group keeps its facts in a state with the same reads.
 * `CollectedGroup.reads`: the step reads of a group pass.
   They are its committees, its signers in order of index, and its signatures.
@@ -2814,8 +2814,11 @@ structure PqSignedDuty (config : Config) (checks : SignatureChecks)
   /-- The data has a root. -/
   rooted : ∃ r, SszType.hashTreeRoot s.data = .ok r
 
-/-- With the attesting sets in range, the collector accepts a signed duty whose data passes
-the block checks and returns its data root. -/
+/-- Let the attesting sets be in range.
+
+Then the collector accepts a signed duty whose data passes the block checks.
+
+It returns the duty's data root. -/
 theorem collectCheck_of_pqSignedDuty {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {s : SingleAttestationPq}
     (inRange : AttestingSetsInRange state)

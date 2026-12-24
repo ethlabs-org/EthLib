@@ -8,14 +8,21 @@ public import EthLib.Consensus.Proofs.Transition.Operations
 /-!
 # Proofs: one signature for each set bit of a processed attestation
 
-From PQ an attestation that the operations step accepts carries one XMSS signature for each set
-aggregation bit, when the attesting sets of its state repeat no validator (`AttestingSetsNodup`).
+Take a state whose attesting sets repeat no validator (`AttestingSetsNodup`).
+
+From PQ, take an attestation that the operations step accepts at that state.
+
+It carries one XMSS signature for each set aggregation bit.
 
 The step checks one signature for each attesting index, and the indices are a set (`sortedSet`).
 
-Without repeats the set has one index for each set bit: the committees of one slot are disjoint
-slices of one shuffle of the attesting set. The proof uses only the cuts that succeed, so it needs
-no bound on the registry and no fit of the whole epoch in 64 bits.
+Without repeats the set has one index for each set bit.
+
+This is because the committees of one slot are disjoint slices of one shuffle of the attesting set.
+
+The proof uses only the cuts that succeed.
+
+So it needs no bound on the registry and no fit of the whole epoch in 64 bits.
 -/
 
 @[expose] public section
@@ -305,8 +312,9 @@ private theorem count_true_eq (bits : Array Bool) :
     List.countP_map]
   simp [Function.comp_def]
 
-/-- From PQ, an attestation that passes the committee check has one attesting index for each
-set bit, when the attesting sets of the state repeat no validator. -/
+/-- From PQ, take a state whose attesting sets repeat no validator.
+
+An attestation that passes the committee check then has one attesting index for each set bit. -/
 theorem length_getAttestingIndices_of_nodup (pq : .pq ≤ fork) {state : BeaconState preset fork}
     {attestation : Attestation preset fork} {attesters : List ValidatorIndex}
     (nodup : AttestingSetsNodup state)
@@ -382,8 +390,11 @@ theorem length_getAttestingIndices_of_nodup (pq : .pq ≤ fork) {state : BeaconS
   rw [length_sortedSet_of_nodup listedNodup, lengthEq, count_true_eq, sizeEq]
   rfl
 
-/-- From PQ, an attestation that the operations step accepts has one signature for each set bit,
-when the attesting sets of the state that it reads repeat no validator. -/
+/-- From PQ, let the operations step accept an attestation.
+
+Let the attesting sets of the state that it reads repeat no validator.
+
+Then the attestation has one signature for each set bit. -/
 theorem xmss_size_eq_count_of_processAttestation (pq : .pq ≤ fork) {config : Config}
     {checks : SignatureChecks} {state after : BeaconState preset fork} {parentSlot : Slot}
     {attestation : Attestation preset fork} (nodup : AttestingSetsNodup state)

@@ -138,8 +138,11 @@ def applyConsolidation {fork : Fork} (pre : BeaconState preset .hegota)
   let lowered ← decreaseBalance post source moved
   increaseBalance lowered target moved
 
-/-- Izar `process_consolidations`: the pending consolidations, then those by PQ registration, each
-applied when it is valid.
+/-- Izar `process_consolidations`.
+
+It takes the pending consolidations, then those by PQ registration.
+
+It applies each one when it is valid.
 
 `currentEpoch` is the current epoch of the upgraded state, and `party post i` reads validator `i` of it. -/
 def processConsolidations {fork : Fork} (pre : BeaconState preset .hegota) (currentEpoch : Epoch)

@@ -9,13 +9,23 @@ In `specs/izar/fork.md`, `apply_consolidation` moves
 
   `min(saturating_sub(max_effective_balance, target), saturating_sub(source, pending))`
 
-from a source to a target, where `pending` is the source's balance committed to pending
-partial withdrawals. It writes no effective balance. After all consolidations the upgrade runs
-`process_effective_balance_updates`, which, outside the hysteresis band, sets an effective balance
-to the balance in whole increments, capped at `max_effective_balance`.
+from a source to a target.
 
-The statements read natural numbers in Gwei, where subtraction saturates as `saturating_sub`
-does. They assume no state model; the last section reads `UInt64` values as natural numbers.
+Here `pending` is the source's balance committed to pending partial withdrawals.
+
+`apply_consolidation` writes no effective balance.
+
+After all consolidations the upgrade runs `process_effective_balance_updates`.
+
+Outside the hysteresis band, it sets an effective balance to the balance in whole increments.
+
+The result is capped at `max_effective_balance`.
+
+The statements read natural numbers in Gwei, where subtraction saturates as `saturating_sub` does.
+
+They assume no state model.
+
+The last section reads `UInt64` values as natural numbers.
 -/
 
 @[expose] public section
@@ -28,8 +38,11 @@ open EthLib.Base
 def rounded (inc x : Nat) : Nat :=
   x - x % inc
 
-/-- The amount `apply_consolidation` moves: the target's capacity below `cap`, or the source's
-balance above its pending withdrawals `pending`, if smaller. -/
+/-- The amount `apply_consolidation` moves is the smaller of two quantities.
+
+One is the target's capacity below `cap`.
+
+The other is the source's balance above its pending withdrawals `pending`. -/
 def unlocked (cap target source pending : Nat) : Nat :=
   min (cap - target) (source - pending)
 
@@ -40,8 +53,9 @@ def move {ι : Type} [DecidableEq ι] (b : ι → Nat) (s t : ι) (a : Nat) (i :
 
 /-- The effective balance after `process_effective_balance_updates`, from `old` at balance `bal`.
 
-`down` and `up` are the hysteresis thresholds in Gwei, and `cap` the validator's
-`max_effective_balance`. -/
+`down` and `up` are the hysteresis thresholds in Gwei.
+
+`cap` is the validator's `max_effective_balance`. -/
 def updated (inc down up cap old bal : Nat) : Nat :=
   if bal + down < old ∨ old + up < bal then min (rounded inc bal) cap else old
 
@@ -145,8 +159,9 @@ theorem move_target (b : ι → Nat) {s t : ι} (ne : s ≠ t) (a : Nat) : move 
 
 /-- Each index stays at most the larger of its balance and its cap.
 
-So the caps hold along any run of consolidations, with repeated or self endpoints, given that
-each index starts at most at its cap or never receives. -/
+So the caps hold along any run of consolidations, with repeated or self endpoints.
+
+This needs each index to start at most at its cap or never receive. -/
 theorem move_unlocked_within (b : ι → Nat) (caps : ι → Nat) (pend : ι → Nat) (s t : ι) {i : ι}
     (within : b i ≤ caps i) :
     move b s t (unlocked (caps t) (b t) (b s) (pend s)) i ≤ caps i := by

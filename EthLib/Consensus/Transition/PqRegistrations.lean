@@ -57,8 +57,9 @@ The request comes from the address of those credentials.
 
 A registration's key is held by no other validator, so a validator can rewrite its own entry.
 
-A consolidation (spec af30c331f) names another validator, active, not exiting (PR 6050) and
-registered for itself.
+A consolidation (spec af30c331f) names another validator.
+
+That validator is active, not exiting (PR 6050) and registered for itself.
 
 Its threshold is zero, and it stores zero data and the target (heze/beacon-chain.md:628-709). -/
 def processValidatorPqRegistrationRequest (state : BeaconState preset fork)

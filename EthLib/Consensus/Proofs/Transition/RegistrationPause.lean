@@ -5,9 +5,12 @@ module
 
 The stop is a premise on Heze runs, not a rule of the specification.
 Read the store after each slot, repeating the previous store at missed slots.
-The first block at or after the stop decides whether to apply the last pre-stop
-payload. Finalize that child or a descendant, not merely a checkpoint whose
-epoch has advanced through missed slots.
+
+The first block at or after the stop decides whether to apply the last pre-stop payload.
+
+Finalize that child or a descendant.
+
+Advancing the checkpoint epoch through missed slots alone is not enough.
 -/
 
 @[expose] public section
@@ -99,8 +102,11 @@ theorem validator_keys_eq {izar slots : Nat} (derive : Id → Key)
       have h := dated root id slot key e
       simp [validatorKey, Nat.le_trans h f.left, Nat.le_trans h f.right]
 
-/-- `get_eligible_builder_pq_registrations` tests membership in the set of
-non-exiting builder pubkeys. It does not filter writes by their slot. -/
+/-- `get_eligible_builder_pq_registrations` tests membership in a set.
+
+It does not filter writes by their slot.
+
+The set holds the non-exiting builder pubkeys. -/
 def builderKey (derive : Id → Key) (id : Id) (eligible : Bool) (record : Option Key) : Key :=
   match eligible, record with
   | true, some key => key

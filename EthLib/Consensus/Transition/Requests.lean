@@ -67,8 +67,9 @@ def requestPartialWithdrawal (config : Config) (state : BeaconState preset fork)
   let balance ← liftAccessor (getBalance state index)
   -- It keeps `k = MIN_ACTIVATION_BALANCE + p`, for the amount `p` that already waits.
   let kept ← liftAccessor (liftArith (addChecked preset.MIN_ACTIVATION_BALANCE owed))
-  -- Before Izar it has compounding credentials; Izar drops that check (izar/beacon-chain.md
-  -- :4066–4067 at 1880af939).
+  -- Before Izar it has compounding credentials.
+  --
+  -- Izar drops that check (izar/beacon-chain.md:4066–4067 at 1880af939).
   --
   -- Its effective balance is at least `MIN_ACTIVATION_BALANCE`, and its balance `b` is above `k`.
   unless (.izar ≤ fork || hasCompoundingWithdrawalCredential validator) &&
@@ -104,8 +105,11 @@ def processWithdrawalRequest (config : Config) (state : BeaconState preset fork)
   let some position := findValidatorByPubkey state request.validatorPubkey | return state
   let index ← liftAccessor (liftArith (ofNatChecked position.val))
   let validator := state.validators.data[position]
-  -- The source address of the request may act for it: from Izar its execution address, and
-  -- before Izar the address that its `0x01` or `0x02` credentials name.
+  -- The source address of the request may act for it when it is the right address.
+  --
+  -- From Izar that is its execution address.
+  --
+  -- Before Izar it is the address that its `0x01` or `0x02` credentials name.
   unless isAuthorizedRequestSource fork validator request.sourceAddress do
     return state
   -- It is active, its exit epoch is `FAR_FUTURE_EPOCH`, and it has been active long enough.
@@ -123,8 +127,9 @@ def processWithdrawalRequest (config : Config) (state : BeaconState preset fork)
 PQ keeps these checks at spec d1489dc92. -/
 def isValidSwitchToCompoundingRequest (state : BeaconState preset fork)
     (request : ConsolidationRequest) (validator : Validator) : Bool :=
-  -- Before Izar, which has no credentials and ignores a request whose source is its target
-  -- (izar/beacon-chain.md:4160–4161, :4178–4180 at 1880af939).
+  -- Before Izar, which has no credentials and ignores a request whose source is its target.
+  --
+  -- Source: izar/beacon-chain.md:4160–4161, :4178–4180 at 1880af939.
   --
   -- The request comes from the address of its credentials, which have the prefix `0x01`.
   --
@@ -193,13 +198,20 @@ def processConsolidationRequest (config : Config) (state : BeaconState preset fo
     let targetIndex ← liftAccessor (liftArith (ofNatChecked targetPosition.val))
     let source := state.validators.data[sourcePosition]
     let target := state.validators.data[targetPosition]
-    -- The source address of the request may act for the source: from Izar its execution address,
-    -- before Izar the address that its `0x01` or `0x02` credentials name.
+    -- The source address of the request may act for the source when it is the right address.
+    --
+    -- From Izar that is the source's execution address.
+    --
+    -- Before Izar it is the address that the source's `0x01` or `0x02` credentials name.
     unless isAuthorizedRequestSource fork source request.sourceAddress do
       return state
-    -- From Izar the consolidated balance is at most the target's largest effective balance plus
-    -- one increment (izar/beacon-chain.md:4208–4211 at 1880af939); a sum of 2^64 or more is an
-    -- overflow, as in the specification.
+    -- From Izar the consolidated balance has a cap.
+    --
+    -- The cap is the target's largest effective balance plus one increment.
+    --
+    -- Source: izar/beacon-chain.md:4208–4211 at 1880af939.
+    --
+    -- A sum of 2^64 or more is an overflow, as in the specification.
     if .izar ≤ fork then
       let consolidated ← liftAccessor (liftArith
         (addChecked (← liftAccessor (getBalance state sourceIndex))

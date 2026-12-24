@@ -9,18 +9,27 @@ public import EthLib.Base.Proofs.MapM
 /-!
 # The effective balances after the Izar consolidations
 
-In izar/fork.md, `upgrade_to_izar` applies the consolidations, which move balances
-only, and then runs `process_effective_balance_updates` once over the registry.
+In izar/fork.md, `upgrade_to_izar` applies the consolidations, which move balances only.
 
-`processEffectiveBalanceUpdates_ok` reads that pass: every balance stays, and each validator
-takes the effective balance that `updatedEffectiveBalance` gives from its own balance.
+Then it runs `process_effective_balance_updates` once over the registry.
+
+`processEffectiveBalanceUpdates_ok` reads that pass.
+
+It shows that every balance stays.
+
+It also shows that each validator takes the effective balance `updatedEffectiveBalance` gives.
+
+`updatedEffectiveBalance` reads the validator's own balance.
+
 `updatedEffectiveBalance_toNat` reads that value as `ConsolidationRounding.updated`.
 
-`processConsolidationsWith_within` shows that consolidations keep each balance within its cap,
-for any `apply_consolidation` that moves the amount of `ConsolidationRounding.unlocked`.
+`processConsolidationsWith_within` shows that consolidations keep each balance within its cap.
 
-The pass calls `withdrawalMaxEffectiveBalance`, which reads the validator's own
-`max_effective_balance` from Izar.
+This holds for any `apply_consolidation` that moves the amount of `ConsolidationRounding.unlocked`.
+
+The pass calls `withdrawalMaxEffectiveBalance`.
+
+From Izar, that function reads the validator's own `max_effective_balance`.
 -/
 
 @[expose] public section
@@ -96,8 +105,9 @@ theorem updateEffectiveBalance_ok {fork : Fork} {s s' : BeaconState preset fork}
 
 /-- The pass over distinct positions keeps the balances.
 
-Each position it visits takes the effective balance of its own validator and balance; the other
-validators stay. -/
+Each position it visits takes the effective balance of its own validator and balance.
+
+The other validators stay. -/
 theorem foldlM_updateEffectiveBalance_ok {fork : Fork} :
     ∀ {l : List Nat} {s s' : BeaconState preset fork}, l.Nodup →
       l.foldlM updateEffectiveBalance s = .ok s' →
@@ -136,9 +146,11 @@ theorem foldlM_updateEffectiveBalance_ok {fork : Fork} :
       · obtain ⟨b, r, bFound, rOk, w⟩ := inn h
         exact ⟨b, r, by simpa [BeaconState.putValidator] using bFound, rOk, w⟩
 
-/-- **`process_effective_balance_updates` keeps every balance** and gives each validator the
-effective balance of its own balance: the old one inside the band, else the balance in whole
-increments, capped. -/
+/-- **`process_effective_balance_updates` keeps every balance.**
+
+It gives each validator the effective balance of its own balance.
+
+That is the old one inside the band, else the balance in whole increments, capped. -/
 theorem processEffectiveBalanceUpdates_ok {fork : Fork} {s s' : BeaconState preset fork}
     (ok : processEffectiveBalanceUpdates s = .ok s') :
     s'.balances = s.balances ∧ ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
@@ -162,9 +174,15 @@ theorem processEffectiveBalanceUpdates_ok {fork : Fork} {s s' : BeaconState pres
 
 /-! ## The consolidations keep each balance within its cap -/
 
-/-- Take an `apply_consolidation` that moves `unlocked` of the target's cap and the source's
-pending withdrawals. Then `process_consolidations` keeps each balance that starts within its cap
-within it, through repeated, self and skipped pairs. -/
+/-- Take an `apply_consolidation` that moves the amount `unlocked` gives.
+
+`unlocked` reads the target and source balances.
+
+It also reads the target's cap and the source's pending withdrawals.
+
+Then `process_consolidations` keeps each balance that starts within its cap within it.
+
+This holds through repeated, self and skipped pairs. -/
 theorem processConsolidationsWith_within {σ ε : Type} (balOf : σ → ValidatorIndex → Nat)
     (caps pend : ValidatorIndex → Nat) (pairs : List (ValidatorIndex × ValidatorIndex))
     (currentEpoch : Epoch) (party : σ → ValidatorIndex → Except ε ConsolidationParty)
