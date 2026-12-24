@@ -86,19 +86,24 @@ theorem ChainHolds.pendingRoom_advanceSlotsAcross {last : Fork}
     (within : (forked.state.slot.toNat + count) / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
       startEpoch + epochs)
     -- The epoch ends on the way meet the floors and the limits of the chain.
-    (ends : ScenarioEndsFromAt config least checks forked count)
+    (ends : ScenarioEndsAboveFloor config least checks forked count)
     (room : PendingRoom builders index budget forked)
     (computed : advanceSlotsAcross config checks count forked = .ok next) :
     PendingRoom builders index budget next := by
   have member : MainnetMember config := scheduled.eq
   have conditions := (numbers.conditionsAt member).spend spentLe
   have opened := ends.epochsOpen member numbers spentLe holds within
+  have signers : SignersOrStakeAtEnds config checks budget
+      (Preset.mainnet.epochIssuanceBeforeAltair budget + (step.spend spent).epochOrbit) forked
+      count := by
+    have raised := ends.signers numbers
+    exact raised
   refine room.advanceSlotsAcross paymentQuorumPositive_presets.1 count
     (fun steps le reached reachedOk => ?_) computed
   have stepsWithin : (forked.state.slot.toNat + steps) / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
       startEpoch + epochs := (Nat.div_le_div_right (by omega)).trans within
-  have reachedHolds := ChainHolds.of_advanceSlotsAcross conditions (Nat.le_refl _) steps holds
-    stepsWithin (fun i lt => ends.signers i (by omega))
+  have reachedHolds := ChainHolds.of_advanceSlotsAcross_stake conditions (Nat.le_refl _) steps holds
+    stepsWithin (fun i lt => signers i (by omega))
     (fun i lt s so b c rd pq => (opened i (by omega) s so b c rd pq).supplyOpen)
     (fun _ => member.delays) (by intro _; decide) (fun _ _ => by decide) reachedOk
   have time : (getCurrentEpoch reached.state).toNat ≤ startEpoch + epochs := by
@@ -109,11 +114,11 @@ theorem ChainHolds.pendingRoom_advanceSlotsAcross {last : Fork}
 /-- **A chain of accepted blocks keeps the room of the payments and the queues.**
 
 Each block raises the bounds on the builders and on the withdrawal index by one payload. -/
-theorem ScenarioChainWithinAt.pendingRoom {forked reached : ForkedBeaconState Preset.mainnet}
+theorem ScenarioChainAboveFloor.pendingRoom {forked reached : ForkedBeaconState Preset.mainnet}
     (scheduled : config.ScheduledFrom Config.mainnet)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale reached.fork)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
-    (chain : ScenarioChainWithinAt config limits least checks forked count spent reached)
+    (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached)
     (spentLe : spent ≤ step.allowance)
     -- The chain ends within its epochs.
     (within : reached.state.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
@@ -152,14 +157,19 @@ theorem ScenarioChainWithinAt.pendingRoom {forked reached : ForkedBeaconState Pr
       ends (ih priorLe rWithin (Nat.le_trans (Nat.le_add_right _ _) raised) rFork) advancedOk
     -- The block reads attesting sets whose members are in the registry.
     have opened := ends.epochsOpen member numbers priorLe rHolds time
-    have advancedHolds := ChainHolds.of_advanceSlotsAcross
-      ((numbers.conditionsAt member).spend priorLe) (Nat.le_refl _) _ rHolds time ends.signers
+    have signers : SignersOrStakeAtEnds config checks budget
+        (Preset.mainnet.epochIssuanceBeforeAltair budget + (step.spend prior).epochOrbit) r
+        (signed.message.slot.toNat - r.state.slot.toNat) := by
+      have raised := ends.signers numbers
+      exact raised
+    have advancedHolds := ChainHolds.of_advanceSlotsAcross_stake
+      ((numbers.conditionsAt member).spend priorLe) (Nat.le_refl _) _ rHolds time signers
       (fun i lt s so b c rd pq => (opened i lt s so b c rd pq).supplyOpen)
       (fun _ => member.delays) (by intro _; decide) (fun _ _ => by decide) advancedOk
     -- The registry of validators stays within the load of the chain.
     have few : after.validators.data.size ≤ 2 ^ 40 := by
-      have whole := (ScenarioChainWithinAt.block before bounded ends floor ok).holds member numbers
-        reachedFork holds spentLe within
+      have whole := (ScenarioChainAboveFloor.block before bounded ends floor ok).holds member
+        numbers reachedFork holds spentLe within
       have size := whole.bounded.size_le
       change after.validators.data.size ≤ start.load + 2 * _ at size
       have := numbers.load

@@ -65,8 +65,8 @@ private theorem stored_advanceSlotsAcross :
         (fun _ => shaped.capped) stored) rest
 
 /-- A chain of accepted blocks keeps the effective balances within the stored maxima. -/
-private theorem ScenarioChainWithinAt.stored {forked reached : ForkedBeaconState Preset.mainnet}
-    (chain : ScenarioChainWithinAt config limits least checks forked count spent reached)
+private theorem ScenarioChainAboveFloor.stored {forked reached : ForkedBeaconState Preset.mainnet}
+    (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached)
     (shaped : Shaped forked.state)
     (stored : .izar ≤ forked.fork → ∀ v ∈ forked.state.validators.data,
       v.effectiveBalance ≤ v.maxEffectiveBalance) :
@@ -81,8 +81,8 @@ private theorem ScenarioChainWithinAt.stored {forked reached : ForkedBeaconState
         (stored_advanceSlotsAcross _ ih.1 ih.2 advancedOk izar)⟩
 
 /-- A chain of accepted blocks never moves the fork back. -/
-private theorem ScenarioChainWithinAt.fork_le {forked reached : ForkedBeaconState Preset.mainnet}
-    (chain : ScenarioChainWithinAt config limits least checks forked count spent reached) :
+private theorem ScenarioChainAboveFloor.fork_le {forked reached : ForkedBeaconState Preset.mainnet}
+    (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached) :
     forked.fork ≤ reached.fork := by
   induction chain with
   | start => exact Nat.le_refl _
@@ -110,9 +110,11 @@ structure ValidNextBlock (config : Config) (limits : BlockLimits) (least : Nat)
   later : reached.state.slot < signed.message.slot
   /-- Its body is within the limits. -/
   bounded : BlockBounded limits signed.message.body
-  -- The next five are the premises of the slots, as `processSlotsAcross_exists_ok_of_scenarioAt`.
-  /-- Each epoch end on the way meets the floors and the limits of the chain. -/
-  ends : ScenarioEndsFromAt config least checks reached
+  -- The next five are those of `processSlotsAcross_exists_ok_of_scenarioAboveFloor`.
+  /-- Each epoch end on the way meets the floors and the limits of the chain.
+
+  Before Izar it asks for the signers only below `signerStakeFloor`. -/
+  ends : ScenarioEndsAboveFloor config least checks reached
     (signed.message.slot.toNat - reached.state.slot.toNat)
   /-- The draws of proposers and committees on the way end. -/
   draws : DrawsEnd config checks reached (signed.message.slot.toNat - reached.state.slot.toNat)
@@ -138,7 +140,7 @@ structure ValidNextBlock (config : Config) (limits : BlockLimits) (least : Nat)
 The chain with the block is then again a chain of accepted blocks.
 
 The chain starts at Gloas or later, as `AnchorRoom` asks. -/
-theorem ScenarioChainWithinAt.exists_next_of_valid
+theorem ScenarioChainAboveFloor.exists_next_of_valid
     {engine : ExecutionEngine Preset.mainnet .pq}
     {forked reached : ForkedBeaconState Preset.mainnet}
     {signed : SignedBeaconBlock Preset.mainnet .pq} {validateResult : Bool}
@@ -153,7 +155,7 @@ theorem ScenarioChainWithinAt.exists_next_of_valid
     -- The first state of the chain has the facts and the room.
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (anchor : AnchorRoom builders index budget forked)
-    (chain : ScenarioChainWithinAt config limits least checks forked count spent reached)
+    (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached)
     -- The builders and the withdrawal index have room for the payload of each block.
     (buildersFit : builders +
       (count + 1) * Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤ 2 ^ 40)
@@ -168,7 +170,7 @@ theorem ScenarioChainWithinAt.exists_next_of_valid
     (next : ValidNextBlock config limits least checks engine validateResult reached signed) :
     ∃ after, stateTransitionAcross config checks engine reached signed validateResult =
         .ok after ∧
-      ScenarioChainWithinAt config limits least checks forked (count + 1)
+      ScenarioChainAboveFloor config limits least checks forked (count + 1)
         (spent + blockSpend signed.message.body) ⟨.pq, after⟩ := by
   have member : MainnetMember config := scheduled.eq
   have later := UInt64.lt_iff_toNat_lt.mp next.later
@@ -187,7 +189,7 @@ theorem ScenarioChainWithinAt.exists_next_of_valid
   -- The slots before the block pass, from Gloas on.
   have altair : ¬reached.fork < .altair :=
     Nat.not_lt_of_le (Nat.le_trans (by decide) room.payments.gloas)
-  obtain ⟨advanced, advancedOk, -⟩ := processSlotsAcross_exists_ok_of_scenarioAt scheduled
+  obtain ⟨advanced, advancedOk, -⟩ := processSlotsAcross_exists_ok_of_scenarioAboveFloor scheduled
     reachedNumbers holds chain priorLe next.later within next.ends next.draws next.sized
     (fun early => absurd early altair) next.indices next.izarInputs
   obtain ⟨state, rfl, valid, envelope, floor⟩ := next.valid advanced advancedOk
@@ -234,7 +236,7 @@ def ValidIzarBlocks (config : Config) (limits : BlockLimits) (least : Nat)
 
 /-- **A list of valid Izar blocks is accepted**, and gives a chain of accepted blocks.
 
-`ScenarioChainWithinAt` takes the success of each block as a premise, which this proves.
+`ScenarioChainAboveFloor` takes the success of each block as a premise, which this proves.
 
 The chain starts at Gloas or later, as `AnchorRoom` asks. -/
 theorem exists_scenarioChain_of_valid {engine : ExecutionEngine Preset.mainnet .pq}
@@ -251,7 +253,7 @@ theorem exists_scenarioChain_of_valid {engine : ExecutionEngine Preset.mainnet .
     -- The first state of the chain has the facts and the room.
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (anchor : AnchorRoom builders index budget forked)
-    (chain : ScenarioChainWithinAt config limits least checks forked count spent reached)
+    (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached)
     -- The builders and the withdrawal index have room for the payload of each block.
     (buildersFit : builders + (count + items.length) *
       Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤ 2 ^ 40)
@@ -271,7 +273,7 @@ theorem exists_scenarioChain_of_valid {engine : ExecutionEngine Preset.mainnet .
     ∃ last, items.foldlM (fun state signed => do
         let after ← stateTransitionAcross config checks engine state signed validateResult
         return ⟨.pq, after⟩) reached = .ok last ∧
-      ScenarioChainWithinAt config limits least checks forked (count + items.length)
+      ScenarioChainAboveFloor config limits least checks forked (count + items.length)
         ((items.map fun signed => blockSpend signed.message.body).foldl (· + ·) spent) last := by
   induction items generalizing count spent reached with
   | nil => exact ⟨reached, rfl, chain⟩
@@ -316,7 +318,7 @@ theorem exists_scenarioChain_of_valid {engine : ExecutionEngine Preset.mainnet .
 
 /-- **After a list of valid Izar blocks, the slots before the next block pass.**
 
-It is `processSlotsAcross_exists_ok_of_scenarioAt` with no accepted block as a premise.
+It is `processSlotsAcross_exists_ok_of_scenarioAboveFloor` with no accepted block as a premise.
 
 The conditions on the last slots read the state that the blocks reach. -/
 theorem processSlotsAcross_exists_ok_of_validBlocks {engine : ExecutionEngine Preset.mainnet .pq}
@@ -353,7 +355,7 @@ theorem processSlotsAcross_exists_ok_of_validBlocks {engine : ExecutionEngine Pr
         return ⟨.pq, after⟩) forked = .ok last ∧
       ∀ slot : Slot, last.state.slot < slot →
         slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
-        ScenarioEndsFromAt config least checks last (slot.toNat - last.state.slot.toNat) →
+        ScenarioEndsAboveFloor config least checks last (slot.toNat - last.state.slot.toNat) →
         DrawsEnd config checks last (slot.toNat - last.state.slot.toNat) →
         StatesSized config checks last (slot.toNat - last.state.slot.toNat) →
         EpochLimitBeforeAltair last (slot.toNat - last.state.slot.toNat) →
@@ -367,7 +369,7 @@ theorem processSlotsAcross_exists_ok_of_validBlocks {engine : ExecutionEngine Pr
   have reachedFork : last.fork ≤ .pq := by
     generalize last.fork = fork
     cases fork <;> decide
-  obtain ⟨after, ok, -⟩ := processSlotsAcross_exists_ok_of_scenarioAt scheduled
+  obtain ⟨after, ok, -⟩ := processSlotsAcross_exists_ok_of_scenarioAboveFloor scheduled
     (numbers.mono reachedFork) holds chain spentLe later slotWithin ends draws sized limit indices
     izarInputs
   exact ⟨after, ok⟩

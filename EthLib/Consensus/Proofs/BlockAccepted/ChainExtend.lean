@@ -152,19 +152,19 @@ structure ValidIzarEnvelope (config : Config) (checks : SignatureChecks)
 
 /-- **A valid Izar block extends a chain of accepted blocks**, on a mainnet schedule.
 
-`ScenarioChainWithinAt` asks for the success of each block, which the conditions here replace.
+`ScenarioChainAboveFloor` asks for the success of each block, which the conditions here replace.
 
 The slots before the block are assumed to pass (`advancedOk`).
 
-`ScenarioChainWithinAt.exists_next_of_valid` proves that too, and uses this theorem as its step. -/
-theorem ScenarioChainWithinAt.exists_block_of_valid
+`ScenarioChainAboveFloor.exists_next_of_valid` proves that too, with this theorem as its step. -/
+theorem ScenarioChainAboveFloor.exists_block_of_valid
     {engine : ExecutionEngine Preset.mainnet .pq}
     {forked reached : ForkedBeaconState Preset.mainnet}
     {signed : SignedBeaconBlock Preset.mainnet .pq} {validateResult : Bool}
     (scheduled : config.ScheduledFrom Config.mainnet)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale .pq)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
-    (chain : ScenarioChainWithinAt config limits least checks forked count spent reached)
+    (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached)
     -- The block is within the limits, and what it spends is within the allowance.
     (bounded : BlockBounded limits signed.message.body)
     (spentLe : spent + blockSpend signed.message.body ≤ step.allowance)
@@ -174,7 +174,7 @@ theorem ScenarioChainWithinAt.exists_block_of_valid
     {advanced : BeaconState Preset.mainnet .pq}
     (advancedOk : processSlotsAcross config checks reached signed.message.slot =
       .ok ⟨.pq, advanced⟩)
-    (ends : ScenarioEndsFromAt config least checks reached
+    (ends : ScenarioEndsAboveFloor config least checks reached
       (signed.message.slot.toNat - reached.state.slot.toNat))
     (floor : TotalActiveFloor config advanced)
     -- The rewards of the attestations of one block fit on top of the balances.
@@ -196,7 +196,7 @@ theorem ScenarioChainWithinAt.exists_block_of_valid
       ValidIzarEnvelope config checks engine advanced signed) :
     ∃ after, stateTransitionAcross config checks engine reached signed validateResult =
         .ok after ∧
-      ScenarioChainWithinAt config limits least checks forked (count + 1)
+      ScenarioChainAboveFloor config limits least checks forked (count + 1)
         (spent + blockSpend signed.message.body) ⟨.pq, after⟩ := by
   have member : MainnetMember config := scheduled.eq
   obtain ⟨later, slotsOk⟩ : reached.state.slot.toNat < signed.message.slot.toNat ∧
@@ -217,8 +217,13 @@ theorem ScenarioChainWithinAt.exists_block_of_valid
         Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs := by
     rwa [Nat.add_sub_cancel' later.le]
   have epochEnds := ends.epochsOpen member numbers priorLe before time
-  have advancedHolds := ChainHolds.of_advanceSlotsAcross
-    ((numbers.conditionsAt member).spend priorLe) (Nat.le_refl _) _ before time ends.signers
+  have signers : SignersOrStakeAtEnds config checks budget
+      (Preset.mainnet.epochIssuanceBeforeAltair budget + (step.spend spent).epochOrbit) reached
+      (signed.message.slot.toNat - reached.state.slot.toNat) := by
+    have raised := ends.signers numbers
+    exact raised
+  have advancedHolds := ChainHolds.of_advanceSlotsAcross_stake
+    ((numbers.conditionsAt member).spend priorLe) (Nat.le_refl _) _ before time signers
     (fun i lt s so b c rd pq => (epochEnds i lt s so b c rd pq).supplyOpen)
     (fun _ => member.delays) (by intro _; decide) (fun _ _ => by decide) slotsOk
   have advancedSlot : advanced.slot.toNat = signed.message.slot.toNat := by
