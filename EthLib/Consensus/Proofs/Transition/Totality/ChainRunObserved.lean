@@ -293,16 +293,17 @@ It takes states with the tag `.pq` as given.
 
 These limits decide which mainnet windows the theorem covers.
 
-Each mainnet block and state from genesis to 2026-12-24 has met them.
+Up to 2026-12-24, each mainnet block since genesis has met them, and each state since Electra.
 
 - The balances and pending deposits start at most at 53 million ETH.
   The most was 45,658,223 ETH, on 2026-10-09.
 - The validators plus the pending deposits start at most at 2,700,000.
   Mainnet had 2,427,732 at epoch 498240, the most so far.
+  Before Electra each validator counts twice, and mainnet then passed the limit.
 - A block deposits at most 200,000 ETH, and all blocks of the chain at most 5 million ETH.
   The most was 163,200 ETH in a block and 3,193,694 ETH in 4016 epochs in a row.
 - The blocks of the chain carry at most 350,000 deposit and consolidation requests.
-  The most was 98,096 in 4016 epochs in a row.
+  The most since Electra was 98,096 in 4016 epochs in a row.
 - The slashings of a block name at most 131,088 validators before Izar, and 144 from Izar.
   No body holds more before Izar, and no valid block names more from Izar.
 - An inactivity score starts at most at `2^20`.
