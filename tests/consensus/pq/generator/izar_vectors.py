@@ -324,8 +324,9 @@ def append_signature(signed):
 def write_block_gossip(state, anchor, block):
     """A block below, at and above the limit on the signatures of its slashings.
 
-    Then blocks whose attestation or slashing has one signature for each set bit or index, one
-    signature fewer, or one more. Then blocks that fail two checks, each rejected for the first.
+    Then blocks whose attestation or slashing has one signature for each set bit or index.
+    Each of those also has a form with one signature fewer, and one with one more.
+    Then blocks that fail two checks, each rejected for the first.
     """
     start = izar.seconds_to_milliseconds(state.genesis_time)
     time_ms = int(izar.compute_time_at_slot_ms(start, BLOCK_SLOT))

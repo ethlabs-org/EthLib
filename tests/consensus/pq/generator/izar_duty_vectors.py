@@ -403,10 +403,11 @@ def write_collector(state):
 def write_inclusion(state, write_call, stranger):
     """The calls of the upstream tests of `is_valid_single_attestation_for_block` (PR 6077).
 
-    Each single is the vote of the first member of the first committee of the anchor's slot, made on
-    the anchor at slot 16, unless a case says otherwise. The proposer collects it on a later state.
-    Each case states which singles are valid and the data of the attestations, independently of
-    the function under test.
+    Unless a case says otherwise, each single is the vote of the first member of committee 0.
+    That committee is of the anchor's slot, and the vote is made on the anchor at slot 16.
+    The proposer collects it on a later state.
+    Each case states which singles are valid and the data of the attestations.
+    It states them independently of the function under test.
     `write_genesis` writes the two genesis-slot known answers separately, starting at slot 0.
     """
     start = int(state.slot)
@@ -434,8 +435,8 @@ def write_inclusion(state, write_call, stranger):
     def check(name, pre, singles, expected, data, xmss_active=False):
         """A case of `compute_block_attestations`.
 
-        `expected` says which singles are valid for the block, and `data` the data of each
-        attestation that the block holds, in order.
+        `expected` says which singles are valid for the block.
+        `data` is the data of each attestation that the block holds, in order.
         """
         xmss.xmss_active = xmss_active
         valid = [bool(izar.is_valid_single_attestation_for_block(pre, one)) for one in singles]
