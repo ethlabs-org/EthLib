@@ -284,25 +284,96 @@ def write_gossip(topic, case, state, anchor, message, time_ms):
         anchor_block=anchor,
         **{topic: message},
     )
+    return data
+
+
+def block_vote(state, anchor):
+    """An attestation of the first committee at the anchor slot, signed by each of its members."""
+    epoch = izar.compute_epoch_at_slot(state.slot)
+    committee = izar.get_beacon_committee(state, state.slot, izar.CommitteeIndex(0))
+    data = izar.AttestationData(
+        slot=state.slot,
+        index=0,
+        beacon_block_root=izar.hash_tree_root(anchor),
+        source=state.current_justified_checkpoint,
+        target=izar.Checkpoint(epoch=epoch, root=izar.hash_tree_root(anchor)),
+    )
+    empty = [False] * (int(izar.MAX_COMMITTEES_PER_SLOT) - 1)
+    return izar.Attestation(
+        aggregation_bits=izar.AggregationBits(data=[True] * len(committee)),
+        data=data,
+        signature=izar.XMSSSignatures(
+            data=[
+                sign(state, index, data, izar.DOMAIN_BEACON_ATTESTER, epoch, 3)
+                for index in committee
+            ]
+        ),
+        committee_bits=izar.CommitteeBits(data=[True] + empty),
+    )
+
+
+def drop_last_signature(signed):
+    signed.signature = izar.XMSSSignatures(data=list(signed.signature)[:-1])
+
+
+def append_signature(signed):
+    signatures = list(signed.signature)
+    signed.signature = izar.XMSSSignatures(data=[*signatures, signatures[0]])
 
 
 def write_block_gossip(state, anchor, block):
-    """A block below, at and above the limit on the signatures of its slashings."""
+    """A block below, at and above the limit on the signatures of its slashings.
+
+    Then blocks whose attestation or slashing has one signature for each set bit or index, one
+    signature fewer, or one more.
+    """
     start = izar.seconds_to_milliseconds(state.genesis_time)
     time_ms = int(izar.compute_time_at_slot_ms(start, BLOCK_SLOT))
     write_gossip("beacon_block", "valid", state, anchor, block, time_ms)
     half = int(izar.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK) // 2
     epoch = izar.compute_epoch_at_slot(BLOCK_SLOT)
-    for case, first in (("signatures_at_limit", half), ("too_many_signatures", half + 1)):
-        # The topic counts the signatures, and leaves the slashing itself to the block's own checks.
+
+    def signed_with(attestations=(), slashings=()):
+        # The topic counts the signatures, and leaves the operations to the block's own checks.
         message = block.message.copy()
-        slashing = double_vote(state, list(range(first)), list(range(half)))
-        message.body.attester_slashings = izar.AttesterSlashings(data=[slashing])
+        message.body.attestations = izar.Attestations(data=list(attestations))
+        message.body.attester_slashings = izar.AttesterSlashings(data=list(slashings))
         signature = sign(
             state, message.proposer_index, message, izar.DOMAIN_BEACON_PROPOSER, epoch, 1
         )
-        signed = izar.SignedBeaconBlock(message=message, signature=signature)
+        return izar.SignedBeaconBlock(message=message, signature=signature)
+
+    for case, first in (("signatures_at_limit", half), ("too_many_signatures", half + 1)):
+        slashing = double_vote(state, list(range(first)), list(range(half)))
+        signed = signed_with(slashings=[slashing])
         write_gossip("beacon_block", case, state, anchor, signed, time_ms)
+
+    wrong = "attestation has the wrong number of signatures"
+    for case, change, reason in (
+        ("valid_attestation_signatures", None, "none"),
+        ("attestation_one_signature_short", drop_last_signature, wrong),
+        ("attestation_one_signature_extra", append_signature, wrong),
+    ):
+        vote = block_vote(state, anchor)
+        if change:
+            change(vote)
+        signed = signed_with(attestations=[vote])
+        data = write_gossip("beacon_block", case, state, anchor, signed, time_ms)
+        assert data["reason"] == reason, (case, data)
+    for case, number, change in (
+        ("valid_attester_slashing_signatures", 1, None),
+        ("attester_slashing_one_signature_short_1", 1, drop_last_signature),
+        ("attester_slashing_one_signature_short_2", 2, drop_last_signature),
+        ("attester_slashing_one_signature_extra_1", 1, append_signature),
+        ("attester_slashing_one_signature_extra_2", 2, append_signature),
+    ):
+        slashing = double_vote(state, [OFFENDER, OFFENDER + 1], [OFFENDER, OFFENDER + 1])
+        if change:
+            change((slashing.attestation_1, slashing.attestation_2)[number - 1])
+        signed = signed_with(slashings=[slashing])
+        data = write_gossip("beacon_block", case, state, anchor, signed, time_ms)
+        reason = f"attester slashing attestation {number} has the wrong number of signatures"
+        assert data["reason"] == (reason if change else "none"), (case, data)
 
 
 def main():

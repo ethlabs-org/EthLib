@@ -6,9 +6,9 @@ The Izar specification has no released vectors yet, so its executable form wrote
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 In the Lean code the fork tag of Izar is `.pq`.
 
-## Izar cases at 0a523c914
+## Izar cases at 3c2f7efb5
 
-`minimal/izar/` and `mainnet/izar/` come from the merged Izar specification, ethlabs-org/consensus-specs `0a523c914337c6d275fbac8fed61fecace6a1ff3`.
+`minimal/izar/` and `mainnet/izar/` come from the merged Izar specification, ethlabs-org/consensus-specs `3c2f7efb5de3e00f6c00c40f7c2c56336aa5dfff`.
 Every fork before Izar is at epoch 0 and Izar is at epoch 2, on the minimal preset.
 The states come from `upgrade_to_izar` on 64 validators at slot 16.
 
@@ -84,6 +84,10 @@ A slashing with 65 signatures, one over the limit, shows that the epoch is check
 The limit counts both lists of a slashing: 32 and 32 indices pass it, and 33 and 32 or 1 and 64 do not.
 
 `gossip/beacon_block/` holds the block of `on_block`, and two with a slashing of 64 and 65 signatures, for the family `izar-block-gossip`.
+Eight more follow the cases of `test_gossip_beacon_block.py` that PR 6076 adds.
+A block with one attestation has one signature for each set bit, one fewer or one more.
+A block with one slashing names two indices in each attestation.
+It has one signature for each index, or one fewer or one more in attestation 1 or in attestation 2.
 
 The family `izar-digest` decodes the block and its envelope under the Izar digest, as gossip and as response chunks, and reads each payload as Izar's type.
 
@@ -140,7 +144,7 @@ Then copy `$OUT/general/izar` to `general/izar`; two runs give the same bytes.
 `minimal/heze/operations/` holds the reference tests of the two registration requests of Heze, which the upgrade to Izar reads.
 They come from ethlabs-org/consensus-specs (Heze consolidation registrations) at `9950691c45feacf496351dd5f2710cb014d21669`.
 The family `heze-operations` runs each request and compares the state after it.
-The Heze specification at `0a523c914` gives the same 55 states.
+The Heze specification at `3c2f7efb5` gives the same 55 states.
 In a checkout of `9950691c4`, after `make build`, in `tests/core/pyspec/eth_consensus_specs/test`:
 
 ```bash

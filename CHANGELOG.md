@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: the Izar block topic requires one signature for each attester
+
+EthLib follows consensus-specs `3c2f7efb5`, where PR 6076 adds two checks to the Izar block topic.
+They run after the check of the signature counts and before the check of the parent.
+
+- Changed: `validateBeaconBlock` rejects a block with an attestation whose signatures differ in number from its set aggregation bits, for the reason `attestation has the wrong number of signatures`.
+- Changed: it rejects a block with an attester slashing whose indexed attestation has another number of signatures than of indices, for the reason `attester slashing attestation 1 has the wrong number of signatures`, or `2`. Attestation 1 is checked before attestation 2.
+- Added: `attestationSignaturesMatch` and `attesterSlashingSignaturesOutcome`. Before Izar they accept every block.
+
 ### Breaking change: Izar has no voluntary exit or sweep threshold requests
 
 EthLib follows consensus-specs `0a523c914`, where PR 6069 removes request types `0x07` and `0x08`.

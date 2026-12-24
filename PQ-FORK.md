@@ -1,5 +1,48 @@
 # Minimal PQ fork
 
+## The block topic requires one signature for each attester
+
+At [Izar 3c2f7efb5](https://github.com/ethlabs-org/consensus-specs/tree/3c2f7efb5de3e00f6c00c40f7c2c56336aa5dfff/specs/izar) (PR 6076), the block topic checks the number of signatures, not only the number of attesters.
+`has_valid_signature_counts` counts set aggregation bits and attesting indices, so a block could carry other numbers of signatures within its limits.
+After that check and before the check of the parent, the topic now rejects such a block (`specs/izar/p2p-interface.md`, `validate_beacon_block_gossip`).
+Each attestation needs one signature for each set aggregation bit.
+Each attester slashing needs one signature for each attesting index, checked in attestation 1 and then in attestation 2, each with its own reason.
+Only the topic changed; the rest of the specification is the same as at `0a523c914`.
+
+`Consensus.Gossip.Block` adds the two checks to `validateGloasBeaconBlock` from Izar (`.pq`), with the reasons of the specification.
+`validateGloasBeaconBlock_eq` and `validateGloasBeaconBlock_eq_accept` carry them.
+`attestationSignaturesMatch_iff` and `attesterSlashingSignaturesOutcome_eq_accept` say what each check accepts.
+
+### Statement changes
+
+| Theorem | Before | After |
+|---|---|---|
+| `validateGloasBeaconBlock_eq_accept` | the conjuncts of the old checks | adds `attestationSignaturesMatch` and `attesterSlashingSignaturesOutcome` |
+| `validateGloasBeaconBlock_reject_of_onBlock`, `validateBeaconBlock_reject_of_onBlock`, `Store.Reachable.validateBeaconBlock_reject` | proposer index or proposer signature in all three; Bellatrix payload time only in the two all-fork statements | the old conclusion, or from PQ an attestation that fails `attestationSignaturesMatch`, rejected for `attestation has the wrong number of signatures` |
+
+Before PQ the three conclusions are unchanged, since the added case needs `.pq ≤ fork`.
+
+A new block that the handler accepts passes the slashing check (`attesterSlashingSignaturesOutcome_of_onBlock`).
+For a known root the handler returns success without running the operations step.
+The operations step checks both indexed attestations of each slashing, and `isValidIndexedAttestation` asks one XMSS signature for each index.
+
+The attestation check is not tied to the handler under the old hypotheses.
+The handler checks one signature for each attesting index, and `attestingIndicesOf` takes those indices as a set (`sortedSet`).
+A validator that appears twice among the committees, with both of its bits set, makes the set smaller than the count of set bits.
+The hypotheses leave this exception possible; no valid chain is known to exhibit it.
+
+`AttestingSetsNodup` rules the exception out.
+From Izar the committees of a slot are disjoint slices of one shuffle of the attesting set, and the slices of committees `i < j` satisfy `⌊L(i+1)/c⌋ ≤ ⌊Lj/c⌋`.
+`length_getAttestingIndices_of_nodup` uses only the cuts that succeed, so it assumes no bound on the registry and no fit of the epoch in 64 bits.
+`attestationSignaturesMatch_of_onBlock` applies it to the state that the handler reads, the parent state advanced to the slot of the block; the earlier operations keep its sets.
+The `_of_nodup` versions of the three theorems then have the old conclusions.
+`Store.Reachable.validateBeaconBlock_reject_of_run` takes that state as the end of a run from before PQ, through `Run.attestingSetsNodup_of_lt`.
+Tying each kept state of a reachable store to such a run is open.
+
+Regenerating the Izar cases at `3c2f7efb5` reproduced all 865 existing files byte for byte.
+`izar_vectors.py` adds the eight block gossip cases from `test/izar/networking/test_gossip_beacon_block.py`.
+The two valid blocks reach proposer verification. The six with missing or extra signatures fail before it.
+
 ## Izar fixes each validator's maximum at initialization
 
 At [Izar 0a523c914](https://github.com/ethlabs-org/consensus-specs/tree/0a523c914337c6d275fbac8fed61fecace6a1ff3/specs/izar), the execution layer no longer sends Izar voluntary exits or sweep threshold changes (request types `0x07` and `0x08`).

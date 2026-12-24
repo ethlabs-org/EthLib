@@ -23,6 +23,104 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-! ## Helpers -/
 
+/-- A check that ignores stops the next checks. -/
+@[simp] private theorem ignore_andThen {reason : String} {next : Unit → ValidationResult} :
+    (ValidationResult.ignore reason).andThen next = .ignore reason := rfl
+
+/-- A check that rejects stops the next checks. -/
+@[simp] private theorem reject_andThen {reason : String} {next : Unit → ValidationResult} :
+    (ValidationResult.reject reason).andThen next = .reject reason := rfl
+
+/-- A check that ignores stops the next checks, which may fail. -/
+@[simp] private theorem ignore_andThenM {m : Type → Type} [Monad m] {reason : String}
+    {next : Unit → m ValidationResult} :
+    (ValidationResult.ignore reason).andThenM next = pure (.ignore reason) := rfl
+
+/-- A check that rejects stops the next checks, which may fail. -/
+@[simp] private theorem reject_andThenM {m : Type → Type} [Monad m] {reason : String}
+    {next : Unit → m ValidationResult} :
+    (ValidationResult.reject reason).andThenM next = pure (.reject reason) := rfl
+
+/-- From PQ, each attestation passes the topic's check exactly when it has one signature for each
+set aggregation bit. -/
+theorem attestationSignaturesMatch_iff {body : BeaconBlockBody preset fork} :
+    attestationSignaturesMatch body = true ↔
+      ∀ pq : .pq ≤ fork, ∀ attestation ∈ body.attestations.data,
+        (attestation.signature.xmss pq).data.size =
+          attestation.aggregationBits.bits.count true := by
+  unfold attestationSignaturesMatch
+  by_cases pq : .pq ≤ fork
+  · rw [dite_eq_left_of_eq_true (eq_true pq), Array.all_eq_true_iff_forall_mem]
+    constructor
+    · intro all _ attestation member
+      exact beq_iff_eq.mp (all attestation member)
+    · intro all attestation member
+      exact beq_iff_eq.mpr (all pq attestation member)
+  · rw [dite_eq_right_of_eq_false (eq_false pq)]
+    exact ⟨fun _ within => absurd within pq, fun _ => rfl⟩
+
+/-- The attestation check fails only from PQ. -/
+theorem pq_of_attestationSignaturesMatch_eq_false {body : BeaconBlockBody preset fork}
+    (mismatched : attestationSignaturesMatch body = false) : .pq ≤ fork := by
+  by_cases pq : .pq ≤ fork
+  · exact pq
+  · simp [attestationSignaturesMatch, pq] at mismatched
+
+/-- From PQ, the attester slashings pass the topic's check exactly when each indexed attestation
+of each slashing has one signature for each attesting index. -/
+theorem attesterSlashingSignaturesOutcome_eq_accept {body : BeaconBlockBody preset fork} :
+    attesterSlashingSignaturesOutcome body = .accept ↔
+      ∀ pq : .pq ≤ fork, ∀ slashing ∈ body.attesterSlashings.data,
+        (slashing.attestation1.signature.xmss pq).data.size =
+            slashing.attestation1.attestingIndices.data.size ∧
+          (slashing.attestation2.signature.xmss pq).data.size =
+            slashing.attestation2.attestingIndices.data.size := by
+  unfold attesterSlashingSignaturesOutcome
+  by_cases pq : .pq ≤ fork
+  · simp only [pq, ↓reduceDIte]
+    split
+    · obtain ⟨slashing, member, picked⟩ :=
+        Array.exists_of_findSome?_eq_some ‹Array.findSome? _ _ = some _›
+      simp only [reduceCtorEq, false_iff]
+      intro all
+      have both := all trivial slashing member
+      clear all
+      split at picked <;> simp_all
+    · obtain ⟨slashing, member, picked⟩ :=
+        Array.exists_of_findSome?_eq_some ‹Array.findSome? _ _ = some _›
+      simp only [reduceCtorEq, false_iff]
+      intro all
+      have both := all trivial slashing member
+      clear all
+      split at picked <;> simp_all
+    · simp only [true_iff]
+      intro _ slashing member
+      have kept := Array.findSome?_eq_none_iff.mp ‹Array.findSome? _ _ = none› slashing member
+      split at kept <;> simp_all
+  · simp [pq]
+
+/-- From PQ, the reason the attester slashing check rejects names attestation 1 or 2. -/
+theorem attesterSlashingSignaturesOutcome_eq_reject {body : BeaconBlockBody preset fork}
+    {reason : String} (rejected : attesterSlashingSignaturesOutcome body = .reject reason) :
+    .pq ≤ fork ∧
+      (reason = "attester slashing attestation 1 has the wrong number of signatures" ∨
+        reason = "attester slashing attestation 2 has the wrong number of signatures") := by
+  unfold attesterSlashingSignaturesOutcome at rejected
+  by_cases pq : .pq ≤ fork
+  · simp only [pq, ↓reduceDIte] at rejected
+    refine ⟨pq, ?_⟩
+    split at rejected <;> simp_all
+  · simp [pq] at rejected
+
+/-- The attester slashing check never ignores. -/
+theorem attesterSlashingSignaturesOutcome_ne_ignore {body : BeaconBlockBody preset fork}
+    {reason : String} : attesterSlashingSignaturesOutcome body ≠ .ignore reason := by
+  unfold attesterSlashingSignaturesOutcome
+  by_cases pq : .pq ≤ fork
+  · simp only [pq, ↓reduceDIte]
+    split <;> simp
+  · simp [pq]
+
 /-- Before Bellatrix a parent with no state makes the block rejected. -/
 theorem parentWithoutStateOutcome_of_lt_bellatrix {before : fork < .glamsterdam}
     {body : BeaconBlockBody preset fork} {status : PayloadValidationStatus}
@@ -313,6 +411,9 @@ theorem validateGloasBeaconBlock_eq
           "block is not from a slot greater than the latest finalized slot").andThen fun _ =>
         (rejectUnless (decide (fork < .pq ∨ hasValidSignatureCounts signed.message.body = true))
           "too many signatures").andThen fun _ =>
+        (rejectUnless (attestationSignaturesMatch signed.message.body)
+          "attestation has the wrong number of signatures").andThen fun _ =>
+        (attesterSlashingSignaturesOutcome signed.message.body).andThen fun _ =>
         (rejectUnless valid "invalid proposer signature").andThen fun _ =>
         (ignoreUnless (!(Store.parentPayloadStatus signed.message parent == .full) ||
             store.isPayloadVerified gloas signed.message.parentRoot)
@@ -332,10 +433,13 @@ theorem validateGloasBeaconBlock_eq
             bid.parentBlockHash == advanced.latestBlockHash gloas)
           "bid does not build on the parent's execution head") := by
   unfold validateGloasBeaconBlock
+  -- The slashing check is a value with three cases, and each case reduces both chains alike.
+  cases slashings : attesterSlashingSignaturesOutcome signed.message.body <;>
   simp only [clock, start, known, parentKnown, head, found, signature, checkpoint, slots,
-    proposerOf, bidOf, bind, Except.bind, pure, Except.pure, Except.mapError, ignoreUnless_andThenM,
-    ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
-    apply_ite (Except.ok (ε := ForkChoiceError))]
+    proposerOf, bidOf, slashings, bind, Except.bind, pure, Except.pure, Except.mapError,
+    ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
+    ValidationResult.accept_andThenM, ValidationResult.accept_andThen, ignore_andThenM,
+    ignore_andThen, reject_andThenM, reject_andThen, apply_ite (Except.ok (ε := ForkChoiceError))]
 
 /-- From Gloas a block is valid exactly when every check passes, once its inputs are computed. -/
 theorem validateGloasBeaconBlock_eq_accept
@@ -357,6 +461,8 @@ theorem validateGloasBeaconBlock_eq_accept
       (signed.message.slot, signed.message.proposerIndex) ∉ seen.proposerSlots ∧
         future = false ∧ finalizedSlot < signed.message.slot ∧
         (.pq ≤ fork → hasValidSignatureCounts signed.message.body = true) ∧
+        attestationSignaturesMatch signed.message.body = true ∧
+        attesterSlashingSignaturesOutcome signed.message.body = accept ∧
         valid = true ∧
         (Store.parentPayloadStatus signed.message parent = .full →
           store.isPayloadVerified gloas signed.message.parentRoot = true) ∧
@@ -391,11 +497,15 @@ theorem isPayloadVerified_of_validateGloasBeaconBlock
     store.isPayloadVerified gloas signed.message.parentRoot = true := by
   cases verified : store.isPayloadVerified gloas signed.message.parentRoot
   · unfold validateGloasBeaconBlock at accepted
-    simp only [known, full, verified, beq_self_eq_true, Bool.not_true, Bool.false_or,
-      ignoreUnless_andThenM, rejectUnless_andThenM, bind, Except.bind] at accepted
-    simp only [Bool.false_eq_true, ↓reduceIte] at accepted
-    repeat' split at accepted
-    all_goals simp_all [pure, Except.pure, Except.mapError]
+    -- The slashing check either accepts and the chain goes on, or decides the outcome.
+    rcases slashings : attesterSlashingSignaturesOutcome signed.message.body with _ | other | other
+    all_goals
+      simp only [known, full, verified, slashings, beq_self_eq_true, Bool.not_true, Bool.false_or,
+        ignoreUnless_andThenM, rejectUnless_andThenM, ValidationResult.accept_andThenM, bind,
+        Except.bind] at accepted
+      simp only [Bool.false_eq_true, ↓reduceIte] at accepted
+      repeat' split at accepted
+      all_goals simp_all [pure, Except.pure, Except.mapError, ValidationResult.andThenM]
   · rfl
 
 end Gloas
