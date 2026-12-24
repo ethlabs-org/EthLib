@@ -14326,12 +14326,12 @@ A whistleblower reward is at most the slashed effective balance over 512, so `51
 The potential without the slashed balances, plus T, stays within the supply bound so far, twice the budget and W.
 One budget covers the effective balances when the chain starts, the other what the upgrade to Electra queues.
 So `511 W` and `T - W` are at most the top of the potential over the chain (`RunStart.potentialTop`), and `BlockStep.Covers` asks the whistle and slashed bounds of the step to cover them, plus the slashings of one block.
-On mainnet that top is about 369 million ETH over 6,500 epochs, the whistle bound 778,000 ETH and the slashed bound 400 million ETH.
+On mainnet that top is about 369 million ETH over 6,500 epochs, the whistle bound 1,247,000 ETH and the slashed bound 640 million ETH.
 A block raises the effective balances by at most the Gwei of its deposits and deposit requests (`processBlock_effectiveBalanceSum_le_deposits`), and the supply bound counts those in full.
 So the hysteresis ratio needs no supply step for new validators, and the mainnet step charges a block 1 ETH, for its sync rewards.
 On mainnet each epoch charges about 62 ETH: 6 ETH of attestation rewards, 32 blocks of 1 ETH and about 24 ETH of issuance.
 The departures add 19 million ETH once, for a registry load of 37,781,504 at the top, and the cap of one block 70,315 ETH.
-At 6,500 epochs the supply bound at the top of the chain is about 81.3 million ETH, 81.5 million with the issuance, and the supply ratio uses about 75% of its room.
+At 6,500 epochs the supply bound at the top of the chain is about 81.8 million ETH, 81.9 million with the issuance, and the supply ratio uses about 76% of its room.
 The binding condition is now `effectiveStart`: with 16 joins of 32 ETH a block, the effective balances stay within the budget up to 6,597 epochs.
 The corollary covers 6,500 epochs, and any number of slashings.
 The mainnet start allows 53 million ETH in balances and pending deposits, scores up to `2^12` and a registry load of `2^22` (`RunStart.mainnet`).
@@ -14343,8 +14343,10 @@ It held 44,876,845 ETH in balances and pending deposits, 44,617,527 ETH of effec
 From genesis to that day, no block deposited more than 163,200 ETH, and no 6,501 epochs in a row more than 4,843,717 ETH.
 The protocol caps none of these amounts, so a chain can pass the limits; the corollary then says nothing about it.
 The corollary holds at every fork for blocks within `BlockLimits.mainnet`.
-Before Gloas, the body types give three of the five limits (`blockLimits_mainnet_of_body`); from Gloas, all five are assumptions.
-From Electra one attester slashing may name `2048 * 64` validators; the limit of `2^10` names a block is only for the room within one block, and is far below what the protocol allows.
+Two of the limits are assumptions on the blocks: the Gwei of the deposits, and from Gloas the rise of the validators plus the pending deposits.
+The body types give the others, and before Gloas also that rise (`blockLimits_mainnet_of_body`, `blockSlashingCount_le_mainnet`).
+The limit on the names in slashings is the most that a body holds, 131,088: one attester slashing of `2048 * 64` signers from Electra, and 16 proposer slashings.
+Mainnet comes near a quarter of it: the attester slashing of slot 12557229 has 32,895 signers in its first attestation, although it slashed at most two of them.
 Blocks carry attestations, so the chain takes `SignersAtEnds` in place of `SignersEarly`.
 The signers then hold at most the active balance at the end of every epoch, not only the first two.
 The theorem also assumes a positive inclusion delay, a positive withdrawal delay, and an increment at most the activation balance; mainnet meets all three.

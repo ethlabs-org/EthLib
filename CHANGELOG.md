@@ -7092,7 +7092,9 @@ Not yet released.
   `processSlotsAcross_exists_ok_mainnet` still covers 2,250,000 epochs and `processSlotsAcross_exists_ok_of_chain_mainnet` still covers 6,500, with the same text.
   A state or chain within the old bounds is within the new ones, but the facts that these theorems return name the new bounds.
   A proof that unfolds one of the three definitions must use the new numbers.
-  `BlockBounded.mainnet` (same file) takes deposits of at most `2 * 10^14` Gwei, where it took `10^13`.
+  The slashings of a block may name 131,088 validators, where they could name 1,024, and `BlockStep.mainnet` has larger whistle and slashed bounds for them.
+  `blockSlashingCount_le_mainnet` (new, same file) proves that no mainnet block body passes that limit, at any fork.
+  `BlockBounded.mainnet` (same file) takes deposits of at most `2 * 10^14` Gwei, where it took `10^13`, and no longer takes a premise on the slashings.
 
 - In Lean and in the Python bindings, the events of the fork choice no longer fail on the old head block when an invalid payload removes it ([#7285](https://github.com/ethereum/EthLib/pull/7285)).
   The depth of the reorganization is measured on the blocks of the earlier store.
