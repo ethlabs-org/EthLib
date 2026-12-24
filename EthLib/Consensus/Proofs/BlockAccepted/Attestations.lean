@@ -7,7 +7,7 @@ import all EthLib.Consensus.Proofs.HonestAttestationList
 import EthLib.Consensus.Proofs.Transition.Committees
 
 /-!
-# Proofs: the valid attestations of an Izar block succeed
+# Proofs: the valid attestations of a block from Gloas succeed
 
 The conditions on an attestation are facts on its data, its bits and its signatures.
 
@@ -26,42 +26,51 @@ namespace EthLib.Consensus
 
 open Base
 
-variable {preset : Preset} {config : Config} {checks : SignatureChecks}
-  {state after : BeaconState preset .pq}
+variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
+  {state after : BeaconState preset fork}
 
 /-- An attestation of recent data, whose bits fit its committees and whose attesters signed. -/
 structure ValidAttestation (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset .pq) (attestation : Attestation preset .pq) : Prop where
+    (state : BeaconState preset fork) (electra : .pectra ≤ fork)
+    (attestation : Attestation preset fork) : Prop where
   /-- The data are recent, and name the justified source. -/
   data : IncludableData state attestation.data
   /-- The committee bits name committees of the slot, and the bits number their members. -/
   committees : ∃ (count : UInt64) (committees : List (Array ValidatorIndex)),
     getCommitteeCountPerSlotChecked state attestation.data.target.epoch = .ok count ∧
-    (∀ index ∈ getCommitteeIndices (attestation.committeeBits (by decide)), index < count) ∧
+    (∀ index ∈ getCommitteeIndices (attestation.committeeBits electra), index < count) ∧
     List.Forall₂ (fun index committee =>
         getBeaconCommittee state attestation.data.slot index = .ok committee)
-      (getCommitteeIndices (attestation.committeeBits (by decide))) committees ∧
+      (getCommitteeIndices (attestation.committeeBits electra)) committees ∧
     -- One bit for each member of the committees, and a set bit in each committee.
     attestation.aggregationBits.bits.size = (committees.map (·.size)).sum ∧
     ∀ (k : Nat) (committee : Array ValidatorIndex), committees[k]? = some committee →
       ∃ j < committee.size,
         attestation.aggregationBits.bits[((committees.take k).map (·.size)).sum + j]? = some true
-  /-- There is an attester, and each attester signed the data, in order of index. -/
+  /-- There is an attester, and the attesters signed the data, in order of index.
+
+  Before Izar one aggregate signature covers them, and from PQ each has its own signature. -/
   signed : ∃ attesters, getAttestingIndices state attestation = .ok attesters ∧ attesters ≠ [] ∧
-    (attestation.signature.xmss (by decide)).data.size = attesters.length ∧
-    ∀ (position : Nat) (index : ValidatorIndex) (signature : XMSSSignature),
-      attesters[position]? = some index →
-      (attestation.signature.xmss (by decide)).data[position]? = some signature →
-      XmssSigned config checks state (getValidatorXmssPubkey state (by decide) index)
-        DOMAIN_BEACON_ATTESTER (some attestation.data.target.epoch) attestation.data signature
+    (∀ before : fork < .izar, BlsAggregateSigned config checks state
+      (attesters.filterMap fun index =>
+        (state.validators.data[index.toNat]?).map (·.pubkey)).toArray
+      DOMAIN_BEACON_ATTESTER (some attestation.data.target.epoch) attestation.data
+      (attestation.signature.bls before)) ∧
+    ∀ pq : .pq ≤ fork, (attestation.signature.xmss pq).data.size = attesters.length ∧
+      ∀ (position : Nat) (index : ValidatorIndex) (signature : XMSSSignature),
+        attesters[position]? = some index →
+        (attestation.signature.xmss pq).data[position]? = some signature →
+        XmssSigned config checks state
+          (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index)
+          DOMAIN_BEACON_ATTESTER (some attestation.data.target.epoch) attestation.data signature
 
-/-- The room for attestations in an Izar state, with `signers` signatures still to come.
+/-- The room for attestations in a state from Gloas, with `signers` attesters still to come.
 
-Each signature earns the proposer at most a share of `B * max 1 scale`.
+Each attester earns the proposer at most a share of `B * max 1 scale`.
 
 Here `B` is the ceiling of a base reward, and `scale` bounds the orbit scaling. -/
 structure AttestationRoom (budget scoreBound scale signers : Nat)
-    (state : BeaconState preset .pq) : Prop where
+    (state : BeaconState preset fork) : Prop where
   /-- The buffer of block roots reaches the previous epoch. -/
   roots : preset.RootsReachPreviousEpoch
   /-- It also reaches the slot before the first slot of that epoch. -/
@@ -74,12 +83,12 @@ structure AttestationRoom (budget scoreBound scale signers : Nat)
   increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0
   /-- Its product with the reward factor fits. -/
   scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64
-  /-- The ceiling of a base reward times any count of candidates fits. -/
-  wide : preset.baseRewardCeilingAt .pq * 2 ^ 26 < 2 ^ 64
+  /-- From PQ the ceiling of a base reward times any count of candidates fits. -/
+  wide : .pq ≤ fork → preset.baseRewardCeilingAt fork * 2 ^ 26 < 2 ^ 64
   /-- The balances are within the budget. -/
   holds : WithinBudget budget scoreBound state
-  /-- Each stored maximum is at most the largest one of Izar. -/
-  storedBound : ∀ v ∈ state.validators.data,
+  /-- From Izar each stored maximum is at most the largest one. -/
+  storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
     v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR
   /-- The members of the attesting sets are in the registry. -/
   inRange : AttestingSetsInRange state
@@ -89,22 +98,22 @@ structure AttestationRoom (budget scoreBound scale signers : Nat)
   held : AttestingSetHeld state (getCurrentEpoch state)
   /-- So is that of the previous epoch. -/
   previousHeld : AttestingSetHeld state (getPreviousEpoch state)
-  /-- The orbit scaling of the current set is at most `scale`. -/
-  fitCurrent : OrbitScaleFitAt state (by decide) (getCurrentEpoch state) scale
+  /-- From PQ the orbit scaling of the current set is at most `scale`. -/
+  fitCurrent : ∀ pq : .pq ≤ fork, OrbitScaleFitAt state pq (getCurrentEpoch state) scale
   /-- So is that of the previous set. -/
-  fitPrevious : OrbitScaleFitAt state (by decide) (getPreviousEpoch state) scale
+  fitPrevious : ∀ pq : .pq ≤ fork, OrbitScaleFitAt state pq (getPreviousEpoch state) scale
   /-- Each validator has flags for both epochs. -/
   participation : ParticipationMatches state
-  /-- The total of the base reward curve fits. -/
-  pqRoom : BaseRewardRoom state
+  /-- From PQ the total of the base reward curve fits. -/
+  pqRoom : .pq ≤ fork → BaseRewardRoom state
   /-- Each pending payment has room for the validators that may still weigh it. -/
   paid : PaymentRoom state
   /-- The proposer of the slot is a validator of the registry. -/
   proposer : ∃ index, getBeaconProposerIndex state = .ok index ∧
     index.toNat < state.validators.data.size
-  /-- The budget leaves room for the rewards of the signatures still to come. -/
-  rewards : budget + signers * (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) / 448 +
-    signers * (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) < 2 ^ 64
+  /-- The budget leaves room for the rewards of the attesters still to come. -/
+  rewards : budget + signers * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448 +
+    signers * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) < 2 ^ 64
 
 /-! ## The checks of one attestation -/
 
@@ -152,34 +161,33 @@ private theorem attestationCommitteesSize_of_committees {data : AttestationData}
       ensure, Except.mapError, bind, Except.bind, Nat.add_assoc]
 
 /-- A valid attestation passes the committee check. -/
-theorem ValidAttestation.checkAttestationCommittees {attestation : Attestation preset .pq}
-    (valid : ValidAttestation config checks state attestation) :
+theorem ValidAttestation.checkAttestationCommittees {electra : .pectra ≤ fork}
+    (gloas : .glamsterdam ≤ fork) {attestation : Attestation preset fork}
+    (valid : ValidAttestation config checks state electra attestation) :
     checkAttestationCommittees state attestation = .ok () := by
   obtain ⟨count, committees, countOk, below, reads, sized, marked⟩ := valid.committees
   have total := attestationCommitteesSize_of_committees countOk
     (bits := attestation.aggregationBits.bits) 0 reads below (by omega) (by simpa using marked)
-  have electra : Fork.pectra ≤ Fork.pq := by decide
-  have gloas : Fork.glamsterdam ≤ Fork.pq := by decide
   simp only [EthLib.Consensus.checkAttestationCommittees, electra, gloas, ↓reduceDIte,
     ↓reduceIte, valid.data.indexed.1, total, ensure, bind, Except.bind]
   simp [sized]
 
 /-- The indexed form of a valid attestation passes the signature check. -/
-theorem ValidAttestation.indexed {attestation : Attestation preset .pq}
-    (valid : ValidAttestation config checks state attestation)
+theorem ValidAttestation.indexed {electra : .pectra ≤ fork} {attestation : Attestation preset fork}
+    (valid : ValidAttestation config checks state electra attestation)
     (inRange : AttestingSetsInRange state) :
     ∃ indexed, getIndexedAttestation state attestation = .ok indexed ∧
       isValidIndexedAttestation config checks state indexed = .ok true := by
-  obtain ⟨attesters, attestersOk, nonempty, count, signed⟩ := valid.signed
-  have fits : attesters.length ≤ maxAttesters preset .pq :=
+  obtain ⟨attesters, attestersOk, nonempty, aggregate, each⟩ := valid.signed
+  have fits : attesters.length ≤ maxAttesters preset fork :=
     Nat.le_trans (length_getAttestingIndices_le attestersOk) attestation.aggregationBits.bound
   have registered : ∀ index ∈ attesters, index.toNat < state.validators.data.size :=
     fun _ member => lt_size_of_mem_getActiveValidatorIndices inRange
       (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member)
   refine ⟨⟨⟨attesters.toArray, by simpa using fits⟩, attestation.data, attestation.signature⟩,
     ?_, ValidIndexed.isValidIndexedAttestation ⟨by simpa using nonempty, ?_, ?_,
-      fun before => absurd before (by decide), fun _ => by simpa using count,
-      fun _ position index signature atIndex atSignature => ?_⟩⟩
+      fun before => by simpa using aggregate before, fun pq => by simpa using (each pq).1,
+      fun pq position index signature atIndex atSignature => ?_⟩⟩
   · simp only [getIndexedAttestation, attestersOk, bind, Except.bind, indexedAttestationOf]
     rw [dite_eq_left fits]
     rfl
@@ -188,71 +196,107 @@ theorem ValidAttestation.indexed {attestation : Attestation preset .pq}
   · have listed : attesters[position]? = some index := by simpa using atIndex
     have inside := registered index (List.mem_of_getElem? listed)
     refine ⟨_, getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem inside), ?_⟩
-    have verifies := signed position index signature listed atSignature
+    have verifies := (each pq).2 position index signature listed atSignature
     simp only [getValidatorXmssPubkey, Array.getElem?_eq_getElem inside] at verifies
     exact verifies
 
-/-- **A valid attestation succeeds**, in a state with room for its signatures. -/
-theorem processAttestation_exists_ok_of_valid {budget scoreBound scale signers : Nat}
-    {attestation : Attestation preset .pq} (parentSlot : Slot)
+/-- **A valid attestation succeeds**, in a state with room for its attesters. -/
+theorem processAttestation_exists_ok_of_valid {budget scoreBound scale signers own : Nat}
+    {electra : .pectra ≤ fork} (gloas : .glamsterdam ≤ fork)
+    {attestation : Attestation preset fork} (parentSlot : Slot)
     (room : AttestationRoom budget scoreBound scale signers state)
-    -- The room covers its signatures.
-    (counted : (attestation.signature.xmss (by decide)).data.size ≤ signers)
-    (valid : ValidAttestation config checks state attestation) :
+    -- The room covers its attesters.
+    (counted : own ≤ signers)
+    (attesting : ∀ attesters, getAttestingIndices state attestation = .ok attesters →
+      attesters.length ≤ own)
+    (valid : ValidAttestation config checks state electra attestation) :
     ∃ after, processAttestation config checks state parentSlot attestation = .ok after := by
   have early := valid.data.early
   have delay := room.delay
   have rewards := room.rewards
-  -- The set of the target epoch meets the bound on the orbit scaling.
-  have fit : OrbitScaleFitAt state (by decide) attestation.data.target.epoch scale := by
-    rcases valid.data.recent with same | same <;> rw [same]
-    · exact room.fitPrevious
-    · exact room.fitCurrent
-  obtain ⟨after, ok, -⟩ := processAttestation_exists_ok_of_pq (config := config)
-    (checks := checks) (Nat.le_refl _) parentSlot room.roots (fun _ => room.gloasRoots)
-    room.slotRoom room.increment room.scaled room.holds room.storedBound room.participation
-    room.inRange room.pqRoom (fun _ _ read _ _ => fit.product_lt read room.wide)
-    (fun attestingSet attesters read attestersOk => by
-      obtain ⟨_, signersOk, -, count, -⟩ := valid.signed
-      rw [attestersOk, Except.ok.injEq] at signersOk
-      subst signersOk
-      rw [← count]
-      have ceiling := Nat.mul_le_mul counted
-        (Nat.mul_le_mul_left 64 (fit.ceiling_le read (preset.baseRewardCeilingAt .pq)))
-      omega)
-    valid.data.recent valid.data.slotEpoch (by omega) early
-    (fun before => absurd before (by decide)) valid.checkAttestationCommittees valid.data.source
-    (fun _ => valid.data.indexed.2) room.paid (valid.indexed room.inRange) room.proposer
+  -- Each attester earns at most the ceiling of a base reward, scaled in the orbit.
+  have share : ∀ {attesters ceiling}, getAttestingIndices state attestation = .ok attesters →
+      ceiling ≤ preset.baseRewardCeilingAt fork * max 1 scale →
+        budget + attesters.length * (64 * ceiling) < 2 ^ 64 := by
+    intro attesters ceiling attestersOk low
+    have paid := Nat.mul_le_mul ((attesting attesters attestersOk).trans counted)
+      (Nat.mul_le_mul_left 64 low)
+    omega
+  by_cases pq : .pq ≤ fork
+  · -- The set of the target epoch meets the bound on the orbit scaling.
+    have fit : OrbitScaleFitAt state pq attestation.data.target.epoch scale := by
+      rcases valid.data.recent with same | same <;> rw [same]
+      · exact room.fitPrevious pq
+      · exact room.fitCurrent pq
+    obtain ⟨after, ok, -⟩ := processAttestation_exists_ok_of_pq (config := config)
+      (checks := checks) pq parentSlot room.roots (fun _ => room.gloasRoots)
+      room.slotRoom room.increment room.scaled room.holds
+      (room.storedBound (Nat.le_trans (by decide) pq)) room.participation
+      room.inRange (room.pqRoom pq) (fun _ _ read _ _ => fit.product_lt read (room.wide pq))
+      (fun attestingSet attesters read attestersOk =>
+        share attestersOk (fit.ceiling_le read (preset.baseRewardCeilingAt fork)))
+      valid.data.recent valid.data.slotEpoch (by omega) early
+      (fun before => absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide))))
+      (valid.checkAttestationCommittees gloas) valid.data.source
+      (fun _ => valid.data.indexed.2) room.paid (valid.indexed room.inRange) room.proposer
+    exact ⟨after, ok⟩
+  -- Before PQ the reward of an attester is its base reward.
+  have before := Nat.lt_of_not_le pq
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) gloas
+  have low : preset.baseRewardCeilingAt fork ≤ preset.baseRewardCeilingAt fork * max 1 scale :=
+    Nat.le_mul_of_pos_right _ (by omega)
+  obtain ⟨after, ok, -⟩ := processAttestation_exists_ok (config := config) (checks := checks)
+    altair parentSlot room.roots (fun _ => room.gloasRoots) room.slotRoom room.holds room.inRange
+    room.participation (preset.baseRewardCeilingAt fork)
+    (fun total attesters totalOk attestersOk attester member => by
+      have inside := lt_size_of_mem_getActiveValidatorIndices room.inRange
+        (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member)
+      have summed := Nat.lt_of_le_of_lt room.holds.effectiveBalanceSum_le
+        (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (share attestersOk low))
+      obtain ⟨total', ok, least, -⟩ :=
+        getTotalActiveBalance_exists_ok_of_lt before room.holds.within summed
+      rw [getBaseRewardTotal_of_lt_pq before, ok, Except.ok.injEq] at totalOk
+      subst totalOk
+      rw [attesterRewardAt_of_lt_pq before]
+      have one := Nat.le_mul_of_pos_left (64 * preset.baseRewardCeilingAt fork)
+        (List.length_pos_of_mem member)
+      have fits := share attestersOk low
+      exact getBaseReward_exists_le altair room.holds room.storedBound room.increment room.scaled
+        (by omega) least attester inside)
+    (fun attesters attestersOk => share attestersOk low) room.pqRoom valid.data.recent
+    valid.data.slotEpoch (by omega) early
+    (fun older => absurd (Nat.lt_of_lt_of_le older (Nat.le_trans (by decide) gloas))
+      (Nat.lt_irrefl _))
+    (valid.checkAttestationCommittees gloas) valid.data.source (fun _ => valid.data.indexed.2)
+    room.paid (valid.indexed room.inRange) room.proposer
   exact ⟨after, ok⟩
 
 /-! ## The list of attestations -/
 
-/-- An accepted attestation keeps the room, less its signatures.
+/-- An accepted attestation keeps the room, less its attesters.
 
 It also changes only balances, flags and pending payments. -/
-private theorem AttestationRoom.step {budget scoreBound scale signers : Nat}
-    {attestation : Attestation preset .pq} {parentSlot : Slot}
+private theorem AttestationRoom.step {budget scoreBound scale signers own : Nat}
+    (gloas : .glamsterdam ≤ fork) {attestation : Attestation preset fork} {parentSlot : Slot}
     (room : AttestationRoom budget scoreBound scale signers state)
-    (counted : (attestation.signature.xmss (by decide)).data.size ≤ signers)
+    (counted : own ≤ signers)
     (attesters : ∀ attesters, getAttestingIndices state attestation = .ok attesters →
-      attesters.length ≤ (attestation.signature.xmss (by decide)).data.size)
+      attesters.length ≤ own)
     (ok : processAttestation config checks state parentSlot attestation = .ok after) :
-    AttestationRoom (budget + (attestation.signature.xmss (by decide)).data.size *
-        (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) / 448) scoreBound scale
-      (signers - (attestation.signature.xmss (by decide)).data.size) after ∧
-        Shaped state after := by
+    AttestationRoom (budget + own * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448)
+      scoreBound scale (signers - own) after ∧ Shaped state after := by
   have rewards := room.rewards
   have twoSlots := room.roots.twoSlots
   have reach := room.gloasRoots
   have fitsRoots := preset.SLOTS_PER_HISTORICAL_ROOT.toNat_lt
-  generalize (attestation.signature.xmss (by decide)).data.size = own at counted attesters ⊢
-  generalize unit : 64 * (preset.baseRewardCeilingAt .pq * max 1 scale) = share at rewards ⊢
+  generalize unit : 64 * (preset.baseRewardCeilingAt fork * max 1 scale) = share at rewards ⊢
   have whole := Nat.mul_le_mul_right share counted
   obtain ⟨-, holds, participation, -, shaped⟩ := processAttestation_budgetStep (budget := budget)
-    (spent := 0) (weight := own) (scale := scale) (state := state) (by decide) room.increment
-    room.scaled rfl (by simpa using room.holds) (fun _ => room.storedBound) room.inRange room.held
+    (spent := 0) (weight := own) (scale := scale) (state := state)
+    (Nat.le_trans (by decide) gloas) room.increment
+    room.scaled rfl (by simpa using room.holds) room.storedBound room.inRange room.held
     room.active room.participation
-    (fun _ => ⟨room.previousHeld (by decide), room.fitPrevious, room.fitCurrent, room.wide⟩)
+    (fun pq => ⟨room.previousHeld pq, room.fitPrevious pq, room.fitCurrent pq, room.wide pq⟩)
     attesters (by rw [unit]; omega) ok
   have paid := processAttestation_paymentRoom (by omega) (by omega) ok room.paid room.inRange
   -- The two shares, each rounded down, are at most the share of their sum.
@@ -269,28 +313,31 @@ private theorem AttestationRoom.step {budget scoreBound scale signers : Nat}
     room.proposer, by rw [unit]; omega⟩
 
 /-- A valid attestation stays valid when only balances, flags and pending payments change. -/
-private theorem ValidAttestation.of_shaped {attestation : Attestation preset .pq}
-    (valid : ValidAttestation config checks state attestation) (shaped : Shaped state after) :
-    ValidAttestation config checks after attestation := by
+private theorem ValidAttestation.of_shaped {electra : .pectra ≤ fork} {attestation : Attestation preset fork}
+    (valid : ValidAttestation config checks state electra attestation) (shaped : Shaped state after) :
+    ValidAttestation config checks after electra attestation := by
   obtain ⟨_, _, _, _, rfl⟩ := shaped
   exact ⟨⟨valid.data.afterPrevious, valid.data.beforeCurrent, valid.data.slotEpoch,
     valid.data.early, valid.data.indexed, valid.data.source⟩, valid.committees, valid.signed⟩
 
-/-- **The valid attestations of a block succeed**, in a state with room for their signatures.
+/-- **The valid attestations of a block succeed**, in a state with room for their attesters.
 
 They keep the budget, raised by at most the rewards of the proposer. -/
 theorem foldlM_processAttestation_exists_ok_of_valid {budget scoreBound scale signers : Nat}
-    {attestations : List (Attestation preset .pq)} (parentSlot : Slot)
+    {electra : .pectra ≤ fork} (gloas : .glamsterdam ≤ fork)
+    {attestations : List (Attestation preset fork)} (parentSlot : Slot)
     (room : AttestationRoom budget scoreBound scale signers state)
-    -- The room covers the signatures of the attestations.
-    (counted : (attestations.map fun attestation =>
-      (attestation.signature.xmss (by decide)).data.size).sum ≤ signers)
+    -- The room covers a bound on the attesters of each attestation.
+    (own : Attestation preset fork → Nat) (counted : (attestations.map own).sum ≤ signers)
+    (attesting : ∀ attestation ∈ attestations, ∀ attesters,
+      getAttestingIndices state attestation = .ok attesters →
+        attesters.length ≤ own attestation)
     -- Each attestation is valid in the state where the first one runs.
-    (valid : ∀ attestation ∈ attestations, ValidAttestation config checks state attestation) :
+    (valid : ∀ attestation ∈ attestations, ValidAttestation config checks state electra attestation) :
     ∃ after,
       attestations.foldlM (processAttestation config checks · parentSlot ·) state = .ok after ∧
       ∃ spent, spent ≤
-          signers * (64 * (preset.baseRewardCeilingAt .pq * max 1 scale)) / 448 ∧
+          signers * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448 ∧
         WithinBudget (budget + spent) scoreBound after ∧ ParticipationMatches after := by
   induction attestations generalizing state budget signers with
   | nil => exact ⟨state, rfl, 0, Nat.zero_le _, room.holds, room.participation⟩
@@ -298,13 +345,15 @@ theorem foldlM_processAttestation_exists_ok_of_valid {budget scoreBound scale si
     simp only [List.map_cons, List.sum_cons] at counted
     have firstValid := valid first List.mem_cons_self
     obtain ⟨middle, firstOk⟩ :=
-      processAttestation_exists_ok_of_valid parentSlot room (by omega) firstValid
-    obtain ⟨roomed, shaped⟩ := room.step (by omega)
-      (fun _ attestersOk => by
-        obtain ⟨_, signersOk, -, count, -⟩ := firstValid.signed
-        rw [attestersOk, Except.ok.injEq] at signersOk
-        exact Nat.le_of_eq (signersOk ▸ count.symm)) firstOk
+      processAttestation_exists_ok_of_valid gloas parentSlot room (own := own first) (by omega)
+        (attesting first List.mem_cons_self) firstValid
+    obtain ⟨roomed, shaped⟩ :=
+      room.step gloas (by omega) (attesting first List.mem_cons_self) firstOk
     obtain ⟨after, restOk, spent, spentLe, holds, participation⟩ := ih roomed (by omega)
+      (fun attestation member attesters attestersOk =>
+        attesting attestation (List.mem_cons_of_mem _ member) attesters (by
+          obtain ⟨_, _, _, _, rfl⟩ := shaped
+          exact attestersOk))
       fun attestation member =>
         (valid attestation (List.mem_cons_of_mem _ member)).of_shaped shaped
     refine ⟨after, by simp only [List.foldlM_cons, firstOk, bind, Except.bind]; exact restOk,
@@ -316,8 +365,8 @@ theorem foldlM_processAttestation_exists_ok_of_valid {budget scoreBound scale si
 /-- A valid attestation stays valid after steps that keep what its conditions read.
 
 The slashings of a block are such steps, and so are the steps before its operations. -/
-theorem ValidAttestation.of_kept {attestation : Attestation preset .pq}
-    (valid : ValidAttestation config checks state attestation) (frame : Frame state after)
+theorem ValidAttestation.of_kept {electra : .pectra ≤ fork} {attestation : Attestation preset fork}
+    (valid : ValidAttestation config checks state electra attestation) (frame : Frame state after)
     (inRange : AttestingSetsInRange state)
     -- The steps keep the block roots.
     (blockRoots : after.blockRoots = state.blockRoots)
@@ -327,14 +376,17 @@ theorem ValidAttestation.of_kept {attestation : Attestation preset .pq}
     -- They keep the seed of its committees.
     (seed : getSeed after attestation.data.target.epoch DOMAIN_BEACON_ATTESTER =
       getSeed state attestation.data.target.epoch DOMAIN_BEACON_ATTESTER) :
-    ValidAttestation config checks after attestation := by
+    ValidAttestation config checks after electra attestation := by
   have epoch : getCurrentEpoch after = getCurrentEpoch state := by
     simp only [getCurrentEpoch, frame.slot]
   have previous : getPreviousEpoch after = getPreviousEpoch state := by
     simp only [getPreviousEpoch, epoch]
   have slotEpoch := valid.data.slotEpoch
   obtain ⟨count, committees, countOk, below, reads, sized, marked⟩ := valid.committees
-  obtain ⟨attesters, attestersOk, nonempty, signatures, signed⟩ := valid.signed
+  obtain ⟨attesters, attestersOk, nonempty, aggregate, each⟩ := valid.signed
+  have registered : ∀ index ∈ attesters, index.toNat < state.validators.data.size :=
+    fun _ member => lt_size_of_mem_getActiveValidatorIndices inRange
+      (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member)
   refine ⟨⟨by rw [previous]; exact valid.data.afterPrevious,
     by rw [epoch]; exact valid.data.beforeCurrent, slotEpoch,
     by rw [frame.slot]; exact valid.data.early, ⟨valid.data.indexed.1, fun same =>
@@ -342,16 +394,17 @@ theorem ValidAttestation.of_kept {attestation : Attestation preset .pq}
     by rw [epoch, frame.currentJustified, frame.previousJustified]; exact valid.data.source⟩,
     ⟨count, committees, by simpa only [getCommitteeCountPerSlotChecked, active] using countOk,
       below, ?_, sized, marked⟩,
-    attesters, ?_, nonempty, signatures, fun position index signature atIndex atSignature => ?_⟩
+    attesters, ?_, nonempty, fun before => ?_, fun pq => ⟨(each pq).1,
+      fun position index signature atIndex atSignature => ?_⟩⟩
   · have kept := CommitteesKept.of_seed active seed
     exact reads.imp fun index committee read => by rw [kept _ index slotEpoch.symm]; exact read
   · rw [slotEpoch] at active seed
     exact (getAttestingIndices_eq_of_seed active seed).trans attestersOk
-  · have inside := lt_size_of_mem_getActiveValidatorIndices inRange
-      (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk
-        (List.mem_of_getElem? atIndex))
-    rw [getValidatorXmssPubkey_eq_of_keyFields_prefix frame.keyFieldsPrefix _ inside]
-    exact (signed position index signature atIndex atSignature).of_kept frame.slot
+  · rw [pubkeys_of_frame frame registered]
+    exact (aggregate before).of_kept frame.slot frame.forkVersions frame.genesisValidatorsRoot
+  · rw [getValidatorXmssPubkey_eq_of_keyFields_prefix frame.keyFieldsPrefix _
+      (registered index (List.mem_of_getElem? atIndex))]
+    exact ((each pq).2 position index signature atIndex atSignature).of_kept frame.slot
       frame.forkVersions frame.genesisValidatorsRoot
 
 end EthLib.Consensus

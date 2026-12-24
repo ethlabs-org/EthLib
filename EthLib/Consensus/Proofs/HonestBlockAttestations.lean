@@ -252,7 +252,8 @@ def collectAdmitOrbit (groups : Array CollectorGroup) (count orbitCount : Nat)
 /-- The data checks of `is_valid_single_attestation_for_block`, as facts on the data.
 
 They are the conditions that attestation processing puts on an attestation's data. -/
-structure IncludableData (state : BeaconState preset .pq) (data : AttestationData) : Prop where
+structure IncludableData {fork : Base.Fork} (state : BeaconState preset fork)
+    (data : AttestationData) : Prop where
   /-- The target is not before the previous epoch. -/
   afterPrevious : getPreviousEpoch state ≤ data.target.epoch
   /-- The target is not after the current epoch. -/
@@ -421,7 +422,8 @@ theorem singleDataIncludable_congr {s t : BeaconState preset .pq} (slot : t.slot
     isAttestationSameSlot_congr slot roots data]
 
 /-- The target of includable data is the previous or the current epoch. -/
-theorem IncludableData.recent {state : BeaconState preset .pq} {data : AttestationData}
+theorem IncludableData.recent {fork : Base.Fork} {state : BeaconState preset fork}
+    {data : AttestationData}
     (includable : IncludableData state data) :
     data.target.epoch = getPreviousEpoch state ∨ data.target.epoch = getCurrentEpoch state := by
   have low := UInt64.le_iff_toNat_le.mp includable.afterPrevious

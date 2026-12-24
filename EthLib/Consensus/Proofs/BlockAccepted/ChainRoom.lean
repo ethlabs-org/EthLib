@@ -88,7 +88,7 @@ theorem ChainHolds.attestationRoom {scale : Nat} {engine : ExecutionEngine Prese
       block.body.attesterSlashings.data.size first) :
     AttestationRoom (attestationBudget config start step limits budget epochs)
       (start.scores + config.INACTIVITY_SCORE_BIAS.toNat * epochs) scale
-      Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat first := by
+      (attesterCap Preset.mainnet .pq) first := by
   have le : (getCurrentEpoch state).toNat - startEpoch ≤ epochs := by omega
   have baseRun := conditions.at (elapsed := (getCurrentEpoch state).toNat - startEpoch)
     (Nat.le_of_succ_le raised) (by omega)
@@ -170,12 +170,12 @@ theorem ChainHolds.attestationRoom {scale : Nat} {engine : ExecutionEngine Prese
     rw [size]
     exact (RunBounded.size_le runBounded).trans baseRun.load.1
   refine ⟨baseRun.roots, by decide, by rw [frame.slot]; omega, by decide, by decide, by decide,
-    by rw [baseRewardCeilingAt_pq_mainnet]; decide,
+    fun _ => by rw [baseRewardCeilingAt_pq_mainnet]; decide,
     ⟨registry, matched, capped, ?_, ?_, fun altair score member => ?_, fun electra => ⟨?_, ?_⟩⟩,
-    maxima, wellFormed.inRange, wellFormed.active, fun pq => ?_, fun pq => ?_,
-    sizes.orbitScaleFitAt _ _ (by rw [size]; exact few) (by rw [size]; exact seats),
-    sizes.orbitScaleFitAt _ _ (by rw [size]; exact few) (by rw [size]; exact seats),
-    participationMatches_slashed holds.shaped started proposedOk slashedOk, ?_,
+    fun _ => maxima, wellFormed.inRange, wellFormed.active, fun pq => ?_, fun pq => ?_,
+    fun _ => sizes.orbitScaleFitAt _ _ (by rw [size]; exact few) (by rw [size]; exact seats),
+    fun _ => sizes.orbitScaleFitAt _ _ (by rw [size]; exact few) (by rw [size]; exact seats),
+    participationMatches_slashed holds.shaped started proposedOk slashedOk, fun _ => ?_,
     paymentRoom_slashed paid started proposedOk slashedOk,
     ⟨_, proposer, by rw [← matched]; exact proposerInside⟩, rewards⟩
   · unfold attestationBudget
