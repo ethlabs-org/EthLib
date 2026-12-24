@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.BuilderRequests
 public import EthLib.Consensus.Proofs.Transition.PaymentReleaseRun
+import EthLib.Consensus.Proofs.Transition.PqRegistrations
 public import EthLib.Consensus.Proofs.Transition.Totality.RunBounds
 public import EthLib.Consensus.Proofs.Transition.WithdrawalsPass
 -- The proofs use the private rise of the three lists across a parent payload.
@@ -10,7 +11,7 @@ import all EthLib.Consensus.Proofs.Transition.Totality.RunBounds
 import all EthLib.Consensus.Proofs.Transition.WithdrawalsPass
 
 /-!
-# Proofs: the parent payload of an Izar block succeeds, then its withdrawals
+# Proofs: the parent payload of a block from Gloas succeeds, then its withdrawals
 
 A block that builds on the payload of its parent carries the requests of that payload.
 
@@ -29,85 +30,96 @@ open Base Serialization.Ssz Serialization.Ssz.SszType
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
+section Payload
+
+variable {fork : Base.Fork}
+
 /-- The parent payload that a block names, and the requests that it carries for it.
 
 An empty parent takes no request, and the bid builds on the latest block hash.
 
-A full parent takes the requests whose root its bid holds. -/
-structure ValidParent (state : BeaconState preset .pq) (body : BeaconBlockBody preset .pq) :
-    Prop where
+A full parent takes the requests whose root its bid holds.
+
+At Heze the root of a parent from before the fork is that of the Gloas form of its requests. -/
+structure ValidParent (config : Config) (state : BeaconState preset fork)
+    (gloas : .glamsterdam ≤ fork) (body : BeaconBlockBody preset fork) : Prop where
   /-- A bid on another hash than that of the parent bid builds on the latest block hash. -/
-  empty : (body.signedExecutionPayloadBid (by decide)).message.parentBlockHash ≠
-      (state.latestExecutionPayloadBid (by decide)).blockHash →
-    (body.parentExecutionRequests (by decide)).isEmpty (by decide) = true ∧
-      (body.signedExecutionPayloadBid (by decide)).message.parentBlockHash =
-        state.latestBlockHash (by decide)
+  empty : (body.signedExecutionPayloadBid gloas).message.parentBlockHash ≠
+      (state.latestExecutionPayloadBid gloas).blockHash →
+    (body.parentExecutionRequests gloas).isEmpty gloas = true ∧
+      (body.signedExecutionPayloadBid gloas).message.parentBlockHash =
+        state.latestBlockHash gloas
   /-- A bid on the hash of the parent bid carries the requests that the parent bid commits to. -/
-  full : (body.signedExecutionPayloadBid (by decide)).message.parentBlockHash =
-      (state.latestExecutionPayloadBid (by decide)).blockHash →
-    hashTreeRoot (body.parentExecutionRequests (by decide)) =
-      .ok (state.latestExecutionPayloadBid (by decide)).executionRequestsRoot
+  full : (body.signedExecutionPayloadBid gloas).message.parentBlockHash =
+      (state.latestExecutionPayloadBid gloas).blockHash →
+    parentRequestsRoot config (state.latestExecutionPayloadBid gloas) gloas
+        (body.parentExecutionRequests gloas) =
+      .ok (state.latestExecutionPayloadBid gloas).executionRequestsRoot
 
 /-- No builder deposit of a block can overflow the balance of a builder.
 
 The bound reads all deposits of the block, whichever builder each one names. -/
-structure BuilderDepositsFit (state : BeaconState preset .pq) (body : BeaconBlockBody preset .pq) :
-    Prop where
+structure BuilderDepositsFit (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
+    (body : BeaconBlockBody preset fork) : Prop where
   /-- The deposits sum below `2^64`. -/
-  sum : (((body.parentExecutionRequests (by decide)).builderDeposits (by decide)).data.toList.map
+  sum : (((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.map
     (·.amount.toNat)).sum < 2 ^ 64
   /-- So does each balance with all of them. -/
-  balances : ∀ builder ∈ (state.builders (by decide)).data, builder.balance.toNat +
-    (((body.parentExecutionRequests (by decide)).builderDeposits (by decide)).data.toList.map
+  balances : ∀ builder ∈ (state.builders gloas).data, builder.balance.toNat +
+    (((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.map
       (·.amount.toNat)).sum < 2 ^ 64
 
 /-- The room that a parent payload and the withdrawals after it need in the builders' fields. -/
-structure BuilderRoom (config : Config) (state : BeaconState preset .pq)
-    (body : BeaconBlockBody preset .pq) : Prop where
+structure BuilderRoom (config : Config) (state : BeaconState preset fork)
+    (gloas : .glamsterdam ≤ fork) (body : BeaconBlockBody preset fork) : Prop where
   /-- The balance of each builder covers what it owes, and each queued payment has an amount. -/
-  payments : PaymentFacts state (by decide)
+  payments : PaymentFacts state gloas
   /-- The builders stay within `2^40` after the deposits of one payload. -/
-  builders : (state.builders (by decide)).data.size +
+  builders : (state.builders gloas).data.size +
     preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤ 2 ^ 40
   /-- The builder deposits of the block overflow no balance. -/
-  balances : BuilderDepositsFit state body
+  balances : BuilderDepositsFit state gloas body
   /-- The epoch at which a builder that exits now can withdraw fits 64 bits. -/
   delay : (getCurrentEpoch state).toNat + config.MIN_BUILDER_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
 
 /-- The withdrawal and consolidation requests succeed after the deposits of the parent payload.
 
 This states what the proofs of those two requests give. -/
-def ParentRequestsPass (config : Config) (state : BeaconState preset .pq)
-    (body : BeaconBlockBody preset .pq) : Prop :=
-  ∀ settled deposited, settleParentPayment state (by decide) = .ok settled →
-    (body.parentExecutionRequests (by decide)).deposits.data.toList.foldlM
-      (processDepositRequest · (by decide) ·) settled = .ok deposited →
-    ∃ withdrawn, (body.parentExecutionRequests (by decide)).withdrawals.data.toList.foldlM
-        (processWithdrawalRequest config · (by decide) ·) deposited = .ok withdrawn ∧
-      ∃ consolidated, (body.parentExecutionRequests (by decide)).consolidations.data.toList.foldlM
-        (processConsolidationRequest config · (by decide) ·) withdrawn = .ok consolidated
+def ParentRequestsPass (config : Config) (state : BeaconState preset fork)
+    (gloas : .glamsterdam ≤ fork) (body : BeaconBlockBody preset fork) : Prop :=
+  ∀ settled deposited, settleParentPayment state gloas = .ok settled →
+    (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
+      (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited →
+    ∃ withdrawn, (body.parentExecutionRequests gloas).withdrawals.data.toList.foldlM
+        (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
+          .ok withdrawn ∧
+      ∃ consolidated, (body.parentExecutionRequests gloas).consolidations.data.toList.foldlM
+        (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
+          .ok consolidated
 
 /-- The parent payload of a valid block succeeds, once its validator requests do. -/
 theorem processParentExecutionPayload_exists_ok [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
-    {state : BeaconState preset .pq} {body : BeaconBlockBody preset .pq}
-    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
-    (valid : ValidParent state body) (room : BuilderRoom config state body)
-    (requests : ParentRequestsPass config state body) :
-    ∃ parented, processParentExecutionPayload config checks state (by decide) body =
+    {state : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork} (slots : preset.SLOTS_PER_EPOCH ≠ 0)
+    (valid : ValidParent config state gloas body) (room : BuilderRoom config state gloas body)
+    (requests : ParentRequestsPass config state gloas body)
+    -- The registry has at most `2^40` validators.
+    (validators : state.validators.data.size ≤ 2 ^ 40) :
+    ∃ parented, processParentExecutionPayload config checks state gloas body =
         .ok parented ∧
-      parented.latestBlockHash (by decide) =
-        (body.signedExecutionPayloadBid (by decide)).message.parentBlockHash := by
-  by_cases other : (body.signedExecutionPayloadBid (by decide)).message.parentBlockHash ≠
-      (state.latestExecutionPayloadBid (by decide)).blockHash
+      parented.latestBlockHash gloas =
+        (body.signedExecutionPayloadBid gloas).message.parentBlockHash := by
+  by_cases other : (body.signedExecutionPayloadBid gloas).message.parentBlockHash ≠
+      (state.latestExecutionPayloadBid gloas).blockHash
   · obtain ⟨empty, hash⟩ := valid.empty other
     exact ⟨state, processParentExecutionPayload_of_empty other empty, hash.symm⟩
   have full := Classical.not_not.mp other
   -- The payment of the parent, the deposits and the requests of validators keep the builders.
   obtain ⟨settled, settledOk⟩ := settleParentPayment_exists_ok (state := state)
-    (gloas := (by decide : Fork.glamsterdam ≤ Fork.pq)) slots
+    (gloas := gloas) slots
   obtain ⟨deposited, depositedOk⟩ := foldlM_processDepositRequest_exists_ok (preset := preset)
-    (by decide : Fork.glamsterdam ≤ Fork.pq) (by decide)
-    (body.parentExecutionRequests (by decide)).deposits.data.toList settled
+    gloas (Nat.le_trans (by decide) gloas)
+    (body.parentExecutionRequests gloas).deposits.data.toList settled
   obtain ⟨withdrawn, withdrawnOk, consolidated, consolidatedOk⟩ :=
     requests settled deposited settledOk depositedOk
   have frame := builderFrame_validatorRequests depositedOk withdrawnOk consolidatedOk
@@ -119,15 +131,15 @@ theorem processParentExecutionPayload_exists_ok [NeZero preset.SLOTS_PER_HISTORI
       config.MIN_BUILDER_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 := by
     simpa only [getCurrentEpoch, slot] using room.delay
   have few := room.builders
-  have bound := ((body.parentExecutionRequests (by decide)).builderDeposits (by decide)).bound
+  have bound := ((body.parentExecutionRequests gloas).builderDeposits gloas).bound
   have depositsFit := room.balances.sum
   -- Each balance has room for every builder deposit of the block.
   obtain ⟨funded, fundedOk⟩ := foldlM_processBuilderDepositRequest_exists_ok (config := config)
-    (checks := checks) (gloas := by decide) (state := consolidated)
-    (high := 2 ^ 64 - 1 - (((body.parentExecutionRequests (by decide)).builderDeposits
-      (by decide)).data.toList.map (·.amount.toNat)).sum) (by decide)
-    (requests := ((body.parentExecutionRequests (by decide)).builderDeposits
-      (by decide)).data.toList)
+    (checks := checks) (gloas := gloas) (state := consolidated)
+    (high := 2 ^ 64 - 1 - (((body.parentExecutionRequests gloas).builderDeposits
+      gloas).data.toList.map (·.amount.toNat)).sum)
+    (requests := ((body.parentExecutionRequests gloas).builderDeposits
+      gloas).data.toList)
     (by rw [builders, Array.length_toList]; omega) delay
     (fun builder member => by
       rw [builders] at member
@@ -135,7 +147,7 @@ theorem processParentExecutionPayload_exists_ok [NeZero preset.SLOTS_PER_HISTORI
       omega)
     (by omega)
   -- Deposits of builders keep what each builder owes, which its balance covered before.
-  have kept := foldlM_ok_invariant (fun s : BeaconState preset .pq =>
+  have kept := foldlM_ok_invariant (fun s : BeaconState preset fork =>
       s.slot = consolidated.slot ∧
       s.builderPendingPayments = consolidated.builderPendingPayments ∧
       s.builderPendingWithdrawals = consolidated.builderPendingWithdrawals)
@@ -144,44 +156,70 @@ theorem processParentExecutionPayload_exists_ok [NeZero preset.SLOTS_PER_HISTORI
       exact before) ⟨rfl, rfl, rfl⟩ fundedOk
   have rise := ListsRise.foldlM (w := 0) (b := 1)
     (fun _ _ _ ok => listsRise_processBuilderDepositRequest ok) fundedOk
-  have owed : ∀ index, pendingBuilderTotal funded (by decide) index < 2 ^ 64 := by
+  have owed : ∀ index, pendingBuilderTotal funded gloas index < 2 ^ 64 := by
     intro index
-    have total : pendingBuilderTotal funded (by decide) index =
-        pendingBuilderTotal settled (by decide) index := by
+    have total : pendingBuilderTotal funded gloas index =
+        pendingBuilderTotal settled gloas index := by
       simp only [pendingBuilderTotal, kept.2.1, kept.2.2, frame.payments, frame.withdrawals]
     have settledLe := (pendingBuilderTotal_settleParentPayment_le settledOk index).trans
       (Nat.add_le_add_left (lateParentValue_le index) _)
     have covered := room.payments.covered.covered index
-    have balance : builderBalance state (by decide) index < 2 ^ 64 := by
+    have balance : builderBalance state gloas index < 2 ^ 64 := by
       unfold builderBalance
       split
       · exact UInt64.toNat_lt _
       · decide
     omega
+  have fundedFew : (funded.builders gloas).data.size ≤ 2 ^ 40 := by
+    have := rise.builders gloas
+    rw [builders, Array.length_toList] at this
+    omega
   obtain ⟨exited, exitedOk⟩ := foldlM_processBuilderExitRequest_exists_ok (config := config)
-    (gloas := by decide) (state := funded)
-    (requests := ((body.parentExecutionRequests (by decide)).builderExits
-      (by decide)).data.toList)
-    (by
-      have := rise.builders (by decide)
-      rw [builders, Array.length_toList] at this
-      omega)
+    (gloas := gloas) (state := funded)
+    (requests := ((body.parentExecutionRequests gloas).builderExits
+      gloas).data.toList)
+    (Nat.lt_of_le_of_lt fundedFew (by decide))
     (by simpa only [getCurrentEpoch, kept.1] using delay) owed
-  obtain ⟨bits, written⟩ := writeCircular_total (exited.executionPayloadAvailability
-    (by decide)).bits state.latestBlockHeader.slot true
-  refine ⟨{ exited with
+  -- The registrations run last at Heze, over the positions of the two registries.
+  have exitedFrame := foldlM_ok_rel (fun s t : BeaconState preset fork =>
+      t.validators = s.validators ∧
+        (t.builders gloas).data.size = (s.builders gloas).data.size) (fun _ => ⟨rfl, rfl⟩)
+    (fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩) (fun _ _ _ ok => by
+      rcases processBuilderExitRequest_cases ok with rfl | ⟨_, _, _, _, _, stopped⟩
+      · exact ⟨rfl, rfl⟩
+      · obtain ⟨_, _, rfl⟩ := initiateBuilderExit_eq_ok_iff.mp stopped
+        exact ⟨rfl, by simp [BeaconState.putBuilder]⟩) exitedOk
+  have registry : exited.validators.data.size = state.validators.data.size := by
+    have fundedSame := foldlM_ok_invariant (fun s : BeaconState preset fork =>
+      s.validators = consolidated.validators) (fun _ _ _ before ok => by
+        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+        exact before) rfl fundedOk
+    have depositedSame := foldlM_ok_invariant (fun s : BeaconState preset fork =>
+      s.validators = settled.validators) (fun _ _ _ before ok => by
+        obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
+        exact before) rfl depositedOk
+    have withdrawnSame := foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans
+      (fun _ _ _ ok => sameSizes_processWithdrawalRequest ok) withdrawnOk
+    have consolidatedSame := foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans
+      (fun _ _ _ ok => sameSizes_processConsolidationRequest ok) consolidatedOk
+    rw [exitedFrame.1, fundedSame, consolidatedSame.1, withdrawnSame.1, depositedSame,
+      settleParentPayment_eq settledOk]
+  obtain ⟨registered, registeredOk⟩ := processParentPqRegistrations_exists_ok (state := exited)
+    (body.parentExecutionRequests gloas) (by omega) (fun _ => by rw [exitedFrame.2]; omega)
+  obtain ⟨bits, written⟩ := writeCircular_total (registered.executionPayloadAvailability
+    gloas).bits state.latestBlockHeader.slot true
+  refine ⟨{ registered with
     executionPayloadAvailability := fun _ => ⟨bits⟩
-    latestBlockHash := fun _ => (state.latestExecutionPayloadBid (by decide)).blockHash }, ?_,
+    latestBlockHash := fun _ => (state.latestExecutionPayloadBid gloas).blockHash }, ?_,
     full.symm⟩
   have rooted := valid.full full
-  -- Izar neither reads the root of a Gloas parent nor runs the registrations.
-  have late : ¬ (Fork.hegota ≤ Fork.pq ∧ Fork.pq < Fork.izar) := by decide
   unfold processParentExecutionPayload applyParentExecutionPayload processParentRequests
-    parentRequestsRoot
   simp only [full, ne_eq, not_true_eq_false, ↓reduceIte, rooted, ensure, settledOk,
     ← Array.foldlM_toList, depositedOk, withdrawnOk, consolidatedOk, fundedOk, exitedOk,
-    processParentPqRegistrations, written, liftAccessor, liftSsz, Except.mapError, bind,
-    Except.bind, pure, Except.pure, late, false_and, ↓reduceDIte]
+    registeredOk, written, liftAccessor, Except.mapError, bind,
+    Except.bind, pure, Except.pure]
+
+end Payload
 
 /-! ## The next withdrawal index -/
 

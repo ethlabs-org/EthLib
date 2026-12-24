@@ -263,7 +263,7 @@ structure ValidIzarBlock (config : Config) (checks : SignatureChecks)
   /-- The header is that of the proposer of the slot, on the latest block. -/
   header : ValidHeader state block
   /-- The requests of the parent payload are those that its bid commits to. -/
-  parent : ValidParent state block.body
+  parent : ValidParent config state (by decide) block.body
   /-- The bid is a self-build of no value, or one that an active builder signed and can pay. -/
   bid : ValidBid config checks state block.body
   /-- The slashings and the attestations are valid. -/

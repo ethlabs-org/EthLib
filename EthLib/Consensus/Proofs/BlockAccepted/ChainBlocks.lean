@@ -200,7 +200,7 @@ theorem ScenarioChainAboveFloor.exists_next_of_valid
     obtain ⟨_, -, ran⟩ := advancedOk
     exact ran
   -- They also keep the balances of the builders, so the deposits of the block overflow none.
-  have deposits : BuilderDepositsFit state signed.message.body := .of_sum (by
+  have deposits : BuilderDepositsFit state (by decide) signed.message.body := .of_sum (by
     have same := builderBalanceSum_advanceSlotsAcross _ room.payments.gloas
       (show Fork.glamsterdam ≤ Fork.pq by decide) slotsOk
     have fits := etherFits room.payments.gloas
