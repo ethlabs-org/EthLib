@@ -10,8 +10,8 @@ Let F be `IZAR_FORK_EPOCH` and S its first slot, at [consensus-specs df787fc2e](
 
 A `Store` holds blocks and states of one fork.
 A `CrossingView` puts a Heze store and an Izar store side by side, with the root of the head.
-Its checks are those of votes, payload votes, blocks, preferences of proposers and both kinds of slashings.
-On a view with no Heze block, each gives what the check on an Izar store gives (`CrossingView.validateSingleAttestation_of_onlyIzar` and five more).
+Its checks are those of votes, payload votes, blocks, bids, preferences of proposers and both kinds of slashings.
+On a view with no Heze block, each gives what the check on an Izar store gives (`CrossingView.validateSingleAttestation_of_onlyIzar` and six more).
 
 Two choices are EthLib's own:
 
@@ -28,7 +28,10 @@ A Heze head is no reason to reject one.
 A Heze vote for an epoch from F on silences the Izar vote of its validator (`CrossingView.vote_silenced_by_hezeVote`).
 The family `izar-switch-votes` of `lake exe known-answers` runs a node where the Heze topic accepts such a vote.
 
-The view does not cover bids, envelopes or column sidecars.
+A bid for a slot of F or later is checked in the state of its parent block at the slot of the bid, across the upgrade when the parent is a Heze block (`CrossingView.bid_accept_crosses`).
+That rests on the second choice above, and the payload status of the head is an input like the head.
+
+The view does not cover envelopes or column sidecars.
 
 A view alone does not say that its two stores belong to one node.
 Their clocks and finalized checkpoints can differ, and a root can have its block in one store and its state in the other.
