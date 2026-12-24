@@ -71,18 +71,40 @@ def field (yaml : String) (key : String) : Option String :=
       some (String.ofList ((line.drop label.length).filter fun c => c ≠ '\'' ∧ c ≠ ' '))
     else none
 
-/-- The value of a key of the YAML flow mapping on the first line of the text.
+/-- The text without its leading and trailing whitespace. -/
+def trimChars (text : List Char) : List Char :=
+  ((text.dropWhile Char.isWhitespace).reverse.dropWhile Char.isWhitespace).reverse
 
-Such a mapping is `{post_fork: izar, fork_epoch: 2}`.
+/-- Whether a key or a value of a flow mapping is one nonempty word.
 
-No value of it holds a comma or a space. -/
-def flowField (yaml : String) (key : String) : Option String :=
-  let line := (splitChars '\n' yaml.toList).headD []
-  let items := splitChars ',' (line.filter fun c => c ≠ '{' ∧ c ≠ '}' ∧ c ≠ ' ')
-  let label := key.toList ++ [':']
-  items.findSome? fun item =>
-    if item.take label.length == label then some (String.ofList (item.drop label.length))
+A word holds no whitespace, no brace and no comma. -/
+def flowWord (text : List Char) : Bool :=
+  !text.isEmpty && text.all fun c => !c.isWhitespace && c != '{' && c != '}' && c != ','
+
+/-- One entry of a flow mapping, `key: value`, or none for a malformed entry.
+
+Only the whitespace around the key and around the value is dropped. -/
+def flowEntry (item : List Char) : Option (String × String) :=
+  match splitChars ':' item with
+  | [key, value] =>
+    let key := trimChars key
+    let value := trimChars value
+    if flowWord key && flowWord value then some (String.ofList key, String.ofList value)
     else none
+  | _ => none
+
+/-- The entries of a text that is one YAML flow mapping, such as `{post_fork: izar, fork_epoch: 2}`.
+
+Only the whitespace around the mapping, its keys and its values is dropped.
+
+Text that is not one mapping, a malformed entry, or a key that appears twice gives none. -/
+def flowMapping (yaml : String) : Option (List (String × String)) := do
+  let text := trimChars yaml.toList
+  guard (text.head? == some '{' && text.getLast? == some '}')
+  let entries ← (splitChars ',' ((text.drop 1).dropLast)).mapM flowEntry
+  -- Each key appears once.
+  guard ((entries.map (·.1)).eraseDups.length == entries.length)
+  return entries
 
 /-- The numbers of the first YAML flow list in the text, such as `[6, 9, 2]`.
 
@@ -327,18 +349,23 @@ def izarTransition (config : Consensus.Config) (case : System.FilePath) (pre : B
       (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption
     | return .error "the Heze state does not decode"
   unless (← (case / "meta.yaml").pathExists) do return .error "the case has no meta.yaml"
-  let meta ← IO.FS.readFile (case / "meta.yaml")
-  unless flowField meta "post_fork" == some "izar" do return .error "the fork after is not Izar"
-  unless flowField meta "fork_epoch" == some (toString config.IZAR_FORK_EPOCH.toNat) do
+  let some metadata := flowMapping (← IO.FS.readFile (case / "meta.yaml"))
+    | return .error "meta.yaml is not one flow mapping with each key once"
+  unless metadata.lookup "post_fork" == some "izar" do return .error "the fork after is not Izar"
+  unless metadata.lookup "fork_epoch" == some (toString config.IZAR_FORK_EPOCH.toNat) do
     return .error "the fork epoch is not that of Izar"
-  let some count := (flowField meta "blocks_count").bind (·.toNat?)
+  let some count := (metadata.lookup "blocks_count").bind (·.toNat?)
     | return .error "the case has no count of blocks"
-  let some last := (flowField meta "fork_block").bind (·.toNat?)
+  let some last := (metadata.lookup "fork_block").bind (·.toNat?)
     | return .error "the case has no index of its last Heze block"
-  -- The case has a Heze block and an Izar block, and no block file past its count.
+  -- The case has a Heze block and an Izar block.
   unless last + 1 < count do return .error "the case has no Heze block or no Izar block"
-  if ← (case / s!"blocks_{count}.ssz_snappy").pathExists then
-    return .error "the case has more blocks than its count"
+  -- Its block files are exactly `blocks_0` to `blocks_{count - 1}`, with no gap and no extra one.
+  let names := (← case.readDir).map (·.fileName)
+  let blockFiles := names.filter fun name => name.startsWith "blocks_"
+  let expected := (List.range count).map fun number => s!"blocks_{number}.ssz_snappy"
+  unless blockFiles.size == count && expected.all (fun name => blockFiles.contains name) do
+    return .error "the block files are not exactly those of the count"
   let mut forked : Consensus.ForkedBeaconState Consensus.Preset.minimal := ⟨.hegota, state⟩
   for number in List.range count do
     let some bytes ← snappyFile (case / s!"blocks_{number}.ssz_snappy")
@@ -427,6 +454,20 @@ def reftests (runner : System.FilePath)
       match ← step (handler.fileName.getD "") case yaml with
       | .ok after => tally := tally.add case.toString (after == expected)
       | .error reason => tally := tally.add s!"{case}: {reason}" false
+  return tally
+
+/-- The cases of the transition from Heze to Izar.
+
+They must include both cases of consensus-specs PR 6080.
+
+A case that is missing counts as one that disagrees, so the family cannot pass without it. -/
+def izarTransitions (root : System.FilePath) : IO Tally := do
+  let runner := root / "tests/consensus/pq/minimal/izar/transition"
+  let mut tally ← reftests runner (izarStep "transition")
+  for name in ["transition_partial_withdrawal_of_pre_fork_voter",
+      "transition_slashing_of_pre_fork_voter"] do
+    let case := runner / "core" / "pyspec_tests" / name
+    unless (← case.isDir) do tally := tally.add s!"{case}: the case is missing" false
   return tally
 
 /-- The steps of the Izar state transition: one runner of the reference tests. -/
@@ -1014,7 +1055,7 @@ public def main (args : List String) : IO UInt32 := do
       ("izar-operations", KnownAnswers.izarReftests root "operations"),
       ("izar-epoch-processing", KnownAnswers.izarReftests root "epoch_processing"),
       ("izar-slots-and-blocks", KnownAnswers.izarReftests root "sanity"),
-      ("izar-transition", KnownAnswers.izarReftests root "transition"),
+      ("izar-transition", KnownAnswers.izarTransitions root),
       ("izar-on-block", KnownAnswers.izarOnBlock root),
       ("izar-attester-slashing", KnownAnswers.izarAttesterSlashing root),
       ("izar-envelope", KnownAnswers.izarEnvelope root),
