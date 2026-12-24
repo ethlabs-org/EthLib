@@ -408,6 +408,9 @@ open Classical in
 
 A run from a genesis state `g` reaches a PQ state `x`, in an epoch `e` past the first.
 
+This prefix can include pre-Izar blocks with attester slashings that the specification's fork
+choice rejects during the EIP-8560 pause. The honest continuation starts at `x`.
+
 Every slot of `e + 1` and `e + 2` but the last of each has a proposal after it, within the gap.
 
 Take an honest run from `x` with blocks only at the slots of proposals.

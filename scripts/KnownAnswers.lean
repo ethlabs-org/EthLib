@@ -672,11 +672,9 @@ def izarGossip (root : System.FilePath) (topic : String) (Message : Type)
       (got.isSome && got.map (·.1) == field yaml "outcome" && got.map (·.2) == reason)
   return tally
 
-/-- The `attester_slashing` topic of Izar, one millisecond before it opens and when it opens.
+/-- The Izar `attester_slashing` topic on both sides of the fork clock boundary.
 
-It opens at `IZAR_FORK_EPOCH`, less the maximum clock disparity of gossip.
-
-The epoch is checked before the count of signatures. -/
+On minimal the pause starts in the far future, so both times reach the signature count. -/
 def izarSlashingGossip (root : System.FilePath) : IO Tally :=
   izarGossip root "attester_slashing" (Consensus.AttesterSlashing .minimal .pq)
     (Consensus.validateAttesterSlashing izarTestConfig .bls {})

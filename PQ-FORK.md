@@ -73,11 +73,16 @@ The review witness `PqRing.LateWriteWitness` covers only the two-step upgrade (`
 The direct upgrade at `IZAR_FORK_EPOCH` has no such example in EthLib.
 The consensus-specs fork test [test_fork_drops_unfinalized_registrations at 0a523c914](https://github.com/ethlabs-org/consensus-specs/blob/0a523c914337c6d275fbac8fed61fecace6a1ff3/tests/core/pyspec/eth_consensus_specs/test/izar/fork/test_izar_fork_finalized_registrations.py#L55-L75) covers that case: the upgrade keeps the validator registration at the finalized slot and drops the one written a slot later.
 
-## The attester slashing pause from Gloas to Heze is not modeled
+## Only Izar gossip checks the configured attester slashing pause
 
-From Gloas through Heze, [EIP-8560](https://eips.ethereum.org/EIPS/eip-8560) pauses attester slashings.
-Consensus-specs [#6043](https://github.com/ethereum/consensus-specs/pull/6043) introduced the pause in v1.7.1 and [#6057](https://github.com/ethereum/consensus-specs/pull/6057) moved the gossip check in v1.7.2.
-Izar ends the pause.
+[EIP-8560, Activation and End](https://github.com/ethereum/EIPs/blob/ac34b0a5761332f33805f910d6aab52ccc495954/EIPS/eip-8560.md#activation-and-end) sets `ATTESTER_SLASHINGS_DISABLED_EPOCH` to 501248 on mainnet, 373880 on Sepolia and 148672 on Hoodi.
+This branch provides only mainnet and minimal consensus configurations. [#6072](https://github.com/ethereum/consensus-specs/pull/6072) sets minimal to `FAR_FUTURE_EPOCH`.
+If you derive a testnet configuration from mainnet, override the pause epoch for that network.
+Izar standalone gossip ignores an attester slashing from that epoch until, but excluding, `IZAR_FORK_EPOCH`.
+Both comparisons use the clock plus the allowed gossip disparity. If the pause starts at or after Izar, it is empty.
+Izar block gossip and fork choice allow attester slashings as before.
+
+**Known difference before Izar.** EthLib omits the pause in Fulu, Gloas and Heze.
 Before Izar we follow upstream EthLib, which closed [#7151](https://github.com/ethereum/EthLib/pull/7151) without adding the pause.
 
 The specification restricts four interfaces during the pause:
@@ -89,8 +94,9 @@ The specification restricts four interfaces during the pause:
 
 The Gloas state transition still processes attester slashings in `process_operations`.
 EthLib also processes them and its fork choice does not reject a block on that ground.
-With respect to this pause, EthLib admits a superset of the specification's chains.
-A theorem over all runs that meet its premises therefore also covers runs that observe the pause and meet the same premises.
+`Run` checks signed block transitions without calling fork choice. Its prefixes can therefore include blocks that the specification's `on_block` rejects during the pause.
+This applies to the shared histories of `accountable_share_direct_joint`, `accountable_share_direct_jointCap` and `plausible_liveness_pq`, and the anchor history in `AttestingSetsWellFormed.of_run_of_lt`.
+The other premises still apply. The liveness theorem's honest continuation starts at the Izar state.
 
 ## One epoch controls the direct upgrade
 

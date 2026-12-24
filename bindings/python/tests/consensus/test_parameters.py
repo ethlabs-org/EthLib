@@ -57,10 +57,17 @@ HEZE_PRESET: dict[str, JsonValue] = {
 # From configs/{name}.yaml of pq-fast/gloas-min-ring at bc90a2e25.
 def pq_config(name: str) -> dict[str, JsonValue]:
     return {
-        # From configs/{name}.yaml at 51803c2f4.
+        # From configs/{name}.yaml at 8a27297a9.
         "IZAR_FORK_VERSION": {"mainnet": "0x09000000", "minimal": "0x09000001"}[name],
         "IZAR_FORK_EPOCH": "18446744073709551615",
         "UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY": "16384",
+        # EIP-8560, Activation and End (ac34b0a5): mainnet only here. Sepolia (373880)
+        # and Hoodi (148672) have no named consensus configs on this branch.
+        # The minimal test value comes from configs/minimal.yaml at 8a27297a9.
+        "ATTESTER_SLASHINGS_DISABLED_EPOCH": {
+            "mainnet": "501248",
+            "minimal": "18446744073709551615",
+        }[name],
         # From configs/{name}.yaml of pq-orbit at eda0e51e7.
         "CORE_SIZE": "7168",
         "ORBIT_SIZE": "1024",

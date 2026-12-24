@@ -19,6 +19,17 @@ PQ-FORK.md records the premises, the mainnet figures and why the first two epoch
 - Added: `PqRunConditions`, `pqRunConditions_mainnet`, `PqRunInputs.of_quiet`, `RunStart.orbitScale`, `measure_le_of_head_quiet`, `processRewardsAndPenalties_measure_le_of_unset` and `getUnslashedParticipatingIndices_eq_nil_of_unset`.
 - Unchanged: every earlier run and chain theorem keeps its statement, including the 2,250,000-epoch `processSlotsAcross_exists_ok_mainnet`. The old empty-slot wrappers keep `EpochsBeforePq`.
 
+### Changed: Izar checks the configured pause on the attester slashing topic
+
+Consensus-specs `8a27297a9` sets `ATTESTER_SLASHINGS_DISABLED_EPOCH` to 501248 on mainnet and `FAR_FUTURE_EPOCH` on minimal.
+`Config` and the beacon configuration API now include that epoch.
+Izar gossip ignores a standalone attester slashing from that epoch until Izar, allowing for clock disparity at both ends.
+On minimal the pause is empty, so a message just before Izar now reaches the signature count check.
+
+`validateAttesterSlashing_of_early` now requires the pause to have started.
+The other topic proofs that assumed the clock had reached Izar now require it to be outside the pause.
+EthLib still omits the pre-Izar pause in Fulu, Gloas and Heze. See [PQ-FORK](PQ-FORK.md) for the affected histories.
+
 ### Changed: the Izar block collector checks the data of single attestations
 
 EthLib follows consensus-specs `51803c2f4`, where PR 6077 adds data checks to `is_valid_single_attestation_for_block`.

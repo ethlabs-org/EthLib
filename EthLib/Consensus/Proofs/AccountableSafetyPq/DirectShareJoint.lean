@@ -661,6 +661,9 @@ noncomputable def directObservedPqJoint (x : ForkedBeaconState preset) (high : N
 
 It is `accountable_share_direct` with the fall partials inside `directChargesPq`'s departure term.
 
+The shared run checks state transitions, not fork choice. It can include pre-Izar blocks with
+attester slashings that the specification rejects during the EIP-8560 pause.
+
 The partials weigh 2 · 2 = 4 there and 2 · 2 = 4 as fall charges, so they take no separate term. -/
 theorem accountable_share_direct_joint {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
@@ -1036,6 +1039,9 @@ noncomputable def directObservedPqJointCap (x : ForkedBeaconState preset) (high 
 /-- **The core total is at most three times the accountable stake and the direct charges.**
 
 It is `accountable_share_direct_joint` with the charges read by headroom.
+
+As there, the shared run can include pre-Izar blocks with attester slashings that the
+specification's fork choice rejects during the EIP-8560 pause.
 
 The W = 860 row bounds only its tail charge; its six opening observations at `x` stay. -/
 theorem accountable_share_direct_jointCap {g x a b : ForkedBeaconState preset}

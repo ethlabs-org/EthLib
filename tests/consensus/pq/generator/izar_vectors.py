@@ -485,8 +485,8 @@ def main():
     start = izar.compute_time_at_slot_ms(
         izar.seconds_to_milliseconds(state.genesis_time), izar.Slot(FORK_SLOT)
     )
-    # The clock may run ahead, so the topic opens that much before the fork epoch.
-    opens = int(start) - int(izar.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY)
+    # On minimal the pause never starts before Izar. Sample both sides of the clock boundary.
+    boundary = int(start) - int(izar.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY)
     valid = double_vote(state, [OFFENDER], [OFFENDER])
     limit = int(izar.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK)
     over = double_vote(state, list(range(limit // 2 + 1)), list(range(limit // 2)))
@@ -494,12 +494,12 @@ def main():
     at_limit = double_vote(state, list(range(limit // 2)), list(range(limit // 2)))
     uneven = double_vote(state, [0], list(range(limit)))
     for case, slashing, time_ms in [
-        ("before_fork_epoch", valid, opens - 1),
-        ("at_fork_epoch", valid, opens),
-        ("too_many_signatures_before_fork_epoch", over, opens - 1),
-        ("too_many_signatures_at_fork_epoch", over, opens),
-        ("signatures_at_limit", at_limit, opens),
-        ("too_many_signatures_uneven", uneven, opens),
+        ("before_fork_epoch", valid, boundary - 1),
+        ("at_fork_epoch", valid, boundary),
+        ("too_many_signatures_before_fork_epoch", over, boundary - 1),
+        ("too_many_signatures_at_fork_epoch", over, boundary),
+        ("signatures_at_limit", at_limit, boundary),
+        ("too_many_signatures_uneven", uneven, boundary),
     ]:
         write_gossip("attester_slashing", case, state, anchor, slashing, time_ms)
     write_block_gossip(state, anchor, block)

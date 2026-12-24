@@ -6,9 +6,9 @@ The Izar specification has no released vectors yet, so its executable form wrote
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 In the Lean code the fork tag of Izar is `.pq`.
 
-## Izar cases at 51803c2f4
+## Izar cases at 8a27297a9
 
-`minimal/izar/` and `mainnet/izar/` come from the merged Izar specification, ethlabs-org/consensus-specs `51803c2f41f84883a442a33faa5cd90dbee8bcbf`.
+`minimal/izar/` and `mainnet/izar/` come from the merged Izar specification, ethlabs-org/consensus-specs `8a27297a9e99b469517fc63fbffb38b3704ee0e1`.
 Every fork before Izar is at epoch 0 and Izar is at epoch 2, on the minimal preset.
 The states come from `upgrade_to_izar` on 64 validators at slot 16.
 
@@ -92,9 +92,8 @@ The family `izar-on-block` runs the handlers.
 `operations/execution_payload_envelope/` holds the envelope of that block, for the family `izar-envelope`.
 `self_build` is accepted, and `wrong_message` is signed under the domain of proposers and rejected.
 
-`gossip/attester_slashing/` holds a slashing one millisecond before the topic opens, and when it opens, for the family `izar-slashing-gossip`.
-The topic opens at the start of epoch 2, less the 500 ms of `MAXIMUM_GOSSIP_CLOCK_DISPARITY`.
-A slashing with 65 signatures, one over the limit, shows that the epoch is checked first.
+`gossip/attester_slashing/` tests the Izar topic at 95,499 and 95,500 ms, just before and at epoch 2 after the 500 ms gossip allowance.
+On minimal the pause starts in the far future. At both times `izar-slashing-gossip` expects acceptance of the valid slashing and rejection of the one with 65 signatures.
 The limit counts both lists of a slashing: 32 and 32 indices pass it, and 33 and 32 or 1 and 64 do not.
 
 `gossip/beacon_block/` holds the block of `on_block`, and two with a slashing of 64 and 65 signatures, for the family `izar-block-gossip`.
@@ -164,7 +163,7 @@ Then copy `$OUT/general/izar` to `general/izar`; two runs give the same bytes.
 `minimal/heze/operations/` holds the reference tests of the two registration requests of Heze, which the upgrade to Izar reads.
 They come from ethlabs-org/consensus-specs (Heze consolidation registrations) at `9950691c45feacf496351dd5f2710cb014d21669`.
 The family `heze-operations` runs each request and compares the state after it.
-The Heze specification at `51803c2f4` gives the same 55 states.
+The 55 Heze cases retain their original pin. The Izar replay checks them too.
 In a checkout of `9950691c4`, after `make build`, in `tests/core/pyspec/eth_consensus_specs/test`:
 
 ```bash

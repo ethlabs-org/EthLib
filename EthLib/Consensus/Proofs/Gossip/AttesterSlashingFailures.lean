@@ -9,7 +9,7 @@ From PQ the topic checks the structure of both attestations before the slashable
 
 When several checks fail at once, the earliest one names the reason.
 
-Each outcome here needs a clock that has reached `IZAR_FORK_EPOCH`.
+Each topic outcome here needs a clock outside the EIP-8560 pause.
 -/
 
 @[expose] public section
@@ -62,7 +62,7 @@ theorem indexedAttestationStructure_length {pq : Fork.pq ≤ fork} {number : Nat
 section Chain
 
 variable (pq : Fork.pq ≤ fork)
-  (enabled : store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
+  (enabled : store.attesterSlashingsPaused config currentTimeMs = .ok false)
   (head : store.getHeadState config = .ok state)
   (fits : attesterSlashingSignaturesFit slashing = true)
   (fresh : ∃ index ∈ slashableIndices slashing, index ∉ seen.attesterSlashingIndices)
@@ -120,7 +120,7 @@ end Chain
 Spec: `validate_attester_slashing_gossip`, `specs/_features/pq/p2p-interface.md`, at `3d396fa7a`. -/
 theorem validateAttesterSlashing_range2_before_structure {reason : String}
     (pq : Fork.pq ≤ fork)
-    (enabled : store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
+    (enabled : store.attesterSlashingsPaused config currentTimeMs = .ok false)
     (head : store.getHeadState config = .ok state)
     (fits : attesterSlashingSignaturesFit slashing = true)
     (fresh : ∃ index ∈ slashableIndices slashing, index ∉ seen.attesterSlashingIndices)
@@ -146,7 +146,7 @@ So the reject for no indices is never the outcome of the topic, whatever the oth
 -/
 theorem validateAttesterSlashing_of_empty
     (enabled : Fork.pq ≤ fork →
-      store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
+      store.attesterSlashingsPaused config currentTimeMs = .ok false)
     (fits : attesterSlashingSignaturesFit slashing = true)
     (empty : slashing.attestation1.attestingIndices.data.toList = [] ∨
       slashing.attestation2.attestingIndices.data.toList = []) :
