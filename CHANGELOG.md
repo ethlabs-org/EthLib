@@ -82,11 +82,12 @@ The companions ask for the signers and the stake floors at those two ends only.
 A chain whose last block is before Izar needs no floor.
 The companions derive the sizes of the states and the indices of the upgrade.
 The epoch limit applies only to a chain whose last block is before Altair.
-The draws and the upgrade's registrations stay premises.
+The draws, the validators they pick from and the upgrade's registrations stay premises.
 
 - Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start`, from any bounded start. Before Izar the start state meets `IzarUpgradeStart`, four facts that can be checked on it. In `Totality/ChainRunEmpty.lean`.
 - Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis`, from a start at Altair or later that a run from genesis with BLS checks reaches. It asks for the numbers of the start state (`RunBounded`) and derives every other fact, so it needs no epoch limit. In `Totality/ChainRunGenesis.lean`.
-- Added: `DrawsEndOfKeys`, the draws premise of that form. It may take each BLS key that a draw reads as valid, since `DrawsEndOfKeys.drawsEnd` proves that from genesis.
+- Added: `EnoughActiveAtEnds`, a premise of all three forms and of the theorems on valid blocks, in `Totality/CandidateDraws.lean`. From Izar, at each epoch end `E`, at least 32 unslashed validators are active in `E + 2`. `DrawsEnd` contained this condition without naming it. An exit booked before the upgrade can break it at the third epoch of Izar, which `EnoughRegistered` does not cover.
+- Added: `DrawsEndOfKeys`, the draws premise of the genesis form. It says that each search ends once it has a validator to pick (`DrawsEndOfCandidates`), and may take each BLS key that a draw reads as valid. `DrawsEndOfKeys.drawsEndOfCandidates` proves the keys from genesis.
 - Added: `ChainHolds.of_genesis`, that the numbers of a state on a run from genesis make it the start of a chain, with `Run.justifiedEarly` and `Run.flagsActive`.
 - Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start`, the same under `Config.mainnet`, for a chain already at Izar.
 - Added: `ChainHolds.sized_of_gloas`, that a state of a chain has a root from Gloas on, in `Totality/StatesSized.lean`. `ChainHolds.sized` keeps its statement and is now an instance of it.

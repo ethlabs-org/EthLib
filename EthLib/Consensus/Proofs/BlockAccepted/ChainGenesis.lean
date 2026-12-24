@@ -45,7 +45,10 @@ structure ValidNextBlockOfHistory {fork : Fork} (config : Config) (limits : Bloc
   /-- Each epoch end on the way meets the floors and the limits of the chain. -/
   ends : ScenarioEndsAboveFloor config least .bls reached
     (signed.message.slot.toNat - reached.state.slot.toNat)
-  /-- The random searches of the draws on the way end. -/
+  /-- From Izar, 32 unslashed validators are active two epochs after each epoch end on the way. -/
+  enough : EnoughActiveAtEnds config .bls reached
+    (signed.message.slot.toNat - reached.state.slot.toNat)
+  /-- Each search on the way that has a validator to pick ends. -/
   draws : DrawsEndOfKeys config .bls reached
     (signed.message.slot.toNat - reached.state.slot.toNat)
   /-- An upgrade to Izar on the way has enough registered validators. -/
@@ -118,7 +121,8 @@ private theorem ValidNextBlockOfHistory.validNextBlock {fork : Fork}
     { later := next.later
       bounded := next.bounded
       ends := next.ends
-      draws := next.draws.drawsEnd genesis history
+      enough := next.enough
+      draws := next.draws.drawsEndOfCandidates genesis history
       sized := fun steps below state stateOk gloas => by
         have stepsWithin : (reached.state.slot.toNat + steps) /
             Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs :=
@@ -251,6 +255,7 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ∀ fork, ExecutionEngine 
         SignersEarlyBelowFloor config .bls last (slot.toNat - last.state.slot.toNat) →
         (.pq ≤ last.fork → ScenarioEndsFromAt config (16 * 10 ^ 9) .bls last
           (min (slot.toNat - last.state.slot.toNat) (64 - last.state.slot.toNat % 32))) →
+        EnoughActiveAtEnds config .bls last (slot.toNat - last.state.slot.toNat) →
         DrawsEndOfKeys config .bls last (slot.toNat - last.state.slot.toNat) →
         IzarUpgradeInputs config .bls last (slot.toNat - last.state.slot.toNat) →
         ∃ after, processSlotsAcross config .bls last slot = .ok after := by
@@ -278,10 +283,11 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ∀ fork, ExecutionEngine 
   obtain ⟨last, ran, chain⟩ := exists_scenarioChain_of_valid_pqMainnetObserved scheduled early holds
     anchor few ether spentLe within (validBlocks_of_history member
       (scenarioNumbers_pqMainnetObserved early .pq) genesis run holds .start spentLe within valid)
-  refine ⟨last, ran, fun slot later slotWithin signers floors draws izarInputs => ?_⟩
+  refine ⟨last, ran, fun slot later slotWithin signers floors enough draws izarInputs => ?_⟩
   obtain ⟨after, ok, -⟩ :=
     processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_genesis scheduled genesis
-      run altair early bounded chain spentLe later slotWithin signers floors draws izarInputs
+      run altair early bounded chain spentLe later slotWithin signers floors enough draws
+      izarInputs
   exact ⟨after, ok⟩
 
 /-! ## One window after another -/
@@ -353,9 +359,11 @@ def ValidWindows (config : Config) (engine : ∀ fork, ExecutionEngine Preset.ma
 
 /-- **From genesis, valid blocks are accepted in one window after another.**
 
-So the 4015 epochs limit one window, and no number of epochs up to `2^40` limits the chain.
+So the 4015 epochs limit one window, and not the chain.
 
-The state at the start of each window must again be within the bounds of `WindowBounded`. -/
+Each window must start within the bounds of `WindowBounded`, which no earlier window gives.
+
+The registry never shrinks, so no window starts once it has more than 2.7 million entries. -/
 theorem exists_ok_of_validWindows_of_genesis
     {engine : ∀ fork, ExecutionEngine Preset.mainnet fork}
     {g forked : ForkedBeaconState Preset.mainnet}

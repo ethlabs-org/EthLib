@@ -231,6 +231,32 @@ theorem pqProposerCandidates_nonempty_of_processEpoch (pq : .pq ≤ fork)
 
 /-! ## The split of the draw premise -/
 
+/-- At least `SLOTS_PER_EPOCH` unslashed validators are active in `epoch`, 32 on mainnet. -/
+def EnoughActiveAt (state : BeaconState preset fork) (epoch : Epoch) : Prop :=
+  ∃ indices : List Nat, indices.Nodup ∧ preset.SLOTS_PER_EPOCH.toNat ≤ indices.length ∧
+    ∀ i ∈ indices, ∃ v : Validator, state.validators.data[i]? = some v ∧
+      isActiveValidator v epoch = true ∧ v.slashed = false
+
+/-- From PQ, the candidates to propose are at least the distinct live positions of an epoch. -/
+theorem length_le_size_pqProposerCandidates {fork : Fork} {state : BeaconState preset fork}
+    (pq : .pq ≤ fork) {epoch : Epoch} {candidates : Array ValidatorIndex}
+    (computed : pqProposerCandidates state pq epoch = .ok candidates) {indices : List Nat}
+    (nodup : indices.Nodup)
+    (each : ∀ i ∈ indices, ∃ v, state.validators.data[i]? = some v ∧
+      isActiveValidator v epoch = true ∧ v.slashed = false) :
+    indices.length ≤ candidates.size := by
+  have members := computed
+  simp only [pqProposerCandidates, bind_ok_iff, liftArith, mapError_ok_iff, pure, Except.pure,
+    Except.ok.injEq] at members
+  obtain ⟨values, converted, rfl⟩ := members
+  obtain ⟨small, rfl⟩ := mapM_ofNatChecked_eq_ok_iff.mp converted
+  simp only [List.size_toArray, List.length_map]
+  refine nodup.length_le_of_subset fun i member => ?_
+  obtain ⟨v, found, active, unslashed⟩ := each i member
+  refine List.mem_filterMap.mpr ⟨(v, i), ?_, ?_⟩
+  · exact List.mem_zipIdx_iff_getElem?.mpr (by simpa using found)
+  · simp [active, unslashed]
+
 /-- From PQ, the candidates of an epoch fill its slots: there are at least `SLOTS_PER_EPOCH`. -/
 def CandidatesFill (state : BeaconState preset fork) (epoch : Epoch) : Prop :=
   ∀ (pq : .pq ≤ fork) (candidates : Array ValidatorIndex),
@@ -616,6 +642,31 @@ def CandidatesFillAtEnds (config : Config) (checks : SignatureChecks)
     (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       CandidatesFill reached.state
         (getCurrentEpoch reached.state + preset.MIN_SEED_LOOKAHEAD + 1)
+
+/-- From Izar, at each epoch end `E`, enough validators are active in the epoch it draws for.
+
+On mainnet these are 32 unslashed validators, active in `E + 2`.
+
+The upgrade at `U` exits every validator with no registration, so those left are registered.
+
+An exit booked before the upgrade can take effect at `U + 2`.
+
+If all registered validators have one, the upgrade succeeds and the end of `U` finds no candidate.
+
+`EnoughRegistered` covers only `U` and `U + 1`. -/
+def EnoughActiveAtEnds (config : Config) (checks : SignatureChecks)
+    (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
+  ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
+    (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → .pq ≤ reached.fork →
+      EnoughActiveAt reached.state (getCurrentEpoch reached.state + preset.MIN_SEED_LOOKAHEAD + 1)
+
+/-- Enough active validators at each epoch end fill the slots with candidates. -/
+theorem EnoughActiveAtEnds.fill {forked : ForkedBeaconState preset} {count : Nat}
+    (enough : EnoughActiveAtEnds config checks forked count) :
+    CandidatesFillAtEnds config checks forked count :=
+  fun steps below reached reachedOk boundary pq _ computed =>
+    let ⟨_, nodup, many, each⟩ := enough steps below reached reachedOk boundary pq
+    many.trans (length_le_size_pqProposerCandidates pq computed nodup each)
 
 /-- **The draws of a run of slots end when the candidates fill the slots at each epoch end.**
 

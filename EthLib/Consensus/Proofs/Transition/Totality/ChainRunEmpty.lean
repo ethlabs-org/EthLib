@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.BuilderRegistrations
+public import EthLib.Consensus.Proofs.Transition.Totality.CandidateDraws
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunWide
 public import EthLib.Consensus.Proofs.Transition.Totality.StatesSized
 -- The proofs use the private epoch lemmas and the private numbers of a scenario.
@@ -284,6 +285,15 @@ private theorem ScenarioNumbers.epochOpen_of_previousSetEmpty (member : MainnetM
 private theorem MainnetMember.izarBounds (member : MainnetMember config) :
     IzarUpgradeBounds Preset.mainnet config :=
   ⟨by decide, by decide, member.orbitSize ▸ by decide⟩
+
+/-- On mainnet, enough active validators and searches that end give every draw. -/
+private theorem MainnetMember.drawsEnd (member : MainnetMember config)
+    {forked : ForkedBeaconState Preset.mainnet} {count : Nat}
+    (enough : EnoughActiveAtEnds config checks forked count)
+    (draws : DrawsEndOfCandidates config checks forked count) :
+    DrawsEnd config checks forked count :=
+  .of_candidates seedLookaheadLonger_mainnet (by decide) (member.orbitSize ▸ by decide)
+    enough.fill draws
 
 /-- What a state keeps along the empty slots that follow the last block, at the state `origin`.
 
@@ -615,7 +625,17 @@ This form takes less about the empty slots that follow the last block:
   Only the epoch of the upgrade can then end at Izar with a flag still set.
   The upgrade empties the attesting set of the epoch before it, so that end reads no signer either.
 
+`enough` stays: from Izar, 32 unslashed validators must be active two epochs after each epoch end.
+
+No rule keeps them, and exits booked before the upgrade can take effect at its third epoch.
+
 `draws` stays: whether a weighted search ends depends on hashes.
+
+Before Izar it also says that each draw has an active validator to pick.
+
+`chain` takes the blocks up to the last one as accepted.
+
+The theorem covers the crossing into Izar only when no block follows it.
 
 `izarInputs` stays: registration is voluntary, and the draws of the upgrade depend on hashes.
 
@@ -644,7 +664,10 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start
     -- The same two epoch ends, only if the last block is already at Izar.
     (floors : .pq ≤ reached.fork → ScenarioEndsFromAt config (16 * 10 ^ 9) checks reached
       (min (slot.toNat - reached.state.slot.toNat) (64 - reached.state.slot.toNat % 32)))
-    (draws : DrawsEnd config checks reached (slot.toNat - reached.state.slot.toNat))
+    -- From Izar, 32 unslashed validators are active two epochs after each epoch end.
+    (enough : EnoughActiveAtEnds config checks reached (slot.toNat - reached.state.slot.toNat))
+    -- Each search that has a validator to pick ends, which depends on hashes.
+    (draws : DrawsEndOfCandidates config checks reached (slot.toNat - reached.state.slot.toNat))
     (izarInputs : IzarUpgradeInputs config checks reached (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
       ChainHolds config ((RunStart.mainnetWide startEpoch).spend spent)
@@ -659,7 +682,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start
     (.of_start (UpgradeIndicesInside.of_chainSteps chain.chainSteps
       fun before => (facts before).inside holds) member.izarBounds)
     (fun heze => ((facts heze.2).registrations heze).trans (Nat.le_add_right _ _))
-    (Nat.le_refl _) signers floors draws izarInputs
+    (Nat.le_refl _) signers floors (member.drawsEnd enough draws) izarInputs
 
 /-- **After a mainnet chain, the empty slots of the wide window succeed under fewer conditions.**
 
@@ -669,7 +692,7 @@ It concludes what `processSlotsAcross_exists_ok_of_chain_pqMainnetWide` does.
 
 For a chain at Izar, `registrations`, `soon` and `signers` say nothing.
 
-What stays then is the floors in the epoch of the last block and the next one, and the draws. -/
+What stays then is `enough`, `draws` and the floors at the first two epoch ends. -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start
     {startEpoch blocks count : Nat} {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
@@ -693,7 +716,12 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start
     -- The same two epoch ends, for a chain at Izar.
     (floors : .pq ≤ reached.fork → ScenarioEndsFrom (16 * 10 ^ 9) checks reached
       (min (slot.toNat - reached.state.slot.toNat) (64 - reached.state.slot.toNat % 32)))
-    (draws : DrawsEnd Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat)) :
+    -- From Izar, 32 unslashed validators are active two epochs after each epoch end.
+    (enough : EnoughActiveAtEnds Config.mainnet checks reached
+      (slot.toNat - reached.state.slot.toNat))
+    -- Each search that has a validator to pick ends, which depends on hashes.
+    (draws : DrawsEndOfCandidates Config.mainnet checks reached
+      (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross Config.mainnet checks reached slot = .ok after ∧
       ChainHolds Config.mainnet ((RunStart.mainnetWide startEpoch).spend spent)
         (BlockStep.pqMainnetWide.spend spent) (171 * 10 ^ 15) startEpoch (blocks + count)
@@ -705,6 +733,6 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start
       Preset.epochLimitBeforeAltair_mainnet)
     (IzarUpgradeIndices.mainnet checks reached _)
     (fun heze => (registrations heze).trans (Nat.le_add_right _ _)) (Nat.le_refl _) signers floors
-    draws (IzarUpgradeInputs.mainnet checks reached _)
+    (MainnetMember.mainnet.drawsEnd enough draws) (IzarUpgradeInputs.mainnet checks reached _)
 
 end EthLib.Consensus

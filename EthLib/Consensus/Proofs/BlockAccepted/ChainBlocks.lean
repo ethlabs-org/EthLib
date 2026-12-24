@@ -3,8 +3,11 @@ module
 public import EthLib.Consensus.Proofs.BlockAccepted.ChainExtend
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.BuilderEther
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomRun
+public import EthLib.Consensus.Proofs.Transition.Totality.CandidateDraws
 -- The proofs use the private facts of a mainnet schedule and of a chain of blocks.
 import all EthLib.Consensus.Proofs.Transition.Totality.ChainRun
+-- The proofs use the private theorem that joins the parts of the draws on mainnet.
+import all EthLib.Consensus.Proofs.Transition.Totality.ChainRunEmpty
 -- The proofs use the private shape of a state after a run of slots.
 import all EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
@@ -18,9 +21,10 @@ So the slots before each block pass, and the state transition accepts the block.
 
 No condition assumes that a block, or a whole slot, succeeds.
 
-They do assume three things about the slots on the way:
+They do assume four things about the slots on the way:
 
-- the random draws of proposers and committees return a result;
+- from Izar, 32 unslashed validators are active two epochs after each epoch end;
+- each random search that has a validator to pick ends;
 - the lists of each state stay within the sizes that give it a root;
 - the epoch ends meet the floors of active stake.
 
@@ -113,7 +117,7 @@ private theorem ScenarioNumbers.mono {last earlier : Fork} (le : earlier ≤ las
 
 None of them assumes that the block, or a whole slot, succeeds.
 
-`draws` and `izarInputs` do assume that each random draw on the way returns a result.
+`enough`, `draws` and `izarInputs` do assume what each random draw on the way needs.
 
 `sized` assumes that each state on the way has a root, and `ends` that the stake floors hold.
 
@@ -130,18 +134,20 @@ structure ValidNextBlock {fork : Base.Fork} (config : Config) (limits : BlockLim
   later : reached.state.slot < signed.message.slot
   /-- Its body is within the limits. -/
   bounded : BlockBounded limits signed.message.body
-  -- The next five are those of `processSlotsAcross_exists_ok_of_scenarioAboveFloor`.
+  -- The next six are those of `processSlotsAcross_exists_ok_of_scenarioAboveFloor`.
   /-- Each epoch end on the way meets the floors and the limits of the chain.
 
   Before Izar it asks for the signers only below `signerStakeFloor`. -/
   ends : ScenarioEndsAboveFloor config least checks reached
     (signed.message.slot.toNat - reached.state.slot.toNat)
-  /-- The draws of proposers and committees on the way return a result.
+  /-- From Izar, 32 unslashed validators are active two epochs after each epoch end on the way. -/
+  enough : EnoughActiveAtEnds config checks reached
+    (signed.message.slot.toNat - reached.state.slot.toNat)
+  /-- Each search on the way that has a validator to pick ends, which depends on hashes.
 
-  So each epoch drawn has a candidate, and each search among the candidates ends.
-
-  `DrawsEnd.of_candidates` splits it into these two parts. -/
-  draws : DrawsEnd config checks reached (signed.message.slot.toNat - reached.state.slot.toNat)
+  Before Izar it also says that each draw has a validator to pick, and that its keys are valid. -/
+  draws : DrawsEndOfCandidates config checks reached
+    (signed.message.slot.toNat - reached.state.slot.toNat)
   /-- The states on the way have lists within their limits, so each of them has a root. -/
   sized : StatesSized config checks reached (signed.message.slot.toNat - reached.state.slot.toNat)
   /-- An upgrade to Izar on the way has its indices. -/
@@ -213,7 +219,8 @@ theorem ScenarioChainAboveFloor.exists_next_of_valid {fork : Base.Fork}
   have altair : ¬reached.fork < .altair :=
     Nat.not_lt_of_le (Nat.le_trans (by decide) room.payments.gloas)
   obtain ⟨advanced, advancedOk, -⟩ := processSlotsAcross_exists_ok_of_scenarioAboveFloor scheduled
-    reachedNumbers holds chain priorLe next.later within next.ends next.draws next.sized
+    reachedNumbers holds chain priorLe next.later within next.ends
+    (member.drawsEnd next.enough next.draws) next.sized
     (fun early => absurd early altair) next.indices next.izarInputs
   obtain ⟨gloas, state, rfl, valid, envelope, floor⟩ := next.valid advanced advancedOk
   -- They keep the room of the payments, the queues and the stored maxima.
@@ -379,7 +386,8 @@ theorem processSlotsAcross_exists_ok_of_validBlocks
       ∀ slot : Slot, last.state.slot < slot →
         slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
         ScenarioEndsAboveFloor config least checks last (slot.toNat - last.state.slot.toNat) →
-        DrawsEnd config checks last (slot.toNat - last.state.slot.toNat) →
+        EnoughActiveAtEnds config checks last (slot.toNat - last.state.slot.toNat) →
+        DrawsEndOfCandidates config checks last (slot.toNat - last.state.slot.toNat) →
         StatesSized config checks last (slot.toNat - last.state.slot.toNat) →
         EpochLimitBeforeAltair last (slot.toNat - last.state.slot.toNat) →
         IzarUpgradeIndices config checks last (slot.toNat - last.state.slot.toNat) →
@@ -388,13 +396,15 @@ theorem processSlotsAcross_exists_ok_of_validBlocks
   obtain ⟨last, ran, chain⟩ := exists_scenarioChain_of_valid scheduled numbers rewards holds
     anchor (count := 0) .start (by simpa using buildersFit) (by simpa using indexFits)
     etherFits spentLe within valid
-  refine ⟨last, ran, fun slot later slotWithin ends draws sized limit indices izarInputs => ?_⟩
+  refine ⟨last, ran, fun slot later slotWithin ends enough draws sized limit indices
+    izarInputs => ?_⟩
+  have member : MainnetMember config := scheduled.eq
   have reachedFork : last.fork ≤ .pq := by
     generalize last.fork = fork
     cases fork <;> decide
   obtain ⟨after, ok, -⟩ := processSlotsAcross_exists_ok_of_scenarioAboveFloor scheduled
-    (numbers.mono reachedFork) holds chain spentLe later slotWithin ends draws sized limit indices
-    izarInputs
+    (numbers.mono reachedFork) holds chain spentLe later slotWithin ends
+    (member.drawsEnd enough draws) sized limit indices izarInputs
   exact ⟨after, ok⟩
 
 end EthLib.Consensus

@@ -444,7 +444,10 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_star
     -- The same two epoch ends, only if the last block is already at Izar.
     (floors : .pq ≤ reached.fork → ScenarioEndsFromAt config (16 * 10 ^ 9) checks reached
       (min (slot.toNat - reached.state.slot.toNat) (64 - reached.state.slot.toNat % 32)))
-    (draws : DrawsEnd config checks reached (slot.toNat - reached.state.slot.toNat))
+    -- From Izar, 32 unslashed validators are active two epochs after each epoch end.
+    (enough : EnoughActiveAtEnds config checks reached (slot.toNat - reached.state.slot.toNat))
+    -- Each search that has a validator to pick ends, which depends on hashes.
+    (draws : DrawsEndOfCandidates config checks reached (slot.toNat - reached.state.slot.toNat))
     (izarInputs : IzarUpgradeInputs config checks reached (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
       ChainHolds config ((RunStart.mainnetObserved startEpoch).spend spent)
@@ -459,7 +462,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_star
     (.of_start (UpgradeIndicesInside.of_chainSteps chain.chainSteps
       fun before => (facts before).inside holds) member.izarBounds)
     (fun heze => ((facts heze.2).registrations heze).trans (Nat.le_add_right _ _))
-    (Nat.le_refl _) signers floors draws izarInputs
+    (Nat.le_refl _) signers floors (member.drawsEnd enough draws) izarInputs
 
 /-- **After a mainnet chain, the empty slots of the window succeed under fewer conditions.**
 
@@ -487,7 +490,12 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObserved_of_start
     -- The same two epoch ends, for a chain at Izar.
     (floors : .pq ≤ reached.fork → ScenarioEndsFrom (16 * 10 ^ 9) checks reached
       (min (slot.toNat - reached.state.slot.toNat) (64 - reached.state.slot.toNat % 32)))
-    (draws : DrawsEnd Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat)) :
+    -- From Izar, 32 unslashed validators are active two epochs after each epoch end.
+    (enough : EnoughActiveAtEnds Config.mainnet checks reached
+      (slot.toNat - reached.state.slot.toNat))
+    -- Each search that has a validator to pick ends, which depends on hashes.
+    (draws : DrawsEndOfCandidates Config.mainnet checks reached
+      (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross Config.mainnet checks reached slot = .ok after ∧
       ChainHolds Config.mainnet ((RunStart.mainnetObserved startEpoch).spend spent)
         (BlockStep.pqMainnetObserved.spend spent) (171 * 10 ^ 15) startEpoch (blocks + count)
@@ -499,7 +507,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObserved_of_start
       ((by decide : 1995559 + 4015 ≤ 2000000).trans Preset.epochLimitBeforeAltair_mainnet))
     (IzarUpgradeIndices.mainnet checks reached _)
     (fun heze => (registrations heze).trans (Nat.le_add_right _ _)) (Nat.le_refl _) signers floors
-    draws (IzarUpgradeInputs.mainnet checks reached _)
+    (MainnetMember.mainnet.drawsEnd enough draws) (IzarUpgradeInputs.mainnet checks reached _)
 
 /-- **After a chain from genesis, the empty slots through the Izar upgrade succeed.**
 
@@ -531,6 +539,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_gene
     -- The same two epoch ends, only if the last block is already at Izar.
     (floors : .pq ≤ reached.fork → ScenarioEndsFromAt config (16 * 10 ^ 9) .bls reached
       (min (slot.toNat - reached.state.slot.toNat) (64 - reached.state.slot.toNat % 32)))
+    -- From Izar, 32 unslashed validators are active two epochs after each epoch end.
+    (enough : EnoughActiveAtEnds config .bls reached (slot.toNat - reached.state.slot.toNat))
+    -- Each search that has a validator to pick ends, which depends on hashes.
     (draws : DrawsEndOfKeys config .bls reached (slot.toNat - reached.state.slot.toNat))
     (izarInputs : IzarUpgradeInputs config .bls reached (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross config .bls reached slot = .ok after ∧
@@ -570,7 +581,8 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_gene
     (.of_start (UpgradeIndicesInside.of_chainSteps history fun _ => inside) member.izarBounds)
     (builderRegistrationsBounded_of_chainSteps (bound := 0) run.chainSteps
       fun heze => absurd heze.1 (none (by decide)))
-    (Nat.zero_le _) signers floors (draws.drawsEnd genesis history) izarInputs
+    (Nat.zero_le _) signers floors
+    (member.drawsEnd enough (draws.drawsEndOfCandidates genesis history)) izarInputs
   rwa [Nat.zero_add] at result
 
 end EthLib.Consensus

@@ -241,17 +241,19 @@ def SyncKeysValid (config : Config) (checks : SignatureChecks) (state : BeaconSt
       ∀ validator ∈ ready.validators.data,
         ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point
 
-/-- `DrawsEnd` without the field `keys` of its epoch ends.
+/-- `DrawsEndOfCandidates`, where each epoch end may take the BLS keys that it reads as valid.
 
-Each epoch end may take that field as given (`SyncKeysValid`), so only the searches must end.
+So it asks only that each search ends once it has a validator to pick.
 
-`DrawsEndOfKeys.drawsEnd` proves the field from genesis under BLS checks. -/
+Before Izar it also says that each draw has an active validator to pick.
+
+`DrawsEndOfKeys.drawsEndOfCandidates` proves the keys from genesis under BLS checks. -/
 def DrawsEndOfKeys (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset)
     (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
     ((reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot reached.state = .ok cached →
-        SyncKeysValid config checks cached → EpochDrawsEnd config checks cached) ∧
+        SyncKeysValid config checks cached → EpochDrawsEndOfCandidates config checks cached) ∧
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
@@ -260,10 +262,11 @@ def DrawsEndOfKeys (config : Config) (checks : SignatureChecks) (forked : Forked
 /-- **On a chain from genesis with BLS checks, the draws read only valid keys.**
 
 A key enters the registry only with a deposit whose signature verifies, so the key is valid. -/
-theorem DrawsEndOfKeys.drawsEnd {g forked : ForkedBeaconState preset} {count : Nat}
+theorem DrawsEndOfKeys.drawsEndOfCandidates {g forked : ForkedBeaconState preset} {count : Nat}
     (genesis : Genesis config .bls g)
     (steps : Relation.ReflTransGen (ChainStep config .bls) g forked)
-    (draws : DrawsEndOfKeys config .bls forked count) : DrawsEnd config .bls forked count := by
+    (draws : DrawsEndOfKeys config .bls forked count) :
+    DrawsEndOfCandidates config .bls forked count := by
   refine fun n below reached reachedOk => ⟨fun boundary cached cachedOk =>
     (draws n below reached reachedOk).1 boundary cached cachedOk ?_,
     (draws n below reached reachedOk).2⟩
@@ -294,7 +297,11 @@ The start state is from Altair on, so the chain needs no epoch limit.
 
 The checks are the BLS ones, so the history also makes valid each key that a draw reads.
 
-`signers`, `floors`, `draws` and `izarInputs` stay, for the reasons in that theorem. -/
+`signers`, `floors`, `enough`, `draws` and `izarInputs` stay, for the reasons in that theorem.
+
+`run` and `chain` take the blocks up to the last one as accepted.
+
+The theorem covers the crossing into Izar only when no block follows it. -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis
     {count : Nat} {spent : ChainSpend}
     {g forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
@@ -320,6 +327,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis
     -- The same two epoch ends, only if the last block is already at Izar.
     (floors : .pq ≤ reached.fork → ScenarioEndsFromAt config (16 * 10 ^ 9) .bls reached
       (min (slot.toNat - reached.state.slot.toNat) (64 - reached.state.slot.toNat % 32)))
+    -- From Izar, 32 unslashed validators are active two epochs after each epoch end.
+    (enough : EnoughActiveAtEnds config .bls reached (slot.toNat - reached.state.slot.toNat))
+    -- Each search that has a validator to pick ends, which depends on hashes.
     (draws : DrawsEndOfKeys config .bls reached (slot.toNat - reached.state.slot.toNat))
     (izarInputs : IzarUpgradeInputs config .bls reached (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross config .bls reached slot = .ok after ∧
@@ -359,7 +369,8 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis
     (.of_start (UpgradeIndicesInside.of_chainSteps history fun _ => inside) member.izarBounds)
     (builderRegistrationsBounded_of_chainSteps (bound := 0) run.chainSteps
       fun heze => absurd heze.1 (none (by decide)))
-    (Nat.zero_le _) signers floors (draws.drawsEnd genesis history) izarInputs
+    (Nat.zero_le _) signers floors
+    (member.drawsEnd enough (draws.drawsEndOfCandidates genesis history)) izarInputs
   rwa [Nat.zero_add] at result
 
 end EthLib.Consensus
