@@ -28,21 +28,22 @@ open Base Uint64
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
   {engine : ExecutionEngine preset fork} {state after : BeaconState preset fork}
 
-/-- The Gwei that a block body deposits to builders. -/
-def blockBuilderDeposits (body : BeaconBlockBody preset .pq) : Nat :=
-  (((body.parentExecutionRequests (by decide)).builderDeposits (by decide)).data.toList.map
-    (·.amount.toNat)).sum
+/-- The Gwei that a block body deposits to builders, which a block can do from Gloas. -/
+def blockBuilderDeposits (body : BeaconBlockBody preset fork) : Nat :=
+  if gloas : .glamsterdam ≤ fork then
+    (((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.map
+      (·.amount.toNat)).sum
+  else 0
 
 /-- When the balances of the builders fit with the deposits of a block, no deposit overflows. -/
-theorem BuilderDepositsFit.of_sum {state : BeaconState preset .pq}
-    {body : BeaconBlockBody preset .pq}
-    (fits : builderBalanceSum state (by decide) + blockBuilderDeposits body < 2 ^ 64) :
-    BuilderDepositsFit state body where
-  sum := Nat.lt_of_le_of_lt (Nat.le_add_left _ _) fits
-  balances builder member := by
-    have one : builder.balance.toNat ≤ builderBalanceSum state (by decide) :=
-      List.le_sum_of_mem (List.mem_map_of_mem (Array.mem_toList_iff.mpr member))
-    exact Nat.lt_of_le_of_lt (Nat.add_le_add_right one _) fits
+theorem BuilderDepositsFit.of_sum {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
+    (fits : builderBalanceSum state gloas + blockBuilderDeposits body < 2 ^ 64) :
+    BuilderDepositsFit state gloas body := by
+  rw [blockBuilderDeposits, dite_eq_left gloas] at fits
+  refine ⟨Nat.lt_of_le_of_lt (Nat.le_add_left _ _) fits, fun builder member => ?_⟩
+  have one : builder.balance.toNat ≤ builderBalanceSum state gloas :=
+    List.le_sum_of_mem (List.mem_map_of_mem (Array.mem_toList_iff.mpr member))
+  exact Nat.lt_of_le_of_lt (Nat.add_le_add_right one _) fits
 
 /-- Two states with the same builders have the same sum of balances. -/
 private theorem builderBalanceSum_congr {gloas : .glamsterdam ≤ fork}
@@ -52,22 +53,41 @@ private theorem builderBalanceSum_congr {gloas : .glamsterdam ≤ fork}
 
 /-! ## The parts of a block -/
 
-/-- From Izar, a builder deposit raises the sum by at most its amount. -/
-private theorem builderBalanceSum_deposit_le {gloas : .glamsterdam ≤ fork} (izar : .izar ≤ fork)
+/-- A builder deposit raises the sum by at most its amount. -/
+private theorem builderBalanceSum_deposit_le {gloas : .glamsterdam ≤ fork}
     {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     builderBalanceSum after gloas ≤ builderBalanceSum state gloas + request.amount.toNat := by
   by_cases credential : isBuilderWithdrawalCredential request.withdrawalCredentials = true
-  · rcases builderBalanceSum_processBuilderDepositRequest_pq izar credential computed with
-      raised | ⟨rfl, -⟩
-    · exact Nat.le_of_eq raised
-    · exact Nat.le_add_right _ _
+  · by_cases izar : .izar ≤ fork
+    · rcases builderBalanceSum_processBuilderDepositRequest_pq izar credential computed with
+        raised | ⟨rfl, -⟩
+      · exact Nat.le_of_eq raised
+      · exact Nat.le_add_right _ _
+    have before := Nat.lt_of_not_le izar
+    -- Before Izar the deposit tops up a builder, adds one, or has an invalid signature.
+    cases found : findBuilderByPubkey state gloas request.pubkey with
+    | some index =>
+      exact Nat.le_of_eq
+        (builderBalanceSum_processBuilderDepositRequest_known before credential found computed)
+    | none =>
+      cases verdict : isValidBuilderDepositSignature config checks request with
+      | error _ =>
+        simp [processBuilderDepositRequest, credential, applyBuilderDepositRequest, found, verdict,
+          izar, bind, Except.bind] at computed
+      | ok valid =>
+        cases valid
+        · rw [processBuilderDepositRequest_of_invalid before found verdict] at computed
+          cases computed
+          exact Nat.le_add_right _ _
+        · exact Nat.le_of_eq (builderBalanceSum_processBuilderDepositRequest_new before credential
+            found verdict computed)
   · rw [processBuilderDepositRequest_of_not_builder (Bool.eq_false_iff.mpr credential)] at computed
     cases computed
     exact Nat.le_add_right _ _
 
-/-- From Izar, a list of builder deposits raises the sum by at most their amounts. -/
-private theorem builderBalanceSum_deposits_le {gloas : .glamsterdam ≤ fork} (izar : .izar ≤ fork) :
+/-- A list of builder deposits raises the sum by at most their amounts. -/
+private theorem builderBalanceSum_deposits_le {gloas : .glamsterdam ≤ fork} :
     ∀ {requests : List BuilderDepositRequest} {state after : BeaconState preset fork},
       requests.foldlM (processBuilderDepositRequest config checks · gloas ·) state = .ok after →
       builderBalanceSum after gloas ≤
@@ -78,8 +98,8 @@ private theorem builderBalanceSum_deposits_le {gloas : .glamsterdam ≤ fork} (i
   | request :: rest, state, after, computed => by
     rw [List.foldlM_cons] at computed
     obtain ⟨next, nextOk, restOk⟩ := bind_ok_iff.mp computed
-    have first := builderBalanceSum_deposit_le izar nextOk
-    have later := builderBalanceSum_deposits_le izar restOk
+    have first := builderBalanceSum_deposit_le nextOk
+    have later := builderBalanceSum_deposits_le restOk
     simp only [List.map_cons, List.sum_cons]
     omega
 
@@ -91,26 +111,26 @@ private theorem builderBalanceSum_exit {gloas : .glamsterdam ≤ fork} {request 
   · rfl
   · exact builderBalanceSum_initiateBuilderExit_pq exited
 
-/-- The parent payload of an Izar block raises the sum by at most its builder deposits. -/
-private theorem builderBalanceSum_parentPayload_le {state after : BeaconState preset .pq}
-    {body : BeaconBlockBody preset .pq}
-    (computed : processParentExecutionPayload config checks state (by decide) body = .ok after) :
-    builderBalanceSum after (by decide) ≤
-      builderBalanceSum state (by decide) + blockBuilderDeposits body := by
+/-- The parent payload of a block raises the sum by at most its builder deposits. -/
+private theorem builderBalanceSum_parentPayload_le {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    builderBalanceSum after gloas ≤
+      builderBalanceSum state gloas + blockBuilderDeposits body := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
     ⟨-, settled, _, _, consolidated, funded, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
       consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
   · exact Nat.le_add_right _ _
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
-  have kept : builderBalanceSum consolidated (by decide) = builderBalanceSum state (by decide) :=
+  have kept : builderBalanceSum consolidated gloas = builderBalanceSum state gloas :=
     builderBalanceSum_congr (frame.builders.trans (settleParentPayment_builders settledOk))
-  have raised := builderBalanceSum_deposits_le (by decide) buildersOk
-  have exits : builderBalanceSum exited (by decide) = builderBalanceSum funded (by decide) :=
-    foldlM_ok_rel (fun a b : BeaconState preset .pq =>
-      builderBalanceSum b (by decide) = builderBalanceSum a (by decide)) (fun _ => rfl)
+  have raised := builderBalanceSum_deposits_le buildersOk
+  have exits : builderBalanceSum exited gloas = builderBalanceSum funded gloas :=
+    foldlM_ok_rel (fun a b : BeaconState preset fork =>
+      builderBalanceSum b gloas = builderBalanceSum a gloas) (fun _ => rfl)
       (fun one two => two.trans one) (fun _ _ _ ok => builderBalanceSum_exit ok) exitsOk
-  change builderBalanceSum exited (by decide) ≤ _
-  unfold blockBuilderDeposits
+  change builderBalanceSum exited gloas ≤ _
+  rw [blockBuilderDeposits, dite_eq_left gloas]
   omega
 
 /-- One withdrawal does not raise the sum. -/
@@ -144,24 +164,24 @@ private theorem builderBalanceSum_processWithdrawals_le {gloas : .glamsterdam �
       (fun _ _ => Nat.le_refl _) (fun _ _ => Nat.le_refl _) (fun _ _ => Nat.le_refl _) applied)
     computed
 
-/-- **An Izar block raises the balances of the builders by at most its builder deposits.** -/
-theorem builderBalanceSum_processBlock_le {engine : ExecutionEngine preset .pq}
-    {state after : BeaconState preset .pq} {block : BeaconBlock preset .pq}
+/-- **A block raises the balances of the builders by at most its builder deposits.** -/
+theorem builderBalanceSum_processBlock_le {gloas : .glamsterdam ≤ fork}
+    {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
-    builderBalanceSum after (by decide) ≤
-      builderBalanceSum state (by decide) + blockBuilderDeposits block.body := by
+    builderBalanceSum after gloas ≤
+      builderBalanceSum state gloas + blockBuilderDeposits block.body := by
   obtain ⟨parented, headed, withdrawn, bidded, voted, operated, _, parentOk, headedOk, withdrawnOk,
     biddedOk, votedFrame, operatedOk, syncedFrame, -⟩ :=
-    processBlock_gloas_steps (by decide) computed
+    processBlock_gloas_steps gloas computed
   have paid := builderBalanceSum_parentPayload_le parentOk
   have header : headed.builders = parented.builders := by
     obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headedOk
     rfl
-  have lowered := builderBalanceSum_processWithdrawals_le (gloas := by decide) withdrawnOk
+  have lowered := builderBalanceSum_processWithdrawals_le (gloas := gloas) withdrawnOk
   -- Every step after the withdrawals keeps the builders.
   have kept : after.builders = withdrawn.builders := by
-    rw [syncedFrame.builders, processOperations_builders (by decide) operatedOk,
-      votedFrame.builders, processExecutionPayloadBid_builders (by decide) biddedOk]
+    rw [syncedFrame.builders, processOperations_builders gloas operatedOk,
+      votedFrame.builders, processExecutionPayloadBid_builders gloas biddedOk]
   rw [builderBalanceSum_congr kept]
   rw [builderBalanceSum_congr header] at lowered
   exact lowered.trans paid
@@ -222,19 +242,18 @@ theorem builderBalanceSum_advanceSlotsAcross :
     rw [builderBalanceSum_advanceSlotsAcross count since late rest, same]
     simp only [builderBalanceSum, advanceSlot_builders early advancedOk]
 
-/-- **An accepted Izar block raises the balances of the builders by at most its deposits.**
+/-- **An accepted block raises the balances of the builders by at most its deposits.**
 
 The slots before the block are included, from Gloas on. -/
-theorem builderBalanceSum_stateTransitionAcross_le {engine : ExecutionEngine preset .pq}
-    {forked : ForkedBeaconState preset} {signed : SignedBeaconBlock preset .pq}
-    {validateResult : Bool} {after : BeaconState preset .pq} (gloas : .glamsterdam ≤ forked.fork)
+theorem builderBalanceSum_stateTransitionAcross_le
+    {forked : ForkedBeaconState preset} {signed : SignedBeaconBlock preset fork}
+    {validateResult : Bool} (early : .glamsterdam ≤ forked.fork) (late : .glamsterdam ≤ fork)
     (computed : stateTransitionAcross config checks engine forked signed validateResult =
       .ok after) :
-    builderBalanceSum after (by decide) ≤
-      builderBalanceSum forked.state gloas + blockBuilderDeposits signed.message.body := by
+    builderBalanceSum after late ≤
+      builderBalanceSum forked.state early + blockBuilderDeposits signed.message.body := by
   obtain ⟨advanced, -, advancedOk, -, blockOk⟩ := stateTransitionAcross_advanced computed
-  rw [← builderBalanceSum_advanceSlotsAcross _ gloas (show Fork.glamsterdam ≤ Fork.pq by decide)
-    advancedOk]
+  rw [← builderBalanceSum_advanceSlotsAcross _ early late advancedOk]
   exact builderBalanceSum_processBlock_le blockOk
 
 end EthLib.Consensus
