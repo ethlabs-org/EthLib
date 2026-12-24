@@ -1,0 +1,411 @@
+module
+
+public import EthLib.Consensus.Gossip.Attestation
+public import EthLib.Consensus.Gossip.Payload
+public import EthLib.Consensus.Gossip.ProposerPreferences
+public import EthLib.Consensus.Transition.ForkBoundary
+
+/-!
+# `Consensus.Gossip.Crossing`
+
+What an Izar gossip message gets while a node still reads Heze blocks and states.
+
+A fork choice store holds blocks and states of one fork.
+
+Around the switch the head, the parent of a block or a dependent block can still be a Heze block.
+
+A crossing view puts a Heze store and an Izar store side by side, with the root of the head.
+
+A check that reads a Heze state for an Izar slot reads it across `upgrade_to_izar`.
+
+Four topics have their checks here: votes, payload votes, blocks and preferences of proposers.
+
+The checks, their order and their reasons are those of the topic on a store of Izar alone.
+
+Two choices are EthLib's own.
+
+- The head is an input, since fork choice across the switch is not modelled.
+- Processing slots crosses the upgrade in every check.
+
+The specification says so for the state of a checkpoint, and for the committees of a client.
+
+Its function `process_slots` alone never runs the upgrade.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base Uint64 Networking.Gossip
+
+variable {preset : Preset}
+
+/-- What a node reads around the switch: its Heze part, its Izar part and its head.
+
+The clock and the finalized checkpoint are those of the Izar part.
+
+In each part, a block without a state failed validation. -/
+structure CrossingView (preset : Preset) where
+  /-- The known Heze blocks, their states and their verified payloads. -/
+  heze : Store preset .hegota
+  /-- The known Izar blocks, their states and their verified payloads. -/
+  izar : Store preset .pq
+  /-- The root of the head, which can be a block of either part. -/
+  head : Root
+
+/-- The state as one of Izar, or an error when it is of another fork. -/
+def ForkedBeaconState.toIzar (forked : ForkedBeaconState preset) :
+    Except ForkChoiceError (BeaconState preset .pq) :=
+  if same : forked.fork = .pq then .ok (same ▸ forked.state)
+  else .error (.transition (.blockForkMismatch .pq forked.fork))
+
+/-- The Izar state at a later slot, from a state of either fork, with the upgrade on the way. -/
+def ForkedBeaconState.izarStateAt (config : Config) (checks : SignatureChecks)
+    (forked : ForkedBeaconState preset) (slot : Slot) :
+    Except ForkChoiceError (BeaconState preset .pq) := do
+  (← (processSlotsAcross config checks forked slot).mapError .transition).toIzar
+
+namespace CrossingView
+
+variable (config : Config) (checks : SignatureChecks) (view : CrossingView preset)
+
+/-- The slot and the parent of a known block of either fork. -/
+def header? (root : Root) : Option (Slot × Root) :=
+  match view.izar.blocks[root]? with
+  | some block => some (block.slot, block.parentRoot)
+  | none => (view.heze.blocks[root]?).map fun block => (block.slot, block.parentRoot)
+
+/-- The state after a known and valid block of either fork. -/
+def state? (root : Root) : Option (ForkedBeaconState preset) :=
+  match view.izar.blockStates[root]? with
+  | some state => some ⟨.pq, state⟩
+  | none => (view.heze.blockStates[root]?).map (ForkedBeaconState.mk .hegota)
+
+/-- The state after a block of either fork, or an error when the node holds none. -/
+def blockState (root : Root) : Except ForkChoiceError (ForkedBeaconState preset) :=
+  match view.state? root with
+  | some state => .ok state
+  | none => .error (.unknownBlockState root)
+
+/-- Whether the node holds the verified payload of a block of either fork. -/
+def isPayloadVerified (root : Root) : Bool :=
+  view.izar.isPayloadVerified (by decide) root || view.heze.isPayloadVerified (by decide) root
+
+/-- The latest ancestor of a block at or below a slot, across the switch. -/
+def ancestor (root : Root) (slot : Slot) : Except ForkChoiceError Root :=
+  match _found : view.header? root with
+  | none => .error (.unknownBlock root)
+  | some (blockSlot, parentRoot) =>
+    if blockSlot ≤ slot then .ok root
+    else
+      match _parentFound : view.header? parentRoot with
+      | none => .error (.unknownBlock parentRoot)
+      | some (parentSlot, _) =>
+        -- A parent at a slot no lower than its block fails, so that the walk ends.
+        if _lower : parentSlot < blockSlot then ancestor parentRoot slot
+        else .error (.parentSlotNotLower root)
+termination_by ((view.header? root).map (·.1.toNat)).getD 0
+decreasing_by
+  simp only [_found, _parentFound, Option.map_some, Option.getD_some]
+  exact UInt64.lt_iff_toNat_lt.mp _lower
+
+/-- The root of the checkpoint block of an epoch, on the chain of a block. -/
+def checkpointBlock (root : Root) (epoch : Epoch) : Except ForkChoiceError Root := do
+  let start ← (computeStartSlotAtEpoch preset epoch).mapError .arith
+  view.ancestor root start
+
+/-- The head state that the block and payload vote topics read.
+
+A head from before `IZAR_FORK_EPOCH` is processed to the first slot of that epoch.
+
+It is `get_head_state` of the Izar networking text, which reads the state of a checkpoint. -/
+def headState : Except ForkChoiceError (BeaconState preset .pq) := do
+  let head ← view.blockState view.head
+  if getCurrentEpoch head.state < config.IZAR_FORK_EPOCH then
+    let start ← (computeStartSlotAtEpoch preset config.IZAR_FORK_EPOCH).mapError .arith
+    head.izarStateAt config .bls start
+  else head.toIzar
+
+/-- The head state that the vote topic reads, processed to a target epoch when it is earlier. -/
+def headStateAtEpoch (head : ForkedBeaconState preset) (target : Epoch) :
+    Except ForkChoiceError (BeaconState preset .pq) := do
+  if getCurrentEpoch head.state < target then
+    let start ← (computeStartSlotAtEpoch preset target).mapError .arith
+    head.izarStateAt config checks start
+  else head.toIzar
+
+/-! ## Votes -/
+
+/-- Whether the block voted for is known in either fork, and passed validation. -/
+def votedBlockOutcome (root : Root) : ValidationResult :=
+  (ignoreUnless (view.header? root).isSome "block being voted for has not been seen").andThen
+    fun _ => rejectUnless (view.state? root).isSome "block being voted for failed validation"
+
+/-- The last checks of a vote: its ancestors, then the payload that it sees. -/
+def voteOutcome (statuses : PayloadStatuses) (data : AttestationData) :
+    Except ForkChoiceError ValidationResult := do
+  -- REJECT unless the target root is the ancestor of the block voted for at the target epoch.
+  let targetBlock ← view.checkpointBlock data.beaconBlockRoot data.target.epoch
+  (rejectUnless (targetBlock == data.target.root)
+    "target block is not an ancestor of LMD vote block").andThenM fun _ => do
+  -- IGNORE unless the finalized root is its ancestor at the finalized epoch.
+  let finalized := view.izar.finalizedCheckpoint
+  let finalizedBlock ← view.checkpointBlock data.beaconBlockRoot finalized.epoch
+  (ignoreUnless (finalizedBlock == finalized.root)
+    "finalized checkpoint is not an ancestor of block").andThenM fun _ => do
+  match view.header? data.beaconBlockRoot with
+  | none => .error (.unknownBlock data.beaconBlockRoot)
+  | some (blockSlot, _) =>
+    -- REJECT when the vote is in the slot of its block and its index is not 0.
+    (rejectUnless (blockSlot != data.slot || data.index == 0)
+      "same-slot attestation must attest with index 0").andThenM fun _ =>
+    if data.index != 1 then return .accept else
+    -- IGNORE unless the payload of the block is seen and verified.
+    (ignoreUnless (view.isPayloadVerified data.beaconBlockRoot)
+      "execution payload envelope has not been seen").andThenM fun _ =>
+    let status := statuses.get data.beaconBlockRoot
+    -- IGNORE when the payload is optimistic, and REJECT when it is invalid.
+    return (ignoreUnless (status != PAYLOAD_STATUS_NOT_VALIDATED)
+      "attested payload is optimistic").andThen fun _ =>
+      rejectUnless (status != PAYLOAD_STATUS_INVALIDATED) "attested payload is invalid"
+
+/-- The checks of an Izar vote on the attestation subnet, with a head of either fork.
+
+They are those of `validateSingleAttestationPq`, in the same order. -/
+def validateSingleAttestation (seen : Seen) (statuses : PayloadStatuses)
+    (attestation : SingleAttestationPq) (currentTimeMs subnetId : UInt64) :
+    Except ForkChoiceError ValidationResult :=
+  let data := attestation.data
+  let index := attestation.committeeIndex
+  -- IGNORE when a valid attestation of the attester for the target epoch was already seen.
+  (ignoreUnless
+    (!seen.attestationValidatorEpochs.contains (data.target.epoch, attestation.attesterIndex))
+    "already seen attestation for this epoch and validator").andThenM fun _ =>
+  -- REJECT unless the index in the data is 0 or 1.
+  (dataIndexOutcome .pq data.index "attestation data index is non-zero"
+    "attestation data index must be 0 or 1").andThenM fun _ =>
+  -- IGNORE unless the block voted for is known, and REJECT unless it passed validation.
+  (view.votedBlockOutcome data.beaconBlockRoot).andThenM fun _ => do
+  -- IGNORE unless the clock allows the slot and the epoch of the vote.
+  (← voteTimeOutcome config view.izar data.slot currentTimeMs
+    "attestation slot is from a future slot"
+    "attestation epoch is not current or previous epoch").andThenM fun _ =>
+  -- REJECT unless the target epoch is the epoch of the slot.
+  (rejectUnless (data.target.epoch == computeEpochAtSlot preset data.slot)
+    "attestation epoch does not match target epoch").andThenM fun _ => do
+  -- IGNORE unless the target epoch is the upgrade epoch or later.
+  (ignoreUnless (config.IZAR_FORK_EPOCH ≤ data.target.epoch)
+    "attestation epoch is before the PQ upgrade").andThenM fun _ => do
+  let head ← view.blockState view.head
+  -- IGNORE when the target is more than one epoch before the head state.
+  let next ← (addChecked data.target.epoch 1).mapError .arith
+  (ignoreUnless (!(next < getCurrentEpoch head.state))
+    "attestation epoch is older than the head state's previous epoch").andThenM fun _ => do
+  -- The committees come from the head state at the target epoch, not from the block voted for.
+  let state ← headStateAtEpoch config checks head data.target.epoch
+  -- REJECT unless the committee index is below the committee count per slot of the target epoch.
+  let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
+  (rejectUnless (index < committees) "committee index out of range").andThenM fun _ => do
+  -- REJECT unless the vote is on the one attestation subnet.
+  (rejectUnless (subnetId == 0) "attestation is for wrong subnet").andThenM fun _ => do
+  -- REJECT unless the attester is a member of the committee.
+  let committee ← (getBeaconCommittee state data.slot index).mapError .accessor
+  (rejectUnless (committee.contains attestation.attesterIndex)
+    "attester is not a member of the committee").andThenM fun _ => do
+  -- REJECT unless the XMSS key of the attester in that state signed the data.
+  let attester ← (getValidator state attestation.attesterIndex).mapError .accessor
+  let signingRoot ← signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER data.target.epoch data
+  let valid := checks.xmssVerify attester.xmssPubkey (pqSigningMessage signingRoot)
+    attestation.signature
+  (rejectUnless valid "invalid attestation signature").andThenM fun _ =>
+  view.voteOutcome statuses data
+
+/-! ## Payload votes -/
+
+/-- The checks of an Izar payload vote, with a head of either fork.
+
+They are those of `validatePayloadAttestationMessage`, in the same order.
+
+A Heze head is processed to the first slot of `IZAR_FORK_EPOCH`, not to the slot of the vote.
+
+Its committees then reach the epoch after, and a vote for a later epoch is an error. -/
+def validatePayloadAttestationMessage (seen : Seen) (message : PayloadAttestationMessage .pq)
+    (currentTimeMs : UInt64) : Except ForkChoiceError ValidationResult :=
+  let data := message.data
+  let index := message.validatorIndex
+  -- REJECT unless the slot is at or after the upgrade.
+  (rejectUnless (payloadAttestationEpochFloor config .pq ≤ computeEpochAtSlot preset data.slot)
+    (payloadAttestationEpochReason .pq)).andThenM fun _ =>
+  -- IGNORE unless it is the first valid vote of the member at the slot.
+  (ignoreUnless (!seen.payloadAttestationValidators.contains (data.slot, index))
+    "already seen payload attestation from this validator").andThenM fun _ => do
+  -- IGNORE unless the clock is in the slot, with the gossip clock disparity at both ends.
+  let current ← view.izar.isCurrentSlot config data.slot currentTimeMs
+  (ignoreUnless current "payload attestation is not for the current slot").andThenM fun _ =>
+  -- IGNORE unless the block of the vote is known.
+  match view.header? data.beaconBlockRoot with
+  | none => return .ignore "payload attestation's block has not been seen"
+  | some (blockSlot, _) =>
+  -- REJECT unless the block has a state, since a block without one failed validation.
+  match view.state? data.beaconBlockRoot with
+  | none => return .reject "payload attestation's block failed validation"
+  | some _ =>
+  -- IGNORE unless the block is at the slot of the vote.
+  (ignoreUnless (blockSlot == data.slot)
+    "payload attestation's block is not at the assigned slot").andThenM fun _ => do
+  -- REJECT unless the index names a validator of the head state.
+  let state ← view.headState config
+  match state.validators.data[index.toNat]? with
+  | none => return .reject "validator index out of range"
+  | some validator => do
+  -- REJECT unless the validator sits on the payload committee of the slot, in that state.
+  let committee ← (getPtc config state (by decide) data.slot).mapError .accessor
+  (rejectUnless (committee.toList.contains index)
+    "validator is not in the payload timeliness committee").andThenM fun _ => do
+  -- REJECT unless it signed the data under its key in that state.
+  let valid ← isValidForkSignatureAtSlot config checks state DOMAIN_PTC_ATTESTER data.slot data
+    validator.pubkey index message.signature message.xmssSignature
+  return rejectUnless valid "invalid payload attestation signature"
+
+/-! ## Blocks -/
+
+/-- The block hash in the bid of a known block of either fork. -/
+def bidBlockHash? (root : Root) : Option Hash32 :=
+  match view.izar.blocks[root]? with
+  | some block => some (block.body.signedExecutionPayloadBid (by decide)).message.blockHash
+  | none => (view.heze.blocks[root]?).map fun block =>
+    (block.body.signedExecutionPayloadBid (by decide)).message.blockHash
+
+/-- The checks of an Izar block, with a parent and a head of either fork.
+
+They are those of `validateGloasBeaconBlock`, in the same order. -/
+def validateBeaconBlock (seen : Seen) (signed : SignedBeaconBlock preset .pq)
+    (currentTimeMs : UInt64) : Except ForkChoiceError ValidationResult :=
+  let block := signed.message
+  let bid := (block.body.signedExecutionPayloadBid (by decide)).message
+  -- IGNORE unless it is the first valid block of its proposer at its slot.
+  (ignoreUnless (!seen.proposerSlots.contains (block.slot, block.proposerIndex))
+    "block is not the first valid block for this slot and proposer").andThenM fun _ => do
+  -- IGNORE unless its slot starts at most the disparity after the clock.
+  let future ← view.izar.isFutureSlot config block.slot currentTimeMs
+  (ignoreUnless (!future) "block is from a future slot").andThenM fun _ => do
+  -- IGNORE unless its slot is after the first slot of the finalized epoch.
+  let finalized := view.izar.finalizedCheckpoint
+  let finalizedSlot ← (computeStartSlotAtEpoch preset finalized.epoch).mapError .arith
+  (ignoreUnless (finalizedSlot < block.slot)
+    "block is not from a slot greater than the latest finalized slot").andThenM fun _ =>
+  -- REJECT unless the counts of signatures are within the limits, with one for each attester.
+  (rejectUnless (hasValidSignatureCounts block.body) "too many signatures").andThenM fun _ =>
+  (rejectUnless (attestationSignaturesMatch block.body)
+    "attestation has the wrong number of signatures").andThenM fun _ =>
+  (attesterSlashingSignaturesOutcome block.body).andThenM fun _ =>
+  -- IGNORE unless the parent block is known, and REJECT unless it passed validation.
+  match view.header? block.parentRoot, view.bidBlockHash? block.parentRoot with
+  | none, _ | _, none => return .ignore "block's parent has not been seen"
+  | some (parentSlot, _), some parentHash =>
+  match view.state? block.parentRoot with
+  | none => return .reject "block's parent is invalid"
+  | some parentState => do
+  -- REJECT unless the proposer index names a validator of the head state.
+  let state ← view.headState config
+  match state.validators.data[block.proposerIndex.toNat]? with
+  | none => return .reject "proposer index out of range"
+  | some proposer => do
+  -- REJECT unless the proposer signed the block under its key in that state.
+  let valid ← isValidForkSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER block.slot block
+    proposer.pubkey block.proposerIndex signed.signature signed.xmssSignature
+  (rejectUnless valid "invalid proposer signature").andThenM fun _ => do
+  -- IGNORE when the parent is full and the node holds no verified payload of it.
+  let full := bid.parentBlockHash == parentHash
+  (ignoreUnless (!full || view.isPayloadVerified block.parentRoot)
+    "parent payload is not verified").andThenM fun _ =>
+  -- REJECT unless the parent is at an earlier slot than the block.
+  (rejectUnless (parentSlot < block.slot)
+    "block is not from a higher slot than its parent").andThenM fun _ => do
+  -- REJECT unless the finalized checkpoint is on the chain of the parent.
+  let finalizedBlock ← view.checkpointBlock block.parentRoot finalized.epoch
+  (rejectUnless (finalizedBlock == finalized.root)
+    "finalized checkpoint is not an ancestor of block").andThenM fun _ =>
+  -- REJECT unless the bid commits to at most the most blobs of the epoch of the block.
+  (rejectUnless (bid.blobKzgCommitments.data.size ≤
+      (config.getBlobParameters (computeEpochAtSlot preset block.slot)).maxBlobsPerBlock.toNat)
+    "too many blob kzg commitments").andThenM fun _ =>
+  -- REJECT unless the parent block of the bid is the parent of the block.
+  (rejectUnless (bid.parentBlockRoot == block.parentRoot)
+    "bid's parent does not equal block's parent").andThenM fun _ => do
+  -- The state of the parent at the slot of the block, across the upgrade when it is a Heze state.
+  let advanced ← parentState.izarStateAt config checks block.slot
+  -- REJECT unless the proposer of the block is the proposer of its slot in that state.
+  let expected ← (getBeaconProposerIndex advanced).mapError .accessor
+  (rejectUnless (block.proposerIndex == expected)
+    "block proposer_index does not match expected proposer").andThenM fun _ =>
+  -- When the parent is empty, REJECT unless the bid builds on the latest block hash of that state.
+  return rejectUnless (full || bid.parentBlockHash == advanced.latestBlockHash (by decide))
+    "bid does not build on the parent's execution head"
+
+/-! ## Preferences of proposers -/
+
+/-- Whether a block may be the last block at or before a slot, on some branch of either fork. -/
+def isValidDependentRoot (root : Root) (dependentSlot : Slot) : Bool :=
+  -- It may be when it is the head, or when a known block after the slot has it as parent.
+  decide (root = view.head) ||
+    (view.izar.blocks.toList.any fun (_, block) =>
+      block.parentRoot = root ∧ dependentSlot < block.slot) ||
+    view.heze.blocks.toList.any fun (_, block) =>
+      block.parentRoot = root ∧ dependentSlot < block.slot
+
+/-- The checks of Izar preferences, with a dependent block of either fork.
+
+They are those of `validateProposerPreferences`, in the same order.
+
+Preferences for the epoch after the upgrade depend on the last Heze block.
+
+So their proposer and their key come from its state across the upgrade. -/
+def validateProposerPreferences (seen : Seen) (signed : SignedProposerPreferences .pq)
+    (currentTimeMs : UInt64) : Except ForkChoiceError ValidationResult :=
+  let preferences := signed.message
+  let proposalEpoch := computeEpochAtSlot preset preferences.proposalSlot
+  -- IGNORE unless these are the first valid preferences for the proposal slot and dependent root.
+  (ignoreUnless
+    (seen.proposerPreferencesFor (preferences.proposalSlot, preferences.dependentRoot)).isNone
+    "already seen preferences for this dependent root and proposal slot").andThenM fun _ =>
+  -- IGNORE before Gloas, and for the upgrade epoch.
+  (ignoreUnless (config.GLOAS_FORK_EPOCH ≤ proposalEpoch) "proposal epoch is pre-gloas").andThenM
+    fun _ =>
+  (ignoreUnless (!proposalAtUpgrade config .pq proposalEpoch)
+    "proposal epoch is the upgrade epoch").andThenM fun _ => do
+  -- IGNORE when the proposal slot has started, or when its proposer is not known yet.
+  let past ← view.izar.isPastSlot config preferences.proposalSlot currentTimeMs
+  (ignoreUnless (!past) "proposal slot has already started").andThenM fun _ => do
+  let start ← (computeShufflingLookaheadStartSlot preset proposalEpoch).mapError .arith
+  let future ← view.izar.isFutureSlot config start currentTimeMs
+  (ignoreUnless (!future) "proposer for the proposal slot is not yet known").andThenM fun _ => do
+  -- IGNORE unless the dependent block is known and has a state.
+  match view.header? preferences.dependentRoot with
+  | none => return .ignore "dependent block has not been seen"
+  | some (blockSlot, _) =>
+  match view.state? preferences.dependentRoot with
+  | none => return .ignore "dependent block failed validation"
+  | some dependentState => do
+  -- REJECT when the dependent block is after the dependent slot.
+  let dependentSlot ← (computeShufflingDependentSlot preset proposalEpoch).mapError .arith
+  (rejectUnless (blockSlot ≤ dependentSlot)
+    "dependent block is after the shuffling dependent slot").andThenM fun _ => do
+  -- IGNORE unless the dependent block is a possible one.
+  (ignoreUnless (view.isValidDependentRoot preferences.dependentRoot dependentSlot)
+    "dependent block is not a possible dependent block").andThenM fun _ => do
+  -- The state of the dependent block at the start of the lookahead, across the upgrade.
+  let state ← if dependentState.state.slot < start then
+      dependentState.izarStateAt config checks start
+    else dependentState.toIzar
+  -- REJECT unless the validator is the proposer of the proposal slot in its lookahead.
+  let proposer ← lookaheadProposer state (by decide) start preferences.proposalSlot
+  (rejectUnless (proposer == preferences.validatorIndex)
+    "validator is not the proposer for the given slot").andThenM fun _ => do
+  -- REJECT unless the validator signed the preferences with its key in that state.
+  let valid ← isValidProposerPreferencesSignature config checks state signed
+  return rejectUnless valid "invalid proposer preferences signature"
+
+end CrossingView
+
+end EthLib.Consensus
