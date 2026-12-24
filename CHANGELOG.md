@@ -24,7 +24,9 @@ The epoch limit applies only to a chain whose last block is before Altair.
 The draws and the upgrade's registrations stay premises.
 
 - Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start`, from any bounded start. Before Izar the start state meets `IzarUpgradeStart`, four facts that can be checked on it. In `Totality/ChainRunEmpty.lean`.
-- Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis`, from a start that a run from genesis reaches. It derives those four facts.
+- Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis`, from a start at Altair or later that a run from genesis with BLS checks reaches. It asks for the numbers of the start state (`RunBounded`) and derives every other fact, so it needs no epoch limit. In `Totality/ChainRunGenesis.lean`.
+- Added: `DrawsEndOfKeys`, the draws premise of that form. It may take each BLS key that a draw reads as valid, since `DrawsEndOfKeys.drawsEnd` proves that from genesis.
+- Added: `ChainHolds.of_genesis`, that the numbers of a state on a run from genesis make it the start of a chain, with `Run.justifiedEarly` and `Run.flagsActive`.
 - Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start`, the same under `Config.mainnet`, for a chain already at Izar.
 - Added: `ChainHolds.sized_of_gloas`, that a state of a chain has a root from Gloas on, in `Totality/StatesSized.lean`. `ChainHolds.sized` keeps its statement and is now an instance of it.
 - Added: `ChainStep.builderRegistrationsBounded`, a bound on the builder registrations of Heze along a chain, in `Totality/BuilderRegistrations.lean`.

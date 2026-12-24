@@ -503,6 +503,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.ChainBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainHolds
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunEmpty
+public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunGenesis
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunWide
 public import EthLib.Consensus.Proofs.Transition.Totality.Consolidations
 public import EthLib.Consensus.Proofs.Transition.Totality.Departures

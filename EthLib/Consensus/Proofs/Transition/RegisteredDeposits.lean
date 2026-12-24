@@ -544,11 +544,11 @@ private theorem Kept.processPendingDepositsAtFork {electra : .pectra ≤ fork}
   unfold Consensus.processPendingDepositsAtFork at computed
   exact .processPendingDeposits (fun ok => Kept.applyPendingDeposit ok) grows computed
 
-/-- An epoch keeps the relation. -/
-private theorem Kept.processEpoch {state after : BeaconState preset fork}
-    (computed : Consensus.processEpoch config checks state = .ok after) :
+/-- Any stages of an epoch keep the relation. -/
+private theorem Kept.epochTrace {stages : List EpochStage} {state after : BeaconState preset fork}
+    (trace : EpochTrace (EpochStage.action config checks) stages state after) :
     Kept config checks inputs state after := by
-  refine (processEpoch_trace computed).transport (Kept config checks inputs) Kept.refl
+  refine trace.transport (Kept config checks inputs) Kept.refl
     (fun one two => one.trans two) fun stage _ _ _ ok => ?_
   have edge := EpochStage.action_cases.mp ok
   cases stage
@@ -578,6 +578,12 @@ private theorem Kept.processEpoch {state after : BeaconState preset fork}
   all_goals
     have kept := keptLaws.epochEdge (by simp) ok
     exact .of_frame ⟨kept.1.toFrame, kept.2⟩
+
+/-- An epoch keeps the relation. -/
+private theorem Kept.processEpoch {state after : BeaconState preset fork}
+    (computed : Consensus.processEpoch config checks state = .ok after) :
+    Kept config checks inputs state after :=
+  .epochTrace (processEpoch_trace computed)
 
 /-- A slot keeps the relation. -/
 private theorem Kept.advanceSlot {state after : BeaconState preset fork}
