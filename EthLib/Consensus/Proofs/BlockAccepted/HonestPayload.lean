@@ -4,6 +4,7 @@ public import EthLib.Consensus.Gossip.Bid
 public import EthLib.Consensus.HonestBuilder
 public import EthLib.Consensus.HonestVrf
 public import EthLib.Consensus.Proofs.BlockAccepted.HonestAttestations
+public import EthLib.Consensus.Proofs.BlockAccepted.HonestProposer
 public import EthLib.Consensus.Proofs.Gossip.Bid
 import EthLib.Consensus.Proofs.HonestVrf
 import EthLib.Consensus.Proofs.Transition.MixesKept
@@ -66,14 +67,16 @@ inductive HonestParent (state : BeaconState preset .pq) (body : BeaconBlockBody 
 
 /-- The parent payload of an honest block is valid. -/
 theorem HonestParent.validParent {body : BeaconBlockBody preset .pq}
-    (honest : HonestParent state body) : ValidParent state body := by
+    (honest : HonestParent state body) : ValidParent config state (by decide) body := by
   cases honest with
   | empty requests builds apart =>
     exact ⟨fun _ => ⟨requests, builds⟩, fun same => absurd (builds.symm.trans same) apart⟩
   | full revealed requests builds =>
     obtain ⟨-, -, -, -, -, -, hash, -, root⟩ :=
       executionPayloadEnvelopeMatchesBlock_ok_iff.mp revealed
-    exact ⟨fun other => absurd (builds.trans hash) other, fun _ => by rw [requests]; exact root⟩
+    exact ⟨fun other => absurd (builds.trans hash) other, fun _ => by
+      rw [parentRequestsRoot_of_pq (by decide), requests]
+      exact liftSsz_ok.mpr root⟩
 
 /-! ## The bid -/
 
@@ -145,7 +148,8 @@ structure HonestBid (config : Config) (checks : SignatureChecks) (state : Beacon
 
 /-- The bid of an honest block is valid. -/
 theorem HonestBid.validBid {body : BeaconBlockBody preset .pq}
-    (honest : HonestBid config checks state body) : ValidBid config checks state body where
+    (honest : HonestBid config checks state body) :
+    ValidBid config checks state (by decide) body where
   slot := honest.slot
   blockHash := honest.blockHash
   parentRoot := honest.parentRoot
@@ -184,7 +188,8 @@ theorem HonestBid.validBid {body : BeaconBlockBody preset .pq}
         getBuilderXmssPubkey, bind_ok_iff, liftAccessor_ok, liftSsz_ok, found, pure, Except.pure,
         Except.ok.injEq] at signed
       obtain ⟨root, ⟨domain, domainOk, rootOk⟩, key, ⟨_, rfl, rfl⟩, verified⟩ := signed
-      exact ⟨domain, root, domainOk, rootOk, verified⟩
+      exact ⟨fun before => absurd before (by decide),
+        fun _ => ⟨domain, root, domainOk, rootOk, verified⟩⟩
 
 /-- On a state at most one epoch after its latest block, that block has a pending payment entry. -/
 private theorem parentPaymentPosition_ne_none {before advanced : BeaconState preset .pq}
@@ -380,20 +385,18 @@ theorem HonestIzarBlock.validIzarBlock (honest : HonestIzarBlock config checks s
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat) :
-    ValidIzarBlock config checks state block where
-  header := by
-    obtain ⟨seed, root, reveal⟩ := honest.vrfReveal
-    refine ⟨honest.slot, fresh, honest.proposer, unslashed, honest.parent, sized, ?_⟩
-    rw [root, reveal, honest.slot]
-    exact isValidVrfProof_computeVrfProof seed inTree
-  parent := honest.parentPayload.validParent
-  bid := honest.bid.validBid
-  operations :=
-    { signatureCounts := collected.hasValidSignatureCounts honest.slashingSignatures
+    ValidBlock config checks state (by decide) block := by
+  obtain ⟨seed, root, reveal⟩ := honest.vrfReveal
+  refine .of_izar ⟨honest.slot, fresh, honest.proposer, unslashed, honest.parent, sized,
+      fun before => absurd before (by decide), fun _ => ?_⟩
+    honest.parentPayload.validParent honest.bid.validBid
+    { signatureCounts := fun _ => collected.hasValidSignatureCounts honest.slashingSignatures
       proposerSlashings := honest.proposerSlashings
       proposersApart := honest.proposersApart
       attesterSlashings := honest.attesterSlashings
       attestations := collected.validAttestations within positions budget
-      orbitCount := collected.orbitCount within positions budget }
+      orbitCount := fun _ => collected.orbitCount within positions budget }
+  rw [root, reveal, honest.slot]
+  exact isValidVrfProof_computeVrfProof seed inTree
 
 end EthLib.Consensus

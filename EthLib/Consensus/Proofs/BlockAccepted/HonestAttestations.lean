@@ -63,7 +63,7 @@ theorem CollectedGroup.validAttestation {data : AttestationData}
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
     (few : members.length ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) :
-    ValidAttestation config checks state attestation := by
+    ValidAttestation config checks state (by decide) attestation := by
   have recent := group.includable
   obtain ⟨committeesOk, indicesOk, -⟩ :=
     group.reads within positions budget few recent.slotEpoch recent.indexed.1
@@ -112,7 +112,8 @@ theorem CollectedGroup.validAttestation {data : AttestationData}
     simp [groupSeats, List.length_flatMap]
   refine ⟨recent, ⟨_, committees, by
       rw [recent.slotEpoch]; exact getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk,
-    ?_, by rw [named]; exact reads, size, ?_⟩, _, indicesOk, ?_, ?_, ?_⟩
+    ?_, by rw [named]; exact reads, size, ?_⟩, _, indicesOk, ?_,
+    fun before => absurd before (by decide), fun _ => ⟨?_, ?_⟩⟩
   · intro index listed
     rw [named] at listed
     obtain ⟨m, mIn, rfl⟩ := List.mem_map.mp (mem_sortedSet.mp listed)
@@ -185,7 +186,7 @@ theorem CollectedGroups.validAttestations
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat) :
     ∀ attestation ∈ body.attestations.data,
-      ValidAttestation config checks state attestation := by
+      ValidAttestation config checks state (by decide) attestation := by
   intro attestation member
   obtain ⟨group, listed, emitted⟩ :=
     exists_of_mem_forall₂ collected.2.2.1 (Array.mem_toList_iff.mpr member)
