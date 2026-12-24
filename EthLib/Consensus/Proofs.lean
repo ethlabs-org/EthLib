@@ -355,6 +355,7 @@ public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomPayments
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomQueues
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomRun
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomWeights
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.CredentialChanges
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ParentPayload
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Requests
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Room
