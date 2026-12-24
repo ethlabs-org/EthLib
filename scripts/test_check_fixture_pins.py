@@ -1,11 +1,14 @@
 """Tests of `check_fixture_pins.py` on small repositories in a temporary directory."""
 
+import contextlib
 import hashlib
+import io
 import os
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import check_fixture_pins as pins
 
@@ -30,6 +33,13 @@ SUMS = "0000  case/data.yaml\n"
 CASES = {
     "case/data.yaml": "a: 1\n",
     "case/meta.yaml": "{post_fork: izar, fork_epoch: 2, blocks_count: 10, fork_block: 6}\n",
+}
+
+
+# A second, distinct case, listed in the first pinned directory only.
+OTHER_CASE = {
+    "other/data.yaml": "a: 2\n",
+    "other/meta.yaml": "{post_fork: izar, fork_epoch: 2, blocks_count: 9, fork_block: 5}\n",
 }
 
 
@@ -183,7 +193,7 @@ class Pins(unittest.TestCase):
         tree = Tree()
         for suite, source in (("a", f"org/vectors at {PIN}"), ("b", "RFC 1")):
             lines = [f"# Source: {source}\n"]
-            for name, text in CASES.items():
+            for name, text in (CASES | OTHER_CASE if suite == "a" else CASES).items():
                 tree.write(f"tests/suite/{suite}/{name}", text)
                 lines.append(f"{digest(text)}  {name}\n")
             tree.write(f"tests/suite/{suite}/SHA256SUMS", "".join(lines) + extra)
@@ -213,23 +223,34 @@ class Pins(unittest.TestCase):
         self.assertEqual(self.contents(tree), [])
 
     def test_edited_metadata(self):
-        # The same length, so a check of sizes alone would accept it.
-        tree = self.contents_tree()
-        tree.write("tests/suite/a/case/meta.yaml", CASES["case/meta.yaml"].replace("6", "7"))
-        self.assert_contents_fail(tree, "tests/suite/a/case/meta.yaml: its contents differ")
+        # The first edit keeps the length, so a check of sizes alone would accept it.
+        # The second adds a quoted key in front of the bare one, which a lenient reader takes.
+        original = CASES["case/meta.yaml"]
+        for edited in (original.replace("6", "7"), '{"post_fork": heze, ' + original[1:]):
+            with self.subTest(edited=edited):
+                tree = self.contents_tree()
+                tree.write("tests/suite/a/case/meta.yaml", edited)
+                self.assert_contents_fail(tree, "tests/suite/a/case/meta.yaml: its contents differ")
 
-    def test_case_copied_under_another_name(self):
-        # Every listed file is intact, so a check of the listed files alone would accept it.
+    def test_case_overwritten_by_another_listed_case(self):
+        # Both cases are listed and the file names do not change.
+        # So a check of names or of the set of digests alone would accept it.
         tree = self.contents_tree()
-        shutil.copytree(tree.root / "tests/suite/a/case", tree.root / "tests/suite/a/copy")
+        for name in ("data.yaml", "meta.yaml"):
+            shutil.copy(
+                tree.root / f"tests/suite/a/other/{name}", tree.root / f"tests/suite/a/case/{name}"
+            )
         problems = self.contents(tree)
-        self.assertIn("tests/suite/a/copy/data.yaml: not listed in SHA256SUMS", problems)
-        self.assertIn("tests/suite/a/copy/meta.yaml: not listed in SHA256SUMS", problems)
+        self.assertIn("tests/suite/a/case/data.yaml: its contents differ from SHA256SUMS", problems)
+        self.assertIn("tests/suite/a/case/meta.yaml: its contents differ from SHA256SUMS", problems)
 
-    def test_case_linked_under_another_name(self):
+    def test_case_replaced_by_a_link_to_another_listed_case(self):
         tree = self.contents_tree()
-        os.symlink("case", tree.root / "tests/suite/a/copy")
-        self.assert_contents_fail(tree, "tests/suite/a/copy: a link inside a pinned directory")
+        shutil.rmtree(tree.root / "tests/suite/a/case")
+        os.symlink("other", tree.root / "tests/suite/a/case")
+        problems = self.contents(tree)
+        self.assertIn("tests/suite/a/case: a link inside a pinned directory", problems)
+        self.assertIn("tests/suite/a/case/data.yaml: listed in SHA256SUMS but missing", problems)
 
     def test_linked_case_directory(self):
         # The listed files read through the link with the right digests.
@@ -312,6 +333,105 @@ class Pins(unittest.TestCase):
         self.assertIn(
             "tests/suite/a/inner/SHA256SUMS: a SHA256SUMS inside a pinned directory", problems
         )
+
+    def main_exit_code(self, tree: Tree) -> int:
+        """The exit code of the script's own entry point on a tree, as CI runs it."""
+        try:
+            with (
+                mock.patch.object(pins, "ROOT", tree.root),
+                mock.patch.dict(os.environ, {pins.ARCHIVES: ""}),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                return pins.main()
+        finally:
+            tree.tmp.cleanup()
+
+    def test_main_checks_contents(self):
+        # Without the content check in `main`, the edited tree would exit 0.
+        self.assertEqual(self.main_exit_code(self.contents_tree()), 0)
+        tree = self.contents_tree()
+        tree.write("tests/suite/a/case/meta.yaml", CASES["case/meta.yaml"].replace("6", "7"))
+        self.assertEqual(self.main_exit_code(tree), 1)
+
+    def edit_metadata_with_quoted_key(self, tree: Tree) -> None:
+        path = "tests/suite/a/case/meta.yaml"
+        tree.write(path, '{"post_fork": heze, ' + CASES["case/meta.yaml"][1:])
+
+    def test_linked_manifest(self):
+        # The manifest moves out unchanged and a link takes its place.
+        # So every listed digest still matches, and only the metadata is edited.
+        tree = self.contents_tree()
+        shutil.move(tree.root / "tests/suite/a/SHA256SUMS", tree.root / "saved")
+        os.symlink("../../../saved", tree.root / "tests/suite/a/SHA256SUMS")
+        self.edit_metadata_with_quoted_key(tree)
+        problems = pins.check_contents(tree.root)
+        self.assertIn("tests/suite/a/SHA256SUMS: a link in place of a SHA256SUMS", problems)
+        self.assertIn(
+            "tests/suite/a: a pinned directory with no SHA256SUMS that the check could read",
+            problems,
+        )
+        self.assertEqual(self.main_exit_code(tree), 1)
+
+    def test_dangling_manifest(self):
+        # The older checks read the manifest too, and must not raise.
+        tree = self.contents_tree()
+        (tree.root / "tests/suite/a/SHA256SUMS").unlink()
+        os.symlink("../../../nowhere", tree.root / "tests/suite/a/SHA256SUMS")
+        self.assertEqual(self.main_exit_code(tree), 1)
+
+    def test_linked_tree(self):
+        # Its files still hash right through the link, so a check that walked it would pass.
+        for top in ("tests", "bindings/python/tests"):
+            with self.subTest(top=top):
+                tree = self.contents_tree()
+                shutil.move(tree.root / top, tree.root / "real")
+                os.symlink(tree.root / "real", tree.root / top)
+                self.assertIn(f"{top}: the test tree is a link", pins.check_contents(tree.root))
+                self.assertEqual(self.main_exit_code(tree), 1)
+
+    def test_manifest_without_content_check(self):
+        tree = self.contents_tree()
+        (tree.root / "tests/suite/b/SHA256SUMS").unlink()
+        self.assert_contents_fail(tree, "tests/suite/b: a pinned directory with no SHA256SUMS")
+
+    def test_manifest_name_in_another_case(self):
+        # A file system that ignores case would read it as a SHA256SUMS.
+        tree = self.contents_tree()
+        tree.write("tests/suite/a/inner/sha256sums", "")
+        problems = self.contents(tree)
+        self.assertIn("tests/suite/a/inner/sha256sums: a manifest name in another case", problems)
+
+    def test_case_in_a_cache_directory(self):
+        # A reader that lists the cases, or globs for data.yaml, would load these.
+        tree = self.contents_tree()
+        shutil.copytree(tree.root / "tests/suite/a/case", tree.root / "tests/suite/a/__pycache__")
+        tree.write("tests/suite/a/case/__pycache__/data.yaml", CASES["case/data.yaml"])
+        tree.write("tests/suite/a/__pycache__/deeper/x.pyc", "bytes\n")
+        problems = self.contents(tree)
+        for name in (
+            "a/__pycache__/data.yaml",
+            "a/__pycache__/meta.yaml",
+            "a/case/__pycache__/data.yaml",
+            "a/__pycache__/deeper/x.pyc",
+        ):
+            self.assertIn(f"tests/suite/{name}: not listed in SHA256SUMS", problems)
+
+    def test_line_without_a_path(self):
+        # The older read of the manifest raised an IndexError here.
+        tree = self.contents_tree("xxx\n")
+        self.assertEqual(self.main_exit_code(tree), 1)
+
+    def test_files_of_a_checkout(self):
+        tree = self.contents_tree()
+        tree.write("tests/suite/a/.DS_Store", "")
+        tree.write("tests/suite/a/case/.DS_Store", "")
+        self.assertEqual(self.contents(tree), [])
+        for name in ("case/.data.yaml.swp", "case/data.yaml~", ".pytest_cache/v/cache/lastfailed"):
+            with self.subTest(name=name):
+                tree = self.contents_tree()
+                tree.write(f"tests/suite/a/{name}", "x\n")
+                self.assert_contents_fail(tree, f"tests/suite/a/{name}: not listed")
 
     def test_short_pin(self):
         tree = Tree()

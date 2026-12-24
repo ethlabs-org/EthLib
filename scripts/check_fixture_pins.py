@@ -35,8 +35,11 @@ GROUP_FIELDS = {"cases", "subset", "generator", "checked"}
 # A licence or a Python file pins no case.
 NOT_A_CASE = re.compile(r"(?:^|/)LICENSE$|\.py$")
 # A file of a pinned directory that its SHA256SUMS need not list: documentation or source.
-# That is a Markdown file, a Python file or a licence, and anything under `__pycache__`.
-NOT_A_FIXTURE = re.compile(r"(?:^|/)LICENSE$|\.md$|\.py$|(?:^|/)__pycache__/")
+# That is a Markdown, Python or licence file, a `.pyc` directly in `__pycache__`, or `.DS_Store`.
+# Every other file must be listed, editor swap files and test caches included.
+NOT_A_FIXTURE = re.compile(
+    r"(?:^|/)LICENSE$|\.md$|\.py$|(?:^|/)__pycache__/[^/]+\.pyc$|(?:^|/)\.DS_Store$"
+)
 # A line of a SHA256SUMS: a lowercase digest, two spaces and a path, as `sha256sum` writes them.
 SUMS_LINE = re.compile(r"([0-9a-f]{64})  (\S(?:.*\S)?)")
 # The tests that import the runtime oracles, and the lock file that pins their versions.
@@ -68,10 +71,10 @@ def readme(directory: Path, root: Path) -> Path | None:
 
 def pinned_files(directory: Path) -> list[str]:
     """The files that the SHA256SUMS of a directory pins, relative to the directory."""
+    # A malformed line pins no file here, and the content check reports it.
     lines = (directory / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
-    return [
-        line.split(maxsplit=1)[1] for line in lines if line.strip() and not line.startswith("#")
-    ]
+    parts = [line.split(maxsplit=1) for line in lines if not line.startswith("#")]
+    return [part[1] for part in parts if len(part) == 2]
 
 
 def glob_pattern(glob: str) -> re.Pattern[str]:
@@ -166,7 +169,7 @@ def check_generators(
             directory = root / key
             if table == "archives":
                 files, complete = members.get(key), False
-            elif (directory / "SHA256SUMS").is_file():
+            elif regular_file(directory / "SHA256SUMS"):
                 files, complete = pinned_files(directory), True
             else:
                 files, complete = None, True
@@ -337,6 +340,9 @@ def check(root: Path, members: dict[str, list[str]] | None = None) -> list[str]:
 
     for directory in sorted(set(pinned) & set(expected)):
         sums = root / directory / "SHA256SUMS"
+        # A linked or dangling manifest is read by nobody, and the content check reports it.
+        if not regular_file(sums):
+            continue
         named = {
             line[len(SOURCE_LINE) :].strip()
             for line in sums.read_text(encoding="utf-8").splitlines()
@@ -434,6 +440,23 @@ def check(root: Path, members: dict[str, list[str]] | None = None) -> list[str]:
     return problems
 
 
+def regular_file(path: Path) -> bool:
+    """Whether a path is a file itself, not a link to one."""
+    return not path.is_symlink() and path.is_file()
+
+
+def declared_directories(root: Path) -> set[str]:
+    """The pinned directories that `tests/sources.toml` names, relative to the root."""
+    path = root / SOURCES
+    if not path.is_file():
+        return set()
+    config = tomllib.loads(path.read_text(encoding="utf-8"))
+    declared = set(config.get("other", {}))
+    for entry in config.get("repositories", {}).values():
+        declared.update(entry.get("directories", []))
+    return declared
+
+
 def safe_name(name: str) -> bool:
     """Whether a listed path stays inside its directory: relative, with no `.` or `..` step."""
     parts = name.split("/")
@@ -480,26 +503,41 @@ def holds_sums(target: Path) -> bool:
 def check_contents(root: Path) -> list[str]:
     """Every problem of the contents of the pinned directories, against their SHA256SUMS."""
     problems = []
+    checked: set[str] = set()
     for tree in TREES:
         top = root / tree
+        # A linked tree is not walked: its manifests would be checked through the link.
+        if top.is_symlink():
+            problems.append(f"{tree}: the test tree is a link")
+            continue
         if not top.is_dir():
             continue
         files, links = walk(top)
-        # The search for SHA256SUMS follows no link.
-        # So a linked directory that holds one would go unchecked, and is reported.
         for name in links:
-            target = (top / name).resolve()
-            if target.is_dir() and holds_sums(target):
+            target = top / name
+            # A linked manifest would switch the check of its directory off.
+            if name.rsplit("/", 1)[-1].lower() == "sha256sums":
+                problems.append(f"{tree}/{name}: a link in place of a SHA256SUMS")
+            # The search for SHA256SUMS follows no link.
+            # So a linked directory that holds one would go unchecked, and is reported.
+            elif target.resolve().is_dir() and holds_sums(target.resolve()):
                 problems.append(f"{tree}/{name}: a link to a pinned directory")
-        pinned = sorted(
-            name.removesuffix("SHA256SUMS").rstrip("/")
-            for name in files
-            if name == "SHA256SUMS" or name.endswith("/SHA256SUMS")
-        )
-        for relative in pinned:
+        pinned = []
+        for name in files:
+            last = name.rsplit("/", 1)[-1]
+            if last == "SHA256SUMS":
+                pinned.append(name.removesuffix("SHA256SUMS").rstrip("/"))
+            elif last.lower() == "sha256sums":
+                # A file system that ignores case would find it as a SHA256SUMS elsewhere.
+                problems.append(f"{tree}/{name}: a manifest name in another case")
+        for relative in sorted(pinned):
             directory = top / relative if relative else top
             where = directory.relative_to(root).as_posix()
+            checked.add(where)
             problems += check_directory(directory, where, files, links, relative)
+    # Each directory that the pins name gets the content check, however its manifest is hidden.
+    for where in sorted(declared_directories(root) - checked):
+        problems.append(f"{where}: a pinned directory with no SHA256SUMS that the check could read")
     return problems
 
 
