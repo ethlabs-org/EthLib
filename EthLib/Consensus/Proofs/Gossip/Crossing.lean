@@ -316,7 +316,8 @@ theorem votedBlockOutcome_of_onlyIzar (root : Root) :
 theorem voteOutcome_of_onlyIzar (statuses : PayloadStatuses) (data : AttestationData) :
     view.voteOutcome statuses data =
       EthLib.Consensus.voteOutcome view.izar statuses data := by
-  unfold voteOutcome EthLib.Consensus.voteOutcome voteAncestryOutcome attestationPayloadOutcome
+  unfold voteOutcome payloadOutcome EthLib.Consensus.voteOutcome voteAncestryOutcome
+    attestationPayloadOutcome
     Store.block
   simp only [checkpointBlock_of_onlyIzar only, header?_of_onlyIzar only,
     isPayloadVerified_of_onlyIzar only]
