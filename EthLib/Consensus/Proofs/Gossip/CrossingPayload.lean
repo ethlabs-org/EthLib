@@ -55,11 +55,10 @@ theorem maxPayloadGasLimit_of_onlyIzar (only : view.OnlyIzar) (block : BeaconBlo
       | some parent =>
         by_cases full : (child.body.signedExecutionPayloadBid (by decide)).message.parentBlockHash =
             (parent.body.signedExecutionPayloadBid (by decide)).message.blockHash
-        · cases held : (view.izar.payloads (by decide))[child.parentRoot]? with
-          | none => simp (config := { decide := true }) [Store.parentPayloadStatus, full, held,
-              missing, throw, throwThe, MonadExceptOf.throw]
-          | some => simp (config := { decide := true }) [Store.parentPayloadStatus, full, held,
-              bind, Except.bind]
+        · cases (view.izar.payloads (by decide))[child.parentRoot]? with
+          | none => simp (config := { decide := true }) [Store.parentPayloadStatus, full, missing,
+              throw, throwThe, MonadExceptOf.throw]
+          | some => simp (config := { decide := true }) [Store.parentPayloadStatus, full]
         · by_cases lower : parent.slot < child.slot
           · first
             | exact absurd (UInt64.lt_iff_toNat_lt.mp lower) (by omega)
