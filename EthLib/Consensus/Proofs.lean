@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Accessors
+public import EthLib.Consensus.Proofs.BlockAccepted.AnchorGenesis
 public import EthLib.Consensus.Proofs.BlockAccepted.Attestations
 public import EthLib.Consensus.Proofs.BlockAccepted.ChainBlocks
 public import EthLib.Consensus.Proofs.BlockAccepted.ChainExtend
