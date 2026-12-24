@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Gossip.Attestation
+public import EthLib.Consensus.Gossip.Bid
 public import EthLib.Consensus.Gossip.Operations
 public import EthLib.Consensus.Gossip.Payload
 public import EthLib.Consensus.Gossip.ProposerPreferences
@@ -19,9 +20,9 @@ A crossing view puts a Heze store and an Izar store side by side, with the root 
 
 A check that reads a Heze state for an Izar slot reads it across `upgrade_to_izar`.
 
-Six topics have their checks here.
+Seven topics have their checks here.
 
-They are votes, payload votes, blocks, preferences of proposers and the two kinds of slashings.
+They are votes, payload votes, blocks, bids, preferences and the two kinds of slashings.
 
 The checks, their order and their reasons are those of the topic on a store of Izar alone.
 
@@ -378,6 +379,174 @@ def validateBeaconBlock (seen : Seen) (signed : SignedBeaconBlock preset .pq)
   -- When the parent is empty, REJECT unless the bid builds on the latest block hash of that state.
   return rejectUnless (full || bid.parentBlockHash == advanced.latestBlockHash (by decide))
     "bid does not build on the parent's execution head"
+
+/-! ## Bids -/
+
+/-- The root that fixes the proposer shuffling of an epoch, on the chain of a block. -/
+def shufflingDependentRoot (root : Root) (epoch : Epoch) : Except ForkChoiceError Root := do
+  let slot ← (computeShufflingDependentSlot preset epoch).mapError .arith
+  view.ancestor root slot
+
+/-- Whether an Izar bid builds on the branch of a head that a store of either fork holds.
+
+The checks are those of `Store.isBidCompatibleWithHead`, with the head given. -/
+def isBidCompatibleAt {fork : Fork} (store : Store preset fork) (gloas : .glamsterdam ≤ fork)
+    (head : ForkChoiceNode) (bid : ExecutionPayloadBid preset .pq) :
+    Except ForkChoiceError Bool := do
+  let headBlock ← store.block head.root
+  let headBid := (headBlock.body.signedExecutionPayloadBid gloas).message
+  let onParentPayload := bid.parentBlockHash == headBid.parentBlockHash
+  -- A bid on the parent of the head block, and on that payload, would reorg the head.
+  if bid.parentBlockRoot == headBlock.parentRoot && onParentPayload then
+    let nextSlot ← (addChecked headBlock.slot 1).mapError .arith
+    let late ← store.isHeadLate head.root
+    let equivocated ← store.isProposerEquivocation head.root
+    return nextSlot == bid.slot && (late || equivocated)
+  -- Otherwise the bid builds on the head block itself, and on the payload a proposer would choose.
+  if bid.parentBlockRoot != head.root then return false
+  if ← store.shouldBuildOnFull gloas head bid.slot then
+    return bid.parentBlockHash == headBid.blockHash
+  return onParentPayload
+
+/-- Whether an Izar bid builds on the branch of the head, with the payload status of the head.
+
+The arrival time, the payload votes and the rival blocks of the head are those of its own part. -/
+def isBidCompatibleWithHead (headStatus : PayloadStatus) (bid : ExecutionPayloadBid preset .pq) :
+    Except ForkChoiceError Bool :=
+  let head : ForkChoiceNode := ⟨view.head, headStatus⟩
+  if view.izar.blocks.contains view.head then isBidCompatibleAt view.izar (by decide) head bid
+  else isBidCompatibleAt view.heze (by decide) head bid
+
+/-- Whether the payload of the parent of a bid, of either fork, asks to exit its builder.
+
+It is `EthLib.Consensus.builderMayExit` for a view.
+
+After the upgrade the key of a builder is the request form of an XMSS key.
+
+So a Heze request that names the old BLS key of the builder does not match. -/
+def builderMayExit (state : BeaconState preset .pq) (bid : ExecutionPayloadBid preset .pq)
+    (builder : Builder) : Except ForkChoiceError Bool := do
+  if bid.parentBlockHash != (state.latestExecutionPayloadBid (by decide)).blockHash then
+    return false
+  match (view.izar.payloads (by decide))[bid.parentBlockRoot]? with
+  | some envelope => return envelope.executionRequests.exitsBuilder (by decide) builder
+  | none =>
+  match (view.heze.payloads (by decide))[bid.parentBlockRoot]? with
+  | some envelope => return envelope.executionRequests.exitsBuilder (by decide) builder
+  | none => throw (.payloadNotVerified bid.parentBlockRoot)
+
+/-- The checks of an Izar bid, with a parent and a head of either fork.
+
+They are those of `validateExecutionPayloadBid`, in the same order.
+
+The payload status of the head is an input, as the head is. -/
+def validateExecutionPayloadBid (seen : Seen) (headStatus : PayloadStatus)
+    (signed : SignedExecutionPayloadBid preset .pq) (currentTimeMs : UInt64) :
+    Except ForkChoiceError ValidationResult :=
+  let bid := signed.message
+  -- IGNORE unless its value beats the best value of a valid bid for its slot and its parents.
+  --
+  -- Only the highest bid for a slot and a parent is forwarded, as EIP-7732 specifies.
+  (ignoreUnless ((seen.bestExecutionPayloadBidFor
+      (bid.slot, bid.parentBlockHash, bid.parentBlockRoot)).all (· < bid.value))
+    "bid is not the highest value bid seen for this slot and parent").andThenM fun _ => do
+  -- IGNORE unless the clock is in its slot or in the slot before it.
+  let timely ← view.izar.isCurrentOrNextSlot config bid.slot currentTimeMs
+  (ignoreUnless timely "bid's slot is not the current or next slot").andThenM fun _ => do
+  -- IGNORE unless the payload votes of the slot before it were due.
+  --
+  -- The proposer of the slot does not select a bid that arrives earlier.
+  let due ← view.izar.previousPayloadAttestationDueMs config bid.slot
+  (ignoreUnless (due ≤ currentTimeMs)
+    "bid is received before the payload attestation deadline").andThenM fun _ =>
+  -- REJECT unless its execution payment is 0.
+  --
+  -- A bid carries no execution payment, as EIP-7732 specifies.
+  (rejectUnless (bid.executionPayment == 0) "bid's execution payment must be zero").andThenM
+    fun _ =>
+  -- REJECT when its block hash is its parent block hash.
+  (rejectUnless (bid.blockHash != bid.parentBlockHash)
+    "bid's block hash equals its parent block hash").andThenM fun _ =>
+  -- Let `e` be the epoch of the slot of the bid.
+  let proposalEpoch := computeEpochAtSlot preset bid.slot
+  -- REJECT unless it commits to at most the most blobs per block of the blob schedule at `e`.
+  (rejectUnless (bid.blobKzgCommitments.data.size ≤
+      (config.getBlobParameters proposalEpoch).maxBlobsPerBlock.toNat)
+    "too many blob kzg commitments").andThenM fun _ =>
+  -- IGNORE unless the parent block is known.
+  match view.header? bid.parentBlockRoot with
+  | none => return .ignore "bid's parent block root is not a known beacon block"
+  | some (parentSlot, _) =>
+  -- REJECT unless the parent block is at an earlier slot than the bid.
+  (rejectUnless (parentSlot < bid.slot) "bid's slot is not higher than its parent's slot").andThenM
+    fun _ =>
+  -- IGNORE unless the parent block has a state, which it has once the node imports it.
+  match view.state? bid.parentBlockRoot with
+  | none => return .ignore "bid's parent block post-state is unavailable"
+  | some parentState => do
+  -- IGNORE unless `e` is at most the current epoch of that state plus `MIN_SEED_LOOKAHEAD`.
+  let parentEpoch := getCurrentEpoch parentState.state
+  let lookahead ← (addChecked parentEpoch preset.MIN_SEED_LOOKAHEAD).mapError .arith
+  (ignoreUnless (proposalEpoch ≤ lookahead)
+    "bid's slot is past the parent's proposer lookahead").andThenM fun _ => do
+  -- IGNORE unless the node holds the preferences of the proposer for the slot.
+  --
+  -- They are keyed by the dependent root of `e` on the chain of the parent block.
+  --
+  -- A bid for a slot without the preferences of its proposer is not forwarded, as EIP-7732 says.
+  let dependentRoot ← view.shufflingDependentRoot bid.parentBlockRoot proposalEpoch
+  match seen.proposerPreferencesFor (bid.slot, dependentRoot) with
+  | none => return .ignore "matching proposer preferences have not been seen"
+  | some preferences =>
+  -- IGNORE unless the fee recipient of the bid is the one of the preferences.
+  (ignoreUnless (bid.feeRecipient == preferences.feeRecipient)
+    "bid's fee recipient does not match the proposer's preference").andThenM fun _ =>
+  -- IGNORE unless the node holds a valid envelope whose payload has the parent block hash.
+  match seen.executionPayloadGasLimitFor bid.parentBlockHash with
+  | none => return .ignore "bid's parent block hash is not a known execution payload"
+  | some parentGasLimit => do
+  -- IGNORE unless the gas limit moves from the limit of that payload toward the target.
+  --
+  -- The target is the target gas limit of the preferences.
+  let compatible ← (isGasLimitTargetCompatible parentGasLimit bid.gasLimit
+    preferences.targetGasLimit).mapError .arith
+  (ignoreUnless compatible "bid's gas limit is not compatible with the proposer's target").andThenM
+    fun _ => do
+  -- IGNORE unless the bid builds on the branch of the head of the fork choice.
+  let onHead ← view.isBidCompatibleWithHead headStatus bid
+  (ignoreUnless onHead "bid is not compatible with the current head branch").andThenM fun _ => do
+  -- REJECT unless its RANDAO mix is the mix of the current epoch of the parent state.
+  let randao ← (getRandaoMix parentState.state
+    (getCurrentEpoch parentState.state)).mapError .accessor
+  (rejectUnless (bid.prevRandao == randao) "bid's previous randao is incorrect").andThenM
+    fun _ => do
+  -- The parent state at the slot of the bid, across the upgrade when it is a Heze state.
+  let state ← parentState.izarStateAt config checks bid.slot
+  -- REJECT unless the builder index names a builder of that state.
+  match (state.builders (by decide)).data[bid.builderIndex.toNat]? with
+  | none => return .reject "builder index out of range"
+  | some builder =>
+  -- REJECT unless the builder is a payload builder, of version `PAYLOAD_BUILDER_VERSION`.
+  (rejectUnless (builder.version == PAYLOAD_BUILDER_VERSION)
+    "builder is not a payload builder").andThenM fun _ => do
+  -- REJECT unless the builder is active.
+  let active ← (isActiveBuilder state (by decide) bid.builderIndex).mapError .accessor
+  (rejectUnless active "builder is not active").andThenM fun _ => do
+  -- IGNORE unless the builder has fewer valid bids for the slot and parents than its limit.
+  let limit ← (getBuilderBidLimit state (by decide) bid.builderIndex).mapError .accessor
+  (ignoreUnless (seen.executionPayloadBidCount
+      (bid.slot, bid.parentBlockHash, bid.parentBlockRoot, bid.builderIndex) < limit.toNat)
+    "builder has reached its bid limit for this slot and parent").andThenM fun _ => do
+  -- IGNORE unless the balance of the builder covers the value of the bid.
+  let covered ← (canBuilderCoverBid state (by decide) bid.builderIndex bid.value).mapError .accessor
+  (ignoreUnless covered "builder cannot cover bid value").andThenM fun _ => do
+  -- IGNORE when the parent payload asks to exit the builder.
+  let exiting ← view.builderMayExit state bid builder
+  (ignoreUnless (!exiting) "builder may exit").andThenM fun _ => do
+  -- REJECT unless the builder signed the bid.
+  let valid ←
+    (verifyExecutionPayloadBidSignature config checks state (by decide) signed).mapError .transition
+  return rejectUnless valid "invalid bid signature"
 
 /-! ## Preferences of proposers -/
 

@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Gossip.Crossing
 public import EthLib.Consensus.Proofs.ForkChoice.Store
 public import EthLib.Consensus.Proofs.Gossip.Attestation
+public import EthLib.Consensus.Proofs.Gossip.Bid
 public import EthLib.Consensus.Proofs.Gossip.Block
 public import EthLib.Consensus.Proofs.Gossip.IzarSwitch
 public import EthLib.Consensus.Proofs.Gossip.Message
@@ -426,6 +427,63 @@ theorem validateBeaconBlock_of_onlyIzar {seen : Seen} {signed : SignedBeaconBloc
       simp only [Option.map_some, ForkedBeaconState.izarStateAt_of_izar, full]
       rfl
 
+theorem shufflingDependentRoot_of_onlyIzar (root : Root) (epoch : Epoch) :
+    view.shufflingDependentRoot root epoch = view.izar.getShufflingDependentRoot root epoch := by
+  unfold shufflingDependentRoot Store.getShufflingDependentRoot
+  cases computeShufflingDependentSlot preset epoch with
+  | error => rfl
+  | ok start =>
+    simp only [Except.mapError, bind, Except.bind, ancestor_of_onlyIzar only root start .pending]
+    cases view.izar.getAncestor ⟨root, .pending⟩ start <;> rfl
+
+theorem isBidCompatibleWithHead_of_onlyIzar {status : PayloadStatus}
+    (headOf : view.izar.getHead config = .ok ⟨view.head, status⟩)
+    (bid : ExecutionPayloadBid preset .pq) :
+    view.isBidCompatibleWithHead status bid =
+      view.izar.isBidCompatibleWithHead config (by decide) bid := by
+  unfold isBidCompatibleWithHead Store.isBidCompatibleWithHead
+  simp only [headOf, bind, Except.bind]
+  split
+  · rfl
+  · rename_i unknown
+    have missing : view.izar.blocks[view.head]? = none := by simpa using unknown
+    simp [isBidCompatibleAt, Store.block, only.blocks, missing, bind, Except.bind, throw,
+      throwThe, MonadExceptOf.throw]
+
+theorem builderMayExit_of_onlyIzar (state : BeaconState preset .pq)
+    (bid : ExecutionPayloadBid preset .pq) (builder : Builder) :
+    view.builderMayExit state bid builder =
+      EthLib.Consensus.builderMayExit view.izar (by decide) state bid builder := by
+  have missing : (view.heze.payloads (by decide))[bid.parentBlockRoot]? = none := by
+    have absent : ∀ map : Std.TreeMap Root (ExecutionPayloadEnvelope preset .hegota),
+        map.contains bid.parentBlockRoot = false → map[bid.parentBlockRoot]? = none := by
+      intro map absent
+      cases found : map[bid.parentBlockRoot]? with
+      | none => rfl
+      | some =>
+        have := Std.TreeMap.isSome_getElem?_eq_contains (t := map) (a := bid.parentBlockRoot)
+        simp [found, absent] at this
+    exact absent _ (only.payloads bid.parentBlockRoot)
+  unfold builderMayExit EthLib.Consensus.builderMayExit
+  cases (view.izar.payloads (by decide))[bid.parentBlockRoot]? <;>
+    simp [missing, pure, Except.pure]
+
+/-- **On an Izar store the crossing checks of a bid are those of the Izar topic.** -/
+theorem validateExecutionPayloadBid_of_onlyIzar {seen : Seen} {status : PayloadStatus}
+    {signed : SignedExecutionPayloadBid preset .pq} {currentTimeMs : UInt64}
+    (headOf : view.izar.getHead config = .ok ⟨view.head, status⟩) :
+    view.validateExecutionPayloadBid config checks seen status signed currentTimeMs =
+      EthLib.Consensus.validateExecutionPayloadBid config checks seen view.izar (by decide) signed
+        currentTimeMs := by
+  unfold validateExecutionPayloadBid EthLib.Consensus.validateExecutionPayloadBid
+  simp only [header?_of_onlyIzar only, state?_of_onlyIzar only,
+    shufflingDependentRoot_of_onlyIzar only, isBidCompatibleWithHead_of_onlyIzar only headOf,
+    builderMayExit_of_onlyIzar only]
+  cases view.izar.blocks[signed.message.parentBlockRoot]? <;>
+    cases view.izar.blockStates[signed.message.parentBlockRoot]? <;>
+    simp only [Option.map_some, Option.map_none, ForkedBeaconState.izarStateAt_of_izar]
+  rfl
+
 /-- **On an Izar store the crossing checks of preferences are those of the Izar topic.** -/
 theorem validateProposerPreferences_of_onlyIzar {seen : Seen}
     {signed : SignedProposerPreferences .pq} {currentTimeMs : UInt64} {node : ForkChoiceNode}
@@ -795,6 +853,109 @@ theorem block_accept_reads {signed : SignedBeaconBlock preset .pq}
         have isExpected : signed.message.proposerIndex = expected := by simpa using same
         exact ⟨state, proposer, parentState, advanced, stateOf, found, isValid ▸ validOf, held,
           advancedOf, isExpected ▸ mapError_ok_iff.mp expectedOf⟩
+
+/-- **BID: what an accepted bid reads, with a parent of either fork.**
+
+The builder and its key come from the state of the parent at the slot of the bid.
+
+A Heze parent is read across the upgrade there (`ForkedBeaconState.izarStateAt_crosses`).
+
+The RANDAO mix comes from the state of the parent as it is.
+
+The preferences are those seen for the slot, on either topic. -/
+theorem bid_accept_reads {signed : SignedExecutionPayloadBid preset .pq} {status : PayloadStatus}
+    (accepted : view.validateExecutionPayloadBid config checks seen status signed currentTimeMs =
+      .ok accept) :
+    ∃ parentState state builder root preferences,
+      view.state? signed.message.parentBlockRoot = some parentState ∧
+      getRandaoMix parentState.state (getCurrentEpoch parentState.state) =
+        .ok signed.message.prevRandao ∧
+      view.shufflingDependentRoot signed.message.parentBlockRoot
+        (computeEpochAtSlot preset signed.message.slot) = .ok root ∧
+      seen.proposerPreferencesFor (signed.message.slot, root) = some preferences ∧
+      parentState.izarStateAt config checks signed.message.slot = .ok state ∧
+      (state.builders (by decide)).data[signed.message.builderIndex.toNat]? = some builder ∧
+      isActiveBuilder state (by decide) signed.message.builderIndex = .ok true ∧
+      verifyExecutionPayloadBidSignature config checks state (by decide) signed = .ok true := by
+  unfold validateExecutionPayloadBid at accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨timely, -, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨due, -, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  split at accepted
+  · cases accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  split at accepted
+  · cases accepted
+  rename_i parentState parentOf
+  obtain ⟨lookahead, -, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨root, rootOf, accepted⟩ := bind_ok_iff.mp accepted
+  split at accepted
+  · cases accepted
+  rename_i preferences held
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  split at accepted
+  · cases accepted
+  obtain ⟨compatible, -, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨onHead, -, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨randao, randaoOf, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨mix, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨state, stateOf, accepted⟩ := bind_ok_iff.mp accepted
+  split at accepted
+  · cases accepted
+  rename_i builder builderOf
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨active, activeOf, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨isActive, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨limit, -, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨covered, -, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨exiting, -, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨valid, validOf, accepted⟩ := bind_ok_iff.mp accepted
+  have isValid : valid = true := by simpa [pure, Except.pure] using accepted
+  have same : signed.message.prevRandao = randao := by simpa using mix
+  have isActive : active = true := by simpa using isActive
+  subst isValid isActive same
+  exact ⟨parentState, state, builder, root, preferences, parentOf, mapError_ok_iff.mp randaoOf,
+    rootOf, held, stateOf, builderOf, mapError_ok_iff.mp activeOf, mapError_ok_iff.mp validOf⟩
+
+/-- **BID with a Heze parent: a bid from `F` on is checked in the upgraded state of its parent.**
+
+A Heze head or parent is no reason to reject it. -/
+theorem bid_accept_crosses {signed : SignedExecutionPayloadBid preset .pq} {status : PayloadStatus}
+    {parent : BeaconState preset .hegota}
+    (parentOf : view.state? signed.message.parentBlockRoot = some ⟨.hegota, parent⟩)
+    (accepted : view.validateExecutionPayloadBid config checks seen status signed currentTimeMs =
+      .ok accept) :
+    ∃ pre post count state, upgradeToIzar1880 config pre = .ok post ∧
+      computeEpochAtSlot preset pre.slot = config.IZAR_FORK_EPOCH ∧
+      advanceSlots config checks count post = .ok state ∧
+      verifyExecutionPayloadBidSignature config checks state (by decide) signed = .ok true := by
+  obtain ⟨other, state, -, -, -, same, -, -, -, stateOf, -, -, valid⟩ := bid_accept_reads accepted
+  rw [parentOf, Option.some.injEq] at same
+  subst same
+  obtain ⟨pre, post, count, upgraded, epoch, -, rest⟩ :=
+    ForkedBeaconState.izarStateAt_crosses stateOf
+  exact ⟨pre, post, count, state, upgraded, epoch, rest, valid⟩
+
+/-- **R8 with a Heze head: without preferences from the Heze topic, no bid for `F` passes.** -/
+theorem bid_for_switch_not_accepted {signed : SignedExecutionPayloadBid preset .pq}
+    {status : PayloadStatus}
+    (without : Proofs.Gossip.IzarSwitch.NoSwitchPreferences preset config seen)
+    (atSwitch : computeEpochAtSlot preset signed.message.slot = config.IZAR_FORK_EPOCH) :
+    view.validateExecutionPayloadBid config checks seen status signed currentTimeMs ≠
+      .ok accept := fun accepted => by
+  obtain ⟨-, -, -, root, preferences, -, -, -, held, -⟩ := bid_accept_reads accepted
+  exact without _ root preferences held atSwitch
 
 /-- **R9: the proposer and the key of accepted preferences come from the dependent block.**
 
