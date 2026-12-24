@@ -34,9 +34,6 @@ structure ChainRoom (builders index : Nat) (state : BeaconState Preset.mainnet .
   payments : PaymentsWithin builders ⟨.pq, state⟩
   /-- The queued partial withdrawals fit, and the next withdrawal index is at most `index`. -/
   queues : QueuesWithin index ⟨.pq, state⟩
-  /-- They also fit with the least balance to activate, which a request adds to them. -/
-  partials : ∀ index, Preset.mainnet.MIN_ACTIVATION_BALANCE.toNat +
-    queuedPartialSum state (by decide) index < 2 ^ 64
   /-- Each effective balance is at most the maximum that its validator stores. -/
   stored : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance
   /-- Each pending payment has room for the validators that may still weigh it. -/
@@ -55,7 +52,7 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
     (within : (getCurrentEpoch state).toNat ≤ startEpoch + epochs)
     (bounded : BlockBounded limits block.body)
     -- The rewards of the attestations of one block fit on top of the balances.
-    (rewards : attestationBudget config (start.spend spent) (step.spend spent) limits budget epochs +
+    (rewards : attestationBudget config start step limits budget epochs +
       Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
         (64 * (Preset.mainnet.baseRewardCeilingAt .pq * max 1 scale)) / 448 +
       Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
@@ -72,7 +69,7 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
     (proposer : ∃ index, getBeaconProposerIndex state = .ok index ∧
       index.toNat < state.validators.data.size) :
     IzarBlockRoom config checks engine state block
-      (attestationBudget config (start.spend spent) (step.spend spent) limits budget epochs)
+      (attestationBudget config start step limits budget epochs)
       (start.scores + config.INACTIVITY_SCORE_BIAS.toNat * epochs) scale := by
   have member : MainnetMember config := scheduled.eq
   have conditions := (numbers.conditionsAt member).spend spentLe
@@ -129,7 +126,7 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
             (partialExitCost_le_limits bounded ((Nat.le_add_right _ _).trans funded))
           matched := holds.invariant.balancesMatch
           served := by omega
-          partials := room.partials
+          partials := room.queues.sums (show Fork.pectra ≤ Fork.pq by decide)
           balances := by omega
           doubled := by omega
           storedBound := holds.shaped.storedBound (by decide)
@@ -137,7 +134,8 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
       nodup := holds.sets.nodup
       slashings := holds.slashingRoom conditions (Nat.le_refl _) covers (by decide) (by decide)
         (by decide) raised within proposer
-      attesting := fun _ turned => holds.attestationRoom conditions (Nat.le_refl _) raised within
+      attesting := fun _ turned => ChainHolds.attestationRoom (start := start.spend spent)
+        (step := step.spend spent) conditions (Nat.le_refl _) holds raised within
         bounded (by omega) (by rw [member.orbitSize]; omega) rewards room.stored room.paid turned }
 
 /-- The conditions on the envelope of an Izar block: its signature and its state root.
@@ -178,7 +176,7 @@ theorem ScenarioChainWithinAt.exists_block_of_valid
       (signed.message.slot.toNat - reached.state.slot.toNat))
     (floor : TotalActiveFloor config advanced)
     -- The rewards of the attestations of one block fit on top of the balances.
-    (rewards : attestationBudget config (start.spend spent) (step.spend spent) limits budget epochs +
+    (rewards : attestationBudget config start step limits budget epochs +
       Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
         (64 * (Preset.mainnet.baseRewardCeilingAt .pq * max 1 scale)) / 448 +
       Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
