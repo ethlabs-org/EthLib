@@ -61,7 +61,7 @@ imports = ["py_lean_pq"]
 
 [generators."izar pyspec, EthLib scenarios"]
 computes = "the Izar Python specification of ethlabs-org/consensus-specs, unchanged, called by three scripts that EthLib wrote; each case records what one of its functions returns, or that it raises, with XMSS in py-lean-pq"
-version = "ethlabs-org/consensus-specs 0a523c914, package eth-consensus-specs 1.7.2, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+version = "ethlabs-org/consensus-specs 3c2f7efb5, package eth-consensus-specs 1.7.2, py-lean-pq 0.26.0, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md, and the izar_*.py scripts of tests/consensus/pq/generator"
 imports = ["eth_consensus_specs", "snappy", "ssz"]
 

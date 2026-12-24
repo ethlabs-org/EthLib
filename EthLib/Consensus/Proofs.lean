@@ -236,6 +236,7 @@ public import EthLib.Consensus.Proofs.Gossip.AttesterSlashingFailures
 public import EthLib.Consensus.Proofs.Gossip.AttesterSlashingOrder
 public import EthLib.Consensus.Proofs.Gossip.Bid
 public import EthLib.Consensus.Proofs.Gossip.Block
+public import EthLib.Consensus.Proofs.Gossip.BlockAttestationCount
 public import EthLib.Consensus.Proofs.Gossip.BlockHandler
 public import EthLib.Consensus.Proofs.Gossip.LightClient
 public import EthLib.Consensus.Proofs.Gossip.Bounds

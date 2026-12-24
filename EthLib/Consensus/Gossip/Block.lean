@@ -25,6 +25,8 @@ A block on the full parent needs the parent payload verified, and its bid must n
 
 A block on the empty parent must bid on the execution head of the parent state.
 
+From PQ its signature counts must be within their limits, with one signature for each attester.
+
 The checks run in a fixed order, and the first check that fails gives the outcome.
 
 The checks that read the chain read the state after the head.
@@ -119,6 +121,40 @@ def blobCountWithinLimit (config : Config) (before : fork < .glamsterdam)
   -- Before Deneb a block commits to no blob.
   else true
 
+/-- From PQ: whether each attestation of a block has one signature for each set aggregation bit.
+
+`has_valid_signature_counts` counts attesters, not signatures, so the topic checks this too.
+
+Before PQ the topic does not check it. -/
+def attestationSignaturesMatch (body : BeaconBlockBody preset fork) : Bool :=
+  if pq : .pq ≤ fork then
+    body.attestations.data.all fun attestation =>
+      (attestation.signature.xmss pq).data.size == attestation.aggregationBits.bits.count true
+  else true
+
+/-- From PQ: the outcome of the check that each attester slashing has one signature for each index.
+
+The slashings are checked in order, and in each slashing attestation 1 before attestation 2.
+
+The first indexed attestation with another count of signatures gives the reason.
+
+Before PQ the topic does not check it. -/
+def attesterSlashingSignaturesOutcome (body : BeaconBlockBody preset fork) : ValidationResult :=
+  if pq : .pq ≤ fork then
+    -- Whether an indexed attestation has one signature for each attesting index.
+    let signedEach (indexed : IndexedAttestation preset fork) : Bool :=
+      (indexed.signature.xmss pq).data.size == indexed.attestingIndices.data.size
+    -- The number of the first indexed attestation that fails, in the order of the spec.
+    let failing := body.attesterSlashings.data.findSome? fun slashing =>
+      if !signedEach slashing.attestation1 then some 1
+      else if !signedEach slashing.attestation2 then some 2
+      else none
+    match failing with
+    | some 1 => .reject "attester slashing attestation 1 has the wrong number of signatures"
+    | some _ => .reject "attester slashing attestation 2 has the wrong number of signatures"
+    | none => .accept
+  else .accept
+
 /-- The proposer that the state of the parent expects at the slot of a block.
 
 From Electra, the checks verify the deposit signatures that an epoch boundary reads. -/
@@ -150,9 +186,15 @@ def validateGloasBeaconBlock (config : Config) (checks : SignatureChecks) (seen 
     "block is not from a slot greater than the latest finalized slot").andThenM fun _ =>
   -- From PQ, REJECT if either the total signature count or its slashing part exceeds its limit.
   --
-  -- The types of the operation lists bound their counts, so no other count check remains.
+  -- The types of the operation lists bound their counts, so no other count limit remains.
   (rejectUnless (fork < .pq ∨ hasValidSignatureCounts block.body = true)
     "too many signatures").andThenM fun _ =>
+  -- From PQ, REJECT unless each attestation has one signature for each set aggregation bit.
+  (rejectUnless (attestationSignaturesMatch block.body)
+    "attestation has the wrong number of signatures").andThenM fun _ =>
+  -- From PQ, REJECT unless each indexed attestation of each attester slashing has one signature
+  -- for each attesting index, attestation 1 before attestation 2.
+  (attesterSlashingSignaturesOutcome block.body).andThenM fun _ =>
   -- IGNORE unless the parent block is known.
   match store.blocks[block.parentRoot]? with
   | none => return .ignore "block's parent has not been seen"

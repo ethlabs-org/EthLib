@@ -4,10 +4,13 @@ public import EthLib.Consensus.Gossip.Block
 public import EthLib.Consensus.Proofs.ForkChoice.Handlers
 public import EthLib.Consensus.Proofs.ForkChoice.Reachable
 public import EthLib.Consensus.Proofs.Gossip.Block
+public import EthLib.Consensus.Proofs.Gossip.BlockAttestationCount
 public import EthLib.Consensus.Proofs.Gossip.Payload
 public import EthLib.Consensus.Proofs.Transition.BlockRoots
 public import EthLib.Consensus.Proofs.Transition.Operations
 public import EthLib.Consensus.Proofs.Transition.PayloadInputs
+public import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
+public import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 public import EthLib.Consensus.Proofs.Transition.StateTransition
 public import EthLib.Networking.Proofs.Gossip.Validation
 import EthLib.Consensus.Proofs.Transition.Execution
@@ -19,7 +22,9 @@ A block that the topic rejects is invalid, and its sender is penalized.
 
 So a check that rejects a block that the block handler accepts penalizes an honest peer.
 
-The topic rejects a new block that the handler accepts for one of three reasons only.
+The topic rejects a new block that the handler accepts only for the reasons listed below.
+
+Before PQ there are three; from PQ an attestation that fails `attestationSignaturesMatch` adds one.
 -/
 
 @[expose] public section
@@ -64,6 +69,28 @@ theorem hasValidSignatureCounts_of_onBlock (gloas : .glamsterdam ≤ fork)
   obtain ⟨_, _, operatedOk⟩ := processBlock_operations gloas computed
   obtain ⟨run, -⟩ := processOperations_steps_of_gloas gloas operatedOk
   exact run.signaturesBounded
+
+/-- From Gloas, a new block that the block handler accepts passes the attester slashing check of
+the topic.
+
+The operations step checks both indexed attestations of each attester slashing.
+
+From PQ a valid indexed attestation carries one signature for each attesting index. -/
+theorem attesterSlashingSignaturesOutcome_of_onBlock (gloas : .glamsterdam ≤ fork)
+    {after : Store preset fork} (root : SszType.hashTreeRoot signed.message = .ok blockRoot)
+    (new : ¬ store.blocks.contains blockRoot)
+    (added : store.onBlock config checks sources signed = .ok after) :
+    attesterSlashingSignaturesOutcome signed.message.body = .accept := by
+  obtain ⟨_, _, _, -, -, -, computed⟩ := processBlock_of_onBlock root new added
+  obtain ⟨_, _, operatedOk⟩ := processBlock_operations gloas computed
+  obtain ⟨run, -⟩ := processOperations_steps_of_gloas gloas operatedOk
+  refine attesterSlashingSignaturesOutcome_eq_accept.mpr fun pq slashing member => ?_
+  -- The run processes the slashing on the state that the earlier slashings leave.
+  obtain ⟨-, -, -, -, -, -, step⟩ :=
+    foldlM_ok_of_mem (Array.mem_toList_iff.mpr member) run.attesterSlashedOk
+  obtain ⟨-, valid1, valid2⟩ := processAttesterSlashing_checks step
+  exact ⟨(isValidIndexedAttestation_xmss_size pq valid1).trans Array.length_toList,
+    (isValidIndexedAttestation_xmss_size pq valid2).trans Array.length_toList⟩
 
 /-- From Gloas, a new block that the block handler accepts passes the blob check of the topic.
 
@@ -437,11 +464,10 @@ theorem validateBeaconBlock_reject_of_onBlock_of_lt_gloas (before : fork < .glam
 
 /-- From Gloas, take a new block that the topic rejects and the handler accepts.
 
-The topic then rejects it for its proposer index or its signature.
+The topic then rejects it for its proposer index or its signature, which it checks on the head
+state, or from PQ for an attestation that fails `attestationSignaturesMatch`.
 
-It checks both on the head state.
-
-Every other check that rejects also fails in the handler. -/
+The hypotheses leave this exception possible; no valid chain is known to exhibit it. -/
 theorem validateGloasBeaconBlock_reject_of_onBlock (gloas : .glamsterdam ≤ fork)
     {orphanParent : Root}
     {seen : Seen} {currentTimeMs : UInt64} {reason : String} {after : Store preset fork}
@@ -451,7 +477,9 @@ theorem validateGloasBeaconBlock_reject_of_onBlock (gloas : .glamsterdam ≤ for
     (added : store.onBlock config checks sources signed = .ok after)
     (rejected : validateGloasBeaconBlock config checks seen store gloas signed currentTimeMs =
       .ok (.reject reason)) :
-    reason = "proposer index out of range" ∨ reason = "invalid proposer signature" := by
+    (reason = "proposer index out of range" ∨ reason = "invalid proposer signature") ∨
+      (.pq ≤ fork ∧ attestationSignaturesMatch signed.message.body = false ∧
+        reason = "attestation has the wrong number of signatures") := by
   obtain ⟨-, ⟨finalizedSlot, start, -⟩, checkpoint⟩ := Store.onBlock_checks root new added
   obtain ⟨parentState, advanced, _, parentKnown, slots, -, -⟩ :=
     processBlock_of_onBlock root new added
@@ -468,15 +496,25 @@ theorem validateGloasBeaconBlock_reject_of_onBlock (gloas : .glamsterdam ≤ for
     · exact decide_eq_true (.inl (Nat.lt_of_not_le pq))
   have blobs := blobKzgCommitments_size_le_of_onBlock gloas root new added
   have bidParent := bidParentRoot_of_onBlock gloas root new added
+  have slashings := attesterSlashingSignaturesOutcome_of_onBlock gloas root new added
+  -- The handler counts the attesting indices of an attestation as a set, not its set bits.
+  --
+  -- A repeated validator with two set bits makes them differ, and nothing here rules it out.
   unfold validateGloasBeaconBlock at rejected
   rcases parentFound : store.blocks[signed.message.parentRoot]? with _ | parent
-  · simp only [parentFound, signatures, rejectUnless, ite_true, bind, Except.bind, pure,
-      Except.pure, ignoreUnless_andThenM, ValidationResult.accept_andThenM] at rejected
+  · simp only [parentFound, signatures, slashings, rejectUnless, ite_true, bind, Except.bind,
+      pure, Except.pure, ignoreUnless_andThenM, ValidationResult.accept_andThenM] at rejected
     repeat' split at rejected
-    all_goals simp at rejected
+    all_goals simp only [reduceCtorEq, Except.ok.injEq, ValidationResult.reject.injEq,
+      ValidationResult.andThenM, pure, Except.pure] at rejected
+    all_goals subst rejected; first
+      | exact .inl (.inl rfl)
+      | exact .inl (.inr rfl)
+      | exact .inr ⟨pq_of_attestationSignaturesMatch_eq_false (Bool.eq_false_iff.mpr ‹_›),
+          Bool.eq_false_iff.mpr ‹_›, rfl⟩
   have parentSlot := parentSlot_of_onBlock linked root new added parentFound
   have bidHash := bidParentHash_of_onBlock gloas bids root new added parentFound parentKnown slots
-  simp only [start, parentKnown, parentFound, checkpoint, slots, proposerOk, signatures,
+  simp only [start, parentKnown, parentFound, checkpoint, slots, proposerOk, signatures, slashings,
     blobs, bidParent, parentSlot, decide_true, beq_self_eq_true, ite_true,
     rejectUnless, bind, Except.bind, Except.mapError, pure, Except.pure, ignoreUnless_andThenM,
     ValidationResult.accept_andThenM] at rejected
@@ -490,15 +528,23 @@ theorem validateGloasBeaconBlock_reject_of_onBlock (gloas : .glamsterdam ≤ for
   repeat' split at rejected
   all_goals simp only [reduceCtorEq, Except.ok.injEq, ValidationResult.reject.injEq,
     ValidationResult.andThenM, pure, Except.pure] at rejected
-  all_goals subst rejected; first | exact .inl rfl | exact .inr rfl
+  all_goals subst rejected; first
+    | exact .inl (.inl rfl)
+    | exact .inl (.inr rfl)
+    | exact .inr ⟨pq_of_attestationSignaturesMatch_eq_false (Bool.eq_false_iff.mpr ‹_›),
+        Bool.eq_false_iff.mpr ‹_›, rfl⟩
 
 /-- Take a new block that the topic rejects and the handler accepts, at any fork.
 
-The topic then rejects it for one of three reasons, and the handler fails on every other reason.
+The topic then rejects it for one of the listed reasons, and the handler fails on every other
+reason.
 
 Two read the head state: the range of the proposer index and the signature of the proposer.
 
 The third is the time of the payload at Bellatrix.
+
+From PQ an attestation that fails `attestationSignaturesMatch` is an exception. The hypotheses
+leave this exception possible; no valid chain is known to exhibit it.
 
 Each kept state comes at or after the slot of its block, and all have one genesis time.
 
@@ -521,19 +567,23 @@ theorem validateBeaconBlock_reject_of_onBlock {orphanParent : Root} {seen : Seen
     (added : store.onBlock config checks sources signed = .ok after)
     (rejected : validateBeaconBlock config checks seen store statuses signed currentTimeMs =
       .ok (.reject reason)) :
-    reason = "proposer index out of range" ∨ reason = "invalid proposer signature" ∨
+    (reason = "proposer index out of range" ∨ reason = "invalid proposer signature" ∨
       (.bellatrix ≤ fork ∧ fork < .shapella ∧
-        reason = "incorrect execution payload timestamp") := by
+        reason = "incorrect execution payload timestamp")) ∨
+      (.pq ≤ fork ∧ attestationSignaturesMatch signed.message.body = false ∧
+        reason = "attestation has the wrong number of signatures") := by
   by_cases gloas : .glamsterdam ≤ fork
   · rw [validateBeaconBlock_of_gloas gloas] at rejected
     exact (validateGloasBeaconBlock_reject_of_onBlock gloas linked bids root new added
-      rejected).imp_right .inl
-  · exact validateBeaconBlock_reject_of_onBlock_of_lt_gloas (Nat.lt_of_not_le gloas) linked
-      oneTime root new added rejected
+      rejected).imp_left (·.imp_right .inl)
+  · exact .inl (validateBeaconBlock_reject_of_onBlock_of_lt_gloas (Nat.lt_of_not_le gloas) linked
+      oneTime root new added rejected)
 
-/-- The same three reasons hold for a store that the handlers build from an anchor.
+/-- The same reasons hold for a store that the handlers build from an anchor.
 
 The anchor block comes at or before the slot of the anchor state, and its parent is not a block.
+
+The hypotheses leave the attestation exception possible; no valid chain is known to exhibit it.
 
 From Gloas the anchor state keeps the bid of the anchor block, or builds on the hash of its own bid.
 -/
@@ -552,9 +602,11 @@ theorem Store.Reachable.validateBeaconBlock_reject
     (added : store.onBlock config checks sources signed = .ok after)
     (rejected : validateBeaconBlock config checks seen store statuses signed currentTimeMs =
       .ok (.reject reason)) :
-    reason = "proposer index out of range" ∨ reason = "invalid proposer signature" ∨
+    (reason = "proposer index out of range" ∨ reason = "invalid proposer signature" ∨
       (.bellatrix ≤ fork ∧ fork < .shapella ∧
-        reason = "incorrect execution payload timestamp") := by
+        reason = "incorrect execution payload timestamp")) ∨
+      (.pq ≤ fork ∧ attestationSignaturesMatch signed.message.body = false ∧
+        reason = "attestation has the wrong number of signatures") := by
   have linked : store.Linked anchorBlock.parentRoot := by
     rcases reachable.linked anchorSlot with linked | known
     · exact linked
@@ -562,5 +614,152 @@ theorem Store.Reachable.validateBeaconBlock_reject
       cases known
   exact validateBeaconBlock_reject_of_onBlock linked reachable.oneGenesisTime
     (reachable.statesKeepBids anchorBid) root new added rejected
+
+/-! ## Without repeated attesters
+
+The handler reads a block on the state of its parent advanced to the slot of the block.
+
+When the attesting sets of that state repeat no validator, the attestation exception is gone.
+-/
+
+/-- From Gloas, a new block that the block handler accepts passes the attestation check of the
+topic, when the state that it reads has attesting sets without repeats.
+
+Each attestation runs on that state after the earlier operations, which keep the sets. -/
+theorem attestationSignaturesMatch_of_onBlock (gloas : .glamsterdam ≤ fork)
+    {after : Store preset fork} (root : SszType.hashTreeRoot signed.message = .ok blockRoot)
+    (new : ¬ store.blocks.contains blockRoot)
+    (added : store.onBlock config checks sources signed = .ok after)
+    (readNodup : ∀ pre advanced, store.blockStates[signed.message.parentRoot]? = some pre →
+      processSlots config checks pre signed.message.slot = .ok advanced →
+      AttestingSetsNodup advanced) :
+    attestationSignaturesMatch signed.message.body = true := by
+  refine attestationSignaturesMatch_iff.mpr fun pq attestation member => ?_
+  obtain ⟨pre, advanced, _, found, slotsOk, -, computed⟩ := processBlock_of_onBlock root new added
+  obtain ⟨input, _, started, operatedOk, -⟩ := processBlock_operationsInput computed
+  obtain ⟨run, -⟩ := processOperations_steps_of_gloas gloas operatedOk
+  -- The attestation runs on the state that the slashings and the earlier attestations leave.
+  obtain ⟨_, -, before, -, -, earlier, step⟩ :=
+    foldlM_ok_of_mem (Array.mem_toList_iff.mpr member) run.attestedOk
+  -- No step before it writes the attesting sets.
+  have kept : SetsKept advanced before :=
+    (setsKept_operationsInput started).trans <|
+      (foldlM_ok_rel SetsKept SetsKept.refl (fun one two => one.trans two)
+        (fun _ _ _ ok => setsKept_processProposerSlashing ok) run.proposerSlashedOk).trans <|
+      (foldlM_ok_rel SetsKept SetsKept.refl (fun one two => one.trans two)
+        (fun _ _ _ ok => setsKept_processAttesterSlashing ok) run.attesterSlashedOk).trans <|
+      foldlM_ok_rel SetsKept SetsKept.refl (fun one two => one.trans two)
+        (fun _ _ _ ok => setsKept_processAttestation ok) earlier
+  exact xmss_size_eq_count_of_processAttestation pq
+    ((readNodup pre advanced found slotsOk).of_kept kept) step
+
+/-- From Gloas, the original two reasons, when the state that the handler reads has attesting
+sets without repeats. -/
+theorem validateGloasBeaconBlock_reject_of_onBlock_of_nodup (gloas : .glamsterdam ≤ fork)
+    {orphanParent : Root}
+    {seen : Seen} {currentTimeMs : UInt64} {reason : String} {after : Store preset fork}
+    (linked : store.Linked orphanParent) (bids : store.StatesKeepBids)
+    (root : SszType.hashTreeRoot signed.message = .ok blockRoot)
+    (new : ¬ store.blocks.contains blockRoot)
+    (added : store.onBlock config checks sources signed = .ok after)
+    (readNodup : ∀ pre advanced, store.blockStates[signed.message.parentRoot]? = some pre →
+      processSlots config checks pre signed.message.slot = .ok advanced →
+      AttestingSetsNodup advanced)
+    (rejected : validateGloasBeaconBlock config checks seen store gloas signed currentTimeMs =
+      .ok (.reject reason)) :
+    reason = "proposer index out of range" ∨ reason = "invalid proposer signature" := by
+  rcases validateGloasBeaconBlock_reject_of_onBlock gloas linked bids root new added rejected with
+    old | ⟨-, mismatched, -⟩
+  · exact old
+  · rw [attestationSignaturesMatch_of_onBlock gloas root new added readNodup] at mismatched
+    cases mismatched
+
+/-- At any fork, the original three reasons, when the state that the handler reads has attesting
+sets without repeats. -/
+theorem validateBeaconBlock_reject_of_onBlock_of_nodup {orphanParent : Root} {seen : Seen}
+    {statuses : PayloadStatuses} {currentTimeMs : UInt64} {reason : String}
+    {after : Store preset fork} (linked : store.Linked orphanParent)
+    (oneTime : store.OneGenesisTime) (bids : store.StatesKeepBids)
+    (root : SszType.hashTreeRoot signed.message = .ok blockRoot)
+    (new : ¬ store.blocks.contains blockRoot)
+    (added : store.onBlock config checks sources signed = .ok after)
+    (readNodup : ∀ pre advanced, store.blockStates[signed.message.parentRoot]? = some pre →
+      processSlots config checks pre signed.message.slot = .ok advanced →
+      AttestingSetsNodup advanced)
+    (rejected : validateBeaconBlock config checks seen store statuses signed currentTimeMs =
+      .ok (.reject reason)) :
+    reason = "proposer index out of range" ∨ reason = "invalid proposer signature" ∨
+      (.bellatrix ≤ fork ∧ fork < .shapella ∧
+        reason = "incorrect execution payload timestamp") := by
+  rcases validateBeaconBlock_reject_of_onBlock linked oneTime bids root new added rejected with
+    old | ⟨pq, mismatched, -⟩
+  · exact old
+  · rw [attestationSignaturesMatch_of_onBlock (Nat.le_trans (by decide) pq) root new added
+      readNodup] at mismatched
+    cases mismatched
+
+/-- For a store that the handlers build from an anchor, the original three reasons, when the
+state that the handler reads has attesting sets without repeats. -/
+theorem Store.Reachable.validateBeaconBlock_reject_of_nodup
+    {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
+    {seen : Seen} {statuses : PayloadStatuses} {currentTimeMs : UInt64} {reason : String}
+    {after : Store preset fork} (reachable : Store.Reachable config anchorState anchorBlock store)
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    (unknown : store.blocks[anchorBlock.parentRoot]? = none)
+    (anchorBid : ∀ gloas : .glamsterdam ≤ fork,
+      (anchorState.latestExecutionPayloadBid gloas).blockHash =
+          (anchorBlock.body.signedExecutionPayloadBid gloas).message.blockHash ∨
+      anchorState.latestBlockHash gloas = (anchorState.latestExecutionPayloadBid gloas).blockHash)
+    (root : SszType.hashTreeRoot signed.message = .ok blockRoot)
+    (new : ¬ store.blocks.contains blockRoot)
+    (added : store.onBlock config checks sources signed = .ok after)
+    (readNodup : ∀ pre advanced, store.blockStates[signed.message.parentRoot]? = some pre →
+      processSlots config checks pre signed.message.slot = .ok advanced →
+      AttestingSetsNodup advanced)
+    (rejected : validateBeaconBlock config checks seen store statuses signed currentTimeMs =
+      .ok (.reject reason)) :
+    reason = "proposer index out of range" ∨ reason = "invalid proposer signature" ∨
+      (.bellatrix ≤ fork ∧ fork < .shapella ∧
+        reason = "incorrect execution payload timestamp") := by
+  rcases reachable.validateBeaconBlock_reject anchorSlot unknown anchorBid root new added
+    rejected with old | ⟨pq, mismatched, -⟩
+  · exact old
+  · rw [attestationSignaturesMatch_of_onBlock (Nat.le_trans (by decide) pq) root new added
+      readNodup] at mismatched
+    cases mismatched
+
+/-- The original three reasons when the state that the handler reads ends a run from before PQ.
+
+`Run.attestingSetsNodup_of_lt` gives that state attesting sets without repeats.
+
+Open: `Store.Reachable` does not record runs. Tying each kept state of a reachable store to such
+a run is not proved here. -/
+theorem Store.Reachable.validateBeaconBlock_reject_of_run
+    {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
+    {seen : Seen} {statuses : PayloadStatuses} {currentTimeMs : UInt64} {reason : String}
+    {after : Store preset fork} (reachable : Store.Reachable config anchorState anchorBlock store)
+    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    (unknown : store.blocks[anchorBlock.parentRoot]? = none)
+    (anchorBid : ∀ gloas : .glamsterdam ≤ fork,
+      (anchorState.latestExecutionPayloadBid gloas).blockHash =
+          (anchorBlock.body.signedExecutionPayloadBid gloas).message.blockHash ∨
+      anchorState.latestBlockHash gloas = (anchorState.latestExecutionPayloadBid gloas).blockHash)
+    (root : SszType.hashTreeRoot signed.message = .ok blockRoot)
+    (new : ¬ store.blocks.contains blockRoot)
+    (added : store.onBlock config checks sources signed = .ok after)
+    (reached : ∀ pre advanced, store.blockStates[signed.message.parentRoot]? = some pre →
+      processSlots config checks pre signed.message.slot = .ok advanced →
+      ∃ first : ForkedBeaconState preset, first.fork < .pq ∧
+        Nonempty (Run config checks first ⟨fork, advanced⟩))
+    (rejected : validateBeaconBlock config checks seen store statuses signed currentTimeMs =
+      .ok (.reject reason)) :
+    reason = "proposer index out of range" ∨ reason = "invalid proposer signature" ∨
+      (.bellatrix ≤ fork ∧ fork < .shapella ∧
+        reason = "incorrect execution payload timestamp") :=
+  reachable.validateBeaconBlock_reject_of_nodup anchorSlot unknown anchorBid root new added
+    (fun pre advanced found slotsOk => by
+      obtain ⟨first, early, ⟨run⟩⟩ := reached pre advanced found slotsOk
+      exact run.attestingSetsNodup_of_lt early)
+    rejected
 
 end EthLib.Consensus
