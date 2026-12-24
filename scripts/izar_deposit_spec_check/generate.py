@@ -64,6 +64,8 @@ def pre_state() -> "spec.BeaconState":
         state.previous_epoch_participation.append(0)
         state.current_epoch_participation.append(0)
         state.inactivity_scores.append(0)
+    # From Izar the active validators are read from the attesting sets.
+    spec.initialize_attesting_sets(state)
     return state
 
 
