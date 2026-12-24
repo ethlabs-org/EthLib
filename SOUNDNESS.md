@@ -5161,7 +5161,7 @@ On minimal, half the slashings vector is 32 epochs.
 So `PinGuarded` fails at a head whose pulled-up epoch is more than 27 epochs past its target's finalized state, within the withdrawal delay.
 There only the alternative with `JustifiedPinned` remains.
 
-`Execution.confirmedWalk_end_on_honest_heads` in `Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean` gives a bounded form of the confirming walk of [#2056](https://github.com/ethereum/EthLib/issues/2056) at every fork before Gloas, Phase 0 included.
+`Execution.confirmedWalk_end_on_honest_heads` in `Consensus/Proofs/ConfirmationSafety/FastConfirmationSafety.lean` gives a bounded form of the confirming walk of [#2056](https://github.com/ethereum/EthLib/issues/2056) at every fork before Gloas, Phase 0 included.
 It is conditional on the premises below, and #2056 stays open.
 It takes any one call of the consecutive run of calls above, not only the last; each call is at the start of its slot.
 The call's slot needs a checked successor slot, whose start time is representable.

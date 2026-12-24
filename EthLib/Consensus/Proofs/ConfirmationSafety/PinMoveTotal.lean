@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveWhistle
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveWhistle
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
 import EthLib.Consensus.Proofs.Transition.BranchLedger
 import EthLib.Consensus.Proofs.Transition.BlockCreditBound

@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveCall
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveCall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveJoint
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinReserve
 

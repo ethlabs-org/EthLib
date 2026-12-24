@@ -10,7 +10,7 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerSourcesAdvance
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerWindows
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreExitEnvelope
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
-import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveDrift
+import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveDrift
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCoreLedger
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.StakeCeilingPq
 
