@@ -1233,7 +1233,11 @@ It concludes the facts of the run only at the reserved start, whose supply budge
 
 That is a budget, not actual issuance, and it does not give the facts at the original start.
 
-In the first `min epochs 2` epochs it also returns the facts of the early chain at the start.
+Its input is the facts of the run at the reserved start (`holds`).
+
+In the first `min epochs 2` epochs it also takes the early chain at the original start (`early`).
+
+It returns that early chain for the next state while the next state is still inside those epochs.
 
 Each next state is raised from them again, so iterating it reserves only once. -/
 theorem RunHolds.of_advanceSlotAcross_pqReserved {start : RunStart}
