@@ -165,6 +165,17 @@ private theorem getValidator_of_frame (frame : Frame state after) {index : Valid
   exact ⟨current, getValidator_eq_ok_iff.mpr read, congrArg (·.1) same,
     congrArg (·.2.1) same⟩
 
+/-- A step that keeps the frame keeps the keys at the indices of validators. -/
+theorem pubkeys_of_frame (frame : Frame state after) {indices : List ValidatorIndex}
+    (inside : ∀ index ∈ indices, index.toNat < state.validators.data.size) :
+    indices.filterMap (fun index => (after.validators.data[index.toNat]?).map (·.pubkey)) =
+      indices.filterMap fun index => (state.validators.data[index.toNat]?).map (·.pubkey) :=
+  List.filterMap_congr fun index member => by
+    have read := Array.getElem?_eq_getElem (inside index member)
+    obtain ⟨current, again, same, -⟩ :=
+      getValidator_of_frame frame (getValidator_eq_ok_iff.mpr read)
+    rw [getValidator_eq_ok_iff.mp again, read, Option.map_some, Option.map_some, same]
+
 /-- A signed indexed attestation stays signed after a step that keeps the frame. -/
 theorem ValidIndexed.of_frame {indexed : IndexedAttestation preset fork}
     (valid : ValidIndexed config checks state indexed) (frame : Frame state after) :
@@ -176,17 +187,7 @@ theorem ValidIndexed.of_frame {indexed : IndexedAttestation preset fork}
   refine ⟨valid.nonempty, valid.sorted, fun index member =>
     Nat.lt_of_lt_of_le (valid.inside index member) frame.registryGrows, fun before => ?_,
     valid.count, fun pq position index signature atIndex atSignature => ?_⟩
-  · -- The registry keeps the key at each index.
-    have keys : indexed.attestingIndices.data.toList.filterMap (fun index =>
-        (after.validators.data[index.toNat]?).map (·.pubkey)) =
-          indexed.attestingIndices.data.toList.filterMap fun index =>
-            (state.validators.data[index.toNat]?).map (·.pubkey) :=
-      List.filterMap_congr fun index member => by
-        have read := Array.getElem?_eq_getElem (valid.inside index member)
-        obtain ⟨current, again, same, -⟩ :=
-          getValidator_of_frame frame (getValidator_eq_ok_iff.mpr read)
-        rw [getValidator_eq_ok_iff.mp again, read, Option.map_some, Option.map_some, same]
-    rw [keys]
+  · rw [pubkeys_of_frame frame valid.inside]
     exact keep (valid.aggregate before)
   · obtain ⟨validator, found, signed⟩ :=
       valid.signed pq position index signature atIndex atSignature
