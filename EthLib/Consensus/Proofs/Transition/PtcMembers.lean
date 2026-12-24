@@ -189,23 +189,35 @@ private theorem ptcMembersInside_upgradeNext {pre : ForkedBeaconState preset}
   · obtain ⟨_, -, rfl⟩ := ok
     exact absurd early (by dsimp only; decide)
 
+/-- **A slot that ends before Izar keeps the members of the window in the registry.** -/
+theorem PtcMembersInside.advanceSlotAcross {x y : ForkedBeaconState preset}
+    (inside : PtcMembersInside x.state) (early : y.fork < .izar)
+    (computed : Consensus.advanceSlotAcross config checks x = .ok y) :
+    PtcMembersInside y.state := by
+  obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp computed
+  have start : x.fork < .izar := Nat.lt_of_le_of_lt
+    (processUpgrades_fork_le (forked := ⟨x.fork, advanced⟩) upgrades) early
+  refine processUpgrades_induction (property := fun s : ForkedBeaconState preset =>
+    s.fork < .izar → PtcMembersInside s.state) ?_ (fun _ => ?_) upgrades early
+  · intro pre post held ok late
+    exact ptcMembersInside_upgradeNext (held (Nat.lt_trans post.property late)) ok late
+  · exact inside.advanceSlot (Nat.lt_trans start (by decide : Fork.izar < .pq)) slotOk
+
+/-- A block keeps the members of the window in the registry. -/
+theorem PtcMembersInside.processBlock {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} (inside : PtcMembersInside state)
+    (computed : Consensus.processBlock config checks engine state block = .ok after) :
+    PtcMembersInside after :=
+  inside.of_kept (processBlock_ptcWindow computed) (frame_processBlock computed).registryGrows
+
 /-- **Before Izar, each step of a run keeps the members of the window in the registry.** -/
 theorem Step.ptcMembersInside {x y : ForkedBeaconState preset} (step : Step config checks x y)
     (early : y.fork < .izar) (inside : PtcMembersInside x.state) : PtcMembersInside y.state := by
   cases step with
-  | slot ok =>
-    obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
-    have start : x.fork < .izar := Nat.lt_of_le_of_lt
-      (processUpgrades_fork_le (forked := ⟨x.fork, advanced⟩) upgrades) early
-    refine processUpgrades_induction (property := fun s : ForkedBeaconState preset =>
-      s.fork < .izar → PtcMembersInside s.state) ?_ (fun _ => ?_) upgrades early
-    · intro pre post held ok late
-      exact ptcMembersInside_upgradeNext (held (Nat.lt_trans post.property late)) ok late
-    · exact inside.advanceSlot (Nat.lt_trans start (by decide : Fork.izar < .pq)) slotOk
+  | slot ok => exact inside.advanceSlotAcross early ok
   | block engine signed due ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    exact inside.of_kept (processBlock_ptcWindow blockRun.processedOk)
-      (frame_processBlock blockRun.processedOk).registryGrows
+    exact inside.processBlock blockRun.processedOk
 
 /-- **Before Izar, a state that a run from genesis reaches has only validators in its committees.**
 
