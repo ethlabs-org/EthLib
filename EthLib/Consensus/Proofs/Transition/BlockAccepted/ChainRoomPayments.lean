@@ -2,6 +2,8 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.PaymentFactsRun
 public import EthLib.Consensus.Proofs.Transition.Totality.RunBounds
+-- The proofs use the private number of builders after the upgrades of a slot.
+import all EthLib.Consensus.Proofs.Transition.PaymentFactsRun
 
 /-!
 # Proofs: the room of the builder payments along a chain
