@@ -58,12 +58,14 @@ That is the proposal state of the specification's test helper `get_proposal_stat
 The earlier cases vote at slots 16 to 23 and collect at slot 24, the first slot after all of them.
 Slot 24 is in epoch 3, so their targets are its previous epoch and their source its previous justified checkpoint.
 The orbit cases edit the attesting set of epoch 2, the epoch of the votes' slots.
-Fourteen cases follow the tests of `test/izar/unittests/validator/test_validator.py`, one call each.
+Sixteen cases follow the tests of `test/izar/unittests/validator/test_validator.py`, one call each.
 They include `attester_not_in_committee`, the outsider alone; the mixed `skip_attester_outside_committee` stays.
 `previous_epoch_reads_previous_justified` sets the two justified checkpoints apart and holds one vote for each.
-The two genesis-slot tests need an Izar state at slot 0, so Lean checks cover their data checks instead.
-Test 10 also has an empty collector result.
-Test 9’s eligibility, one output and successful block processing remain outstanding.
+
+Two known answers start from Izar genesis and collect a vote of slot 0 at slot 1.
+Both XMSS signatures verify.
+The collector returns one attestation for `genesis_slot` (data index 0) and none for `genesis_slot_index_one` (data index 1).
+The block in `sanity/blocks/pyspec_tests/genesis_slot_attestation` carries that same attestation and produces the expected state.
 
 `ssz_static/`, for the family `izar-ssz-static`, holds an attestation, its indexed form and a slashing with their roots.
 

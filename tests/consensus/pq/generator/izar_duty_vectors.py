@@ -407,9 +407,7 @@ def write_inclusion(state, write_call, stranger):
     the anchor at slot 16, unless a case says otherwise. The proposer collects it on a later state.
     Each case states which singles are valid and the data of the attestations, independently of
     the function under test.
-    The two genesis-slot tests need an Izar state at slot 0, which the anchor is not; Lean checks
-    cover their data checks. Test 10 also has an empty collector result. Test 9's eligibility, one
-    output and successful block processing remain outstanding.
+    `write_genesis` writes the two genesis-slot known answers separately, starting at slot 0.
     """
     start = int(state.slot)
     epoch_slots = int(izar.SLOTS_PER_EPOCH)

@@ -453,9 +453,9 @@ It is the same-slot read of the upstream tests `genesis_slot` and `genesis_slot_
 
 The genesis lemmas cover the data checks of both tests.
 
-Test 10 also has an empty collector result.
-
-Test 9’s eligibility, one output and successful block processing remain outstanding. -/
+Known answers cover one concrete genesis state.
+The collector returns one attestation for data index 0 and none for index 1.
+The block at slot 1 includes the attestation and produces the expected state. -/
 theorem isAttestationSameSlot_of_slot_zero {state : BeaconState preset .pq}
     {data : AttestationData} (zero : data.slot = 0) :
     isAttestationSameSlot state data = .ok true := by
