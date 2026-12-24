@@ -3,11 +3,12 @@ module
 public import EthLib.Consensus.Proofs.Transition.AttesterSlashingEpoch
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Room
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Signed
+import EthLib.Consensus.Proofs.PayloadTimeliness
 import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 
 /-!
-# Proofs: the valid slashings of an Izar block succeed
+# Proofs: the valid slashings of a block from Gloas succeed
 
 The conditions on a slashing are facts that a reader checks on the slashing and on one state.
 
@@ -24,12 +25,25 @@ namespace EthLib.Consensus
 
 open Base
 
-variable {preset : Preset} {config : Config} {checks : SignatureChecks}
-  {state after : BeaconState preset .pq}
+variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
+  {state after : BeaconState preset fork}
+
+/-- A validator signed a header: with a BLS key before Izar, and with a leanXMSS key from Izar. -/
+structure ValidHeaderSignature (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (validator : Validator)
+    (header : SignedBeaconBlockHeader fork) : Prop where
+  /-- Before Izar the BLS signature verifies. -/
+  bls : ∀ before : fork < .izar, BlsSigned config checks state validator.pubkey
+    DOMAIN_BEACON_PROPOSER (some (computeEpochAtSlot preset header.message.slot)) header.message
+    (header.signature before)
+  /-- From Izar the leanXMSS signature verifies. -/
+  xmss : ∀ izar : .izar ≤ fork, XmssSigned config checks state validator.xmssPubkey
+    DOMAIN_BEACON_PROPOSER (some (computeEpochAtSlot preset header.message.slot)) header.message
+    (header.xmssSignature izar)
 
 /-- Two signed headers of one slashable proposer, for one slot. -/
 structure ValidProposerSlashing (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset .pq) (slashing : ProposerSlashing .pq) : Prop where
+    (state : BeaconState preset fork) (slashing : ProposerSlashing fork) : Prop where
   /-- The headers have one slot. -/
   slots : slashing.signedHeader1.message.slot = slashing.signedHeader2.message.slot
   /-- They have one proposer. -/
@@ -42,23 +56,34 @@ structure ValidProposerSlashing (config : Config) (checks : SignatureChecks)
     getValidator state slashing.signedHeader1.message.proposerIndex = .ok validator ∧
       isSlashableValidator validator (getCurrentEpoch state) = true ∧
       ∀ header ∈ [slashing.signedHeader1, slashing.signedHeader2],
-        XmssSigned config checks state validator.xmssPubkey DOMAIN_BEACON_PROPOSER
-          (some (computeEpochAtSlot preset header.message.slot)) header.message
-          (header.xmssSignature (by decide))
+        ValidHeaderSignature config checks state validator header
 
-/-- Sorted indices without repeats, each with its own signature of the data. -/
+/-- Sorted indices without repeats, whose validators signed the data.
+
+Before Izar one aggregate signature covers them, and from PQ each has its own signature. -/
 structure ValidIndexed (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset .pq) (indexed : IndexedAttestation preset .pq) : Prop where
+    (state : BeaconState preset fork) (indexed : IndexedAttestation preset fork) : Prop where
   /-- There is an index. -/
   nonempty : indexed.attestingIndices.data.toList ≠ []
   /-- The indices strictly increase. -/
   sorted : indexed.attestingIndices.data.toList = sortedSet indexed.attestingIndices.data.toList
-  /-- There is one signature for each index. -/
-  count : (indexed.signature.xmss (by decide)).data.size = indexed.attestingIndices.data.size
+  /-- Each index names a validator of the registry. -/
+  inside : ∀ index ∈ indexed.attestingIndices.data.toList,
+    index.toNat < state.validators.data.size
+  /-- Before Izar the aggregate signature verifies under the keys at the indices, in order. -/
+  aggregate : ∀ before : fork < .izar, BlsAggregateSigned config checks state
+    (indexed.attestingIndices.data.toList.filterMap fun index =>
+      (state.validators.data[index.toNat]?).map (·.pubkey)).toArray
+    DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) indexed.data
+    (indexed.signature.bls before)
+  /-- From PQ there is one signature for each index. -/
+  count : ∀ pq : .pq ≤ fork,
+    (indexed.signature.xmss pq).data.size = indexed.attestingIndices.data.size
   /-- The signature at each position is that of the validator at that position. -/
-  signed : ∀ (position : Nat) (index : ValidatorIndex) (signature : XMSSSignature),
+  signed : ∀ (pq : .pq ≤ fork) (position : Nat) (index : ValidatorIndex)
+      (signature : XMSSSignature),
     indexed.attestingIndices.data[position]? = some index →
-    (indexed.signature.xmss (by decide)).data[position]? = some signature →
+    (indexed.signature.xmss pq).data[position]? = some signature →
     ∃ validator, getValidator state index = .ok validator ∧
       XmssSigned config checks state validator.xmssPubkey DOMAIN_BEACON_ATTESTER
         (some indexed.data.target.epoch) indexed.data signature
@@ -67,8 +92,8 @@ structure ValidIndexed (config : Config) (checks : SignatureChecks)
 
 `earlier` lists the validators that the slashings before it in the block slash. -/
 structure ValidAttesterSlashing (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset .pq) (earlier : List ValidatorIndex)
-    (slashing : AttesterSlashing preset .pq) : Prop where
+    (state : BeaconState preset fork) (earlier : List ValidatorIndex)
+    (slashing : AttesterSlashing preset fork) : Prop where
   /-- The two data are a double vote, or the first surrounds the second. -/
   data : isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true
   /-- The first attestation is signed. -/
@@ -82,43 +107,44 @@ structure ValidAttesterSlashing (config : Config) (checks : SignatureChecks)
 
 /-! ## Proposer slashings -/
 
-/-- A signed header passes the signature check of an Izar state. -/
-private theorem checkHeaderSignature_of_signed {signed : SignedBeaconBlockHeader .pq}
-    {validator : Validator} {pubkey : Cryptography.Bls.BLSPubkey}
+/-- A signed header passes the signature check. -/
+private theorem checkHeaderSignature_of_signed {signed : SignedBeaconBlockHeader fork}
+    {validator : Validator}
     (found : getValidator state signed.message.proposerIndex = .ok validator)
-    (verifies : XmssSigned config checks state validator.xmssPubkey DOMAIN_BEACON_PROPOSER
-      (some (computeEpochAtSlot preset signed.message.slot)) signed.message
-      (signed.xmssSignature (by decide))) :
-    checkHeaderSignature config checks state pubkey signed = .ok () := by
-  obtain ⟨domain, root, domainOk, rootOk, verified⟩ := verifies
-  have key : getValidatorXmssPubkey state (by decide) signed.message.proposerIndex =
-      validator.xmssPubkey := by
-    simp only [getValidatorXmssPubkey, getValidator_eq_ok_iff.mp found]
-  have izar : Fork.izar ≤ Fork.pq := by decide
-  simp [checkHeaderSignature, domainOk, rootOk, izar, key, verified, liftAccessor, liftSsz,
-    ensure, Except.mapError, bind, Except.bind]
+    (verifies : ValidHeaderSignature config checks state validator signed) :
+    checkHeaderSignature config checks state validator.pubkey signed = .ok () := by
+  by_cases izar : .izar ≤ fork
+  · obtain ⟨domain, root, domainOk, rootOk, verified⟩ := verifies.xmss izar
+    have key : getValidatorXmssPubkey state (Nat.le_trans (by decide) izar)
+        signed.message.proposerIndex = validator.xmssPubkey := by
+      simp only [getValidatorXmssPubkey, getValidator_eq_ok_iff.mp found]
+    simp [checkHeaderSignature, domainOk, rootOk, izar, key, verified, liftAccessor, liftSsz,
+      ensure, Except.mapError, bind, Except.bind]
+  · obtain ⟨domain, root, domainOk, rootOk, verified⟩ :=
+      verifies.bls (Nat.lt_of_not_le izar)
+    simp [checkHeaderSignature, domainOk, rootOk, izar, verified, liftAccessor, liftSsz,
+      ensure, Except.mapError, bind, Except.bind]
 
 /-- **A valid proposer slashing succeeds**, in a state with room for slashings. -/
-theorem processProposerSlashing_exists_ok_of_valid {slashing : ProposerSlashing .pq}
-    (room : SlashingRoom config state)
+theorem processProposerSlashing_exists_ok_of_valid {slashing : ProposerSlashing fork}
+    (gloas : .glamsterdam ≤ fork) (room : SlashingRoom config state)
     (valid : ValidProposerSlashing config checks state slashing) :
     ∃ after, processProposerSlashing config checks state slashing = .ok after := by
   obtain ⟨validator, found, slashable, signed⟩ := valid.slashable
   have fresh : validator.slashed = false := by
     simp only [isSlashableValidator, Bool.and_eq_true, Bool.not_eq_true'] at slashable
     exact slashable.1.1
-  obtain ⟨after, ok⟩ := room.slashValidator_exists_ok (by decide) found fresh
-  have first := checkHeaderSignature_of_signed (pubkey := validator.pubkey) found
+  obtain ⟨after, ok⟩ := room.slashValidator_exists_ok gloas found fresh
+  have first := checkHeaderSignature_of_signed found
     (signed _ (by simp))
-  have second := checkHeaderSignature_of_signed (pubkey := validator.pubkey)
-    (valid.proposers ▸ found) (signed _ (by simp))
+  have second := checkHeaderSignature_of_signed (valid.proposers ▸ found) (signed _ (by simp))
   refine ⟨after, ?_⟩
   simp only [processProposerSlashing, valid.slots, ← valid.proposers, valid.differ, found,
     slashable, first, second, ok, ensure, liftAccessor, Except.mapError, bind, Except.bind, ne_eq,
     not_false_eq_true, ↓reduceIte]
 
 /-- An accepted proposer slashing keeps the room for slashings. -/
-theorem SlashingRoom.processProposerSlashing {slashing : ProposerSlashing .pq}
+theorem SlashingRoom.processProposerSlashing {slashing : ProposerSlashing fork}
     (room : SlashingRoom config state)
     (ok : processProposerSlashing config checks state slashing = .ok after) :
     SlashingRoom config after := by
@@ -129,43 +155,63 @@ theorem SlashingRoom.processProposerSlashing {slashing : ProposerSlashing .pq}
 
 /-! ## The keys and the signatures after a step -/
 
-/-- A validator read before a step that keeps the frame is read after it, with its XMSS key. -/
+/-- A validator read before a step that keeps the frame is read after it, with its keys. -/
 private theorem getValidator_of_frame (frame : Frame state after) {index : ValidatorIndex}
     {validator : Validator} (found : getValidator state index = .ok validator) :
     ∃ current, getValidator after index = .ok current ∧
-      current.xmssPubkey = validator.xmssPubkey := by
+      current.pubkey = validator.pubkey ∧ current.xmssPubkey = validator.xmssPubkey := by
   obtain ⟨current, read, same⟩ := validators_getElem?_of_validatorKeyFields_prefix
     frame.keyFieldsPrefix (getValidator_eq_ok_iff.mp found)
-  exact ⟨current, getValidator_eq_ok_iff.mpr read, congrArg (fun fields => fields.2.1) same⟩
+  exact ⟨current, getValidator_eq_ok_iff.mpr read, congrArg (·.1) same,
+    congrArg (·.2.1) same⟩
 
 /-- A signed indexed attestation stays signed after a step that keeps the frame. -/
-theorem ValidIndexed.of_frame {indexed : IndexedAttestation preset .pq}
+theorem ValidIndexed.of_frame {indexed : IndexedAttestation preset fork}
     (valid : ValidIndexed config checks state indexed) (frame : Frame state after) :
     ValidIndexed config checks after indexed := by
-  refine ⟨valid.nonempty, valid.sorted, valid.count, fun position index signature atIndex
-    atSignature => ?_⟩
-  obtain ⟨validator, found, signed⟩ := valid.signed position index signature atIndex atSignature
-  obtain ⟨current, read, same⟩ := getValidator_of_frame frame found
-  exact ⟨current, read,
-    same ▸ signed.of_kept frame.slot frame.forkVersions frame.genesisValidatorsRoot⟩
+  have keep : ∀ {α : Type} [Serialization.Ssz.SszType α] {kind epoch} {message : α} {verifies},
+      Signed config state kind epoch message verifies →
+        Signed config after kind epoch message verifies :=
+    fun signed => signed.of_kept frame.slot frame.forkVersions frame.genesisValidatorsRoot
+  refine ⟨valid.nonempty, valid.sorted, fun index member =>
+    Nat.lt_of_lt_of_le (valid.inside index member) frame.registryGrows, fun before => ?_,
+    valid.count, fun pq position index signature atIndex atSignature => ?_⟩
+  · -- The registry keeps the key at each index.
+    have keys : indexed.attestingIndices.data.toList.filterMap (fun index =>
+        (after.validators.data[index.toNat]?).map (·.pubkey)) =
+          indexed.attestingIndices.data.toList.filterMap fun index =>
+            (state.validators.data[index.toNat]?).map (·.pubkey) :=
+      List.filterMap_congr fun index member => by
+        have read := Array.getElem?_eq_getElem (valid.inside index member)
+        obtain ⟨current, again, same, -⟩ :=
+          getValidator_of_frame frame (getValidator_eq_ok_iff.mpr read)
+        rw [getValidator_eq_ok_iff.mp again, read, Option.map_some, Option.map_some, same]
+    rw [keys]
+    exact keep (valid.aggregate before)
+  · obtain ⟨validator, found, signed⟩ :=
+      valid.signed pq position index signature atIndex atSignature
+    obtain ⟨current, read, -, same⟩ := getValidator_of_frame frame found
+    exact ⟨current, read, same ▸ keep signed⟩
 
 /-- A valid proposer slashing stays valid after a frame step that keeps its proposer slashable. -/
-theorem ValidProposerSlashing.of_frame {slashing : ProposerSlashing .pq}
+theorem ValidProposerSlashing.of_frame {slashing : ProposerSlashing fork}
     (valid : ValidProposerSlashing config checks state slashing) (frame : Frame state after)
     -- The proposer stays slashable in the current epoch.
     (kept : ∀ validator, getValidator after slashing.signedHeader1.message.proposerIndex =
         .ok validator → isSlashableValidator validator (getCurrentEpoch after) = true) :
     ValidProposerSlashing config checks after slashing := by
   obtain ⟨validator, found, -, signed⟩ := valid.slashable
-  obtain ⟨current, read, same⟩ := getValidator_of_frame frame found
+  obtain ⟨current, read, key, xmssKey⟩ := getValidator_of_frame frame found
   exact ⟨valid.slots, valid.proposers, valid.differ, current, read, kept current read,
-    fun header member => same ▸ (signed header member).of_kept frame.slot frame.forkVersions
-      frame.genesisValidatorsRoot⟩
+    fun header member => ⟨fun before => key ▸ ((signed header member).bls before).of_kept
+        frame.slot frame.forkVersions frame.genesisValidatorsRoot,
+      fun izar => xmssKey ▸ ((signed header member).xmss izar).of_kept
+        frame.slot frame.forkVersions frame.genesisValidatorsRoot⟩⟩
 
 /-- A valid attester slashing stays valid after a frame step.
 
 The step keeps the validators slashable that it does not add to the earlier ones. -/
-theorem ValidAttesterSlashing.of_frame {slashing : AttesterSlashing preset .pq}
+theorem ValidAttesterSlashing.of_frame {slashing : AttesterSlashing preset fork}
     {earlier later : List ValidatorIndex}
     (valid : ValidAttesterSlashing config checks state earlier slashing)
     (frame : Frame state after)
@@ -184,7 +230,7 @@ theorem ValidAttesterSlashing.of_frame {slashing : AttesterSlashing preset .pq}
 /-! ## The list of proposer slashings -/
 
 /-- An accepted proposer slashing changes no validator other than its proposer. -/
-theorem processProposerSlashing_others {slashing : ProposerSlashing .pq}
+theorem processProposerSlashing_others {slashing : ProposerSlashing fork}
     (ok : processProposerSlashing config checks state slashing = .ok after)
     {index : ValidatorIndex} (apart : index ≠ slashing.signedHeader1.message.proposerIndex) :
     getValidator after index = getValidator state index := by
@@ -193,7 +239,7 @@ theorem processProposerSlashing_others {slashing : ProposerSlashing .pq}
     fun same => apart (UInt64.toNat_inj.mp same)]
 
 /-- Accepted proposer slashings keep the room, the frame and every validator that none names. -/
-theorem foldlM_processProposerSlashing_kept {slashings : List (ProposerSlashing .pq)}
+theorem foldlM_processProposerSlashing_kept {slashings : List (ProposerSlashing fork)}
     (room : SlashingRoom config state)
     (ok : slashings.foldlM (processProposerSlashing config checks) state = .ok after) :
     SlashingRoom config after ∧ Frame state after ∧
@@ -214,7 +260,8 @@ theorem foldlM_processProposerSlashing_kept {slashings : List (ProposerSlashing 
 
 /-- **The valid proposer slashings of a block succeed**, when their proposers are distinct. -/
 theorem foldlM_processProposerSlashing_exists_ok_of_valid
-    {slashings : List (ProposerSlashing .pq)} (room : SlashingRoom config state)
+    {slashings : List (ProposerSlashing fork)} (gloas : .glamsterdam ≤ fork)
+    (room : SlashingRoom config state)
     -- Each slashing is valid in the state where the first one runs.
     (valid : ∀ slashing ∈ slashings, ValidProposerSlashing config checks state slashing)
     -- No two slash one proposer.
@@ -224,7 +271,7 @@ theorem foldlM_processProposerSlashing_exists_ok_of_valid
   | nil => exact ⟨state, rfl⟩
   | cons first rest ih =>
     obtain ⟨middle, firstOk⟩ :=
-      processProposerSlashing_exists_ok_of_valid room (valid first List.mem_cons_self)
+      processProposerSlashing_exists_ok_of_valid gloas room (valid first List.mem_cons_self)
     obtain ⟨fresh, apart⟩ := List.nodup_cons.mp apart
     have frame := (frame_processProposerSlashing firstOk).toFrame
     obtain ⟨after, restOk⟩ := ih (room.processProposerSlashing firstOk)
@@ -239,23 +286,10 @@ theorem foldlM_processProposerSlashing_exists_ok_of_valid
 
 /-! ## Attester slashings -/
 
-/-- An indexed attestation that meets the conditions passes the check of an Izar state. -/
-theorem ValidIndexed.isValidIndexedAttestation {indexed : IndexedAttestation preset .pq}
+/-- An indexed attestation that meets the conditions passes the check. -/
+theorem ValidIndexed.isValidIndexedAttestation {indexed : IndexedAttestation preset fork}
     (valid : ValidIndexed config checks state indexed) :
     isValidIndexedAttestation config checks state indexed = .ok true := by
-  have pq : Fork.pq ≤ Fork.pq := by decide
-  have size : (indexed.signature.xmss pq).data.size =
-      indexed.attestingIndices.data.toList.length := by simpa using valid.count
-  -- The first signature fixes the domain and the signing root.
-  obtain ⟨domain, root, domainOk, rootOk⟩ : ∃ domain root,
-      getDomain config state DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) =
-        .ok domain ∧ computeSigningRoot indexed.data domain = .ok root := by
-    have positive := List.length_pos_iff.mpr valid.nonempty
-    have insideIndices : 0 < indexed.attestingIndices.data.size := by simpa using positive
-    have insideSignatures : 0 < (indexed.signature.xmss pq).data.size := by omega
-    obtain ⟨_, -, domain, root, domainOk, rootOk, -⟩ := valid.signed 0 _ _
-      (Array.getElem?_eq_getElem insideIndices) (Array.getElem?_eq_getElem insideSignatures)
-    exact ⟨domain, root, domainOk, rootOk⟩
   have shaped : ¬(indexed.attestingIndices.data.toList = [] ∨
       indexed.attestingIndices.data.toList ≠
         sortedSet indexed.attestingIndices.data.toList) := by
@@ -264,6 +298,33 @@ theorem ValidIndexed.isValidIndexedAttestation {indexed : IndexedAttestation pre
     · exact unsorted valid.sorted
   simp only [EthLib.Consensus.isValidIndexedAttestation]
   rw [ite_eq_right shaped]
+  by_cases pq : .pq ≤ fork
+  rotate_left
+  · by_cases izar : .izar ≤ fork
+    · -- At Izar each index only has to name a validator.
+      simp only [pq, izar, ↓reduceDIte, pure, Except.pure, Except.ok.injEq, List.all_eq_true,
+        decide_eq_true_eq]
+      exact valid.inside
+    · -- Before Izar one aggregate signature covers the keys at the indices.
+      obtain ⟨domain, root, domainOk, rootOk, verified⟩ :=
+        valid.aggregate (Nat.lt_of_not_le izar)
+      have keys := mapM_getValidator_pubkey_eq_ok_iff.mpr ⟨valid.inside, rfl⟩
+      simp only [liftAccessor, Except.mapError, bind, Except.bind, pure, Except.pure] at keys
+      simp only [pq, izar, ↓reduceDIte, Array.mapM_eq_mapM_toList, domainOk, rootOk, keys, verified,
+        liftAccessor, liftSsz, Except.mapError, bind, Except.bind, Functor.map, Except.map, pure,
+        Except.pure]
+  have size : (indexed.signature.xmss pq).data.size =
+      indexed.attestingIndices.data.toList.length := by simpa using valid.count pq
+  -- The first signature fixes the domain and the signing root.
+  obtain ⟨domain, root, domainOk, rootOk⟩ : ∃ domain root,
+      getDomain config state DOMAIN_BEACON_ATTESTER (some indexed.data.target.epoch) =
+        .ok domain ∧ computeSigningRoot indexed.data domain = .ok root := by
+    have positive := List.length_pos_iff.mpr valid.nonempty
+    have insideIndices : 0 < indexed.attestingIndices.data.size := by simpa using positive
+    have insideSignatures : 0 < (indexed.signature.xmss pq).data.size := by omega
+    obtain ⟨_, -, domain, root, domainOk, rootOk, -⟩ := valid.signed pq 0 _ _
+      (Array.getElem?_eq_getElem insideIndices) (Array.getElem?_eq_getElem insideSignatures)
+    exact ⟨domain, root, domainOk, rootOk⟩
   simp only [pq, size, ↓reduceDIte, domainOk, rootOk, liftAccessor, liftSsz, Except.mapError,
     bind, Except.bind]
   -- Each signature verifies in that domain.
@@ -282,23 +343,13 @@ theorem ValidIndexed.isValidIndexedAttestation {indexed : IndexedAttestation pre
       have insideSignatures : i.val < (indexed.signature.xmss pq).data.size := by
         rw [size]
         exact i.isLt
-      obtain ⟨validator, found, _, _, againDomain, againRoot, verified⟩ := valid.signed i.val _ _
+      obtain ⟨validator, found, _, _, againDomain, againRoot, verified⟩ := valid.signed pq i.val _ _
         (Array.getElem?_eq_getElem insideIndices) (Array.getElem?_eq_getElem insideSignatures)
       obtain rfl := Except.ok.inj (domainOk.symm.trans againDomain)
       obtain rfl := Except.ok.inj (rootOk.symm.trans againRoot)
       rw [List.allM_cons, ih]
       simp [found, verified, Except.mapError, bind, Except.bind, pure, Except.pure]
   exact each _
-
-/-- Every index of a signed indexed attestation names a validator of the registry. -/
-theorem ValidIndexed.inside {indexed : IndexedAttestation preset .pq}
-    (valid : ValidIndexed config checks state indexed) {index : ValidatorIndex}
-    (member : index ∈ indexed.attestingIndices.data.toList) :
-    index.toNat < state.validators.data.size := by
-  obtain ⟨position, below, rfl⟩ := Array.mem_iff_getElem.mp (Array.mem_toList_iff.mp member)
-  obtain ⟨validator, found, -⟩ := valid.signed position _ _ (Array.getElem?_eq_getElem below)
-    (Array.getElem?_eq_getElem (by rw [valid.count]; exact below))
-  exact (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)).1
 
 /-- An accepted step of an attester slashing keeps the room, the frame and every other validator. -/
 private theorem slashIfSlashable_kept {flag flagAfter : Bool} {index : ValidatorIndex}
@@ -338,7 +389,7 @@ private theorem foldlM_slashIfSlashable_kept {indices : List ValidatorIndex}
 
 They set the flag when one of the validators is slashable before them. -/
 private theorem foldlM_slashIfSlashable_exists_ok {indices : List ValidatorIndex} {flag : Bool}
-    (room : SlashingRoom config state)
+    (gloas : .glamsterdam ≤ fork) (room : SlashingRoom config state)
     (inside : ∀ index ∈ indices, index.toNat < state.validators.data.size)
     (distinct : indices.Nodup)
     (some : flag = true ∨ ∃ index ∈ indices, ∃ validator,
@@ -364,7 +415,7 @@ private theorem foldlM_slashIfSlashable_exists_ok {indices : List ValidatorIndex
       by_cases slashable : isSlashableValidator validator (getCurrentEpoch state) = true
       · have unslashed := slashable
         simp only [isSlashableValidator, Bool.and_eq_true, Bool.not_eq_true'] at unslashed
-        obtain ⟨middle, slashed⟩ := room.slashValidator_exists_ok (by decide) found unslashed.1.1
+        obtain ⟨middle, slashed⟩ := room.slashValidator_exists_ok gloas found unslashed.1.1
         exact ⟨middle, true, by
           simp [slashIfSlashable, found, slashable, slashed, liftAccessor, Except.mapError, bind,
             Except.bind, pure, Except.pure], fun _ => rfl⟩
@@ -387,16 +438,17 @@ private theorem foldlM_slashIfSlashable_exists_ok {indices : List ValidatorIndex
     exact ⟨after, by simp only [List.foldlM_cons, firstOk, bind, Except.bind]; exact restOk⟩
 
 /-- **A valid attester slashing succeeds**, in a state with room for slashings. -/
-theorem processAttesterSlashing_exists_ok_of_valid {slashing : AttesterSlashing preset .pq}
-    {earlier : List ValidatorIndex} (room : SlashingRoom config state)
+theorem processAttesterSlashing_exists_ok_of_valid {slashing : AttesterSlashing preset fork}
+    {earlier : List ValidatorIndex} (gloas : .glamsterdam ≤ fork)
+    (room : SlashingRoom config state)
     (valid : ValidAttesterSlashing config checks state earlier slashing) :
     ∃ after, processAttesterSlashing config checks state slashing = .ok after := by
   obtain ⟨index, common, -, slashable⟩ := valid.slashable
   obtain ⟨after, folded⟩ := foldlM_slashIfSlashable_exists_ok (config := config) (flag := false)
-    (indices := slashingIndices slashing) room
+    (indices := slashingIndices slashing) gloas room
     (fun other member => by
       rw [slashingIndices, mem_sortedSet, List.mem_filter] at member
-      exact valid.first.inside member.1)
+      exact valid.first.inside _ member.1)
     ((sortedSet_sorted _).imp fun below => UInt64.ne_of_lt below) (.inr ⟨index, common, slashable⟩)
   exact ⟨after, by
     simp only [processAttesterSlashing, valid.data, valid.first.isValidIndexedAttestation,
@@ -404,7 +456,7 @@ theorem processAttesterSlashing_exists_ok_of_valid {slashing : AttesterSlashing 
       Except.pure, ↓reduceIte]⟩
 
 /-- An accepted attester slashing keeps the room, the frame and the validators it does not name. -/
-theorem processAttesterSlashing_kept {slashing : AttesterSlashing preset .pq}
+theorem processAttesterSlashing_kept {slashing : AttesterSlashing preset fork}
     (room : SlashingRoom config state)
     (ok : processAttesterSlashing config checks state slashing = .ok after) :
     SlashingRoom config after ∧ Frame state after ∧ ∀ index, index ∉ slashingIndices slashing →
@@ -412,7 +464,7 @@ theorem processAttesterSlashing_kept {slashing : AttesterSlashing preset .pq}
   foldlM_slashIfSlashable_kept room (foldlM_slashIfSlashable_of_processAttesterSlashing ok)
 
 /-- Accepted attester slashings keep the room, the frame and every validator that none names. -/
-theorem foldlM_processAttesterSlashing_kept {slashings : List (AttesterSlashing preset .pq)}
+theorem foldlM_processAttesterSlashing_kept {slashings : List (AttesterSlashing preset fork)}
     (room : SlashingRoom config state)
     (ok : slashings.foldlM (processAttesterSlashing config checks) state = .ok after) :
     SlashingRoom config after ∧ Frame state after ∧
@@ -435,17 +487,18 @@ theorem foldlM_processAttesterSlashing_kept {slashings : List (AttesterSlashing 
 
 Each one names a slashable validator that no slashing before it in the block slashes. -/
 theorem foldlM_processAttesterSlashing_exists_ok_of_valid
-    {slashings : List (AttesterSlashing preset .pq)} {earlier : List ValidatorIndex}
-    (room : SlashingRoom config state)
+    {slashings : List (AttesterSlashing preset fork)} {earlier : List ValidatorIndex}
+    (gloas : .glamsterdam ≤ fork) (room : SlashingRoom config state)
     -- Each is valid in the state where the first one runs, after the earlier slashings.
-    (valid : ∀ (position : Nat) (slashing : AttesterSlashing preset .pq),
+    (valid : ∀ (position : Nat) (slashing : AttesterSlashing preset fork),
       slashings[position]? = some slashing → ValidAttesterSlashing config checks state
         (earlier ++ (slashings.take position).flatMap slashingIndices) slashing) :
     ∃ after, slashings.foldlM (processAttesterSlashing config checks) state = .ok after := by
   induction slashings generalizing state earlier with
   | nil => exact ⟨state, rfl⟩
   | cons first rest ih =>
-    obtain ⟨middle, firstOk⟩ := processAttesterSlashing_exists_ok_of_valid room (valid 0 first rfl)
+    obtain ⟨middle, firstOk⟩ :=
+      processAttesterSlashing_exists_ok_of_valid gloas room (valid 0 first rfl)
     obtain ⟨roomed, framed, others⟩ := processAttesterSlashing_kept room firstOk
     obtain ⟨after, restOk⟩ := ih (earlier := earlier ++ slashingIndices first) roomed
       fun position slashing found => by
@@ -459,14 +512,15 @@ theorem foldlM_processAttesterSlashing_exists_ok_of_valid
     exact ⟨after, by simp only [List.foldlM_cons, firstOk, bind, Except.bind]; exact restOk⟩
 
 /-- **All the valid slashings of a block succeed**, the proposer slashings first. -/
-theorem slashings_exists_ok_of_valid {proposers : List (ProposerSlashing .pq)}
-    {attesters : List (AttesterSlashing preset .pq)} (room : SlashingRoom config state)
+theorem slashings_exists_ok_of_valid {proposers : List (ProposerSlashing fork)}
+    {attesters : List (AttesterSlashing preset fork)} (gloas : .glamsterdam ≤ fork)
+    (room : SlashingRoom config state)
     -- Each proposer slashing is valid in the state where the operations start.
     (proposersValid : ∀ slashing ∈ proposers, ValidProposerSlashing config checks state slashing)
     -- No two of them slash one proposer.
     (apart : (proposers.map (·.signedHeader1.message.proposerIndex)).Nodup)
     -- So is each attester slashing, after the slashings before it.
-    (attestersValid : ∀ (position : Nat) (slashing : AttesterSlashing preset .pq),
+    (attestersValid : ∀ (position : Nat) (slashing : AttesterSlashing preset fork),
       attesters[position]? = some slashing → ValidAttesterSlashing config checks state
         (proposers.map (·.signedHeader1.message.proposerIndex) ++
           (attesters.take position).flatMap slashingIndices) slashing) :
@@ -475,9 +529,9 @@ theorem slashings_exists_ok_of_valid {proposers : List (ProposerSlashing .pq)}
       attesters.foldlM (processAttesterSlashing config checks) proposed = .ok after ∧
       SlashingRoom config after ∧ Frame state after := by
   obtain ⟨proposed, proposedOk⟩ :=
-    foldlM_processProposerSlashing_exists_ok_of_valid room proposersValid apart
+    foldlM_processProposerSlashing_exists_ok_of_valid gloas room proposersValid apart
   obtain ⟨roomed, framed, others⟩ := foldlM_processProposerSlashing_kept room proposedOk
-  obtain ⟨after, attestedOk⟩ := foldlM_processAttesterSlashing_exists_ok_of_valid roomed
+  obtain ⟨after, attestedOk⟩ := foldlM_processAttesterSlashing_exists_ok_of_valid gloas roomed
     fun position slashing found => (attestersValid position slashing found).of_frame framed
       fun index _ outside validator read slashable =>
         ⟨outside, validator, by

@@ -74,7 +74,8 @@ theorem slashings_exists_ok_of_operationsInput (ordered : ExitsOrdered state)
       block.body.attesterSlashings.data.toList.foldlM (processAttesterSlashing config checks)
         proposed = .ok first := by
   have frame := (frame_operationsInput started).toFrame
-  obtain ⟨proposed, first, proposedOk, slashedOk, -⟩ := slashings_exists_ok_of_valid room
+  obtain ⟨proposed, first, proposedOk, slashedOk, -⟩ := slashings_exists_ok_of_valid
+    (by decide) room
     (fun slashing member => by
       have before := valid.proposerSlashings slashing (Array.mem_toList_iff.mp member)
       refine before.of_frame frame fun validator read => ?_

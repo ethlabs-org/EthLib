@@ -3,39 +3,57 @@ module
 public import EthLib.Consensus.Transition.Block
 
 /-!
-# Proofs: when a leanXMSS signature in a block verifies
+# Proofs: when a signature in a block verifies
 
-From Izar every signature in a block is a leanXMSS signature.
+Before Izar the signatures in a block are BLS signatures, and from Izar leanXMSS signatures.
 
-Its message is the signing root of an object, in a domain of the state.
+The message of each is the signing root of an object, in a domain of the state.
 -/
 
 @[expose] public section
 
 namespace EthLib.Consensus
 
-open Base Serialization.Ssz
+open Base Cryptography.Bls Serialization.Ssz
 
-variable {preset : Preset}
+variable {preset : Preset} {fork : Base.Fork}
 
-/-- A leanXMSS signature of an object verifies under a key, in a domain of an Izar state.
+/-- The signing root of an object passes a check, in a domain of a state.
 
 The domain is that of a kind of message in an epoch, by default the epoch of the state. -/
-def XmssSigned {α : Type} [SszType α] (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset .pq) (key : XMSSPubkey) (kind : DomainType)
-    (epoch : Option Epoch) (message : α) (signature : XMSSSignature) : Prop :=
+def Signed {α : Type} [SszType α] (config : Config) (state : BeaconState preset fork)
+    (kind : DomainType) (epoch : Option Epoch) (message : α) (verifies : Root → Bool) : Prop :=
   ∃ domain root, getDomain config state kind epoch = .ok domain ∧
-    computeSigningRoot message domain = .ok root ∧
-    checks.xmssVerify key (pqSigningMessage root) signature = true
+    computeSigningRoot message domain = .ok root ∧ verifies root = true
+
+/-- A leanXMSS signature of an object verifies under a key. -/
+abbrev XmssSigned {α : Type} [SszType α] (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (key : XMSSPubkey) (kind : DomainType)
+    (epoch : Option Epoch) (message : α) (signature : XMSSSignature) : Prop :=
+  Signed config state kind epoch message fun root =>
+    checks.xmssVerify key (pqSigningMessage root) signature
+
+/-- A BLS signature of an object verifies under a key. -/
+abbrev BlsSigned {α : Type} [SszType α] (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (key : BLSPubkey) (kind : DomainType)
+    (epoch : Option Epoch) (message : α) (signature : BLSSignature) : Prop :=
+  Signed config state kind epoch message fun root => checks.verify key (packBytes root) signature
+
+/-- A BLS signature of an object verifies under several keys together. -/
+abbrev BlsAggregateSigned {α : Type} [SszType α] (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (keys : Array BLSPubkey) (kind : DomainType)
+    (epoch : Option Epoch) (message : α) (signature : BLSSignature) : Prop :=
+  Signed config state kind epoch message fun root =>
+    checks.fastAggregateVerify keys (packBytes root) signature
 
 /-- A signature stays valid on a state with the same fork versions, genesis root and slot. -/
-theorem XmssSigned.of_kept {α : Type} [SszType α] {config : Config} {checks : SignatureChecks}
-    {state after : BeaconState preset .pq} {key : XMSSPubkey} {kind : DomainType}
-    {epoch : Option Epoch} {message : α} {signature : XMSSSignature}
-    (signed : XmssSigned config checks state key kind epoch message signature)
+theorem Signed.of_kept {α : Type} [SszType α] {config : Config}
+    {state after : BeaconState preset fork} {kind : DomainType} {epoch : Option Epoch}
+    {message : α} {verifies : Root → Bool}
+    (signed : Signed config state kind epoch message verifies)
     (slot : after.slot = state.slot) (versions : after.forkVersions = state.forkVersions)
     (genesis : after.genesisValidatorsRoot = state.genesisValidatorsRoot) :
-    XmssSigned config checks after key kind epoch message signature := by
+    Signed config after kind epoch message verifies := by
   obtain ⟨domain, root, domainOk, rest⟩ := signed
   refine ⟨domain, root, ?_, rest⟩
   rw [← domainOk]

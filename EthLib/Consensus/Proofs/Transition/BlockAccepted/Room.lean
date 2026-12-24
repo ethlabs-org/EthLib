@@ -35,7 +35,7 @@ open Base
 
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
 
-/-- The room for exits in a state from Gloas, with `owed` epochs left for the requests still to come. -/
+/-- The room for exits in a state from Gloas, with `owed` epochs left for later requests. -/
 structure ExitRoom (config : Config) (state : BeaconState preset fork) (owed : Nat) : Prop where
   /-- The churn quotient of exits is not zero. -/
   exitQuotient : config.CHURN_LIMIT_QUOTIENT_GLOAS ≠ 0
@@ -90,7 +90,8 @@ theorem ExitRoom.initiateValidatorExit_exists_ok {state : BeaconState preset for
   have queue := (queues electra).1
   exact initiateValidatorExit_total_of_electra electra
     (by rw [ite_eq_left gloas]; exact room.exitQuotient)
-    room.within (room.summed gloas) room.increment room.minimum room.maximum inside first queue exits
+    room.within (room.summed gloas) room.increment room.minimum room.maximum inside first
+    queue exits
     (by omega) room.inRange room.held (by omega)
 
 /-- A step that keeps the bounds on the exits keeps the room, less the epochs it spends. -/
@@ -212,8 +213,9 @@ theorem SlashingRoom.slashValidator_exists_ok {state : BeaconState preset fork}
   have proposerHeld : proposer.toNat < state.balances.data.size := by omega
   have held : index.toNat < state.balances.data.size := by omega
   refine slashValidator_total_of_room found
-    ⟨room.exits.initiateValidatorExit_exists_ok gloas inside, room.window, room.vector, ?_, fun _ => ?_,
-      ⟨proposer, _, proposerOk, getBalance_eq_ok_iff.mpr (Array.getElem?_eq_getElem proposerHeld),
+    ⟨room.exits.initiateValidatorExit_exists_ok gloas inside, room.window, room.vector, ?_,
+      fun _ => ?_, ⟨proposer, _, proposerOk,
+        getBalance_eq_ok_iff.mpr (Array.getElem?_eq_getElem proposerHeld),
         ?_⟩, _, getBalance_eq_ok_iff.mpr (Array.getElem?_eq_getElem held)⟩
   · intro amount read
     have entry : amount.toNat ≤ slashedBalanceSum state := by
