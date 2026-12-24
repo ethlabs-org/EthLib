@@ -4913,11 +4913,12 @@ With the other inputs fixed it adds at most one to that count (`pinEntrantCount_
 Its falls from queued withdrawals cost at most its stored maximum at each epoch end, times a weight of at most 10.
 On mainnet that term is at most 245,760 ETH at depth 4.
 That caps the direct term only: the queue also enters the entrants' stake and votes, and the floor below.
-Many such validators don't add up, by a calculation and not a theorem.
-Each request books exit churn, about 458 ETH per epoch for a core and orbit of 15 million ETH, so large requests fall due many epochs apart.
-At most three epochs of churn and one large request fall due in one window: about 9,500 ETH with a request of 8,160 ETH.
-This relies on the payloads paying due requests as fast as they come, 256 per epoch.
-The fee for requests makes a longer backlog too expensive, but no limit in the protocol rules it out.
+How much falls due in one window is an estimate for a scenario, not a protocol bound on the due queue.
+Assume no overdue backlog, exit churn fixed at 458 ETH per epoch, and no booked request larger than 8,160 ETH.
+Three epochs of churn plus one boundary request then give 3 × 458 + 8,160 = 9,534 ETH.
+A request can be larger, since it reads the actual balance and not the stored maximum.
+The payloads of a full epoch can pay at most 256 due requests.
+A request fee makes a long backlog expensive, but it doesn't ensure that the queue clears.
 The reward rate reads a floor on the active stake, `pinFloor`.
 That floor is zero if the lower bounds on the steady balances don't add up to half of the steady stake, and then no call qualifies.
 The bounds are cautious, so this doesn't mean that the validators can really lose that much.

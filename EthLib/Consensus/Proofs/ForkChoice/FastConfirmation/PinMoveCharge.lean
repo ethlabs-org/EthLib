@@ -257,9 +257,9 @@ def pinOutsideFall (pq : .pq ≤ fork) (state fin : BeaconState preset fork) : �
 
 /-- What votes of stake `stake` earn and miss in `ends` epochs, at the largest orbit factor.
 
-It takes the largest inactivity score of the validators active in the window.
+It takes the largest inactivity score of the validators active in the window or the epoch before.
 
-An exited validator keeps its last score forever, so it does not count. -/
+A validator that exited earlier keeps its last score forever, and it does not count. -/
 def pinVoteMoves (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
     (ends stake : ℕ) : ℕ × ℕ :=
   let bias := config.INACTIVITY_SCORE_BIAS.toNat
@@ -418,9 +418,11 @@ Rounding and one slashing count for each validator, so their share depends on th
 
 On mainnet, with 34 million ETH over 605,603 validators, they are an estimated 3% of the stake.
 
-The test fails if high inactivity scores or large queued withdrawals take half of the stake.
+The test fails if the lower bounds of the steady validators add up to less than the computed half.
 
-Tiny balances throughout the registry can do it too.
+High inactivity scores or large queued withdrawals can cause that.
+
+So can tiny balances throughout the registry.
 
 The estimates need a withdrawal delay of at least the depth, and mainnet has 256 epochs.
 
