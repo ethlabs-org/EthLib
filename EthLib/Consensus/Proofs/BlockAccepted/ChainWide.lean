@@ -1,16 +1,16 @@
 module
 
-public import EthLib.Consensus.Proofs.BlockAccepted.ChainExtend
+public import EthLib.Consensus.Proofs.BlockAccepted.ChainBlocks
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunWide
 
 /-!
-# Proofs: a valid Izar block extends a wide mainnet chain
+# Proofs: valid Izar blocks are accepted on a wide mainnet chain
 
 The wide scenario starts from at most 48 million ETH and covers 4441 epochs.
 
 Its numbers leave room for the attestation rewards of one more block.
 
-So a valid block within the limits extends the chain, with one sum left to bound: builder deposits.
+So a list of valid blocks within the limits is accepted, with no other premise on the rewards.
 -/
 
 @[expose] public section
@@ -54,45 +54,41 @@ theorem attestationRewards_fit_pqMainnetWide (scheduled : config.ScheduledFrom C
   rw [baseRewardCeilingAt_pq_mainnet, signatures]
   omega
 
-/-- **A valid Izar block extends a wide mainnet chain of accepted blocks**, within 4441 epochs.
+/-- **A list of valid Izar blocks is accepted on a wide mainnet chain**, within 4441 epochs.
 
-The numbers of the scenario are discharged: only the sum of the builder deposits stays a premise. -/
-theorem ScenarioChainWithinAt.exists_block_of_valid_pqMainnetWide
-    {engine : ExecutionEngine Preset.mainnet .pq} {startEpoch blocks count : Nat}
-    {spent : ChainSpend} {forked reached : ForkedBeaconState Preset.mainnet}
-    {signed : SignedBeaconBlock Preset.mainnet .pq} {validateResult : Bool}
+The numbers of the scenario are discharged.
+
+`ValidIzarBlocks` still bounds the builder deposits of each block. -/
+theorem exists_scenarioChain_of_valid_pqMainnetWide
+    {engine : ExecutionEngine Preset.mainnet .pq} {startEpoch blocks : Nat}
+    {forked : ForkedBeaconState Preset.mainnet}
+    {items : List (SignedBeaconBlock Preset.mainnet .pq)} {validateResult : Bool}
     (scheduled : config.ScheduledFrom Config.mainnet) (early : startEpoch ≤ 2 ^ 40)
+    -- The first state has the facts of a chain, and room for the builders and the withdrawals.
     (holds : ChainHolds config (RunStart.mainnetWide startEpoch) BlockStep.pqMainnetWide
       (171 * 10 ^ 15) startEpoch blocks forked.state)
-    (chain : ScenarioChainWithinAt config BlockLimits.mainnetWide (16 * 10 ^ 9) checks forked
-      count spent reached)
-    -- The block is within the limits, and what it spends is within the allowance.
-    (bounded : BlockBounded BlockLimits.mainnetWide signed.message.body)
-    (spentLe : spent + blockSpend signed.message.body ≤ BlockStep.pqMainnetWide.allowance)
-    -- The slot of the block is at most 4441 epochs past the first epoch of the chain.
-    (within : signed.message.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
-      startEpoch + 4441)
-    {advanced : BeaconState Preset.mainnet .pq}
-    (advancedOk : processSlotsAcross config checks reached signed.message.slot =
-      .ok ⟨.pq, advanced⟩)
-    (ends : ScenarioEndsFromAt config (16 * 10 ^ 9) checks reached
-      (signed.message.slot.toNat - reached.state.slot.toNat))
-    (floor : TotalActiveFloor config advanced)
-    -- The registry of builders and the withdrawal index have room for one more payload.
-    (room : ChainRoom (2 ^ 40 - 64) (2 ^ 64 - 17) advanced)
-    (deposits : builderBalanceSum advanced (by decide) +
-      (((signed.message.body.parentExecutionRequests (by decide)).builderDeposits
-        (by decide)).data.toList.map (·.amount.toNat)).sum < 2 ^ 64)
-    -- The block is valid on the state at its slot.
-    (valid : ValidIzarBlock config checks advanced signed.message)
-    (envelope : validateResult = true →
-      ValidIzarEnvelope config checks engine advanced signed) :
-    ∃ after, stateTransitionAcross config checks engine reached signed validateResult =
-        .ok after ∧
-      ScenarioChainWithinAt config BlockLimits.mainnetWide (16 * 10 ^ 9) checks forked (count + 1)
-        (spent + blockSpend signed.message.body) ⟨.pq, after⟩ :=
-  chain.exists_block_of_valid scheduled (scenarioNumbers_pqMainnetWide early .pq) holds bounded
-    spentLe within advancedOk ends floor (attestationRewards_fit_pqMainnetWide scheduled startEpoch)
-    room (by decide) (by decide) deposits valid envelope
+    (anchor : AnchorRoom (2 ^ 39) (2 ^ 63) (171 * 10 ^ 15) forked)
+    -- The bound is far above the 142,144 slots of 4442 epochs.
+    (few : items.length ≤ 2 ^ 32)
+    -- All blocks together deposit at most 4 million ETH and carry at most 350,000 requests.
+    (spentLe : (items.map fun signed => blockSpend signed.message.body).foldl (· + ·) 0 ≤
+      BlockStep.pqMainnetWide.allowance)
+    (within : ∀ signed ∈ items, signed.message.slot.toNat /
+      Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 4441)
+    (valid : ValidIzarBlocks config BlockLimits.mainnetWide (16 * 10 ^ 9) checks engine
+      validateResult items forked) :
+    ∃ last, items.foldlM (fun state signed => do
+        let after ← stateTransitionAcross config checks engine state signed validateResult
+        return ⟨.pq, after⟩) forked = .ok last ∧
+      ScenarioChainWithinAt config BlockLimits.mainnetWide (16 * 10 ^ 9) checks forked
+        items.length ((items.map fun signed => blockSpend signed.message.body).foldl (· + ·) 0)
+        last := by
+  have deposits : Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat = 64 := by decide
+  have withdrawals : Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat = 16 := by decide
+  have accepted := exists_scenarioChain_of_valid scheduled
+    (scenarioNumbers_pqMainnetWide early .pq)
+    (attestationRewards_fit_pqMainnetWide scheduled startEpoch) holds anchor .start
+    (by rw [deposits]; omega) (by rw [withdrawals]; omega) spentLe within valid
+  rwa [Nat.zero_add] at accepted
 
 end EthLib.Consensus
