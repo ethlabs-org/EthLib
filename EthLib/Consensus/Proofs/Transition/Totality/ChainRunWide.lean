@@ -377,7 +377,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWide {startEpoch blocks c
 
 /-- Under the stated conditions, a chain that starts before Izar can advance through the upgrade.
 
-Success is proved up to the supplied target slot, at most at `startEpoch + 4441`, and no further.
+Success is proved up to the supplied target slot, within 4,441 epochs of `startEpoch`.
+
+Reaching that limit is not guaranteed.
 
 The 4441 epochs form one window from `startEpoch`, across the block history and the final advance.
 
@@ -439,9 +441,9 @@ These limits decide which mainnet windows the theorem covers.
 
 The mainnet figures were read on 2026-12-24, at epoch 498162.
 
-The limits bound the chain's start parameters, `RunStart.mainnetWide startEpoch`.
+The supply, load and inactivity score limits are start parameters of `RunStart.mainnetWide`.
 
-The supplied state `forked` may lie later, with its blocks and epochs since `startEpoch` counted.
+The supplied state `forked` may already reflect elapsed epochs and earlier blocks.
 
 - The balances and pending deposits start at most at 48 million ETH.
   Mainnet held 44,881,456 ETH.
