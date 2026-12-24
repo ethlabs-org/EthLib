@@ -9969,12 +9969,20 @@ Retired or changed by the port of the base reward total and the handover:
     With no orbit and all flags set, the balances rise by 11,155,596,014,387 Gwei, exceeding the proposed ordinary and orbit allowances together by 246,300,010,291 Gwei.
     This is a reward step on constructed inputs, not a run from genesis.
     For a chain already at Izar, `processSlotsAcross_exists_ok_of_chain_pqMainnet` proves slot advancement through `startEpoch + 1894` under the scenario conditions below. The block history and final advance share this horizon (60,640 possible block slots including the starting epoch).
-    `Config.mainnet` has no Izar date, so neither mainnet chain theorem covers a run from genesis through the upgrade.
+    `Config.mainnet` has no Izar date, so no mainnet chain theorem covers a run from genesis through the upgrade.
 
     **The 1,894-epoch theorem leaves out many mainnet windows.** The mainnet figures were read on 2026-12-24, at epoch 498,162.
     `BlockLimits.mainnet` allows 10,000 ETH of deposits in a block and `BlockStep.pqMainnet` allows 1,000,000 ETH in all. Since May 2025, 321 mainnet blocks deposited more than 10,000 ETH, up to 163,200 ETH. They fall in 52 of 72 windows of 1,894 epochs, and 7 windows pass the total.
     `RunStart.mainnet` allows 36 million ETH in balances and pending deposits at the start. Mainnet held 44,881,456 ETH. Setting `startEpoch` 633 epochs before the start state suffices for this bound, leaving at least 1,261 epochs under this limit alone. Earlier blocks and departures can add to the allowance.
     `RunStart.mainnet` starts every inactivity score at 0, so a score is at most 4 for each epoch from `startEpoch`. From Izar, a validator outside the previous epoch's attesting set keeps its score unless slashed and not yet withdrawable (`getEligibleValidatorIndices`). An exited validator can therefore retain a score from a past leak. Two weeks without finality are 3,150 epochs, more than the horizon.
+
+    **`processSlotsAcross_exists_ok_of_chain_pqMainnetWide` covers 4,441 epochs from 48 million ETH** (`Totality/ChainRunWide`). Its budget is 171 million ETH (`171 * 10^15` Gwei).
+    `RunStart.mainnetWide` allows 2,700,000 validators plus pending deposits and scores up to `2^20` at the start. `BlockLimits.mainnetWide` allows 200,000 ETH of deposits in a block. `BlockStep.pqMainnetWide` allows 4 million ETH and 350,000 requests in all.
+    The registry load at the top of the chain falls from 21,004,288 to 3,432,768, so the departure allowance falls from 43,530,983 ETH to 7,114,346 ETH. That pays for the larger start and the longer horizon.
+    The orbit is charged by the same count bound: 11,856,487,444,480 Gwei an epoch, plus 5,305,359,424 Gwei for the excess of the previous signers. No draw probability enters.
+    The absolute floor at PQ epoch ends is 16 ETH. At 15 ETH the flag numerator does not fit 64 bits at this budget.
+    The supply-ratio ceiling leaves 1,192,955,416,064 Gwei at 4,441 epochs. At 4,442 the bound exceeds it.
+    Both PQ forms are instances of `processSlotsAcross_exists_ok_of_scenario`, which takes the arithmetic as `ScenarioNumbers`. `ScenarioChainWithin` and `ScenarioEndsFrom` carry the block limits and the floor as parameters.
 
     At `2^57` Gwei, PQ block flag weight including the orbit is 34,060,912,696,096,832; division by 448 gives 76,028,822,982,359 Gwei, 177,017,641 below the 76,029 ETH cap.
     The cached epoch-end floor and participation allowance add no block charge.

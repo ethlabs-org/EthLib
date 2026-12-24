@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: a mainnet chain theorem at Izar from 48 million ETH, for 4,441 epochs
+
+The 1,894-epoch theorem starts from at most 36 million ETH and allows 10,000 ETH of deposits in a block, so it leaves out many mainnet windows.
+A second form raises those limits and pays for them with fewer requests and a smaller registry.
+SOUNDNESS.md gives its limits beside the mainnet figures.
+
+- Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWide`, with `RunStart.mainnetWide`, `BlockLimits.mainnetWide`, `BlockStep.pqMainnetWide`, `blockStep_covers_pqMainnetWide`, `chainConditions_pqMainnetWide` and `scenarioNumbers_pqMainnetWide`, in `Totality/ChainRunWide.lean`.
+- Added: `processSlotsAcross_exists_ok_of_scenario`, the general form behind both, with `ScenarioNumbers`, `ScenarioEndsFrom` and `ScenarioChainWithin`.
+- Unchanged: `processSlotsAcross_exists_ok_of_chain_pqMainnet`, `ScenarioChain` and `ScenarioEnds` keep their statements.
+
 ### Added: runs of empty slots cross PQ epoch ends
 
 Under explicit premises, a run of empty slots can now cross PQ epoch ends; before, the empty-slot run theorems of `Totality/Run` took `EpochsBeforePq`.
