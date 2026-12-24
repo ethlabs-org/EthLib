@@ -773,12 +773,14 @@ def izarBlockGossip (root : System.FilePath) : IO Tally :=
   izarGossip root "beacon_block" (Consensus.SignedBeaconBlock .minimal .pq)
     fun store => Consensus.validateGloasBeaconBlock izarTestConfig .bls {} store (by decide)
 
-/-- The Heze store of a transition case after its last Heze block, with the clock at a slot.
+/-- The Heze store of a transition case after some of its Heze blocks, with the clock at a slot.
 
 The anchor is the genesis block, whose bid is the one that the genesis state holds.
 
-`on_tick` and `on_block` take the seven Heze blocks, with every signature checked. -/
-def hezeStoreBeforeIzar (case : System.FilePath) (slot : Consensus.Slot) :
+`on_tick` and `on_block` take the first blocks up to a count, with every signature checked.
+
+The case has seven Heze blocks, at slots 9 to 15. -/
+def hezeStoreBeforeIzar (case : System.FilePath) (count : Nat) (slot : Consensus.Slot) :
     IO (Consensus.Store .minimal .hegota) := do
   let run {ε α : Type} (what : String) (result : Except ε α) : IO α :=
     match result with
@@ -804,12 +806,31 @@ def hezeStoreBeforeIzar (case : System.FilePath) (slot : Consensus.Slot) :
     (Consensus.getForkchoiceStore izarTestConfig pre anchor)
   let startMs (slot : Consensus.Slot) :=
     store.genesisTimeMs + slot * izarTestConfig.SLOT_DURATION_MS
-  for number in List.range 7 do
+  for number in List.range count do
     let block ← read (Consensus.SignedBeaconBlock .minimal .hegota) s!"blocks_{number}"
     store ← run "on_tick fails" (store.onTick izarTestConfig (startMs block.message.slot))
     store ← run s!"the store rejects block {number}"
       (store.onBlock izarTestConfig .bls sources block)
   run "on_tick fails" (store.onTick izarTestConfig (startMs slot))
+
+/-- A crossing view of a Heze store with a head, which knows no Izar block.
+
+The Izar part shares the clock and the checkpoints of the Heze part. -/
+def hezeOnlyView (heze : Consensus.Store .minimal .hegota) (head : Consensus.Root) :
+    Consensus.CrossingView .minimal where
+  heze := heze
+  izar :=
+    { timeMs := heze.timeMs, genesisTimeMs := heze.genesisTimeMs
+      justifiedCheckpoint := heze.justifiedCheckpoint
+      finalizedCheckpoint := heze.finalizedCheckpoint
+      unrealizedJustifiedCheckpoint := heze.unrealizedJustifiedCheckpoint
+      unrealizedFinalizedCheckpoint := heze.unrealizedFinalizedCheckpoint
+      proposerBoostRoot := heze.proposerBoostRoot, equivocatingIndices := []
+      blocks := ∅, blockStates := ∅, blockTimeliness := ∅, ptcTimeliness := fun _ => ∅
+      checkpointStates := ∅, latestMessages := ∅, unrealizedJustifications := ∅
+      payloads := fun _ => ∅, payloadTimelinessVote := fun _ => ∅
+      payloadDataAvailabilityVote := fun _ => ∅ }
+  head := head
 
 /-- One validator votes on both sides of the switch, for the first Izar epoch.
 
@@ -841,24 +862,12 @@ def izarSwitchVotes (root : System.FilePath) : IO Tally := do
   let slot : Consensus.Slot := 16
   let attester : Consensus.ValidatorIndex := 42
   let checks := { Consensus.SignatureChecks.bls with xmssVerify := fun _ _ _ => true }
-  let heze ← hezeStoreBeforeIzar case slot
+  let heze ← hezeStoreBeforeIzar case 7 slot
   let answers : Except String (List (String × Bool)) := do
     let run {ε α : Type} (what : String) (result : Except ε α) : Except String α :=
       result.mapError fun _ => what
     let head ← run "no head" (heze.getHead izarTestConfig)
-    -- The Izar part shares the clock and the finalized checkpoint, and holds no block.
-    let izar : Consensus.Store .minimal .pq :=
-      { timeMs := heze.timeMs, genesisTimeMs := heze.genesisTimeMs
-        justifiedCheckpoint := heze.justifiedCheckpoint
-        finalizedCheckpoint := heze.finalizedCheckpoint
-        unrealizedJustifiedCheckpoint := heze.unrealizedJustifiedCheckpoint
-        unrealizedFinalizedCheckpoint := heze.unrealizedFinalizedCheckpoint
-        proposerBoostRoot := heze.proposerBoostRoot, equivocatingIndices := []
-        blocks := ∅, blockStates := ∅, blockTimeliness := ∅, ptcTimeliness := fun _ => ∅
-        checkpointStates := ∅, latestMessages := ∅, unrealizedJustifications := ∅
-        payloads := fun _ => ∅, payloadTimelinessVote := fun _ => ∅
-        payloadDataAvailabilityVote := fun _ => ∅ }
-    let view : Consensus.CrossingView .minimal := ⟨heze, izar, head.root⟩
+    let view := hezeOnlyView heze head.root
     let forked ← run "no head state" (view.blockState head.root)
     let upgraded ← run "no upgraded state" (forked.izarStateAt izarTestConfig checks slot)
     let epoch := izarTestConfig.IZAR_FORK_EPOCH
@@ -907,6 +916,60 @@ def izarSwitchVotes (root : System.FilePath) : IO Tally := do
       ("Izar vote alone", match izarTopic {} with | .ok .accept => true | _ => false),
       ("Heze vote under the Izar version", match hezeTopic otherVersion with
         | .ok (.reject reason) => reason == "invalid attestation signature"
+        | _ => false)]
+  match answers with
+  | .ok answers => return answers.foldl (fun tally (name, ok) => tally.add name ok) {}
+  | .error what => return Tally.add {} what false
+
+/-- An Izar block for the last Heze slot passes the Izar topic, by the networking text.
+
+The head is the Heze block of slot 14, and the clock is at slot 16, where Izar starts.
+
+The block is for slot 15, from the proposer that the Heze lookahead names.
+
+No check of the topic asks for a slot from the first Izar slot on.
+
+The state transition then refuses the block, since the state at slot 15 is a Heze state.
+
+A block from another proposer is rejected.
+
+The signature check is replaced by one that accepts, as in `izarSwitchVotes`. -/
+def izarSwitchBlock (root : System.FilePath) : IO Tally := do
+  let case := root / "tests/consensus/pq/minimal/izar/transition/core/pyspec_tests" /
+    "transition_slashing_of_pre_fork_voter"
+  let checks := { Consensus.SignatureChecks.bls with xmssVerify := fun _ _ _ => true }
+  let heze ← hezeStoreBeforeIzar case 6 16
+  let answers : Except String (List (String × Bool)) := do
+    let run {ε α : Type} (what : String) (result : Except ε α) : Except String α :=
+      result.mapError fun _ => what
+    let head ← run "no head" (heze.getHead izarTestConfig)
+    let view := hezeOnlyView heze head.root
+    let forked ← run "no head state" (view.blockState head.root)
+    let advanced ← run "no state at slot 15"
+      (Consensus.processSlotsAcross izarTestConfig checks forked 15)
+    let proposer ← run "no proposer" (Consensus.getBeaconProposerIndex advanced.state)
+    let empty ← run "no block" (Consensus.BeaconBlock.genesis .minimal .pq (Vector.replicate 32 0))
+    let bid := empty.body.signedExecutionPayloadBid (by decide)
+    let some parentHash := advanced.latestBlockHash? | throw "no block hash"
+    let block (proposer : Consensus.ValidatorIndex) : Consensus.SignedBeaconBlock .minimal .pq :=
+      ⟨{ empty with
+          slot := 15, proposerIndex := proposer, parentRoot := head.root
+          body := { empty.body with signedExecutionPayloadBid := fun _ => { bid with
+            message := { bid.message with
+              parentBlockRoot := head.root, parentBlockHash := parentHash } } } },
+        fun _ => Vector.replicate _ 0, fun _ => Vector.replicate _ 0⟩
+    let topic (proposer : Consensus.ValidatorIndex) :=
+      view.validateBeaconBlock izarTestConfig checks {} (block proposer) heze.timeMs
+    return [
+      ("the view is consistent", view.isConsistent izarTestConfig),
+      ("the head is the block of slot 14", (view.header? head.root).any (·.1 == 14)),
+      ("the block passes gossip", match topic proposer with | .ok .accept => true | _ => false),
+      ("the state transition refuses it", match Consensus.stateTransitionAcross izarTestConfig
+          checks (.constant true) forked (block proposer) with
+        | .error (.blockForkMismatch ..) => true
+        | _ => false),
+      ("another proposer is rejected", match topic (proposer + 1) with
+        | .ok (.reject reason) => reason == "block proposer_index does not match expected proposer"
         | _ => false)]
   match answers with
   | .ok answers => return answers.foldl (fun tally (name, ok) => tally.add name ok) {}
@@ -1185,6 +1248,7 @@ public def main (args : List String) : IO UInt32 := do
       ("izar-slashing-gossip", KnownAnswers.izarSlashingGossip root),
       ("izar-block-gossip", KnownAnswers.izarBlockGossip root),
       ("izar-switch-votes", KnownAnswers.izarSwitchVotes root),
+      ("izar-switch-block", KnownAnswers.izarSwitchBlock root),
       ("izar-digest", KnownAnswers.izarDigest root),
       ("izar-envelope-signature", KnownAnswers.izarEnvelopeSignature root),
       ("izar-ptc-message-signature", KnownAnswers.izarPtcMessageSignature root),
