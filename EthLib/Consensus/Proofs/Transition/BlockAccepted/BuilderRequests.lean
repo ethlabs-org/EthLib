@@ -116,7 +116,8 @@ theorem processBuilderDepositRequest_exists_ok (izar : .izar ≤ fork)
     split
     · -- A legacy deposit starts the exit of the new builder, which keeps its balance.
       have insideIndex :
-          (getIndexForNewBuilder state gloas).toUInt64.toNat < (added.builders gloas).data.size := by
+          (getIndexForNewBuilder state gloas).toUInt64.toNat <
+            (added.builders gloas).data.size := by
         rwa [toNat_toUInt64 small]
       rw [initiateBuilderExit_eq_ok_iff.mpr ⟨insideIndex,
         by simpa only [getCurrentEpoch, slot] using delay, rfl⟩]

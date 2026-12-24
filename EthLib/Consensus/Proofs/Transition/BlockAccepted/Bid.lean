@@ -8,17 +8,9 @@ import all EthLib.Consensus.Proofs.Transition.BuilderDebtWithdrawals
 /-!
 # Proofs: the bid of a valid Izar block passes
 
-A block carries a bid of its own proposer, or a bid of a builder that signed it.
-
 The bid is checked after the parent payload and the withdrawals of the block.
 
-Its conditions here read the state before both.
-
-So the proofs carry a builder that can pay across those two steps:
-
-- the payment of the parent may queue the value of the builder's latest bid;
-- a deposit raises the balance of the builder, and an exit request may not name its key;
-- the withdrawals lower its balance by what they take off its debt.
+Its conditions here read the state before both, so the proofs carry what a builder can pay.
 -/
 
 @[expose] public section
@@ -31,6 +23,12 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
   {state after : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
 
 /-! ## A builder that can pay an amount -/
+
+-- The payment of the parent may queue the value of the latest bid of the builder.
+--
+-- A deposit raises the balance of the builder, and an exit request may not name its key.
+--
+-- The withdrawals lower its balance by what they take off its debt.
 
 /-- A builder at an index holds the record of a given one, and its balance covers an amount.
 
