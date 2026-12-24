@@ -445,7 +445,9 @@ theorem IncludableData.recent {state : BeaconState preset .pq} {data : Attestati
 
 /-- A vote at slot 0 is for the block of its own slot, without reading a root.
 
-This covers the upstream tests `genesis_slot` and `genesis_slot_payload_present`. -/
+It is the same-slot read of the upstream tests `genesis_slot` and `genesis_slot_payload_present`.
+
+`singleDataIncludable_genesis_zero` and `singleDataIncludable_genesis_one` cover those tests. -/
 theorem isAttestationSameSlot_of_slot_zero {state : BeaconState preset .pq}
     {data : AttestationData} (zero : data.slot = 0) :
     isAttestationSameSlot state data = .ok true := by
@@ -457,6 +459,67 @@ theorem singleDataIncludable_ne_of_slot_zero {state : BeaconState preset .pq}
     singleDataIncludable state data ≠ .ok true := fun ok =>
   absurd ((singleDataIncludable_eq_true ok).indexed.2 (isAttestationSameSlot_of_slot_zero zero))
     (by rw [one]; decide)
+
+/-- The data checks of a vote at slot 0, read by the proposer of slot 1.
+
+These are the preconditions of the upstream genesis tests.
+
+The vote's target is epoch 0, the current epoch, and its source is the current justified checkpoint.
+
+The inclusion delay is at most 1, so slot 1 includes it. -/
+theorem singleDataIncludable_genesis {state : BeaconState preset .pq} {data : AttestationData}
+    (stateSlot : state.slot = 1) (zero : data.slot = 0) (target : data.target.epoch = 0)
+    (delay : preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ 1)
+    (current : getCurrentEpoch state = 0)
+    (source : data.source = state.currentJustifiedCheckpoint) :
+    singleDataIncludable state data = .ok (decide (data.index = 0)) := by
+  have previous : getPreviousEpoch state = 0 := by
+    simp [getPreviousEpoch, saturatingSub, current]
+  have notLow : ¬data.target.epoch < getPreviousEpoch state := by
+    rw [target, previous]; exact UInt64.lt_irrefl _
+  have notHigh : ¬data.target.epoch > getCurrentEpoch state := by
+    rw [target, current]; exact UInt64.lt_irrefl _
+  have notOther : ¬data.target.epoch ≠ computeEpochAtSlot preset data.slot := by
+    rw [target, zero]; simp [computeEpochAtSlot]
+  have isCurrent : data.target.epoch = getCurrentEpoch state := by rw [target, current]
+  have fits : data.slot.toNat + preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat < 2 ^ 64 := by
+    rw [zero]; simp only [UInt64.toNat_zero]; omega
+  have notLate : ¬data.slot + preset.MIN_ATTESTATION_INCLUSION_DELAY > state.slot := by
+    rw [gt_iff_lt, UInt64.lt_iff_toNat_lt, toNat_add_of_lt fits, stateSlot, zero]
+    simp only [UInt64.toNat_zero, UInt64.toNat_one]
+    omega
+  unfold singleDataIncludable
+  simp only [notLow, notHigh, notOther, ↓reduceIte, addChecked_of_lt fits, Except.mapError, bind,
+    Except.bind, notLate, isAttestationSameSlot_of_slot_zero zero, isCurrent, source]
+  by_cases nonzero : data.index = 0
+  · have notWide : ¬data.index ≥ 2 := by rw [nonzero]; decide
+    simp [notWide, nonzero, pure, Except.pure]
+  · by_cases wide : data.index ≥ 2
+    · simp [wide, nonzero, pure, Except.pure]
+    · simp [wide, nonzero, pure, Except.pure]
+
+/-- The upstream test `genesis_slot`: the vote of slot 0 with data index 0 passes the data checks.
+-/
+theorem singleDataIncludable_genesis_zero {state : BeaconState preset .pq}
+    {data : AttestationData} (stateSlot : state.slot = 1) (zero : data.slot = 0)
+    (target : data.target.epoch = 0) (delay : preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ 1)
+    (current : getCurrentEpoch state = 0)
+    (source : data.source = state.currentJustifiedCheckpoint) (index : data.index = 0) :
+    singleDataIncludable state data = .ok true := by
+  rw [singleDataIncludable_genesis stateSlot zero target delay current source, index]
+  rfl
+
+/-- The upstream test `genesis_slot_payload_present`: with data index 1 the checks return `false`.
+
+They raise no error, so the collector skips the single (`collectBody_of_not_includable`). -/
+theorem singleDataIncludable_genesis_one {state : BeaconState preset .pq}
+    {data : AttestationData} (stateSlot : state.slot = 1) (zero : data.slot = 0)
+    (target : data.target.epoch = 0) (delay : preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ 1)
+    (current : getCurrentEpoch state = 0)
+    (source : data.source = state.currentJustifiedCheckpoint) (index : data.index = 1) :
+    singleDataIncludable state data = .ok false := by
+  rw [singleDataIncludable_genesis stateSlot zero target delay current source, index]
+  rfl
 
 /-- The data of a single has a root. -/
 private theorem hashTreeRoot_data (s : SingleAttestationPq) :
@@ -1337,6 +1400,23 @@ theorem computeBlockAttestations_eq {config : Config} {checks : SignatureChecks}
     unfold computeBlockAttestations
     simp only [over, ↓reduceIte]
     rfl
+
+/-- The collector on one single whose data fails the data checks returns no attestation.
+
+It raises no error: the slashings carry no signature, and the loop skips the single.
+
+With `singleDataIncludable_genesis_one` this is the empty result of `genesis_slot_payload_present`.
+-/
+theorem computeBlockAttestations_single_of_not_includable {config : Config}
+    {checks : SignatureChecks} {state : BeaconState preset .pq} {s : SingleAttestationPq}
+    (positive : 0 < preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+    (skip : singleDataIncludable state s.data = .ok false) :
+    computeBlockAttestations config checks state [s] [] = .ok #[] := by
+  rw [computeBlockAttestations_eq, if_pos (by simp)]
+  have room : (0 : Nat) ≠ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat - 0 := by omega
+  simp only [List.forIn_cons, List.forIn_nil, collectBody_of_not_includable room skip, bind,
+    Except.bind, pure, Except.pure]
+  rfl
 
 /-- The collector fails with an underflow when the slashings' signatures exceed the cap. -/
 theorem computeBlockAttestations_eq_error_of_lt {config : Config} {checks : SignatureChecks}
