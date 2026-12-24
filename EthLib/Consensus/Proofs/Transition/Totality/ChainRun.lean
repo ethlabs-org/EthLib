@@ -1155,7 +1155,7 @@ structure ScenarioNumbers (start : RunStart) (step : BlockStep) (limits : BlockL
 
   The orbit has at most one candidate for each 16 ETH of active stake.
 
-  The previous signers hold at most 19456 ETH more than the active stake. -/
+  The previous signers hold at most 19456 ETH more than the base reward total. -/
   epochOrbit : (budget.sqrt + 3) * 64000000000 / 16000000000 * 7168 +
       (64 * (budget.sqrt + 2) + 19456 * (64000000000 / least.sqrt)) * 56 / 64 ≤
     Preset.mainnet.epochIssuanceBeforeAltair budget + step.epochOrbit

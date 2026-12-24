@@ -26,11 +26,17 @@ variable {checks : SignatureChecks}
 
 /-- Bounds on a mainnet state that a wide chain may start from, at an epoch.
 
-They raise four bounds of `RunStart.mainnet` and lower the registry load. -/
+They raise the stake, churn and score bounds of `RunStart.mainnet` and lower its registry load. -/
 def RunStart.mainnetWide (startEpoch : Nat) : RunStart :=
   -- The balances plus the pending deposits are at most 48 million ETH.
   --
-  -- So are the effective balances, the carried churns and the slashed balances.
+  -- So are the carried churns and the slashed balances.
+  --
+  -- The `effective` field is 48 million ETH.
+  --
+  -- It is not a hard cap: `RunBounded.effective` also accepts 4/3 of the supply bound.
+  --
+  -- That is 64 million ETH at this supply.
   { RunStart.mainnet startEpoch with
     supply := 48 * 10 ^ 15, effective := 48 * 10 ^ 15,
     -- The validators plus the pending deposits are at most 2.7 million.
@@ -273,7 +279,7 @@ theorem chainConditions_pqMainnetWide {startEpoch : Nat} (early : startEpoch ≤
 
 /-- The numbers of the wide chain meet `ScenarioNumbers` at a least stake of 16 ETH.
 
-At a least stake of 15 ETH the numerator of a flag does not fit 64 bits.
+At a least stake of 15 ETH the worst-case bound on a flag numerator exceeds 64 bits.
 
 At the registry load of 3,400,000, the 1024-seat orbit needs scale at most 3,321. -/
 theorem scenarioNumbers_pqMainnetWide {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
@@ -326,11 +332,11 @@ The mainnet figures were read on 2026-12-24, at epoch 498162.
   Mainnet had 2,427,697.
 - A block deposits at most 200,000 ETH, and all blocks of the chain at most 4 million ETH.
   Since 2025-06-24 the largest block deposited 163,200 ETH.
-  The largest window of 4441 epochs deposited 3,467,241 ETH.
+  The largest measured window, of 4450 epochs, deposited 3,467,241 ETH.
 - The blocks of the chain carry at most 350,000 deposit and consolidation requests.
-  The largest window of 4441 epochs carried 103,058.
+  The largest measured window, of 4442 epochs, carried 103,058.
 - An inactivity score starts at most at `2^20`.
-  Two weeks without finality raise a score by 12,600.
+  Two weeks without finality raise a score by at most 12,600.
 
 A chain outside these limits can still advance.
 
