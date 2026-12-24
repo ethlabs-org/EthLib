@@ -143,7 +143,7 @@ structure SlashingRoom (config : Config) (state : BeaconState preset .pq) : Prop
   window : (getCurrentEpoch state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat < 2 ^ 64
   /-- The slashings vector has a nonzero length. -/
   vector : preset.EPOCHS_PER_SLASHINGS_VECTOR ≠ 0
-  /-- The whistleblower reward is at most the slashed balance over the weight of the proposer. -/
+  /-- The whistleblower quotient is at least the weight of the proposer. -/
   reward : PROPOSER_WEIGHT.toNat ≤ (parameters preset .pq).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
   /-- The slashed balances fit with every effective balance not yet slashed. -/
   slashed : slashedBalanceSum state + unslashedBalanceSum state state.validators.data.size < 2 ^ 64
