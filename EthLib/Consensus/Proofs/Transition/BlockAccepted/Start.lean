@@ -4,7 +4,6 @@ public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Bid
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Requests
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Slashings
 import EthLib.Consensus.Proofs.Transition.BlockLedger
-import EthLib.Consensus.Proofs.Transition.RegistryWrites
 import EthLib.Consensus.Proofs.Transition.Totality.Slot
 import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 -- The proofs use the private rise of the three lists across a parent payload.
@@ -15,6 +14,8 @@ import all EthLib.Consensus.Proofs.Transition.Totality.ExitsBlock
 import all EthLib.Consensus.Proofs.Transition.BlockAccepted.Room
 -- The proofs use the private steps that keep the slashed balances.
 import all EthLib.Consensus.Proofs.Transition.Totality.SlashedBlock
+-- The proofs use the private frame that keeps the votes on the deposit contract.
+import all EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 -- The proofs use the private steps that keep every slashed flag.
 import all EthLib.Consensus.Proofs.Transition.SlashedExit
 
@@ -131,49 +132,6 @@ theorem processRandao_exists_ok [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNa
 
 /-! ## The steps before the operations -/
 
-/-- The parent payload keeps the votes on the deposit contract. -/
-private theorem eth1DataVotes_processParentExecutionPayload {state after : BeaconState preset fork}
-    {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
-    (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
-    after.eth1DataVotes = state.eth1DataVotes := by
-  let Same (s t : BeaconState preset fork) : Prop := t.eth1DataVotes = s.eth1DataVotes
-  have folds : ∀ {α : Type} {run : BeaconState preset fork → α → Except TransitionError _}
-      (_ : ∀ s x t, run s x = .ok t → Same s t) {items : List α} {s t : BeaconState preset fork},
-      items.foldlM run s = .ok t → Same s t := fun keeps _ _ _ ok =>
-    foldlM_ok_rel Same (fun _ => rfl) (fun one two => two.trans one) keeps ok
-  have writes : ∀ {s t : BeaconState preset fork}, WritesRegistry s t → Same s t :=
-    fun step => step.keeps fun _ _ => rfl
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
-  · rfl
-  have one : Same state settled := by rw [settleParentPayment_eq settledOk]
-  have two := folds (fun _ _ _ ok => by
-    obtain ⟨_, _, rfl⟩ := processDepositRequest_fields ok
-    rfl) depositsOk
-  have three :=
-    folds (fun _ _ _ ok => writes (writesRegistry_processWithdrawalRequest ok)) withdrawalsOk
-  have four :=
-    folds (fun _ _ _ ok => writes (writesRegistry_processConsolidationRequest ok)) consolidationsOk
-  have five := folds (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-    rfl) buildersOk
-  have six := folds (fun _ _ _ ok => by
-    obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
-    rfl) exitsOk
-  exact six.trans (five.trans (four.trans (three.trans (two.trans one))))
-
-/-- The withdrawals keep the votes on the deposit contract. -/
-private theorem eth1DataVotes_processWithdrawals {state after : BeaconState preset fork}
-    {capella : .shapella ≤ fork} {payload : Until .glamsterdam fork (ExecutionPayload preset fork)}
-    (computed : processWithdrawals state capella payload = .ok after) :
-    after.eth1DataVotes = state.eth1DataVotes :=
-  processWithdrawals_of (fun s t => t.eth1DataVotes = s.eth1DataVotes) rfl (fun _ applied =>
-    applyExpectedWithdrawals_of_setters (fun s t => t.eth1DataVotes = s.eth1DataVotes)
-      (fun _ => rfl) (fun one two => two.trans one)
-      (fun withdrawn => by rw [applyWithdrawal_eq withdrawn]) (fun _ _ => rfl) (fun _ _ => rfl)
-      (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) applied) computed
-
 /-- What the steps of a block before its operations need of the state, beyond the block. -/
 structure StartRoom (config : Config) (state : BeaconState preset fork)
     (gloas : .glamsterdam ≤ fork) (body : BeaconBlockBody preset fork) : Prop where
@@ -262,13 +220,11 @@ theorem operationsInput_exists_of_valid [LawfulSszType (BeaconBlockBody preset f
     · exact ⟨revealed, by simp only [early, ↓reduceDIte]; rfl⟩
     simp only [early, ↓reduceDIte]
     refine processEth1Data_exists_ok early ?_ (room.period early)
-    have kept : revealed.eth1DataVotes = state.eth1DataVotes := by
-      obtain ⟨_, rfl⟩ := processRandao_eq revealedOk
-      obtain ⟨_, rfl⟩ := processExecutionPayloadBid_eq biddedOk
-      refine (eth1DataVotes_processWithdrawals withdrawnOk).trans (Eq.trans ?_
-        (eth1DataVotes_processParentExecutionPayload parentOk))
-      obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headedOk
-      rfl
+    have kept : revealed.eth1DataVotes = state.eth1DataVotes :=
+      (SameSyncCommittees.processRandao revealedOk).2.2.2.2.trans <|
+        (SameSyncCommittees.processBlockExecution executedOk).2.2.2.2.trans <|
+          (SameSyncCommittees.processBlockHeader headedOk).2.2.2.2.trans
+            (SameSyncCommittees.processParentExecutionPayload parentOk).2.2.2.2
     rw [kept]
     exact room.votes early
   exact ⟨voted, parented, headed, bidded, revealed, by simp only [gloas, ↓reduceDIte, parentOk],
