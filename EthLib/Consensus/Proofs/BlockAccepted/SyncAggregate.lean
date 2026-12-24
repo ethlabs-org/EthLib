@@ -308,12 +308,15 @@ theorem OperationsGloasRun.processSyncAggregate_exists_ok_of_valid {budget score
     exact processOperationsGloas_eq_result run
   obtain ⟨frame, roots, active, steady⟩ :=
     (SyncKept.operationsInput started).trans (SyncKept.operations run)
-  have committees : SameSyncCommittees state run.result :=
-    (started.step_of SameSyncCommittees .refl (fun one two => one.trans two)
-      (fun _ ok => .processParentExecutionPayload ok) .processBlockHeader
-      (fun _ ok => .processBlockExecution ok) .processRandao
-      (fun _ ok => .processEth1Data ok)).trans
-      (SameSyncCommittees.processOperations operated).1
+  have committees : SameDraws state run.result :=
+    SameDraws.laws.trans (started.step_of SameDraws SameDraws.laws.refl
+      (fun one two => SameDraws.laws.trans one two)
+      (fun _ ok => (SameSyncCommittees.processParentExecutionPayload ok).draws)
+      (fun ok => (SameSyncCommittees.processBlockHeader ok).draws)
+      (fun _ ok => (SameSyncCommittees.processBlockExecution ok).draws)
+      (fun ok => (SameSyncCommittees.processRandao ok).draws)
+      (fun _ ok => SameSyncCommittees.processEth1Data ok))
+      (SameSyncCommittees.processOperations operated).1.draws
   have committee := congrFun committees.1 during
   obtain ⟨proposer, proposerOk, proposerInside⟩ := room.proposer
   refine processSyncAggregate_exists_ok ?_ ?_ (frame.balancesMatch room.holds.matched) ?_

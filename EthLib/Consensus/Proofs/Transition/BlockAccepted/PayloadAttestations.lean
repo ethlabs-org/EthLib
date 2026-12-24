@@ -154,11 +154,11 @@ theorem ValidPayloadAttestation.changed {attestation : PayloadAttestation preset
   rw [dite_eq_left gloas] at paidOk
   have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) gloas
   rw [dite_eq_left bellatrix] at executionOk
-  have paid := (SameSyncCommittees.processParentExecutionPayload paidOk).2.2.2
+  have paid := (SameSyncCommittees.processParentExecutionPayload paidOk).2.2.2.1
   obtain ⟨_, -, headedEq⟩ := processBlockHeader_eq headerOk
   have execution : VotesKept headed executed :=
     processBlockExecution_of_writes VotesKept (.refl _) (fun one two => one.trans two)
-      (fun ok => ⟨(SameSyncCommittees.processWithdrawals ok).2.2.2,
+      (fun ok => ⟨(SameSyncCommittees.processWithdrawals ok).2.2.2.1,
         (payloadInputs_processWithdrawals ok).latestBlockHeader⟩) (fun _ _ => ⟨rfl, rfl⟩)
       executionOk
   have randao : VotesKept executed revealed := by
@@ -172,11 +172,11 @@ theorem ValidPayloadAttestation.changed {attestation : PayloadAttestation preset
     · cases eth1Ok
       exact .refl _
   have operated : VotesKept input changed :=
-    (VotesKept.foldlM (fun _ _ _ ok => ⟨(SameSyncCommittees.processProposerSlashing ok).2.2.2,
+    (VotesKept.foldlM (fun _ _ _ ok => ⟨(SameSyncCommittees.processProposerSlashing ok).2.2.2.1,
       (payloadInputs_processProposerSlashing ok).latestBlockHeader⟩) proposedOk).trans <|
-    (VotesKept.foldlM (fun _ _ _ ok => ⟨(SameSyncCommittees.processAttesterSlashing ok).2.2.2,
+    (VotesKept.foldlM (fun _ _ _ ok => ⟨(SameSyncCommittees.processAttesterSlashing ok).2.2.2.1,
       (payloadInputs_processAttesterSlashing ok).latestBlockHeader⟩) slashedOk).trans <|
-    (VotesKept.foldlM (fun _ _ _ ok => ⟨(SameSyncCommittees.processAttestation ok).2.2.2,
+    (VotesKept.foldlM (fun _ _ _ ok => ⟨(SameSyncCommittees.processAttestation ok).2.2.2.1,
       (payloadInputs_processAttestation ok).latestBlockHeader⟩) attestedOk).trans <|
     (VotesKept.foldlM (fun _ _ _ ok => (writesRegistry_initiateValidatorExit
       (processVoluntaryExit_initiates ok)).keeps fun _ _ => ⟨rfl, rfl⟩) exitedOk).trans <|
