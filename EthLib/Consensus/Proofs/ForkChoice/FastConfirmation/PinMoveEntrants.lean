@@ -228,7 +228,9 @@ private theorem entrants (setup : Setup history state) {x : BeaconState preset .
 
 Each entrant's rises are its share `up` and its shared credits.
 
-Its falls are its share `down` and its slashing debits. -/
+Its falls are its share `down` and its slashing debits.
+
+`fin` shows it unslashed, and it can't withdraw in the window. -/
 theorem entrants_total (setup : Setup history state) (estimated : Estimated config state fin)
     (several : 2 ≤ pinDepth state fin - 1) {m y : BeaconState preset .pq}
     (pre : Run config checks ⟨.pq, fin⟩ ⟨.pq, m⟩)
@@ -242,7 +244,9 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
     ∃ (E : Finset ValidatorIndex) (up down : ValidatorIndex → ℕ),
       (∀ v ∈ heldCoreSets x (Nat.le_refl _),
         v ∈ heldCoreSets fin (Nat.le_refl _) ∨ v ∈ E) ∧
-      (∀ v ∈ E, (pre.snoc (.slot ok)).keyEndRise v.toNat ≤
+      (∀ v ∈ E, (∃ o, fin.validators.data[v.toNat]? = some o ∧ o.slashed = false) ∧
+        Present config ⟨.pq, fin⟩ v.toNat ((getCurrentEpoch fin).toNat + 3) ∧
+        (pre.snoc (.slot ok)).keyEndRise v.toNat ≤
           up v + runSum (stepShared v.toNat) (pre.snoc (.slot ok)) ∧
         (pre.snoc (.slot ok)).keyEndFall v.toNat ≤
           down v + runSum (stepDebit v.toNat) (pre.snoc (.slot ok))) ∧
@@ -461,7 +465,7 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
               runSum (stepDebit v.toNat) r + ends * inc :=
       entrant_moves setup pre ok early short cross (inside _ member) (present _ member)
     simp only [above, below]
-    exact ⟨by omega, by omega⟩
+    exact ⟨(facts v listed).2.clean, (facts v listed).2.present, by omega, by omega⟩
   · refine (le_of_eq (sum_toNat_image E fun i =>
       runSum (stepEarned i) r + (ends * inc + preset.upwardBand) + above i)).trans ?_
     rw [moves, ← SEq]

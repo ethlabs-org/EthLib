@@ -171,13 +171,16 @@ theorem stepLanded_le (setup : Setup history state) {m z : ForkedBeaconState pre
     exact slot_landings_le setup.genesis (history.append pre) ok (Setup.pq pre) (by omega)
       setup.delays eventsOk i
 
-/-- **The landings of a run credit validators that are no source at most `pinLandingMass`.** -/
-theorem landing_credits (setup : Setup history state) {y : BeaconState preset .pq}
+/-- The landings of a run credit a validator that is no source at most its share.
+
+`last` can be any state in the run's last epoch or later, up to the epoch after the call's. -/
+theorem landed_le_share (setup : Setup history state) {y last : BeaconState preset .pq}
     (run : Run config checks ⟨.pq, fin⟩ ⟨.pq, y⟩)
-    (short : (getCurrentEpoch y).toNat ≤ (getCurrentEpoch state).toNat + 1)
+    (before : (getCurrentEpoch y).toNat ≤ (getCurrentEpoch last).toNat)
+    (short : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch state).toNat + 1)
     (deep : pinDepth state fin ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (P : Finset ℕ) (outside : ∀ i ∈ P, ¬ pinInflowCharged y fin i) :
-    ∑ i ∈ P, runSum (stepLanded i) run ≤ pinLandingMass state fin := by
+    {i : ℕ} (outside : ¬ pinInflowCharged last fin i) :
+    runSum (stepLanded i) run ≤ pinInflowShare last fin i := by
   have each : ∀ i, runSum (stepLanded i) run ≤ run.pinInflow i := fun i => by
     have all : ∀ {z : ForkedBeaconState preset} (run : Run config checks ⟨.pq, fin⟩ z),
         runSum (stepLanded i) run ≤ run.pinInflow i := fun run => by
@@ -185,14 +188,16 @@ theorem landing_credits (setup : Setup history state) {y : BeaconState preset .p
       | nil => exact Nat.le_refl _
       | snoc pre step ih => exact Nat.add_le_add ih (stepLanded_le setup pre step i)
     exact all run
-  have small := (getCurrentEpoch y).toNat_lt
   have call := setup.call
-  have shares : ∀ i ∈ P, run.pinInflow i ≤ pinInflowShare y fin i := fun i member =>
-    Run.pinInflow_le_share setup.genesis history run (Nat.le_refl _) y setup.delays
-      setup.apart setup.window.seedRoom
-      (by unfold pinDepth at deep ⊢; dsimp only at call ⊢; omega) (Nat.le_refl _) (outside i member)
-  refine (Finset.sum_le_sum fun i member => (each i).trans (shares i member)).trans <|
-    (pinInflowShare_sum_le y fin P).trans ?_
+  exact (each i).trans <| Run.pinInflow_le_share setup.genesis history run (Nat.le_refl _) last
+    setup.delays setup.apart setup.window.seedRoom
+    (by unfold pinDepth at deep ⊢; dsimp only at call ⊢; omega) before outside
+
+/-- The shares of any validators are within `pinLandingMass`. -/
+theorem shares_le {y : BeaconState preset .pq}
+    (short : (getCurrentEpoch y).toNat ≤ (getCurrentEpoch state).toNat + 1) (P : Finset ℕ) :
+    ∑ i ∈ P, pinInflowShare y fin i ≤ pinLandingMass state fin := by
+  refine (pinInflowShare_sum_le y fin P).trans ?_
   unfold pinConsolidationInflow pinLandingMass pinLandings
   simp only [show Fork.pectra ≤ Fork.pq by decide, ↓reduceDIte, Nat.one_mul]
   refine (List.Sublist.map _ ?_).sum_le_sum fun _ _ => Nat.zero_le _
@@ -205,6 +210,17 @@ theorem landing_credits (setup : Setup history state) {y : BeaconState preset .p
   | some v =>
     simp only [Option.any_some, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]
     exact fun ⟨clear, due⟩ => ⟨clear, by omega⟩
+
+/-- **The landings of a run credit validators that are no source at most `pinLandingMass`.** -/
+theorem landing_credits (setup : Setup history state) {y : BeaconState preset .pq}
+    (run : Run config checks ⟨.pq, fin⟩ ⟨.pq, y⟩)
+    (short : (getCurrentEpoch y).toNat ≤ (getCurrentEpoch state).toNat + 1)
+    (deep : pinDepth state fin ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (P : Finset ℕ) (outside : ∀ i ∈ P, ¬ pinInflowCharged y fin i) :
+    ∑ i ∈ P, runSum (stepLanded i) run ≤ pinLandingMass state fin :=
+  (Finset.sum_le_sum fun i member =>
+    landed_le_share setup run (Nat.le_refl _) short deep (outside i member)).trans
+      (shares_le short P)
 
 /-- **A validator with a landing is the target of an entry in `pinLandings`.** -/
 theorem landing_target (setup : Setup history state) {m z : ForkedBeaconState preset}

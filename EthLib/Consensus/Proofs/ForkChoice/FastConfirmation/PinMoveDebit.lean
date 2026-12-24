@@ -164,7 +164,7 @@ variable {g : ForkedBeaconState preset} {fin state : BeaconState preset .pq}
   {history : Run config checks g ⟨.pq, fin⟩}
 
 /-- A slashed flag stays set along a run. -/
-private theorem flag_kept {x y : ForkedBeaconState preset} (run : Run config checks x y) {i : ℕ}
+theorem flag_kept {x y : ForkedBeaconState preset} (run : Run config checks x y) {i : ℕ}
     (flag : (slashedFlagAt x.state i).getD false = true) :
     (slashedFlagAt y.state i).getD false = true := by
   cases found : x.state.validators.data[i]? with

@@ -320,6 +320,22 @@ theorem whistle_total (setup : Setup history state) (estimated : Estimated confi
   rw [Nat.mul_sub, Nat.mul_one]
   omega
 
+/-- **The deposits and the proposers' rewards of a window are within their charge.** -/
+theorem shared_rest (setup : Setup history state) (estimated : Estimated config state fin)
+    {m y : BeaconState preset .pq} (pre : Run config checks ⟨.pq, fin⟩ ⟨.pq, m⟩)
+    (ok : advanceSlotAcross config checks ⟨.pq, m⟩ = .ok ⟨.pq, y⟩)
+    (early : (getCurrentEpoch m).toNat ≤ (getCurrentEpoch state).toNat)
+    (short : (getCurrentEpoch y).toNat ≤ (getCurrentEpoch state).toNat + 1) (P : Finset ℕ)
+    (inside : ∀ i ∈ P, i < fin.validators.data.size)
+    (held : Unwithdrawn fin P config checks ⟨.pq, y⟩) :
+    ∑ i ∈ P, runSum (stepDeposit i) (pre.snoc (.slot ok)) +
+        ∑ i ∈ P, runSum (stepReward i) (pre.snoc (.slot ok)) +
+          ∑ i ∈ P, runSum (stepWhistle i) (pre.snoc (.slot ok)) ≤
+      pinPaid config (Nat.le_refl _) state fin (pinDepth state fin - 1) +
+        pinSlashingRise config (Nat.le_refl _) state fin (pinDepth state fin - 1) :=
+  Nat.add_le_add (paid_le setup pre (pre.snoc (.slot ok)) early short P inside held)
+    (whistle_total setup estimated pre early P)
+
 /-- **The shared credits of a window are within their charge.**
 
 The run ends with an epoch, no later than the call's.
@@ -340,14 +356,8 @@ theorem shared_total (setup : Setup history state) (estimated : Estimated config
   have split := Finset.sum_le_sum fun i (_ : i ∈ P) =>
     shared_split setup (pre.snoc (.slot ok)) i
   simp only [Finset.sum_add_distrib] at split
-  have paid := paid_le setup pre (pre.snoc (.slot ok)) early short P inside held
+  have rest := shared_rest setup estimated pre ok early short P inside held
   have landed := landing_credits setup (pre.snoc (.slot ok)) short estimated.deep P outside
-  have whistles := whistle_total setup estimated pre early P
-  have noReward : ∀ i, runSum (stepReward i) (pre.snoc (.slot ok)) = runSum (stepReward i) pre :=
-    fun _ => rfl
-  have noWhistle : ∀ i, runSum (stepWhistle i) (pre.snoc (.slot ok)) =
-      runSum (stepWhistle i) pre := fun _ => rfl
-  simp only [noReward, noWhistle] at split
   omega
 
 /-- A slot's deposits credit at most `MAX_PENDING_DEPOSITS_PER_EPOCH` old validators. -/
