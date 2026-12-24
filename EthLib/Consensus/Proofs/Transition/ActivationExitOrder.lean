@@ -359,8 +359,7 @@ private theorem slashValidator {i : ValidatorIndex} {v : Validator}
   obtain ⟨run, rfl⟩ := slashValidator_ok ok
   -- The slashed validator keeps the activation epoch it had before its exit.
   have same := initiateValidatorExit_activation found run.exitedOk run.validatorOk
-  have epoch : getCurrentEpoch run.exited = getCurrentEpoch state := by
-    simp only [getCurrentEpoch, (frame_initiateValidatorExit run.exitedOk).slot]
+  have epoch := (frame_initiateValidatorExit run.exitedOk).epochs.1
   have first := (initiateValidatorExit found assigned run.exitedOk).trans
     (setValidator (config := config) run.validatorOk run.markedOk (fun h => h) (fun h assigned => by
       -- Slashing only raises the withdrawable epoch.
@@ -626,27 +625,17 @@ private theorem updateRegistryEntry {index : Nat}
 private theorem updateRegistryEntryElectra {epoch : Epoch} {index : Nat}
     (ok : Consensus.updateRegistryEntryElectra config epoch state index = .ok after) :
     Kept config state after := by
-  simp only [Consensus.updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨v, found, ok⟩ := ok
-  split at ok
-  · rename_i queue
-    simp only [bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨_, _, set⟩ := ok
-    simp only [isEligibleForActivationQueue, Bool.and_eq_true, beq_iff_eq] at queue
+  obtain ⟨v, found, ⟨queue, _, -, set⟩ | ⟨-, active, i, converted, exited⟩ | ⟨-, -, eligible, set⟩ |
+      ⟨-, -, -, rfl⟩⟩ := updateRegistryEntryElectra_steps ok
+  · simp only [isEligibleForActivationQueue, Bool.and_eq_true, beq_iff_eq] at queue
     exact setValidatorAt found set id id id (eligibleStep_queue _ queue.1)
-  split at ok
-  · rename_i active
-    simp only [bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨i, converted, exited⟩ := ok
-    have indexEq : i.toNat = index := (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp converted)).2
+  · have indexEq : i.toNat = index := (ofNatChecked_ok_iff.mp converted).2
     apply initiateValidatorExit
       (by simpa [getValidator_eq_getValidatorAt, indexEq] using found) ?_ exited
     simp only [Bool.and_eq_true] at active
     exact activationLe_of_active active.1
-  split at ok
-  · rename_i eligible
-    have far := activationEpoch_of_isEligibleForActivation eligible
-    apply setValidatorAt found (liftAccessor_ok.mp ok) _ id _ _ (reaches := fun gap held =>
+  · have far := activationEpoch_of_isEligibleForActivation eligible
+    apply setValidatorAt found set _ id _ _ (reaches := fun gap held =>
       ⟨fun assigned => absurd (gap_far gap far) assigned,
         fun slashed => absurd far (held.2 slashed).2⟩)
     · intro h
@@ -658,7 +647,7 @@ private theorem updateRegistryEntryElectra {epoch : Epoch} {index : Nat}
     · intro _ _
       simp only [isEligibleForActivation, Bool.and_eq_true, decide_eq_true_eq] at eligible
       exact eligible.1
-  · cases ok; exact refl _
+  · exact refl _
 
 private theorem foldActivateValidator :
     ∀ {indices : List ValidatorIndex} {state after : BeaconState preset fork},
@@ -728,10 +717,7 @@ private theorem queuePreActivation {electra : .pectra ≤ fork} {index : Validat
     (waiting : ∀ v, getValidator state index = .ok v → v.activationEpoch = FAR_FUTURE_EPOCH)
     (ok : Consensus.queuePreActivation state electra index = .ok after) :
     Kept config state after := by
-  simp only [Consensus.queuePreActivation, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨v, found, _, _, _, _, _, set₁, _, set₂, rfl⟩ := ok
-  obtain ⟨_, rfl⟩ := setBalance_ok set₁
+  obtain ⟨v, _, _, _, _, found, _, _, set₂, rfl⟩ := Consensus.queuePreActivation_steps ok
   exact (of_data (state := state)).trans <|
     (setValidator (config := config) (old := v) (by exact found) set₂ id id id
       (fun _ assigned => absurd (waiting v found) assigned)).trans of_data
@@ -742,10 +728,7 @@ private theorem queuePreActivation_activation {electra : .pectra ≤ fork}
     (ok : Consensus.queuePreActivation state electra index = .ok after)
     (found : getValidator after other = .ok w) :
     ∃ v, getValidator state other = .ok v ∧ v.activationEpoch = w.activationEpoch := by
-  simp only [Consensus.queuePreActivation, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨v, readV, _, _, _, _, _, set₁, _, set₂, rfl⟩ := ok
-  obtain ⟨_, rfl⟩ := setBalance_ok set₁
+  obtain ⟨v, _, _, _, _, readV, _, _, set₂, rfl⟩ := Consensus.queuePreActivation_steps ok
   by_cases same : other = index
   · subst same
     have written := (getValidator_setValidator_self set₂).symm.trans found

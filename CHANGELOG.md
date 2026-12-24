@@ -15,6 +15,74 @@ Not yet released.
   The 19 proofs in 13 files that unfolded the upgrade only to reach this fact now read it from the lemma.
   No existing statement changes.
 
+- In Lean, `queuePreActivation_steps` (new, `Consensus/Proofs/Transition/Upgrade.lean`) states the steps of queueing a validator that is not yet active, at the Electra upgrade ([#7272](https://github.com/ethereum/EthLib/pull/7272)).
+  It reads the validator and its balance, appends one pending deposit of that balance and sets the balance and the effective balance to 0.
+  The eligibility epoch of the validator becomes `FAR_FUTURE_EPOCH`.
+  26 proofs that unfolded `queuePreActivation` for a successful run, `queuePreActivation_writes` and `electraKept_queuePreActivation` among them, now read it from the lemma.
+  No existing statement changes.
+
+- In Lean, `updateRegistryEntryElectra_steps` (new, `Consensus/Proofs/Transition/EpochUpdates.lean`) states the outcome of one registry update from Electra ([#7273](https://github.com/ethereum/EthLib/pull/7273)).
+  After it reads the validator, the update queues it for eligibility, ejects it, activates it or leaves the state unchanged, and each case carries the checks that failed before it.
+  The 18 proofs that unfolded the update for this, at 19 places, now read it from the lemma; `sameSizes_updateRegistryEntryElectra` is one of them.
+  No existing statement changes.
+
+- In Lean, seven more proofs about a request for a partial withdrawal read `requestPartialWithdrawal_steps` or `requestPartialWithdrawal_cases` in place of their own walk through `requestPartialWithdrawal` ([#7270](https://github.com/ethereum/EthLib/pull/7270)).
+  They are `registryLifecycle_requestPartialWithdrawal` and `UnassignedKept.requestPartialWithdrawal` in `Consensus/Proofs/Transition/RegistryLifecycle.lean`, and in the same folder `blockKeeps_requestPartialWithdrawal` (`ActiveKept.lean`), `builderFrame_requestPartialWithdrawal` (`BuilderDebtBid.lean`), `partialWithdrawal_call` (`DepartureQueue/Sites.lean`), `partialWithdrawal_queueAppend` (`EffectiveFall.lean`) and `pendingPartialsKept_withdrawalRequest` (`PartialWithdrawalQueueBound.lean`).
+  No existing statement changes.
+
+- In Lean, at every fork, each call that `eth_simulateV1` runs gives no result when its sender has the nonce `2^64 - 1`, with validation or without, as the [notes of the method](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/docs-api/docs/ethsimulatev1-notes.mdx#nonce-limit) require ([#7269](https://github.com/ethereum/EthLib/pull/7269)).
+  `fillCall_ne_ok_of_nonce_eq_max` (new, `Execution/Proofs/Rpc/SimulateBlocks.lean`) states it for the step that runs one call, with the nonce read in the state that the call runs on; a call that names no sender runs from the zero address.
+  `checkInclusion_sender_of_some` (new, `Execution/Proofs/Transactions/Overrides.lean`) states that a check of inclusion given the sender keeps that sender.
+  No public statement changes.
+
+- In Lean, a sync committee subscription built from a Beacon API sync duty gets the subnets that gossip computes ([#7267](https://github.com/ethereum/EthLib/pull/7267)).
+  The two are the same list, in the same order.
+  This holds before the end epoch of the subscription, and on the state that answered the duties.
+  The slot of gossip is any slot whose next slot is below `2^64` and lies in the period of the duty epoch.
+  `SyncCommitteeSubscription.subnetsAt_of_syncDuties` (new, `Consensus/Proofs/BeaconApi/Preparation.lean`) states it.
+  `syncDuties_seats_eq_syncSeats` (new, `Consensus/Proofs/BeaconApi/Duties.lean`) states that the seats of a sync duty are exactly those of its key in the committee of the period, in order.
+  `syncDuties_seats` follows from it.
+  No existing public statement changes.
+
+- In Lean, a frame of the state transition keeps the current and the previous epoch, and 59 proofs read it from the frame in place of rewriting each epoch through the slot ([#7268](https://github.com/ethereum/EthLib/pull/7268)).
+  `Frame.epochs` (new, `Consensus/Proofs/Transition/Invariants.lean`) states it for every frame, and so for every block, pending, epoch, mutator and vote frame.
+  No existing statement changes.
+
+- In Lean, MCOPY from Dencun and RETURNDATACOPY from Byzantium with less gas than their price with the growth of memory halt the frame ([#7264](https://github.com/ethereum/EthLib/pull/7264)).
+  `price_shortG_of_mcopy`, `price_shortG_of_returndatacopy` and their `Spec` forms `price_short_of_mcopy` and `price_short_of_returndatacopy` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) state that, with the one-counter gas meter, the frame halts out of gas and keeps its starting state and substate.
+  The premises are the fork, Dencun or later for MCOPY (EIP-5656) and Byzantium or later for RETURNDATACOPY (EIP-211), the opcode at a program counter inside the code, three words on top of the stack, and gas below a price.
+  For MCOPY those words are the destination, the source and the length.
+  For RETURNDATACOPY they are the start, the offset and the size.
+  The range of RETURNDATACOPY may end past the return data.
+  The price is `G_verylow` of 3 plus `G_copy` of 3 for each word of the length or the size (Yellow Paper Appendix G; EIP-5656 §Gas costs and EIP-211 §Specification).
+  It adds the price of the growth of memory (C_mem, Yellow Paper Appendix H.1), for MCOPY to cover both the source and the destination (EIP-5656 §Semantics).
+  `mcopyStep_eq_error_of_gas_lt` and `returndatacopyStep_eq_error_of_gas_lt` (new, same file) state the failure of the step that each rule uses.
+  RETURNDATACOPY charges before it checks its range, so it fails out of gas past the return data too, where the Yellow Paper halts by `Z` whatever the gas.
+  No existing statement changes.
+
+- In Lean, KECCAK256, CALLDATACOPY and CODECOPY with less gas than their price with the growth of memory halt the frame ([#7261](https://github.com/ethereum/EthLib/pull/7261)).
+  `price_shortG_of_keccak256`, `price_shortG_of_calldatacopy`, `price_shortG_of_codecopy` and their `Spec` forms `price_short_of_keccak256`, `price_short_of_calldatacopy` and `price_short_of_codecopy` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) state that, with the one-counter gas meter, the frame halts out of gas and keeps its starting state and substate.
+  The premises are the opcode at a program counter inside the code, the words on top of the stack, and gas below a price.
+  For KECCAK256 those words are the start and the size.
+  For CALLDATACOPY and CODECOPY they are the start, the offset and the size.
+  For KECCAK256 that price is `G_keccak256` of 30 plus `G_keccak256word` of 6 for each word of the size (Yellow Paper Appendix G).
+  For CALLDATACOPY and CODECOPY it is `G_verylow` of 3 plus `G_copy` of 3 for each word of the size (Yellow Paper Appendix G).
+  Each adds the price of the growth of memory to cover the range (C_mem, Yellow Paper Appendix H.1).
+  The rules hold at every fork.
+  `keccak256Step_eq_error_of_gas_lt` and `copyToMemory_eq_error_of_gas_lt` (new, same file) state the failure of the step that each rule uses, the second for any base price and any source.
+  No existing statement changes.
+
+- In Lean, at every fork, each call of a block simulated by `eth_simulateV1` reports, with traced transfers, the logs it reports without, with transfer logs from `0xee…ee` inserted before Glamsterdam only, in the same order ([#7259](https://github.com/ethereum/EthLib/pull/7259)).
+  `SimulatedLogsExtend` (new, `Execution/Proofs/Evm/Call/SimulatedLogs.lean`) states that one list of logs is another with such transfer logs inserted, with `refl`, `append`, `sublist`, `eq_filter`, `eq_of_glamsterdam` and `pushTransfer` (new, same file).
+  `simulatedLogsExtend_processMessage` and `simulatedLogsExtend_processCreateMessage` (new, same file), `simulatedLogsExtend_processMessageCall` and `simulatedLogsExtend_processTransaction` (new, `Execution/Proofs/Transactions/SimulatedLogs.lean`), `applyTransaction_simulatedLogsExtend`, `applyTransactions_simulatedLogsExtend` and `runBody_simulatedLogsExtend` (new, `Execution/Proofs/Blocks/SimulatedLogs.lean`) carry it from a message to a block, and `simulateBlock_callLogs` (new, `Execution/Proofs/Rpc/SimulateCalls.lean`) to the calls of a simulated block.
+  The equalities of the two lists from Glamsterdam are corollaries of the extension.
+  The numbers of the logs in an answer of `eth_simulateV1` stay unrelated.
+  No existing statement changes.
+
+- In Lean, from Tangerine Whistle, a transaction whose message gets at most 63,200,327,684 execution gas has no frame deeper than 1023, so the depth check at 1024 never fires ([#7254](https://github.com/ethereum/EthLib/pull/7254)).
+  `processTransactionWith_inv_of_tangerineWhistle_depth` (new, `Execution/Proofs/Transactions/Depth.lean`) states it for a run that succeeds.
+  No existing statement changes.
+
 - In Lean, every v4 node record that EthLib signs, builds or updates has a low `s`, by the rule of EIP-2 ([#7257](https://github.com/ethereum/EthLib/pull/7257)).
   `isLowS_of_signV4`, `isLowS_of_makeRecordV4` and `isLowS_of_updateV4` (new, `Networking/Proofs/Enr/V4.lean`) state it, with `s` read by `sigS` as the verifier reads it.
   `sigR` and `sigS`, the scalars of a signature, move from `Networking/Proofs/Enr/Security.lean` to `Networking/Proofs/Enr/V4.lean`, which that file imports.
@@ -6939,7 +7007,6 @@ Not yet released.
   `updateV4_eq_ok`, `get_of_updateV4`, `newerThan_of_updateV4`, `nodeId_of_updateV4`, `updateV4_of_seq_max` and `updateV4_eq_makeRecordV4` (new, `Networking/Proofs/Enr/V4.lean`) state that an updated record has the next sequence number, verifies, reads back from at most 300 bytes and holds each new pair.
   They also state that it is newer than the old record, and that signed with the old key it is a record of the same node.
   Below `2^64 - 1`, the update is the builder at the next sequence number.
-  `Enr.newerThan_irrefl`, `Enr.newerThan_trans` and `Enr.newerThan_or_newerThan` (new, `Networking/Proofs/Enr/Record.lean`) state that the comparison is a strict order, total on distinct sequence numbers.
 
 - In Lean, the node table of discv5 (new, `Networking/Discv5/Table.lean`), from the Node Table section of `discv5-theory.md` ([#7253](https://github.com/ethereum/EthLib/pull/7253)).
   `K_BUCKET_SIZE` is 16 and `BUCKET_COUNT` is 256; `bucketIndex` gives the bucket of a node ID, its logarithmic distance minus 1, or none for the own ID.
