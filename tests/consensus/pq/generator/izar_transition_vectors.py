@@ -5,6 +5,10 @@
 import contextlib
 import random
 
+from eth_consensus_specs.test.helpers.block import build_empty_block
+from eth_consensus_specs.test.helpers.state import state_transition_and_sign_block
+from eth_consensus_specs.utils import bls
+from izar_genesis import genesis_attestations, genesis_votes
 from izar_vectors import (
     FORK_EPOCH,
     FORK_SLOT,
@@ -1601,6 +1605,30 @@ def write_epochs():
         assert izar.is_in_inactivity_leak(post)
 
 
+def write_genesis_block():
+    """The block of slot 1 on the Izar state at genesis, with the attestation of slot 0.
+
+    It is the block of the genesis-slot test of PR 6077. It carries the attestation that the
+    collector case `genesis_slot` returns, and the test's helpers build and sign it, since the
+    genesis state has their keys and VRF roots. This case runs after every other case.
+    """
+    state, proposal, (zero, _) = genesis_votes()
+    attestations = genesis_attestations(proposal, zero)
+    pre = state.copy()
+    block = build_empty_block(izar, state, slot=proposal.slot)
+    block.body.attestations = izar.Attestations(data=attestations)
+    # The helpers sign only with their signature switch on, which `heze_anchor` turned off.
+    held = bls.bls_active
+    bls.bls_active = True
+    signed = state_transition_and_sign_block(izar, state, block)
+    bls.bls_active = held
+    assert list(signed.message.body.attestations) == list(attestations)
+    # The vote was timely for its source, target and head, so its attester has all three flags.
+    assert state.current_epoch_participation[zero.attester_index] == 0b111
+    post = write_blocks("genesis_slot_attestation", pre, [signed], values={})
+    assert post == state
+
+
 def main():
     write_forks()
     write_operations()
@@ -1610,6 +1638,7 @@ def main():
     write_other_blocks(held, slot)
     write_signature_limits()
     write_epochs()
+    write_genesis_block()
 
 
 HEZE = heze_anchor()

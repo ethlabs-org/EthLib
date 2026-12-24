@@ -6,6 +6,7 @@
 import contextlib
 
 from eth_consensus_specs.izar import mainnet
+from izar_genesis import genesis_attestations, genesis_votes
 from izar_vectors import (
     OUT,
     VALIDATORS,
@@ -396,6 +397,7 @@ def write_collector(state):
     write_call("skip_signature_of_other_key", proposal, signed, xmss_active=True, count=2)
 
     write_inclusion(state, write_call, stranger)
+    return write_call
 
 
 def write_inclusion(state, write_call, stranger):
@@ -504,6 +506,27 @@ def write_inclusion(state, write_call, stranger):
     check("previous_epoch_reads_previous_justified", split, both, [True, False], [one.data])
 
 
+def write_genesis(write_call):
+    """The two genesis-slot tests of PR 6077, on the Izar state at genesis, with real signatures.
+
+    The index-0 vote of slot 0 is valid at slot 1 and makes one attestation. The re-signed
+    index-1 vote is invalid only for its index, since a vote of slot 0 is for the block of its own
+    slot, and makes none. These calls run after every other case of the script.
+    """
+    _, proposal, (zero, one) = genesis_votes()
+    cases = (
+        ("genesis_slot", zero, True, [zero.data]),
+        ("genesis_slot_index_one", one, False, []),
+    )
+    for name, vote, valid, data in cases:
+        assert bool(izar.is_valid_single_attestation_for_block(proposal, vote)) == valid, name
+        result = izar.compute_block_attestations(proposal, [vote], [])
+        assert [attestation.data for attestation in result] == data, name
+        if valid:
+            assert list(result) == list(genesis_attestations(proposal, vote)), name
+        write_call(name, proposal, [vote], xmss_active=True, count=int(valid))
+
+
 def write_roots(state):
     """The roots of an attestation, of its indexed form and of a slashing, with signatures."""
 
@@ -588,10 +611,11 @@ def main():
     state, anchor = duty_state()
     write_signatures(state, anchor)
     write_signing(state, anchor)
-    write_collector(state)
+    write_call = write_collector(state)
     write_roots(state)
     for name, balances in RINGS.items():
         write_period(name, *balances)
+    write_genesis(write_call)
 
 
 if __name__ == "__main__":
