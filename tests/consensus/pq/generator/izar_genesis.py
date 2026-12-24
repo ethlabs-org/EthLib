@@ -1,10 +1,10 @@
-"""The Izar state at genesis and its two votes of slot 0, for the genesis-slot tests of PR 6077.
+"""The Izar state at genesis and its two votes of slot 0, for the genesis-slot tests of PR 6077."""
 
-`test_is_valid_single_attestation_for_block__genesis_slot` and its `_payload_present` form in
-`test/izar/unittests/validator/test_validator.py` start from the genesis state of
-`spec_state_test`, not from the anchor at slot 16. The collector cases and the block case build
-the same state, votes and attestation here, so the block carries what the collector returns.
-"""
+# The tests are `test_is_valid_single_attestation_for_block__genesis_slot` and its
+# `_payload_present` form, in `test/izar/unittests/validator/test_validator.py`.
+# They start from the genesis state of `spec_state_test`, not from the anchor at slot 16.
+# The collector cases and the block case build the same state, votes and attestation here.
+# So the block carries what the collector returns.
 
 from eth_consensus_specs.test.helpers.attestations import build_attestation_data
 from eth_consensus_specs.test.helpers.genesis import create_genesis_state
@@ -65,8 +65,8 @@ def genesis_votes():
 def genesis_attestations(proposal, vote):
     """The attestations that the proposal collects from the index-0 vote alone.
 
-    Expected independently: one attestation of the vote's data, with the bit of the first seat
-    of committee 0 alone, that committee alone, and the vote's signature.
+    The expectation is independent: one attestation of the vote's data and signature.
+    Only the bit of the first seat of committee 0 is set, and only committee 0 is marked.
     """
     result = izar.compute_block_attestations(proposal, [vote], [])
     committee = izar.get_beacon_committee(proposal, vote.data.slot, izar.CommitteeIndex(0))

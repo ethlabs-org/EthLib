@@ -507,9 +507,10 @@ def write_inclusion(state, write_call, stranger):
 def write_genesis(write_call):
     """The two genesis-slot tests of PR 6077, on the Izar state at genesis, with real signatures.
 
-    The index-0 vote of slot 0 is valid at slot 1 and makes one attestation. The re-signed
-    index-1 vote is invalid only for its index, since a vote of slot 0 is for the block of its own
-    slot, and makes none. These calls run after every other case of the script.
+    The index-0 vote of slot 0 is valid at slot 1 and makes one attestation.
+    The re-signed index-1 vote makes none, invalid only for its index.
+    A vote of slot 0 is for the block of its own slot, so its index must be 0.
+    These calls run after every other case of the script.
     """
     _, proposal, (zero, one) = genesis_votes()
     cases = (

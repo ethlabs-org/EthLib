@@ -1608,9 +1608,10 @@ def write_epochs():
 def write_genesis_block():
     """The block of slot 1 on the Izar state at genesis, with the attestation of slot 0.
 
-    It is the block of the genesis-slot test of PR 6077. It carries the attestation that the
-    collector case `genesis_slot` returns, and the test's helpers build and sign it, since the
-    genesis state has their keys and VRF roots. This case runs after every other case.
+    It is the block of the genesis-slot test of PR 6077.
+    It carries the attestation that the collector case `genesis_slot` returns.
+    The test's helpers build and sign it, since the genesis state has their keys and VRF roots.
+    This case runs after every other case.
     """
     state, proposal, (zero, _) = genesis_votes()
     attestations = genesis_attestations(proposal, zero)
