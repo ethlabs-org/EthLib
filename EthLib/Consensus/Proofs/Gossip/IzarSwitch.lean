@@ -13,6 +13,7 @@ public import EthLib.Consensus.Proofs.Gossip.Operations
 public import EthLib.Consensus.Proofs.Gossip.Payload
 public import EthLib.Consensus.Proofs.Gossip.ProposerPreferences
 public import EthLib.Consensus.Proofs.Time
+public import EthLib.Consensus.ReqResp.Validity
 
 /-!
 # `Consensus.Proofs.Gossip.IzarSwitch`
@@ -27,6 +28,7 @@ In Lean the fork of Heze is `.hegota`, and that of Izar is `.pq`.
 - The topics that a node follows around `F`.
 - The times at which a message of each side passes the checks of the clock.
 - What an Izar topic says of a message from before `F`.
+- What two nodes on different sides of `F` make of each other's status.
 - What a message seen on a Heze topic does to a later message on an Izar topic.
 
 Each theorem holds for a store of one fork.
@@ -278,6 +280,81 @@ theorem slotStartMs_mono {genesisTimeMs : UInt64} {a b : Nat} (le : a ≤ b) :
 theorem epochStartMs_mono {genesisTimeMs : UInt64} {a b : Nat} (le : a ≤ b) :
     epochStartMs preset config genesisTimeMs a ≤ epochStartMs preset config genesisTimeMs b :=
   slotStartMs_mono (Nat.mul_le_mul_right _ le)
+
+/-! ## The status of a peer -/
+
+/-- The epoch of a clock is before `F` exactly while the clock is before `S`. -/
+theorem epochAtTime_lt_switch_iff {genesisTimeMs timeMs : UInt64} {slot : Slot}
+    (epochs : 0 < preset.SLOTS_PER_EPOCH)
+    (slotOf : computeSlotAtTimeMs config genesisTimeMs timeMs = .ok slot) :
+    computeEpochAtSlot preset slot < config.IZAR_FORK_EPOCH ↔
+      timeMs.toNat < switchMs preset config genesisTimeMs := by
+  unfold computeSlotAtTimeMs at slotOf
+  obtain ⟨elapsed, elapsedOf, divided⟩ := bind_ok_iff.mp slotOf
+  obtain ⟨-, elapsedNat⟩ := subChecked_ok_iff.mp elapsedOf
+  obtain ⟨nonzero, quotient⟩ := divChecked_ok_iff.mp divided
+  have started := (subChecked_ok_iff.mp elapsedOf).1
+  have positive : 0 < config.SLOT_DURATION_MS.toNat :=
+    Nat.pos_of_ne_zero fun zero => nonzero (UInt64.toNat_inj.mp zero)
+  have perEpoch : 0 < preset.SLOTS_PER_EPOCH.toNat := UInt64.lt_iff_toNat_lt.mp epochs
+  unfold computeEpochAtSlot switchMs epochStartMs slotStartMs
+  rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_div, Nat.div_lt_iff_lt_mul perEpoch, quotient,
+    Nat.div_lt_iff_lt_mul positive]
+  omega
+
+/-- **R10: a peer whose clock is on the other side of `F` is on another fork, by its status.**
+
+One node is in an epoch before `F` and the other in one from `F` on, in either order.
+
+So both should disconnect, however close their clocks are. -/
+theorem status_across_switch {genesisValidatorsRoot : Root} {localEpoch peerEpoch : Epoch}
+    {localDigest : ForkDigest} {peer : Status fork}
+    (identify : digestsIdentify config genesisValidatorsRoot = true)
+    (localOf : computeForkDigest config genesisValidatorsRoot localEpoch = .ok localDigest)
+    (peerOf : computeForkDigest config genesisValidatorsRoot peerEpoch = .ok peer.forkDigest)
+    (across : ¬ (localEpoch < config.IZAR_FORK_EPOCH ↔ peerEpoch < config.IZAR_FORK_EPOCH)) :
+    peer.isOnOtherFork config genesisValidatorsRoot localEpoch = .ok true := by
+  have differ : peer.forkDigest ≠ localDigest := by
+    intro same
+    have left := forkOfDigest_recovers identify peerOf
+    rw [same, forkOfDigest_recovers identify localOf, Option.some.injEq] at left
+    refine across ?_
+    rw [← UInt64.not_le, ← UInt64.not_le, ← Config.forkAtEpoch_eq_pq_iff,
+      ← Config.forkAtEpoch_eq_pq_iff, left]
+  simp [Status.isOnOtherFork, localOf, bind, Except.bind, pure, Except.pure, differ]
+
+/-- **R10 by the clocks: one clock before `S` and one from `S` on are enough.**
+
+The clocks can be one millisecond apart. -/
+theorem status_across_switch_clocks {genesisValidatorsRoot : Root}
+    {genesisTimeMs localTimeMs peerTimeMs : UInt64} {localSlot peerSlot : Slot}
+    {localDigest : ForkDigest} {peer : Status fork} (epochs : 0 < preset.SLOTS_PER_EPOCH)
+    (identify : digestsIdentify config genesisValidatorsRoot = true)
+    (localAt : computeSlotAtTimeMs config genesisTimeMs localTimeMs = .ok localSlot)
+    (peerAt : computeSlotAtTimeMs config genesisTimeMs peerTimeMs = .ok peerSlot)
+    (localOf : computeForkDigest config genesisValidatorsRoot
+      (computeEpochAtSlot preset localSlot) = .ok localDigest)
+    (peerOf : computeForkDigest config genesisValidatorsRoot
+      (computeEpochAtSlot preset peerSlot) = .ok peer.forkDigest)
+    (across : ¬ (localTimeMs.toNat < switchMs preset config genesisTimeMs ↔
+      peerTimeMs.toNat < switchMs preset config genesisTimeMs)) :
+    peer.isOnOtherFork config genesisValidatorsRoot (computeEpochAtSlot preset localSlot) =
+      .ok true :=
+  status_across_switch identify localOf peerOf (by
+    rwa [epochAtTime_lt_switch_iff epochs localAt, epochAtTime_lt_switch_iff epochs peerAt])
+
+/-- **R10 on one side: a peer in an epoch with the same digests passes the check.**
+
+No fork and no change of the blob limits lies between the two epochs. -/
+theorem status_same_side {genesisValidatorsRoot : Root} {localEpoch peerEpoch : Epoch}
+    {peer : Status fork}
+    (peerOf : computeForkDigest config genesisValidatorsRoot peerEpoch = .ok peer.forkDigest)
+    (sameSide : ∀ start ∈ config.digestEpochs, start ≤ localEpoch ↔ start ≤ peerEpoch) :
+    peer.isOnOtherFork config genesisValidatorsRoot localEpoch = .ok false := by
+  simp [Status.isOnOtherFork, computeForkDigest_eq_of_sameSide sameSide, peerOf, bind,
+    Except.bind, pure, Except.pure]
+
+/-! ## The clock of a store -/
 
 variable {store : Store preset fork} {currentTimeMs : UInt64}
 

@@ -4096,6 +4096,7 @@ A chain younger than the window of block requests needs that exception, since it
 `chain_backfillFromAnchor` shows that the backfilled blocks, followed by the anchor block, form a chain in increasing order of slot.
 So the backfilled part of the blocks of a node meets the hypotheses of `isValidBlocksByRangeResponse_of_serveBlocksByRange`; no theorem composes it with the blocks above the anchor.
 The key comes from the anchor state, which keeps every validator that ever joined, so an earlier proposer has its key there.
+The upgrade to Izar replaces the BLS keys, so an Izar state has none: below an Izar anchor a block from before Izar gives `noKeyForScheme`, for an honest block and for a forged one (`backfillBlock_before_izar`).
 
 A node that also backfills the envelopes of those blocks checks each one with `verifyBackfilledExecutionPayloadEnvelope`, as in consensus-specs #5771.
 The block after it, in the canonical chain, must name the block hash of the payload as its parent hash, and the envelope must match its block and the bid of its block, as the live check of an envelope does.

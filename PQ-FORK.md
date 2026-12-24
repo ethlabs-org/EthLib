@@ -61,6 +61,24 @@ Before, the Heze topic of subnet 5 rejected that vote as being for the wrong sub
 
 The C export keeps its arguments and uses the fork at the slot, which is the fork an honest attester sends to.
 
+## Blocks from before Izar below an Izar anchor
+
+The source says that a node MUST check the proposer signatures of the blocks it backfills.
+An Izar state holds no BLS key, so it cannot check one from before Izar.
+Izar drops the check for the envelopes of those blocks and says nothing about the blocks themselves.
+
+`backfillBlock` used to check the BLS signature with the key field of the Izar registry.
+That field holds 8 zero bytes and an XMSS key, and no BLS signature verifies under it (`verify_requestPubkey`).
+So every honest block from before Izar got `invalidSignature`, and a node would have blamed the peer that served it.
+
+It now gives `BackfillError.noKeyForScheme`, also for an Izar block below an anchor from before Heze.
+The backfill still stops there, since the source has the signature checked: a node needs the BLS keys from elsewhere.
+
+| Declaration | Before | After |
+|---|---|---|
+| `BackfillError` | no such case | adds `noKeyForScheme (root)` |
+| `backfillBlock_ok`, `backfillBlock_ok_of_lt_pq` | the BLS check passed | also: the anchor is before Izar |
+
 ## The Izar upgrade uses the last validator with a matching key
 
 The model follows [Izar at 0df637d5f](https://github.com/ethereum/consensus-specs/blob/0df637d5fd58a87d6a21e6c99f728fdc09dc8667/specs/izar/fork.md#L309-L330).
@@ -11804,7 +11822,7 @@ At PQ, XMSS verifies the raw signing root under the key returned by the anchor's
 A pre-Heze anchor rejects a non-genesis PQ block, so success implies the anchor is at least Heze without a new premise.
 A missing registration returns a zero key; acceptance alone proves neither registration nor signer authenticity.
 
-`backfillBlock_ok_of_lt_pq` recovers the old BLS conclusion for any anchor when the block is before PQ.
+`backfillBlock_ok_of_lt_pq` recovers the old BLS conclusion when the block is before PQ, and says that the anchor is before Izar.
 `mem_backfillBlocks` uses root equality; `chain_backfillBlocks` uses root equality and slot order.
 Neither caller needs a new assumption.
 The owner's targeted build passed with warnings as errors and only standard axioms across 22 theorems.
