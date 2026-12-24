@@ -6,7 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
 import all EthLib.Consensus.Proofs.Transition.Totality.ChainBlock
 
 /-!
-# Proofs: the facts of a chain give an Izar block room for its exits and slashings
+# Proofs: the facts of a chain give a block from Gloas room for its exits and slashings
 
 The conditions of a chain cover one more block than the chain has.
 
@@ -19,17 +19,17 @@ namespace EthLib.Consensus
 
 open Base
 
-variable {preset : Preset} {config : Config} {start : RunStart} {step : BlockStep}
+variable {preset : Preset} {fork : Base.Fork} {config : Config} {start : RunStart} {step : BlockStep}
   {limits : BlockLimits} {budget epochs lastEpoch startEpoch blocks : Nat}
-  {state : BeaconState preset .pq}
+  {state : BeaconState preset fork}
 
 /-- **A state of a chain has room for the exits of one more block.**
 
 The withdrawal requests of the block may start exits before its slashings do. -/
-theorem ChainHolds.exitRoom
+theorem ChainHolds.exitRoom (gloas : .glamsterdam ≤ fork)
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     (fits : startEpoch + epochs ≤ lastEpoch)
-    (covers : step.Covers preset limits start budget epochs .pq)
+    (covers : step.Covers preset limits start budget epochs fork)
     (activation : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     (holds : ChainHolds config start step budget startEpoch blocks state)
     -- One more block is within the most blocks of the chain.
@@ -46,7 +46,7 @@ theorem ChainHolds.exitRoom
     raised (by omega)
   have bounded := holds.bounded
   have effectiveLe := bounded.effective_le baseRun le
-  have pectra : Fork.pectra ≤ Fork.pq := by decide
+  have pectra : Fork.pectra ≤ fork := Nat.le_trans (by decide) gloas
   -- The ceiling after one more block covers every exit of this one.
   have reached := reached_le_ceilingAt covers.ceiling effectiveLe (RunBounded.size_le bounded)
     (elapsed := (getCurrentEpoch state).toNat - startEpoch) (joined := 0) (withdrawn := owed)
@@ -64,19 +64,18 @@ theorem ChainHolds.exitRoom
     exact Nat.add_le_add_left (Nat.mul_le_mul_right _ le) _
   have room := raisedRun.exitRoom
   have churnRoom := baseRun.churnRoom
-  have carried := bounded.exitChurn pectra
   have churn : exitChurnCeiling config state ≤ exitChurnBound preset config budget := by
     unfold exitChurnCeiling exitChurnBound
     omega
   have opens := baseRun.first_le_ceilingAt fits holds.started
-  have queue := bounded.queue pectra
-  have consolidations := bounded.consolidations pectra
   refine ⟨baseRun.configPositive.churnGloas, baseRun.configPositive.consolidationChurn,
     UInt64.pos_iff_ne_zero.mpr baseRun.positive.increment, baseRun.minimum, baseRun.maximum,
     activation, baseRun.withdrawable, (RunBounded.size_le bounded).trans baseRun.load.1,
-    holds.sets.inRange, fun pq => holds.ring.held_current pq, ?_, _, by omega, queue, by omega,
+    holds.sets.inRange, fun pq => holds.ring.held_current pq, fun electra => ?_, _, by omega,
+    fun electra => ⟨bounded.queue electra, (bounded.consolidations electra).trans (Nat.le_succ _)⟩,
     fun validator member set => (bounded.exits validator member set).trans (Nat.le_succ _),
     by omega⟩
+  have carried := bounded.exitChurn electra
   have maxLe := max_le carried (churn.trans (le_max_right _ _))
   omega
 
@@ -96,7 +95,7 @@ theorem ChainHolds.supply_le_budget
   omega
 
 /-- The withdrawal requests of a block within the limits cost at most what the limits allow. -/
-theorem partialExitCost_le_limits {body : BeaconBlockBody preset .pq} {cap : Nat}
+theorem partialExitCost_le_limits {body : BeaconBlockBody preset fork} {cap : Nat}
     (bounded : BlockBounded limits body) (capped : cap ≤ budget) :
     partialExitCost preset cap body ≤ limits.withdrawals *
       (budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) :=
@@ -104,14 +103,14 @@ theorem partialExitCost_le_limits {body : BeaconBlockBody preset .pq} {cap : Nat
     (Nat.add_le_add_right (Nat.div_le_div_right capped) 1))
 
 /-- **A state of a chain has room for the slashings of one more block.** -/
-theorem ChainHolds.slashingRoom
+theorem ChainHolds.slashingRoom (gloas : .glamsterdam ≤ fork)
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     (fits : startEpoch + epochs ≤ lastEpoch)
-    (covers : step.Covers preset limits start budget epochs .pq)
+    (covers : step.Covers preset limits start budget epochs fork)
     (activation : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     -- The slashings vector is not empty, and the slashed balances count at least once.
     (vector : preset.EPOCHS_PER_SLASHINGS_VECTOR ≠ 0)
-    (multiplier : 1 ≤ (parameters preset .pq).PROPORTIONAL_SLASHING_MULTIPLIER.toNat)
+    (multiplier : 1 ≤ (parameters preset fork).PROPORTIONAL_SLASHING_MULTIPLIER.toNat)
     (holds : ChainHolds config start step budget startEpoch blocks state)
     -- One more block is within the most blocks of the chain.
     (raised : blocks + 1 ≤ preset.chainBlocks epochs)
@@ -131,10 +130,10 @@ theorem ChainHolds.slashingRoom
   have slashed := holds.bounded.slashed
   have half := Nat.mul_le_mul_left (start.afterChain step blocks
     ((getCurrentEpoch state).toNat - startEpoch)).slashed (Nat.add_le_add_right multiplier 1)
-  have doubled := baseRun.slashed .pq
-  have quotient := covers.quotient .pq
+  have doubled := baseRun.slashed fork
+  have quotient := covers.quotient fork
   have weight : PROPOSER_WEIGHT.toNat = 8 := rfl
-  exact ⟨holds.exitRoom conditions fits covers activation raised within (Nat.zero_le _),
+  exact ⟨holds.exitRoom gloas conditions fits covers activation raised within (Nat.zero_le _),
     holds.invariant.balancesMatch, by omega, vector, by omega, by omega, by omega, proposer⟩
 
 end EthLib.Consensus

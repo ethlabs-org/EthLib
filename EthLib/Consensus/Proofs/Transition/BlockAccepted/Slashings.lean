@@ -107,7 +107,7 @@ theorem processProposerSlashing_exists_ok_of_valid {slashing : ProposerSlashing 
   have fresh : validator.slashed = false := by
     simp only [isSlashableValidator, Bool.and_eq_true, Bool.not_eq_true'] at slashable
     exact slashable.1.1
-  obtain ⟨after, ok⟩ := room.slashValidator_exists_ok found fresh
+  obtain ⟨after, ok⟩ := room.slashValidator_exists_ok (by decide) found fresh
   have first := checkHeaderSignature_of_signed (pubkey := validator.pubkey) found
     (signed _ (by simp))
   have second := checkHeaderSignature_of_signed (pubkey := validator.pubkey)
@@ -364,7 +364,7 @@ private theorem foldlM_slashIfSlashable_exists_ok {indices : List ValidatorIndex
       by_cases slashable : isSlashableValidator validator (getCurrentEpoch state) = true
       · have unslashed := slashable
         simp only [isSlashableValidator, Bool.and_eq_true, Bool.not_eq_true'] at unslashed
-        obtain ⟨middle, slashed⟩ := room.slashValidator_exists_ok found unslashed.1.1
+        obtain ⟨middle, slashed⟩ := room.slashValidator_exists_ok (by decide) found unslashed.1.1
         exact ⟨middle, true, by
           simp [slashIfSlashable, found, slashable, slashed, liftAccessor, Except.mapError, bind,
             Except.bind, pure, Except.pure], fun _ => rfl⟩
