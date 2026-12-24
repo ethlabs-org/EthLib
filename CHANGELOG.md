@@ -39,10 +39,11 @@ The chain theorems took the success of each block as a premise.
 These theorems prove it from conditions on the block and on the state before it.
 None of the conditions assumes that a step succeeds.
 
-- Added: `ValidNextBlock` and `ValidIzarBlocks`, the conditions on the next block of a chain and on a list of blocks, in `BlockAccepted/ChainBlocks.lean`. They keep the premises on the slots before each block: the epoch-end floors, the draws, the sizes of the states and the inputs of a due Izar upgrade. They also ask that each builder deposit fits its balance.
+- Added: `ValidNextBlock` and `ValidIzarBlocks`, the conditions on the next block of a chain and on a list of blocks, in `BlockAccepted/ChainBlocks.lean`. They keep the premises on the slots before each block: the epoch-end floors, the draws, the sizes of the states and the inputs of a due Izar upgrade. The list form also asks that the balances of the builders at the start plus all builder deposits of the blocks fit 64 bits.
 - Added: `ScenarioChainWithinAt.exists_next_of_valid`, that a valid block after a chain is accepted, slots included, and `exists_scenarioChain_of_valid` for a list of blocks. The chain starts at Gloas or later, from a state with the room of `AnchorRoom`.
 - Added: `exists_scenarioChain_of_valid_pqMainnetWide`, the list form with the mainnet numbers, over 4,441 epochs. In `BlockAccepted/ChainWide.lean`.
 - Added: `AnchorRoom.of_genesis`, that a run from genesis gives the structure of that room, so only numbers stay to check.
+- Added: `exists_ok_of_validBlocks_of_genesis`, that from genesis with BLS checks a list of valid blocks and the slots after it process, in `BlockAccepted/ChainGenesis.lean`. The start state needs only bounds on its numbers. The history gives the sizes of the states, the indices of the Izar upgrade and the keys that the draws read, so `ValidNextBlockOfHistory` asks for fewer facts than `ValidNextBlock`.
 - Added: `HonestBlock.validIzarBlock`, that an honest proposer's block meets the conditions on its contents. The honest proposer builds its own payload and includes no slashing, and its parent payload has no request. In `BlockAccepted/HonestProposer.lean`.
 
 ### Added: a stake floor in place of the signer condition before Izar
@@ -55,7 +56,8 @@ Before Izar that amount covers the rewards of any signers once 3 million ETH is 
 So from Altair until Izar, the companions below ask for the signers only with less than 3 million ETH active.
 The window stays 4,441 epochs.
 
-- Added: `signerStakeFloor`, `SignersWithinActiveBelowFloor`, `ScenarioEndsAboveFloor` and `ScenarioChainAboveFloor`, in `Totality/ChainRun.lean`. `ScenarioChainWithinAt.aboveFloor` gives the weaker history from the original one.
+- Added: `signerStakeFloor`, `SignersWithinActiveBelowFloor`, `ScenarioEndsAboveFloor` and `ScenarioChainAboveFloor`, in `Totality/ChainRun.lean`. `ScenarioChainWithinAt.aboveFloor` and `ScenarioChainWithin.aboveFloor` give the weaker history from the original ones.
+- Added: `SignersEarlyBelowFloor`, the condition on the signers after the last block, in `Totality/ChainRunEmpty.lean`. `SignersEarlyBeforePq.belowFloor` gives it from the original condition.
 - Added: `StakeCovers` and `measure_le_of_head_of_signers_or_stake`, the bound on the rewards of an epoch from either condition, in `Totality/Signers.lean`.
 - Changed: `ChainHolds.of_advanceSlotAcross_quiet` and `ChainHolds.advanceSlotAcross_exists_ok_quiet` accept either condition at an epoch end.
 - Changed: `processEpoch_exists_ok_of_run` and `processEpoch_total_of_electra` take the room for the supply after the rewards in place of the signers. `RunBounded.of_processEpoch`, `RunBounded.of_processEpoch_of_run` and `processEpoch_supplyPotential_le` take one bound on the rise at every fork.

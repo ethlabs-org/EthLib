@@ -1138,7 +1138,7 @@ At this floor even signers with the whole budget of a chain earn less than an ep
 
 The figure fits the budget of 171 million ETH and its 11,862 ETH in each epoch for the orbit.
 
-It is not a constant of the protocol, and mainnet has far more stake active. -/
+It is not a constant of the protocol. -/
 def signerStakeFloor : Nat := 3 * 10 ^ 15
 
 /-- What the end of each PQ epoch and each PQ block of a scenario reads from its numbers.
@@ -1736,6 +1736,12 @@ private theorem ScenarioChainWithin.toAt {count f r}
   induction chain with
   | start => exact .start
   | block _ bounded ends floor ok ih => exact .block ih bounded ends floor ok
+
+/-- A mainnet history with the condition on the signers at any stake has it below the floor. -/
+theorem ScenarioChainWithin.aboveFloor {count f r}
+    (chain : ScenarioChainWithin limits least checks f count spent r) :
+    ScenarioChainAboveFloor Config.mainnet limits least checks f count spent r :=
+  chain.toAt.aboveFloor
 
 /-- Each block's charge follows from the chain before it, without assuming its own charge. -/
 private theorem ScenarioChainAboveFloor.holds {count : Nat}
