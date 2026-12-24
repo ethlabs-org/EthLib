@@ -21,6 +21,8 @@ import EthLib.Consensus.Transition.Withdrawals
 import EthLib.Consensus.WeakSubjectivity
 import EthLib.Consensus.Exports.Transition
 import EthLib.Networking.Snappy.Block
+import KnownAnswers.Common
+import KnownAnswers.Reftests
 
 /-!
 # Known answers through the compiled specification
@@ -42,6 +44,8 @@ The trusted-setup family checks the embedded setup itself, so it reads no file.
 The PQ, Heze and Izar families read `tests/consensus/pq`.
 
 The Heze and Izar specifications wrote its cases.
+
+`KnownAnswers.Reftests` runs the files of the specification's own reference tests.
 -/
 
 open EthLib
@@ -116,23 +120,6 @@ def numbers (text : String) : Option (List Nat) :=
   if inner.isEmpty then some [] else
   (splitChars ',' inner).mapM fun item =>
     (String.ofList (item.filter fun c => c ≠ ' ' ∧ c ≠ '\n')).toNat?
-
-/-- The subdirectories of a directory, in name order. -/
-def caseDirs (dir : System.FilePath) : IO (Array System.FilePath) := do
-  let entries ← dir.readDir
-  let dirs ← entries.filterM fun e => e.path.isDir
-  return (dirs.map (·.path)).qsort (·.toString < ·.toString)
-
-/-- The counts of one family: cases run, cases that disagree, and the paths of the first five. -/
-structure Tally where
-  run : Nat := 0
-  failed : Nat := 0
-  names : Array String := #[]
-
-/-- Count one case, and keep its name when it fails. -/
-def Tally.add (t : Tally) (name : String) (ok : Bool) : Tally :=
-  { run := t.run + 1, failed := t.failed + (if ok then 0 else 1),
-    names := if ok || t.names.size ≥ 5 then t.names else t.names.push name }
 
 /-! ## Families -/
 
@@ -268,11 +255,6 @@ def pqTestConfig : Consensus.Config :=
 /-- The configuration of the Izar cases: the fork is at epoch 2, and every earlier fork at 0. -/
 def izarTestConfig : Consensus.Config :=
   { pqTestConfig with IZAR_FORK_EPOCH := 2 }
-
-/-- The bytes of an `ssz_snappy` file of a reference test, or none when it does not decompress. -/
-def snappyFile (path : System.FilePath) : IO (Option ByteArray) := do
-  if !(← path.pathExists) then return none
-  return (Networking.Snappy.decompress (← IO.FS.readBinFile path)).toOption
 
 /-- A configuration with the values that a reference test's `config.yaml` overrides. -/
 def reftestConfig (base : Consensus.Config) (yaml : String) : Consensus.Config :=
@@ -554,9 +536,8 @@ A case where the specification raises holds no attestations, and says so in `dat
 A case with lowered limits runs at the minimal preset with those values.
 
 A case with placeholder signatures runs with checks that accept every signature. -/
-def izarBlockAttestations (root : System.FilePath) : IO Tally := do
+def izarBlockAttestations (dir : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
-  let dir := root / "tests/consensus/pq/minimal/izar/validator/block_attestations"
   for case in ← caseDirs dir do
     let yaml ← IO.FS.readFile (case / "data.yaml")
     let pre ← snappyFile (case / "pre.ssz_snappy")
@@ -1030,7 +1011,8 @@ def report (name : String) (family : IO Tally) : IO Bool := do
   let stop ← IO.monoNanosNow
   let millis := (stop - start).toFloat / 1000000
   -- One line per family, then the paths of up to five cases that disagree.
-  IO.println s!"{name}: {tally.run} cases, {tally.failed} disagree, {millis} ms"
+  let known := if tally.known = 0 then "" else s!", {tally.known} disagree as listed"
+  IO.println s!"{name}: {tally.run} cases, {tally.failed} disagree{known}, {millis} ms"
   for n in tally.names do IO.println s!"  disagrees: {n}"
   -- A family fails when any case disagrees, or when it finds no case.
   return tally.failed == 0 && tally.run > 0
@@ -1066,10 +1048,19 @@ public def main (args : List String) : IO UInt32 := do
       ("izar-ptc-message-signature", KnownAnswers.izarPtcMessageSignature root),
       ("izar-proposer-preferences-signature", KnownAnswers.izarProposerPreferencesSignature root),
       ("izar-signing", KnownAnswers.izarSigning root),
-      ("izar-block-attestations", KnownAnswers.izarBlockAttestations root),
+      ("izar-block-attestations", KnownAnswers.izarBlockAttestations
+        (root / "tests/consensus/pq/minimal/izar/validator/block_attestations")),
+      -- The calls that the specification's own unit tests make.
+      ("izar-unittest-block-attestations", KnownAnswers.izarBlockAttestations
+        (root / "tests/consensus/pq/unittests/minimal/izar/validator/block_attestations")),
       ("izar-ssz-static", KnownAnswers.izarSszStatic root),
       ("izar-ws-period", KnownAnswers.izarWsPeriod root)] do
     -- Every family runs, also after one that disagrees.
     let agrees ← KnownAnswers.report name family
     ok := ok && agrees
-  return if ok then 0 else 1
+  -- The specification's own reference tests, one family for each runner and handler.
+  let reftests ← KnownAnswers.Reftests.families root
+  for (name, family) in reftests do
+    let agrees ← KnownAnswers.report name family
+    ok := ok && agrees
+  return if ok && !reftests.isEmpty then 0 else 1
