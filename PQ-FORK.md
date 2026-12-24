@@ -37,7 +37,11 @@ The family `izar-switch-block` of `lake exe known-answers` runs one.
 Preferences and bids on an Izar topic for a Heze slot have no verdict in EthLib, since their checks ask for an Izar state.
 The specification's code reads the Heze state, where no XMSS key exists, so it rejects them at the signature at the latest.
 
-The view does not cover envelopes or column sidecars.
+Envelopes and column sidecars read the block that they name, and never the head (`Gossip/CrossingPayload.lean`).
+
+- The envelope of the first Izar block has a limit on its transactions that comes from the last full Heze payload. A store of one fork stops the walk at the fork and uses the gas limit of the bid. For a Heze payload with a gas limit of 60,000,000, the text allows 60,058,592 gas and 2,859 transactions. The bid alone, with a limit of 60,000,000, allows 2,857.
+- No Izar envelope for a Heze block is accepted (`CrossingView.envelope_for_heze_block_not_accepted`).
+- A column sidecar has the same fields at both forks, and no check ties its slot to the fork of the topic. So a sidecar for a Heze block gets the same verdict on both topics (`CrossingView.validateDataColumnSidecar_of_heze_block`).
 
 A view alone does not say that its two stores belong to one node.
 Their clocks and finalized checkpoints can differ, and a root can have its block in one store and its state in the other.
