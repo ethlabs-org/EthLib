@@ -71,6 +71,19 @@ def field (yaml : String) (key : String) : Option String :=
       some (String.ofList ((line.drop label.length).filter fun c => c ≠ '\'' ∧ c ≠ ' '))
     else none
 
+/-- The value of a key of the YAML flow mapping on the first line of the text.
+
+Such a mapping is `{post_fork: izar, fork_epoch: 2}`.
+
+No value of it holds a comma or a space. -/
+def flowField (yaml : String) (key : String) : Option String :=
+  let line := (splitChars '\n' yaml.toList).headD []
+  let items := splitChars ',' (line.filter fun c => c ≠ '{' ∧ c ≠ '}' ∧ c ≠ ' ')
+  let label := key.toList ++ [':']
+  items.findSome? fun item =>
+    if item.take label.length == label then some (String.ofList (item.drop label.length))
+    else none
+
 /-- The numbers of the first YAML flow list in the text, such as `[6, 9, 2]`.
 
 A malformed list gives none, and text with no list gives the empty list.
@@ -297,6 +310,56 @@ def izarBlocks (config : Consensus.Config) (case : System.FilePath)
   if number == 0 then return .error "the case has no block"
   return stepOutcome (.ok state)
 
+/-- The state after the blocks of a transition case from Heze to Izar, or why the case does not run.
+
+`meta.yaml` names Izar as the fork after, at Izar's epoch.
+
+It also gives the count of blocks and the index of the last Heze block.
+
+The blocks up to that index are Heze blocks, and each later one is an Izar block.
+
+Each block runs on the state before it, with the upgrade on the way and every signature checked.
+
+A rejected block, a missing or corrupt input, or a state after that is not Izar fails the case. -/
+def izarTransition (config : Consensus.Config) (case : System.FilePath) (pre : ByteArray) :
+    IO (Except String (Option ByteArray)) := do
+  let some state := (Serialization.Ssz.SszType.deserialize
+      (Consensus.BeaconState Consensus.Preset.minimal .hegota) pre).toOption
+    | return .error "the Heze state does not decode"
+  unless (← (case / "meta.yaml").pathExists) do return .error "the case has no meta.yaml"
+  let meta ← IO.FS.readFile (case / "meta.yaml")
+  unless flowField meta "post_fork" == some "izar" do return .error "the fork after is not Izar"
+  unless flowField meta "fork_epoch" == some (toString config.IZAR_FORK_EPOCH.toNat) do
+    return .error "the fork epoch is not that of Izar"
+  let some count := (flowField meta "blocks_count").bind (·.toNat?)
+    | return .error "the case has no count of blocks"
+  let some last := (flowField meta "fork_block").bind (·.toNat?)
+    | return .error "the case has no index of its last Heze block"
+  -- The case has a Heze block and an Izar block, and no block file past its count.
+  unless last + 1 < count do return .error "the case has no Heze block or no Izar block"
+  if ← (case / s!"blocks_{count}.ssz_snappy").pathExists then
+    return .error "the case has more blocks than its count"
+  let mut forked : Consensus.ForkedBeaconState Consensus.Preset.minimal := ⟨.hegota, state⟩
+  for number in List.range count do
+    let some bytes ← snappyFile (case / s!"blocks_{number}.ssz_snappy")
+      | return .error s!"block {number} is missing or does not decompress"
+    if number ≤ last then
+      let some block := (Serialization.Ssz.SszType.deserialize
+          (Consensus.SignedBeaconBlock Consensus.Preset.minimal .hegota) bytes).toOption
+        | return .error s!"block {number} does not decode as a Heze block"
+      match Consensus.stateTransitionAcross config .bls (.constant true) forked block with
+      | .ok after => forked := ⟨.hegota, after⟩
+      | .error _ => return .error s!"Heze block {number} is rejected"
+    else
+      let some block := (Serialization.Ssz.SszType.deserialize
+          (Consensus.SignedBeaconBlock Consensus.Preset.minimal .pq) bytes).toOption
+        | return .error s!"block {number} does not decode as an Izar block"
+      match Consensus.stateTransitionAcross config .bls (.constant true) forked block with
+      | .ok after => forked := ⟨.pq, after⟩
+      | .error _ => return .error s!"Izar block {number} is rejected"
+  if h : forked.fork = .pq then return stepOutcome (.ok (h ▸ forked.state))
+  else return .error "the state after the blocks is not an Izar state"
+
 /-- The outcome of one Izar case.
 
 The runner names the kind of step: a block operation, an epoch step, the upgrade, slots or blocks.
@@ -305,6 +368,8 @@ def izarStep (runner handler : String) (case : System.FilePath) (yaml : String) 
     IO (Except String (Option ByteArray)) := do
   let config := reftestConfig izarTestConfig yaml
   let some pre ← snappyFile (case / "pre.ssz_snappy") | return .error "the case has no state"
+  -- A transition case starts from a Heze state, so it runs before the decode of an Izar state.
+  if runner == "transition" && handler == "core" then return ← izarTransition config case pre
   if runner == "fork" then
     -- Heze upgrades directly to the complete Izar state, tagged `.pq`.
     let some state := (Serialization.Ssz.SszType.deserialize
@@ -949,6 +1014,7 @@ public def main (args : List String) : IO UInt32 := do
       ("izar-operations", KnownAnswers.izarReftests root "operations"),
       ("izar-epoch-processing", KnownAnswers.izarReftests root "epoch_processing"),
       ("izar-slots-and-blocks", KnownAnswers.izarReftests root "sanity"),
+      ("izar-transition", KnownAnswers.izarReftests root "transition"),
       ("izar-on-block", KnownAnswers.izarOnBlock root),
       ("izar-attester-slashing", KnownAnswers.izarAttesterSlashing root),
       ("izar-envelope", KnownAnswers.izarEnvelope root),

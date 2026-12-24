@@ -9,6 +9,7 @@ In the Lean code the fork tag of Izar is `.pq`.
 ## Izar cases at 8a27297a9
 
 `minimal/izar/` and `mainnet/izar/` come from the merged Izar specification, ethlabs-org/consensus-specs `8a27297a9e99b469517fc63fbffb38b3704ee0e1`.
+The exception is `minimal/izar/transition/`, which has its own pin below.
 Every fork before Izar is at epoch 0 and Izar is at epoch 2, on the minimal preset.
 The states come from `upgrade_to_izar` on 64 validators at slot 16.
 
@@ -157,6 +158,27 @@ uv run --no-project --with py-lean-pq==0.26.0 python \
 ```
 
 Then copy `$OUT/general/izar` to `general/izar`; two runs give the same bytes.
+
+## Izar transitions at 6490624da
+
+`minimal/izar/transition/core/` holds two reference tests of consensus-specs PR 6080, vendored unchanged with their manifests.
+They come from ethlabs-org/consensus-specs (Izar transitions) at `6490624dadf655cbf52ea87a17d33854e78152a8`, the merge of that PR.
+That commit changes only tests after `8a27297a9`, so the specification, the presets and the configurations are those of the Izar cases.
+Each case holds a Heze state at slot 0 with 64 registered validators, `blocks_0` to `blocks_9`, `meta.yaml` and the Izar state after them.
+`blocks_0` to `blocks_6` are Heze blocks at slots 9 to 15, which carry the votes of slots 8 to 14.
+`blocks_7` to `blocks_9` are Izar blocks at slots 16, 17 and 25, after the upgrade at epoch 2.
+In `transition_slashing_of_pre_fork_voter` the block at slot 17 slashes validator 2, one of those voters.
+In `transition_partial_withdrawal_of_pre_fork_voter` it builds on a full parent and pays validator 2's partial withdrawal.
+The family `izar-transition` replays the ten blocks with every signature checked, across the upgrade, and compares the state after them.
+The registrations are in the first Heze state, and the cases end at slot 25.
+So they say nothing about the timing of registrations on chain, or about the mainnet preset.
+In a checkout of `6490624da`, they are the output of:
+
+```bash
+make test reftests=true preset=minimal k=pre_fork_voter
+```
+
+Then copy `reftests/minimal/izar/transition/core/pyspec_tests` to `minimal/izar/transition/core/pyspec_tests`.
 
 ## Heze registrations at 9950691c4
 

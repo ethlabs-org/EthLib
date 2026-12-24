@@ -52,6 +52,12 @@ directories = ["tests/consensus/pq"]
 commit = "8a27297a9e99b469517fc63fbffb38b3704ee0e1"
 directories = ["tests/consensus/pq"]
 
+# The two Izar transition cases of tests/consensus/pq/minimal/izar/transition, from consensus-specs
+# PR 6080. Its merge changes only tests after the Izar pin above.
+[repositories."ethlabs-org/consensus-specs (Izar transitions)"]
+commit = "6490624dadf655cbf52ea87a17d33854e78152a8"
+directories = ["tests/consensus/pq"]
+
 # The Heze registration cases of tests/consensus/pq/minimal/heze, generated at pq-orbit 9950691c4,
 # which carries consensus-specs PR 5987's consolidation registrations (pq-orbit-swarm task 526).
 [repositories."ethlabs-org/consensus-specs (Heze consolidation registrations)"]
