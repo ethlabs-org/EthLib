@@ -747,4 +747,198 @@ theorem hezePayloadVote_not_late (epochs : 0 < preset.SLOTS_PER_EPOCH)
 
 end PayloadVotes
 
+/-! ## Preferences and bids -/
+
+section Preferences
+
+variable {checks : SignatureChecks} {seen : Seen} {gloas : .glamsterdam ≤ fork}
+
+/-- **PREF-2: no preferences for `F` are accepted on an Izar topic**, unless `F` is genesis. -/
+theorem izarPreferences_for_switch_not_accepted (pq : .pq ≤ fork)
+    {signed : SignedProposerPreferences fork} (late : config.IZAR_FORK_EPOCH ≠ GENESIS_EPOCH)
+    (atSwitch : computeEpochAtSlot preset signed.message.proposalSlot = config.IZAR_FORK_EPOCH) :
+    validateProposerPreferences config checks seen store gloas signed currentTimeMs ≠
+      .ok accept := by
+  intro accepted
+  unfold validateProposerPreferences at accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨other, -⟩ := andThenM_eq_ok_accept.mp accepted
+  have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+  simp [proposalAtUpgrade, preferencesUpgradeEpoch, izar, atSwitch, late] at other
+
+/-- **PREF-2: the first preferences for `F` are ignored on an Izar topic**, at any time. -/
+theorem izarPreferences_for_switch_ignored (pq : .pq ≤ fork)
+    {signed : SignedProposerPreferences fork} (late : config.IZAR_FORK_EPOCH ≠ GENESIS_EPOCH)
+    (ordered : config.GLOAS_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH)
+    (atSwitch : computeEpochAtSlot preset signed.message.proposalSlot = config.IZAR_FORK_EPOCH)
+    (fresh : seen.proposerPreferencesFor
+      (signed.message.proposalSlot, signed.message.dependentRoot) = none) :
+    validateProposerPreferences config checks seen store gloas signed currentTimeMs =
+      .ok (.ignore "proposal epoch is the upgrade epoch") := by
+  have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
+  simp [validateProposerPreferences, fresh, atSwitch, ordered, proposalAtUpgrade,
+    preferencesUpgradeEpoch, izar, late, pure, Except.pure]
+
+/-- **R8: the Heze topic has no rule about preferences for `F`.**
+
+The check that the Izar topic adds passes there for every epoch. -/
+theorem hezePreferences_no_switch_rule (epoch : Epoch) :
+    proposalAtUpgrade config .hegota epoch = false := by
+  simp (config := { decide := true }) [proposalAtUpgrade, preferencesUpgradeEpoch]
+
+/-- Whether the messages seen hold no preferences for a slot of `F`. -/
+def NoSwitchPreferences (preset : Preset) (config : Config) (seen : Seen) : Prop :=
+  ∀ slot root preferences, seen.proposerPreferencesFor (slot, root) = some preferences →
+    computeEpochAtSlot preset slot ≠ config.IZAR_FORK_EPOCH
+
+/-- A node that has seen no message holds no preferences for `F`. -/
+theorem noSwitchPreferences_empty : NoSwitchPreferences preset config {} := by
+  intro _ _ _ held
+  simp [Seen.proposerPreferencesFor] at held
+
+/-- **Only a Heze topic can give a node preferences for `F`.**
+
+Every message on an Izar topic, whatever its verdict, keeps the node without them. -/
+theorem noSwitchPreferences_izar {pqStore : Store preset .pq}
+    {setup : Cryptography.Kzg.TrustedSetup} {blockHashOf : BlockHashOf preset .pq}
+    {statuses : PayloadStatuses} {message : GossipMessage preset .pq} {outcome : ValidationResult}
+    {after : Seen} (late : config.IZAR_FORK_EPOCH ≠ GENESIS_EPOCH)
+    (without : NoSwitchPreferences preset config seen)
+    (validated : validateGossipMessage config checks setup blockHashOf seen pqStore statuses
+      currentTimeMs message = .ok (outcome, after)) :
+    NoSwitchPreferences preset config after := by
+  have verdict := validateGossipMessage_outcome validated
+  cases accepted : outcome.isAccept with
+  | false =>
+    rw [validateGossipMessage_of_not_accept verdict accepted, Except.ok.injEq,
+      Prod.mk.injEq] at validated
+    exact validated.2 ▸ without
+  | true =>
+    obtain rfl : outcome = accept := by cases outcome <;> simp_all [isAccept]
+    obtain ⟨recorded, recordedOf⟩ := GossipMessage.record_of_accept verdict
+    rw [validateGossipMessage_of_accept verdict recordedOf, Except.ok.injEq,
+      Prod.mk.injEq] at validated
+    obtain rfl := validated.2
+    -- Only valid preferences add a key, and the Izar topic accepts none for `F`.
+    cases message with
+    | proposerPreferences gloas signed =>
+      cases recordedOf
+      intro slot root preferences held
+      by_cases same : (slot, root) = (signed.message.proposalSlot, signed.message.dependentRoot)
+      · intro atSwitch
+        rw [(Prod.mk.inj same).1] at atSwitch
+        exact izarPreferences_for_switch_not_accepted (gloas := gloas) (Nat.le_refl _) late atSwitch
+          verdict
+      · refine without slot root preferences ?_
+        simpa [Seen.proposerPreferencesFor, Seen.recordProposerPreferences, List.lookup_cons,
+          beq_false_of_ne same] using held
+    | beaconAttestation early => exact absurd early (by decide)
+    | aggregateAndProof signed =>
+      obtain ⟨root, -, rest⟩ := bind_ok_iff.mp recordedOf
+      cases rest
+      exact without
+    | dataColumnSidecar fulu sidecar subnet =>
+      cases recordedOf
+      intro slot root preferences held
+      refine without slot root preferences ?_
+      unfold Seen.recordColumnSidecar at held
+      split at held <;> exact held
+    | _ => cases recordedOf; exact without
+
+/-- **BID-5: a bid is accepted only if the node holds preferences for its slot.** -/
+theorem bid_accept_holds_preferences {signed : SignedExecutionPayloadBid preset fork}
+    (accepted : validateExecutionPayloadBid config checks seen store gloas signed currentTimeMs =
+      .ok accept) :
+    ∃ root preferences,
+      seen.proposerPreferencesFor (signed.message.slot, root) = some preferences := by
+  unfold validateExecutionPayloadBid at accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨timely, -, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨due, -, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  split at accepted
+  · cases accepted
+  · obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+    split at accepted
+    · cases accepted
+    · obtain ⟨lookahead, -, accepted⟩ := bind_ok_iff.mp accepted
+      obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+      obtain ⟨root, -, accepted⟩ := bind_ok_iff.mp accepted
+      split at accepted
+      · cases accepted
+      · rename_i preferences held
+        exact ⟨root, preferences, held⟩
+
+/-- **R8: without preferences from the Heze topic, no bid for `F` is accepted.** -/
+theorem bid_for_switch_not_accepted {signed : SignedExecutionPayloadBid preset fork}
+    (without : NoSwitchPreferences preset config seen)
+    (atSwitch : computeEpochAtSlot preset signed.message.slot = config.IZAR_FORK_EPOCH) :
+    validateExecutionPayloadBid config checks seen store gloas signed currentTimeMs ≠
+      .ok accept := fun accepted =>
+  have ⟨root, preferences, held⟩ := bid_accept_holds_preferences accepted
+  without _ root preferences held atSwitch
+
+end Preferences
+
+/-! ## Attester slashings -/
+
+/-- **ASL: the pause of attester slashings on the Izar topic, in clock time.**
+
+It runs from the disable epoch until `S`, and the disparity moves both ends earlier. -/
+theorem attesterSlashingsPaused_iff {paused : Bool} (epochs : 0 < preset.SLOTS_PER_EPOCH)
+    (clock : store.attesterSlashingsPaused config currentTimeMs = .ok paused) :
+    paused = true ↔
+      epochStartMs preset config store.genesisTimeMs
+            config.ATTESTER_SLASHINGS_DISABLED_EPOCH.toNat ≤
+          currentTimeMs.toNat + config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat ∧
+        currentTimeMs.toNat + config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat <
+          switchMs preset config store.genesisTimeMs := by
+  unfold Store.attesterSlashingsPaused at clock
+  obtain ⟨early, earlyOf, clock⟩ := bind_ok_iff.mp clock
+  have start := isFutureEpoch_eq_false_iff epochs earlyOf
+  cases early with
+  | true =>
+    cases clock
+    simp only [reduceCtorEq, false_iff] at start
+    simp [start]
+  | false =>
+    have stop := isFutureEpoch_eq_false_iff epochs clock
+    rw [and_iff_right (start.mp rfl), ← Nat.not_le, switchMs, ← stop]
+    simp
+
+/-- **ASL: a disable epoch at `F` or later gives no pause**, as on the minimal configuration.
+
+So an attester slashing just before `S` goes on to the other checks of the Izar topic. -/
+theorem attesterSlashings_never_paused {paused : Bool} (epochs : 0 < preset.SLOTS_PER_EPOCH)
+    (none : config.IZAR_FORK_EPOCH ≤ config.ATTESTER_SLASHINGS_DISABLED_EPOCH)
+    (clock : store.attesterSlashingsPaused config currentTimeMs = .ok paused) : paused = false := by
+  rw [← Bool.not_eq_true, attesterSlashingsPaused_iff epochs clock, switchMs]
+  have := epochStartMs_mono (preset := preset) (config := config)
+    (genesisTimeMs := store.genesisTimeMs) (UInt64.le_iff_toNat_le.mp none)
+  omega
+
+/-! ## Verdicts -/
+
+/-- **Each message gets exactly one of four results.**
+
+They are accept, ignore, reject, and an error where a step of the rules has no value. -/
+theorem verdict_exactly_one {checks : SignatureChecks} {seen : Seen}
+    {statuses : PayloadStatuses} {setup : Cryptography.Kzg.TrustedSetup}
+    {blockHashOf : BlockHashOf preset fork} (message : GossipMessage preset fork) :
+    let verdict := message.validate config checks setup blockHashOf seen store statuses
+      currentTimeMs
+    let accepts := verdict = .ok accept
+    let ignores := ∃ reason, verdict = .ok (.ignore reason)
+    let rejects := ∃ reason, verdict = .ok (.reject reason)
+    let fails := ∃ error, verdict = .error error
+    (accepts ∨ ignores ∨ rejects ∨ fails) ∧ ¬(accepts ∧ ignores) ∧ ¬(accepts ∧ rejects) ∧
+      ¬(accepts ∧ fails) ∧ ¬(ignores ∧ rejects) ∧ ¬(ignores ∧ fails) ∧ ¬(rejects ∧ fails) := by
+  intro verdict
+  rcases verdict with error | _ | _ | _ <;> simp
+
 end EthLib.Consensus.Proofs.Gossip.IzarSwitch
