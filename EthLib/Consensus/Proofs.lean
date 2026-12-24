@@ -342,6 +342,7 @@ public import EthLib.Consensus.Proofs.Transition.BalanceDrift
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 public import EthLib.Consensus.Proofs.Transition.Block
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Bid
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.BuilderRequests
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ParentPayload
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Signed
