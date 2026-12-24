@@ -17,7 +17,7 @@ import random
 import subprocess
 import sys
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -150,6 +150,10 @@ class Spec:
         for path in self.files:
             if not path.is_relative_to(root):
                 raise RuntimeError(f"the specification module {path} is not under {root}")
+        # The SSZ package of the specification's build raises its index errors on its behalf.
+        self.ssz = Path(importlib.import_module("ssz").__file__).resolve().parent
+        if not self.ssz.is_relative_to(root):
+            raise RuntimeError(f"the SSZ package {self.ssz} is not under {root}")
         self.modules = {
             str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
             for path in sorted(self.files)
@@ -163,6 +167,7 @@ class Draw:
         """Turn each feature on with probability one half."""
         self.on = {name: rng.random() < 0.5 for name in names}
         self.applied: set[str] = set()
+        self.notes: dict[str, list[str]] = {}
         CONTEXT["draw"] = self
 
     def __call__(self, name: str) -> bool:
@@ -174,37 +179,43 @@ class Draw:
         self.applied.add(name)
 
     def record(self) -> dict[str, list[str]]:
-        """The features that were drawn on, and those that the case applied."""
+        """The features that were drawn on, those that the case applied, and its other choices."""
         drawn = sorted(name for name, on in self.on.items() if on)
-        return {"drawn": drawn, "applied": sorted(self.applied)}
+        return {"drawn": drawn, "applied": sorted(self.applied), **self.notes}
 
 
-def attempt(spec: Spec, step: Callable[[], Any]) -> str | None:
+def attempt(spec: Spec, step: Callable[[], Any]) -> dict | None:
     """
     Run a step of the specification, and say where it rejected, or None when it did not.
 
-    A rejection must be raised inside the specification's modules.
+    An assertion must be raised in a module of the specification itself.
+    An index error must be raised there, or in the SSZ package under a frame of the specification.
     Anything else, or a rejection raised in the setup of a case, is a generation failure.
     """
     try:
         step()
     except REJECTIONS as error:
+        kind = type(error).__name__
         frames = traceback.extract_tb(error.__traceback__)
-        inside = [frame for frame in frames if Path(frame.filename).resolve() in spec.files]
+        paths = [Path(frame.filename).resolve() for frame in frames]
+        inside = [number for number, path in enumerate(paths) if path in spec.files]
         if not inside:
-            raise RuntimeError(
-                f"{type(error).__name__} raised outside the specification"
-            ) from error
-        start = frames.index(inside[0])
-        for frame in frames[start:]:
-            path = Path(frame.filename).resolve()
+            raise RuntimeError(f"{kind} raised outside the specification") from error
+        for path in paths[inside[0] :]:
             if path == HERE or path.is_relative_to(GENERATOR):
-                raise RuntimeError("a rejection passed through the generators") from error
-        return f"{type(error).__name__} in {inside[-1].name} at line {inside[-1].lineno}"
+                raise RuntimeError(f"{kind} passed through the generators") from error
+        after = paths[inside[-1] + 1 :]
+        delegated = isinstance(error, IndexError) and all(
+            path.is_relative_to(spec.ssz) for path in after
+        )
+        if after and not delegated:
+            raise RuntimeError(f"{kind} raised at {after[-1]}, not by the specification") from error
+        site = frames[inside[-1]]
+        return {"kind": kind, "function": site.name, "line": site.lineno}
     return None
 
 
-def run_step(spec: Spec, step: Callable[[Any], Any], pre) -> tuple[Any, str | None]:
+def run_step(spec: Spec, step: Callable[[Any], Any], pre) -> tuple[Any, dict | None]:
     """The state after a step and None, or None and where the specification rejected it."""
     post = pre.copy()
     rejected = attempt(spec, lambda: step(post))
@@ -445,24 +456,16 @@ def fork_case(spec: Spec, name: str, pre, values: dict, draw: Draw | None) -> di
     return case_record("fork", "fork", name, values, draw, pre, {}, post, rejected)
 
 
-def fork_cases(spec: Spec, seed: int, rng: random.Random) -> list[dict]:
+def fork_cases(spec: Spec, seed: int, rng: random.Random) -> Iterator[dict]:
     """The upgrade of the fixed generator's random registry at the seed, and of a swarm registry."""
-    CONTEXT.update(case="fork_random", draw=None)
+    CONTEXT.update(case="fork/fork_random", draw=None)
     # `fork_random` draws its own registry from the seed; it is not a case of swarm testing.
-    cases = [
-        fork_case(
-            spec,
-            "fork_random",
-            spec.itv.fork_random(seed),
-            {"CORE_SIZE": 14, "ORBIT_SIZE": 6},
-            None,
-        )
-    ]
-    CONTEXT.update(case="fork_swarm")
+    pre = spec.itv.fork_random(seed)
+    yield fork_case(spec, "fork_random", pre, {"CORE_SIZE": 14, "ORBIT_SIZE": 6}, None)
+    CONTEXT.update(case="fork/fork_swarm")
     draw = Draw(rng, FORK_FEATURES)
     values = config_values(rng, draw)
-    cases.append(fork_case(spec, "fork_swarm", fork_swarm(spec, rng, draw), values, draw))
-    return cases
+    yield fork_case(spec, "fork_swarm", fork_swarm(spec, rng, draw), values, draw)
 
 
 # Block operations
@@ -543,11 +546,12 @@ def proposer_slashing(spec: Spec, rng: random.Random, state):
     return izar.ProposerSlashing(signed_header_1=headers[0], signed_header_2=headers[1])
 
 
-def operation_cases(spec: Spec, rng: random.Random) -> list[dict]:
-    """One case of each handler that the seed turns on, at least one, each on its own state."""
+def operation_cases(spec: Spec, rng: random.Random) -> Iterator[dict]:
+    """One case of each handler that the seed draws, each on its own state."""
     izar = spec.izar
-    cases = []
     chosen = [handler for handler in OPERATIONS if rng.random() < 0.5]
+    # When the seed draws no handler, it takes one as a fallback, outside swarm testing.
+    fallback = not chosen
     for handler in chosen or [rng.choice(OPERATIONS)]:
         CONTEXT.update(case=f"operations/{handler}")
         draw = Draw(rng, STATE_FEATURES)
@@ -566,21 +570,30 @@ def operation_cases(spec: Spec, rng: random.Random) -> list[dict]:
                 step = lambda post, run=process, op=operation: run(post, op)  # noqa: E731
             post, rejected = run_step(spec, step, state)
         inputs = {} if operation is None else {handler: operation}
-        cases.append(
-            case_record("operations", handler, handler, values, draw, state, inputs, post, rejected)
+        yield case_record(
+            "operations",
+            handler,
+            handler,
+            values,
+            draw,
+            state,
+            inputs,
+            post,
+            rejected,
+            fallback=fallback,
         )
-    return cases
 
 
 # Epoch steps
 
 
-def epoch_cases(spec: Spec, rng: random.Random) -> list[dict]:
-    """One case of each epoch step that the seed turns on, at least one, at an epoch's last slot."""
+def epoch_cases(spec: Spec, rng: random.Random) -> Iterator[dict]:
+    """One case of each epoch step that the seed draws, at the last slot of an epoch."""
     izar = spec.izar
-    cases = []
     last = 5 * int(izar.SLOTS_PER_EPOCH) - 1
     chosen = [handler for handler in EPOCH_STEPS if rng.random() < 0.5]
+    # When the seed draws no step, it takes one as a fallback, outside swarm testing.
+    fallback = not chosen
     for handler in chosen or [rng.choice(EPOCH_STEPS)]:
         CONTEXT.update(case=f"epoch_processing/{handler}")
         draw = Draw(rng, STATE_FEATURES)
@@ -591,12 +604,18 @@ def epoch_cases(spec: Spec, rng: random.Random) -> list[dict]:
                 # The window reads the attesting set that the step before it writes.
                 izar.process_attesting_set_update(state)
             post, rejected = run_step(spec, getattr(izar, f"process_{handler}"), state)
-        cases.append(
-            case_record(
-                "epoch_processing", handler, handler, values, draw, state, {}, post, rejected
-            )
+        yield case_record(
+            "epoch_processing",
+            handler,
+            handler,
+            values,
+            draw,
+            state,
+            {},
+            post,
+            rejected,
+            fallback=fallback,
         )
-    return cases
 
 
 # Slots and blocks
@@ -618,17 +637,18 @@ def slots_case(spec: Spec, rng: random.Random) -> dict:
     )
 
 
-def requests_of(spec: Spec, rng: random.Random, draw: Draw, state):
-    """Some of the requests of each Izar type that the fixed generator makes, chosen at random."""
+def requests_of(spec: Spec, rng: random.Random, state) -> tuple[Any, list[str]]:
+    """Some of the requests of each Izar type that the fixed generator makes, and the types kept."""
     every = spec.itv.every_request(state)
+    kept_types = []
     names = "deposits withdrawals consolidations builder_deposits builder_exits"
     for name in names.split():
         held = list(getattr(every, name)) if rng.random() < 0.5 else []
         kept = [request for request in held if rng.random() < 0.7]
         setattr(every, name, type(getattr(every, name))(data=kept))
         if kept:
-            draw.apply(f"requests:{name}")
-    return every
+            kept_types.append(name)
+    return every, kept_types
 
 
 def invalidate(spec: Spec, rng: random.Random, signed) -> str:
@@ -661,6 +681,8 @@ def blocks_case(spec: Spec, rng: random.Random) -> dict:
         pre = state.copy()
         itv.set_vrf_root(pre, first)
         body: dict[str, Any] = {}
+        # The parts that the last block carries; they count as applied only when it exists.
+        parts = []
         ahead = pre.copy()
         izar.process_slots(ahead, first)
         if draw("attestations"):
@@ -668,21 +690,21 @@ def blocks_case(spec: Spec, rng: random.Random) -> dict:
             committee = izar.get_beacon_committee(ahead, slot, izar.CommitteeIndex(0))
             members = [index for index in committee if rng.random() < 0.7] or list(committee)
             body["attestations"] = izar.Attestations(data=[itv.attestation(ahead, slot, members)])
-            draw.apply("attestations")
+            parts.append("attestations")
         if draw("attester_slashing"):
             members = sorted(rng.sample(range(VALIDATORS), rng.randrange(1, 3)))
             slashing = itv.double_vote(ahead, members, members)
             body["attester_slashings"] = izar.AttesterSlashings(data=[slashing])
-            draw.apply("attester_slashing")
+            parts.append("attester_slashing")
         if draw("proposer_slashing"):
             slashing = proposer_slashing(spec, rng, ahead)
             body["proposer_slashings"] = izar.ProposerSlashings(data=[slashing])
-            draw.apply("proposer_slashing")
+            parts.append("proposer_slashing")
         if draw("builder_bid"):
             builder = rng.randrange(3)
             limit = int(ahead.builders[builder].balance) - int(izar.MIN_DEPOSIT_AMOUNT)
             body["bid"] = (builder, max(rng.choice([ETH, limit, limit + 1]), 0))
-            draw.apply("builder_bid")
+            parts.append("builder_bid")
         # A block on a full parent builds on its payload; on an empty one, on the state's hash.
         full = draw("full_parent")
         if draw("requests"):
@@ -690,21 +712,27 @@ def blocks_case(spec: Spec, rng: random.Random) -> dict:
             # Its child carries them.
             second = izar.Slot(first + 1)
             itv.set_vrf_root(pre, second)
-            requests = requests_of(spec, rng, draw, pre)
+            requests, kept_types = requests_of(spec, rng, pre)
+            draw.notes["requests_committed"] = kept_types
             parent = itv.sign_block(pre, itv.build_block(pre, first, commit=requests, full=False))
             blocks.append(parent)
             held = pre.copy()
             if attempt(spec, lambda: izar.state_transition(held, parent)) is None:
                 child = itv.build_block(held, second, requests, full=full, **body)
                 blocks.append(itv.sign_block(held, child))
-            draw.apply("requests")
+                parts += ["requests", *(f"requests:{name}" for name in kept_types)]
+            else:
+                # The parent is rejected, so no block carries the requests or the parts.
+                parts = []
         else:
             blocks.append(itv.sign_block(pre, itv.build_block(pre, first, full=full, **body)))
+        for part in parts:
+            draw.apply(part)
         flaw = None
         if draw("invalid"):
             flaw = invalidate(spec, rng, blocks[-1])
             draw.apply("invalid")
-        post, rejected, fails = run_blocks(spec, pre, blocks)
+        post, rejected, unchecked = run_blocks(spec, pre, blocks)
     inputs = {f"blocks_{number}": block for number, block in enumerate(blocks)}
     return case_record(
         "sanity",
@@ -716,16 +744,17 @@ def blocks_case(spec: Spec, rng: random.Random) -> dict:
         inputs,
         post,
         rejected,
-        fails=fails,
+        unchecked=unchecked,
         flaw=flaw,
     )
 
 
-def run_blocks(spec: Spec, pre, blocks) -> tuple[Any, str | None, bool | None]:
+def run_blocks(spec: Spec, pre, blocks) -> tuple[Any, dict | None, dict | None]:
     """
-    The state after the blocks, and where a block was rejected and whether it fails unchecked.
+    The state after the blocks, or where a block was rejected and where it fails unchecked.
 
     As in the fixed vectors, a rejected block runs once more without its signature and root checks.
+    The last value is None when the block passes that second run.
     """
     izar = spec.izar
     state = pre.copy()
@@ -739,7 +768,7 @@ def run_blocks(spec: Spec, pre, blocks) -> tuple[Any, str | None, bool | None]:
                     held, block, validate_result=False
                 ),
             )
-            return None, rejected, unchecked is not None
+            return None, rejected, unchecked
     return state, None, None
 
 
@@ -772,7 +801,9 @@ def write_case(spec: Spec, root: Path, seed: int, number: int, case: dict) -> Pa
     if case["post"] is None:
         outcome = {"rejected": True, "rejected_at": case["rejected_at"]}
         if case["handler"] == "blocks":
-            outcome["processing_fails"] = case["fails"]
+            # Where the rejected block fails without its checks, or None when it passes them.
+            outcome["processing_fails"] = case["unchecked"] is not None
+            outcome["unchecked_at"] = case["unchecked"]
     else:
         (path / "post.ssz").write_bytes(izar.ssz_serialize(case["post"]))
         outcome = {"rejected": False}
@@ -784,37 +815,41 @@ def write_case(spec: Spec, root: Path, seed: int, number: int, case: dict) -> Pa
         "config": case["values"],
         "features": case["features"],
         "flaw": case.get("flaw"),
+        "fallback": case.get("fallback", False),
         **outcome,
     }
     (path / "case.json").write_text(json.dumps(meta, sort_keys=True) + "\n")
     return path
 
 
-def seed_cases(spec: Spec, seed: int) -> list[dict]:
-    """Every case of a seed: the upgrade, the operations, the epoch steps, slots and blocks."""
+def seed_cases(spec: Spec, seed: int) -> Iterator[dict]:
+    """Every case of a seed in order: the upgrade, operations, epoch steps, slots and blocks."""
     rng = random.Random(f"izar-seeded-replay/{seed}")
-    cases = fork_cases(spec, seed, rng)
-    cases += operation_cases(spec, rng)
-    cases += epoch_cases(spec, rng)
-    cases.append(slots_case(spec, rng))
-    cases.append(blocks_case(spec, rng))
-    return cases
+    yield from fork_cases(spec, seed, rng)
+    yield from operation_cases(spec, rng)
+    yield from epoch_cases(spec, rng)
+    yield slots_case(spec, rng)
+    yield blocks_case(spec, rng)
 
 
 def generate(spec_root: Path, root: Path, first: int, last: int) -> None:
-    """Write the cases of the seeds and their manifest; the first failure raises."""
+    """Write each case as soon as it is made, then the manifest; the first failure raises."""
     spec = Spec(spec_root)
     commit = subprocess.run(
         ["git", "-C", str(spec_root), "rev-parse", "HEAD"],
         check=True,
         capture_output=True,
         text=True,
+        timeout=60,
     ).stdout.strip()
     cases: dict[str, dict[str, str]] = {}
     for seed in range(first, last + 1):
         CONTEXT.clear()
         CONTEXT["seed"] = seed
         for number, case in enumerate(seed_cases(spec, seed)):
+            # A failure while writing reports the features of the case being written.
+            CONTEXT.update(case=f"{case['group']}/{case['handler']}", draw=None)
+            CONTEXT["features"] = case["features"]
             path = write_case(spec, root, seed, number, case)
             cases[str(path.relative_to(root))] = digests(path)
     manifest = {
@@ -892,10 +927,17 @@ def main() -> int:
         generate(args.spec_root, args.out, args.first, args.last)
     except Exception:
         draw = CONTEXT.get("draw")
-        features = draw.record() if draw is not None else {}
-        print(f"FAIL generation: seed {CONTEXT.get('seed')}, case {CONTEXT.get('case')}")
-        print(f"  features {json.dumps(features, sort_keys=True)}")
-        print(traceback.format_exc())
+        failure = {
+            "seed": CONTEXT.get("seed"),
+            "case": CONTEXT.get("case"),
+            "features": draw.record() if draw is not None else CONTEXT.get("features"),
+            "traceback": traceback.format_exc(),
+        }
+        # The cases written before the failure stay, and this record names the failing one.
+        (args.out / "generation_failure.json").write_text(json.dumps(failure, indent=1) + "\n")
+        print(f"FAIL generation: seed {failure['seed']}, case {failure['case']}")
+        print(f"  features {json.dumps(failure['features'], sort_keys=True)}")
+        print(failure["traceback"])
         return 1
     return 0
 

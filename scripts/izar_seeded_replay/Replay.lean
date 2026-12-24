@@ -22,9 +22,9 @@ It writes what EthLib gives next to each case, and `replay.py` compares.
 --
 -- Each case directory receives `ethlib.txt`, and `ethlib.ssz` when the step succeeds.
 --
--- `ethlib.txt` is `post`, `rejected` with the error code, or `harness` with a reason.
+-- `ethlib.txt` is `post`, `rejected` with the code and message of the error, or `harness`.
 --
--- A rejected block also gives whether it fails without the checks of its signature and root.
+-- A rejected block also gives whether, and why, it fails without its signature and root checks.
 --
 -- `harness` marks a case that this program could not run, which is never a rejection.
 
@@ -99,10 +99,12 @@ def knownStep (group handler : String) : Bool :=
 inductive Outcome where
   /-- The step succeeds, with the bytes of the state after it. -/
   | post (bytes : ByteArray)
-  /-- The specification rejects the step, with the code of its error.
+  /-- The specification rejects the step, with the code and the message of its error.
 
-  For a block it also says whether the processing fails without the checks too. -/
-  | rejected (code : UInt32) (processingFails : Option Bool)
+  For a block, `unchecked` is the run without the checks of its signature and state root.
+
+  It is `some none` when that run passes, and holds its error when it fails. -/
+  | rejected (code : UInt32) (message : String) (unchecked : Option (Option (UInt32 × String)))
   /-- The case could not run, so it says nothing about the specification. -/
   | harness (reason : String)
 
@@ -140,7 +142,7 @@ def stepOutcome {fork : Base.Fork}
     | .error _ => .harness "the state after the step has no encoding"
   | .error (code, message) =>
     if internal code message then .harness s!"internal error {code}: {message}"
-    else .rejected code none
+    else .rejected code message none
 
 /-- The outcome of a transition of the specification, its error read as the exports read it. -/
 def transitionOutcome {fork : Base.Fork}
@@ -171,7 +173,7 @@ def blocks (config : Consensus.Config) (case : System.FilePath)
       match transitionOutcome (fork := .pq) (.error error) with
       | .harness reason => return .harness reason
       | .post _ => return .harness "an error gives a state"
-      | .rejected code _ =>
+      | .rejected code message _ =>
         if ← (case / s!"blocks_{number}.ssz").pathExists then
           return .harness "a block before the last one is rejected"
         let unchecked := transitionOutcome
@@ -179,8 +181,8 @@ def blocks (config : Consensus.Config) (case : System.FilePath)
             (validateResult := false))
         match unchecked with
         | .harness reason => return .harness reason
-        | .post _ => return .rejected code (some false)
-        | .rejected _ _ => return .rejected code (some true)
+        | .post _ => return .rejected code message (some none)
+        | .rejected again reason _ => return .rejected code message (some (some (again, reason)))
   if number == 0 then return .harness "the case has no block"
   return transitionOutcome (.ok state)
 
@@ -201,9 +203,7 @@ def step (group handler : String) (case : System.FilePath) : IO Outcome := do
       if h : post.val.fork = .pq then return transitionOutcome (.ok (h ▸ post.val.state))
       else return .harness "the upgrade gives another fork"
     | .error error =>
-      return match transitionOutcome (fork := .pq) (.error error) with
-        | .rejected code _ => .rejected code none
-        | other => other
+      return transitionOutcome (fork := .pq) (.error error)
   let some state := izarState pre | return .harness "the state does not decode"
   match group, handler with
   | "operations", _ =>
@@ -221,20 +221,25 @@ def step (group handler : String) (case : System.FilePath) : IO Outcome := do
   | "sanity", "blocks" => blocks config case state
   | _, _ => return .harness s!"no step for {group}/{handler}"
 
+/-- A message on one line, so that a record keeps its shape. -/
+def oneLine (message : String) : String :=
+  message.replace "\n" " "
+
 /-- Write the outcome of a case next to it, as one complete record. -/
 def record (case : System.FilePath) (outcome : Outcome) : IO Unit := do
   match outcome with
   | .post bytes =>
     IO.FS.writeBinFile (case / "ethlib.ssz") bytes
     IO.FS.writeFile (case / "ethlib.txt") "post\n"
-  | .rejected code none => IO.FS.writeFile (case / "ethlib.txt") s!"rejected\ncode: {code}\n"
-  | .rejected code (some fails) =>
-    IO.FS.writeFile (case / "ethlib.txt")
-      s!"rejected\ncode: {code}\nprocessing_fails: {fails}\n"
-  | .harness reason =>
-    -- A reason stays on one line, so the record keeps its shape.
-    let line := reason.replace "\n" " "
-    IO.FS.writeFile (case / "ethlib.txt") s!"harness\n{line}\n"
+  | .rejected code message unchecked =>
+    let head := s!"rejected\ncode: {code}\nerror: {oneLine message}\n"
+    let tail := match unchecked with
+      | none => ""
+      | some none => "processing_fails: false\n"
+      | some (some (again, reason)) =>
+        s!"processing_fails: true\nunchecked: {again} {oneLine reason}\n"
+    IO.FS.writeFile (case / "ethlib.txt") (head ++ tail)
+  | .harness reason => IO.FS.writeFile (case / "ethlib.txt") s!"harness\n{oneLine reason}\n"
 
 end IzarSeededReplay
 
@@ -251,6 +256,7 @@ def main : IO UInt32 := do
     let start ← IO.monoMsNow
     let outcome ← IzarSeededReplay.step group handler case
     IzarSeededReplay.record case outcome
+    -- The acknowledgement is the whole line `done <milliseconds> ms <case>`.
     stdout.putStrLn s!"done {(← IO.monoMsNow) - start} ms {line}"
     stdout.flush
   return 0
