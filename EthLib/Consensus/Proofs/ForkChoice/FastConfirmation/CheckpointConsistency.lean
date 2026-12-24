@@ -1,7 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedRoot
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumReserve
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinReserve
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetVotes
 public import EthLib.Consensus.Proofs.DirectSafety.Execution
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SourceWindowMargin

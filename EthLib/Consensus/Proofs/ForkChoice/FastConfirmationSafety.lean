@@ -2,7 +2,6 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedCallStep
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBalanceDrift
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinEndTransport
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCarriesDrain
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ExitReserveBound
@@ -11,7 +10,7 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerSourcesAdvance
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerWindows
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreExitEnvelope
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
-import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointInflow
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveDrift
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCoreLedger
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.StakeCeilingPq
 
@@ -229,9 +228,9 @@ The reserve charges an older slashing for its exit and its correlation penalty, 
 
 It charges that penalty nine times at the member's stored maximum (`pinCorrelation`).
 
-With a slashed core member, `PinEndsTransport` assumes more than it does without one.
+Without a slashed core member, margin `0` is enough.
 
-Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
+The charges for slashed members are then zero (`slashCharge_of_unslashed`).
 
 This form then still needs `vector`, on the length of the slashings vector.
 
@@ -243,17 +242,11 @@ On mainnet its core charge is at most 81,920 ETH (`pinCoreCharge_mainnet_four_ca
 
 The anchor is past the Izar fork epoch, and the run gives the quorum drift bound.
 
-The pin of each call's justification follows within depth 4 from one more assumption.
+The pin of each call's justification follows from the run within depth 4.
 
-It is that each branch end's rise and falls are at most the call's, `PinEndsTransport`.
+The call's reserve charges what balances can move after its finalized state (`pinMoveCharge`).
 
-A slack for the members that either branch newly slashed is added to the call's.
-
-One branch can break that assumption, and the theorem then says nothing about the run.
-
-A single proposer reward on one branch can do it, even on an ordinary chain without forks.
-
-The rise is `dueFreeRise` before the call's epoch and the full kept rise from then on.
+If the finalized state shows extreme inactivity scores, that charge is too large for any call.
 
 The theorem covers a call whose finalized state is at most two epochs behind it, depth 4.
 
@@ -271,7 +264,7 @@ If the call's current core still holds it, the call's turnover pays for it.
 
 If not, it costs nothing.
 
-Within depth 4 the drift of each branch follows from the run and `PinEndsTransport`.
+Within depth 4 the drift of each branch follows from the run (`pinBalanceDriftWithin_of_pq`).
 
 It assumes that each near honest receiver reads its committee window (`windowsRead`).
 -/
@@ -352,10 +345,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- An assumption on the run: each branch end's kept rise and falls are at most the call's.
-    --
-    -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
-    (transport : PinEndsTransport (e := e) g limit)
     -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
     -- The limit is 4, so it holds of every run.
@@ -456,9 +445,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
         omega) genesis)
       (pinExitTurnoverLaw_of_run genesis ringWindow exitWindow
         (by exact UInt64.lt_iff_toNat_lt.mp long))
-      (PinJointRun.pinBalanceDriftWithin_of_transport pq genesis anchored initial upgraded
+      (PinMove.pinBalanceDriftWithin_of_pq pq genesis anchored initial upgraded
         room bounded long exitWindow ring band withdrawDelay caps activation ringWindow delays
-        (izarCap (Nat.le_trans (by decide) pq)) vector transport)
+        (izarCap (Nat.le_trans (by decide) pq)) vector)
       (pinRunLedgerLaw_of_genesis caps izarCap ringWindow (by
         have := UInt64.lt_iff_toNat_lt.mp long
         simp only [UInt64.toNat_one] at this
@@ -522,9 +511,9 @@ The reserve charges an older slashing for its exit and its correlation penalty, 
 
 It charges that penalty nine times at the member's stored maximum (`pinCorrelation`).
 
-With a slashed core member, `PinEndsTransport` assumes more than it does without one.
+Without a slashed core member, margin `0` is enough.
 
-Without one, margin `0` is enough and every new charge is zero (`slashCharge_of_unslashed`).
+The charges for slashed members are then zero (`slashCharge_of_unslashed`).
 
 This form then still needs `vector`, on the length of the slashings vector.
 
@@ -536,17 +525,11 @@ On mainnet its core charge is at most 81,920 ETH (`pinCoreCharge_mainnet_four_ca
 
 The anchor is past the Izar fork epoch, and the run gives the quorum drift bound.
 
-The pin of each call's justification follows within depth 4 from one more assumption.
+The pin of each call's justification follows from the run within depth 4.
 
-It is that each branch end's rise and falls are at most the call's, `PinEndsTransport`.
+The call's reserve charges what balances can move after its finalized state (`pinMoveCharge`).
 
-A slack for the members that either branch newly slashed is added to the call's.
-
-One branch can break that assumption, and the theorem then says nothing about the run.
-
-A single proposer reward on one branch can do it, even on an ordinary chain without forks.
-
-The rise is `dueFreeRise` before the call's epoch and the full kept rise from then on.
+If the finalized state shows extreme inactivity scores, that charge is too large for any call.
 
 The theorem covers a call whose finalized state is at most two epochs behind it, depth 4.
 
@@ -564,7 +547,7 @@ If the call's current core still holds it, the call's turnover pays for it.
 
 If not, it costs nothing.
 
-Within depth 4 the drift of each branch follows from the run and `PinEndsTransport`.
+Within depth 4 the drift of each branch follows from the run (`pinBalanceDriftWithin_of_pq`).
 
 The held-head advance gives each near receiver's window read and the caller's advance through it.
 -/
@@ -646,10 +629,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     (scoreFits : config.ProposerScoreFits preset (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- An assumption on the run: each branch end's kept rise and falls are at most the call's.
-    --
-    -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
-    (transport : PinEndsTransport (e := e) g limit)
     -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
     -- The limit is 4, so it holds of every run.
@@ -712,7 +691,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     votes prompt windows fit minLookahead exitWindow ring long parameters
     half maxAligned params increment
     band delay withdrawDelay caps activation ringWindow pqFits izarCap vector weights forkWindow
-    room bounded roots absent unslashed stakeFits scoreFits enough terminal transport deepBalance
+    room bounded roots absent unslashed stakeFits scoreFits enough terminal deepBalance
     order
     byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq ringWindow fit slots pre genesis
@@ -755,8 +734,6 @@ If the new slashings near a call cost more than `margin`, the theorem says nothi
 The reserve charges an older slashing for its exit and its correlation penalty, near those only.
 
 It charges that penalty nine times at the member's stored maximum (`pinCorrelation`).
-
-With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
 Without one, margin `0` gives the uncharged statement, with `PinCoreSlashed` as its alternative.
 
@@ -819,10 +796,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     (scoreFits : config.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- An assumption on the run: each branch end's kept rise and falls are at most the call's.
-    --
-    -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
-    (transport : PinEndsTransport (e := e) g limit)
     -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
     -- The limit is 4, so it holds of every run.
@@ -899,7 +872,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     ⟨Config.headWeightsFit_mainnet.1, Config.headWeightsFit_mainnet.2⟩ forkWindow room bounded roots
     absent unslashed
     checkpointStakeFits_mainnet
-    scoreFits enough terminal transport deepBalance
+    scoreFits enough terminal deepBalance
     ⟨ExitChurnOrder.mainnet.1, ExitChurnOrder.mainnet.2, ExitChurnOrder.mainnet.3,
       ExitChurnOrder.mainnet.4, ExitChurnOrder.mainnet.5⟩ byzantine
     included windowsRead
@@ -925,8 +898,6 @@ If the new slashings near a call cost more than `margin`, the theorem says nothi
 The reserve charges an older slashing for its exit and its correlation penalty, near those only.
 
 It charges that penalty nine times at the member's stored maximum (`pinCorrelation`).
-
-With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
 Without one, margin `0` gives the uncharged statement, with `PinCoreSlashed` as its alternative.
 
@@ -989,10 +960,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     (scoreFits : config.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- An assumption on the run: each branch end's kept rise and falls are at most the call's.
-    --
-    -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
-    (transport : PinEndsTransport (e := e) g limit)
     -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
     -- The limit is 4, so it holds of every run.
@@ -1055,7 +1022,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters
     half maxAligned
     increment band delay caps activation forkWindow room bounded roots absent
-    unslashed scoreFits enough terminal transport deepBalance byzantine included
+    unslashed scoreFits enough terminal deepBalance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.mainnet fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
     reference caller
@@ -1096,8 +1063,6 @@ If the new slashings near a call cost more than `margin`, the theorem says nothi
 The reserve charges an older slashing for its exit and its correlation penalty, near those only.
 
 It charges that penalty nine times at the member's stored maximum (`pinCorrelation`).
-
-With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
 Without one, margin `0` gives the uncharged statement, with `PinCoreSlashed` as its alternative.
 
@@ -1160,10 +1125,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     (scoreFits : config.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- An assumption on the run: each branch end's kept rise and falls are at most the call's.
-    --
-    -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
-    (transport : PinEndsTransport (e := e) g limit)
     -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
     -- The limit is 4, so it holds of every run.
@@ -1240,7 +1201,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     ⟨Config.headWeightsFit_minimal.1, Config.headWeightsFit_minimal.2⟩ forkWindow room bounded roots
     absent unslashed
     checkpointStakeFits_minimal
-    scoreFits enough terminal transport deepBalance
+    scoreFits enough terminal deepBalance
     ⟨ExitChurnOrder.minimal.1, ExitChurnOrder.minimal.2, ExitChurnOrder.minimal.3,
       ExitChurnOrder.minimal.4, ExitChurnOrder.minimal.5⟩ byzantine
     included windowsRead
@@ -1266,8 +1227,6 @@ If the new slashings near a call cost more than `margin`, the theorem says nothi
 The reserve charges an older slashing for its exit and its correlation penalty, near those only.
 
 It charges that penalty nine times at the member's stored maximum (`pinCorrelation`).
-
-With a slashed core member, `PinEndsTransport` assumes more than it does without one.
 
 Without one, margin `0` gives the uncharged statement, with `PinCoreSlashed` as its alternative.
 
@@ -1330,10 +1289,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     (scoreFits : config.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- An assumption on the run: each branch end's kept rise and falls are at most the call's.
-    --
-    -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
-    (transport : PinEndsTransport (e := e) g limit)
     -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
     -- The limit is 4, so it holds of every run.
@@ -1396,7 +1351,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters
     half maxAligned
     increment band delay caps activation forkWindow room bounded roots absent
-    unslashed scoreFits enough terminal transport deepBalance byzantine included
+    unslashed scoreFits enough terminal deepBalance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.minimal fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
     reference caller

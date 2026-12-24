@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveCall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveJoint
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinEndTransport
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinReserve
 
 /-!
 # The balance side of the PQ pin
@@ -25,6 +25,25 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 variable {g : ForkedBeaconState preset} {fin state : BeaconState preset .pq}
   {history : Run config checks g ⟨.pq, fin⟩}
+
+variable {fork : Fork} in
+/-- The cohort's uplift is at most its caps.
+
+Each cohort key is priced at the larger of its cap and its split balance.
+
+So its price less its split balance is at most its cap.
+
+The registry fits 64-bit indices, so each position reads back as itself. -/
+theorem pinUplift_le_pinCohort {split pulled fin : BeaconState preset fork}
+    (indexable : pulled.RegistryIndexable) :
+    pinUplift split pulled fin ≤ pinCohort pulled fin := by
+  unfold pinUplift pinCohort
+  refine Finset.sum_le_sum fun i member => ?_
+  obtain ⟨inside, cohort⟩ := Finset.mem_filter.mp member
+  have below : i < 2 ^ 64 := Nat.lt_of_lt_of_le (Finset.mem_range.mp inside) indexable
+  have back : (UInt64.ofNat i).toNat = i := UInt64.toNat_ofNat_of_lt' below
+  simp only [pinPrice, back, cohort, ↓reduceIte]
+  omega
 
 /-- **One call's drift and ledger bridge fit the charge for balance moves and its other terms.**
 
@@ -129,10 +148,7 @@ theorem pinBalanceDriftWithin_of_pq {anchor : Store preset fork}
     -- From Izar the largest cap of Electra is at most that of Izar.
     (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     -- A new slashing's penalty comes after the pin's window, as on mainnet and minimal.
-    (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
-    (TMP : ∀ pulled anc fin : BeaconState preset fork, pinMoveCharge config pulled fin +
-          pinCohortCoeff (pinDepth pulled fin) * pinCohort pulled fin +
-          9 * pinCorrelation pulled fin ≤ pinCallAllowance config pulled anc fin) :
+    (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat) :
     PinBalanceDriftWithin (e := e) g last := by
   obtain rfl : fork = .pq := PinBranchDrift.eq_pq_of_le pq
   intro pq' u caller n node pulled anc fin target time headOk pulledOk targetOk ancOk finHeld
@@ -186,7 +202,12 @@ theorem pinBalanceDriftWithin_of_pq {anchor : Store preset fork}
       within }
   have drift := call_drift_le setup fromFin (UInt64.le_iff_toNat_le.mp laterE) near voters
     (fun v member => (voting v member).2.1) branchA branchB
-  have allowance := Int.ofNat_le.mpr (TMP pulled anc fin)
+  have allowance : pinMoveCharge config pulled fin +
+      pinCohortCoeff (pinDepth pulled fin) * pinCohort pulled fin + 9 * pinCorrelation pulled fin ≤
+        pinCallAllowance config pulled anc fin := by
+    unfold pinCallAllowance
+    exact Nat.add_le_add_right (Nat.add_le_add_right (Nat.le_max_right _ _) _) _
+  have allowance := Int.ofNat_le.mpr allowance
   push_cast at drift allowance ⊢
   linarith
 

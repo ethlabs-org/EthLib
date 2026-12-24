@@ -14,7 +14,7 @@ An update admits only validators that are active and unslashed there, without a 
 
 The spend of both branches at the pin's prices is at most the ledgers' spend and the price gaps.
 
-The epoch ends of the call's allowance pay for those gaps (`PinJointInflow.lean`).
+The charge for balance moves in the call's allowance pays for those gaps (`PinMoveDrift.lean`).
 -/
 
 @[expose] public section
