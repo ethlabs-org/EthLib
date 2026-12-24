@@ -403,6 +403,19 @@ theorem singleDataIncludable_of_conditions {state : BeaconState preset .pq}
     (isAttestationSameSlot_exists (state := state) (data := data) pastNat slotRoom (by omega)
       (by omega))
 
+/-- The data checks read only the slot, the two justified checkpoints and the block roots. -/
+theorem singleDataIncludable_congr {s t : BeaconState preset .pq} (slot : t.slot = s.slot)
+    (roots : t.blockRoots = s.blockRoots)
+    (current : t.currentJustifiedCheckpoint = s.currentJustifiedCheckpoint)
+    (previous : t.previousJustifiedCheckpoint = s.previousJustifiedCheckpoint)
+    (data : AttestationData) : singleDataIncludable t data = singleDataIncludable s data := by
+  have currentEpoch : getCurrentEpoch t = getCurrentEpoch s := by
+    simp only [getCurrentEpoch, slot]
+  have previousEpoch : getPreviousEpoch t = getPreviousEpoch s := by
+    simp only [getPreviousEpoch, currentEpoch]
+  simp only [singleDataIncludable, currentEpoch, previousEpoch, slot, current, previous,
+    isAttestationSameSlot_congr slot roots data]
+
 /-- The target of includable data is the previous or the current epoch. -/
 theorem IncludableData.recent {state : BeaconState preset .pq} {data : AttestationData}
     (includable : IncludableData state data) :
@@ -1464,18 +1477,30 @@ theorem collectCheck_includable {config : Config} {checks : SignatureChecks}
     · simp [includableOk, bind, Except.bind, pure, Except.pure] at eligible
     · exact singleDataIncludable_eq_true includableOk
 
-/-- The orbit read of a single succeeds when its checks read.
+/-- The orbit read of a single succeeds when its checks find it eligible.
 
-The checks first count the committees of the single's slot epoch, which reads its attesting set. -/
+The checks count the committees of the single's target epoch, the epoch of its slot.
+
+That count reads the attesting set of the epoch. -/
 theorem collectOrbit_ok_of_collectCheck {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset .pq} {s : SingleAttestationPq} {result : Option Root}
-    (checked : collectCheck config checks state s = .ok result) :
+    {state : BeaconState preset .pq} {s : SingleAttestationPq} {r : Root}
+    (checked : collectCheck config checks state s = .ok (some r)) :
     ∃ orbit, collectOrbit state s = .ok orbit := by
+  -- An eligible single passes the data checks, so its target epoch is the epoch of its slot.
+  have slotEpoch := (collectCheck_includable checked).slotEpoch
   unfold collectCheck at checked
-  -- The checks read the count of committees first, so that read succeeds.
+  cases includableOk : singleDataIncludable state s.data with
+  | error e => simp [includableOk, bind, Except.bind] at checked
+  | ok includable =>
+  cases includable
+  · simp [includableOk, bind, Except.bind, pure, Except.pure] at checked
+  simp only [includableOk, bind, Except.bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    at checked
+  -- The checks then read the count of committees, so that read succeeds.
   obtain ⟨count, counted⟩ : ∃ count, getCommitteeCountPerSlotChecked state
       (computeEpochAtSlot preset s.data.slot) = .ok count := by
-    cases h : getCommitteeCountPerSlotChecked state (computeEpochAtSlot preset s.data.slot) with
+    rw [← slotEpoch]
+    cases h : getCommitteeCountPerSlotChecked state s.data.target.epoch with
     | error e => simp [h, Except.mapError, bind, Except.bind] at checked
     | ok n => exact ⟨n, rfl⟩
   -- From PQ the count reads the attesting set of the epoch.
@@ -2759,7 +2784,9 @@ theorem XmssKeysKept.getValidatorXmssPubkey_eq {s t : BeaconState preset .pq}
 
 The committees of the slots of the epoch and the count of committees of a slot are the same.
 
-So are the attester domain of the epoch and the key fields of the validators. -/
+So are the attester domain of the epoch and the key fields of the validators.
+
+So is the result of the data checks of each single attestation. -/
 structure AttesterReadsKept (config : Config) (epoch : Epoch) (s t : BeaconState preset .pq) :
     Prop where
   /-- The committees of the slots of the epoch. -/
@@ -2772,6 +2799,8 @@ structure AttesterReadsKept (config : Config) (epoch : Epoch) (s t : BeaconState
     getDomain config s DOMAIN_BEACON_ATTESTER (some target)
   /-- The key fields of the validators, so their XMSS keys. -/
   keys : XmssKeysKept s t
+  /-- The data checks of the single attestations, with the same result or error. -/
+  includable : ∀ data, singleDataIncludable t data = singleDataIncludable s data
 
 /-- The checks of the collector on a single at the kept epoch read the same in both states. -/
 theorem AttesterReadsKept.collectCheck_eq {config : Config} {checks : SignatureChecks}
@@ -2781,6 +2810,16 @@ theorem AttesterReadsKept.collectCheck_eq {config : Config} {checks : SignatureC
   have key := kept.keys.getValidatorXmssPubkey_eq x.attesterIndex
   have count := kept.count
   rw [← atEpoch] at count
+  -- The data checks read the same, and when they pass the target epoch is the epoch of the slot.
+  unfold collectCheck
+  rw [kept.includable x.data]
+  cases includableOk : singleDataIncludable s x.data with
+  | error e => simp [includableOk, bind, Except.bind]
+  | ok includable =>
+  cases includable
+  · simp [includableOk, bind, Except.bind, pure, Except.pure]
+  simp only [includableOk, bind, Except.bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  rw [← (singleDataIncludable_eq_true includableOk).slotEpoch] at count
   have sizes : t.validators.data.size = s.validators.data.size := by
     simpa [validatorKeyFields] using congrArg List.length kept.keys
   -- Both registries hold the attester's record or neither does, and its key is the same.
@@ -2792,13 +2831,13 @@ theorem AttesterReadsKept.collectCheck_eq {config : Config} {checks : SignatureC
       getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem (sizes ▸ inside))
     rw [getValidatorXmssPubkey_of_getValidator foundS,
       getValidatorXmssPubkey_of_getValidator foundT] at key
-    simp only [collectCheck, count, kept.committees _ _ atEpoch, kept.domain, foundS, foundT,
+    simp only [count, kept.committees _ _ atEpoch, kept.domain, foundS, foundT,
       Except.mapError, bind, Except.bind, key]
   · have same : getValidator t x.attesterIndex = getValidator s x.attesterIndex := by
       unfold getValidator
       rw [Array.getElem?_eq_none (Nat.le_of_not_lt inside),
         Array.getElem?_eq_none (Nat.le_of_not_lt (sizes ▸ inside))]
-    simp only [collectCheck, count, kept.committees _ _ atEpoch, kept.domain, same]
+    simp only [count, kept.committees _ _ atEpoch, kept.domain, same]
 
 /-- An emitted group keeps its facts in a state with the same reads at the epoch of its data. -/
 theorem CollectedGroup.transport {config : Config} {checks : SignatureChecks}

@@ -371,6 +371,8 @@ def write_collector(state):
     no_committee.committee_index = 3
     outside = [stranger, no_committee, first[2]]
     write_call("skip_attester_outside_committee", proposal, outside, count=1)
+    # The upstream test `attester_not_in_committee`: only the attester outside its committee.
+    write_call("attester_not_in_committee", proposal, [stranger], count=0)
 
     # The first three attesters are in the orbit; the third is skipped, and the core is not.
     orbit = proposal.copy()

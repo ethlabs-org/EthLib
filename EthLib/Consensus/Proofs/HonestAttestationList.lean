@@ -971,7 +971,7 @@ theorem foldlM_processAttestation_collected {budget scoreBound scale : Nat}
       -- The steps write only balances, flags and payments, which the collector does not read.
       have kept : AttesterReadsKept config (computeEpochAtSlot preset g.1.slot) state first := by
         obtain ⟨_, _, _, _, rfl⟩ := shaped
-        exact ⟨fun _ _ _ => rfl, rfl, fun _ => rfl, rfl⟩
+        exact ⟨fun _ _ _ => rfl, rfl, fun _ => rfl, rfl, fun _ => rfl⟩
       obtain ⟨_, _, _, _, rfl⟩ := shaped
       -- Each member earns at most `max B (B * C / K) ≤ B * max 1 scale` at the target set.
       obtain ⟨middle, processed, indicesOk, flags⟩ := processAttestation_collectedGroup parentSlot

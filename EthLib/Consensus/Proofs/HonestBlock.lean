@@ -1516,7 +1516,9 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
                 setsEq, validatorsI]
             domain := fun _ => by
               simp only [getDomain, kept.forkVersions, kept.genesisValidatorsRoot, Option.getD_some]
-            keys := by unfold XmssKeysKept validatorKeyFields; rw [kept.validators] }
+            keys := by unfold XmssKeysKept validatorKeyFields; rw [kept.validators]
+            includable := singleDataIncludable_congr kept.slot kept.blockRoots
+              kept.currentJustified kept.previousJustified }
       have collectedI : CollectedGroups config .bls input singles [] groups
           block.body.attestations.data :=
         ⟨collected.1, collected.2.1, forall₂_imp_of_mem collected.2.2.1
