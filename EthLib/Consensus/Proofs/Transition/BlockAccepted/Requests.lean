@@ -135,9 +135,10 @@ private theorem ExitRoom.computeExitEpoch_exists_ok {owed : Nat}
         .ok ({ state with
           exitBalanceToConsume := fun _ => left, earliestExitEpoch := fun _ => epoch }, epoch) ∧
       epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 := by
-  obtain ⟨bound, first, queue, consolidations, exits, space⟩ := room.queue
+  obtain ⟨bound, first, queues, exits, space⟩ := room.queue
+  obtain ⟨queue, consolidations⟩ := queues (by decide)
   obtain ⟨churn, churnOk, lower, upper⟩ := exitChurnLimit_exists_ok (config := config)
-    (by rw [ite_eq_left (by decide)]; exact room.exitQuotient) room.within room.summed
+    (by rw [ite_eq_left (by decide)]; exact room.exitQuotient) room.within (room.summed (by decide))
     room.increment room.minimum (fun _ => room.maximum) room.inRange room.held
   have positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     UInt64.lt_iff_toNat_lt.mp room.increment
@@ -204,7 +205,7 @@ private theorem processWithdrawalRequest_total {owed cap : Nat} {request : Withd
   split
   · -- A full exit starts when nothing waits.
     split
-    · obtain ⟨after, exited⟩ := room.exits.initiateValidatorExit_exists_ok inside
+    · obtain ⟨after, exited⟩ := room.exits.initiateValidatorExit_exists_ok (by decide) inside
       refine ⟨after, by rw [exited], ?_⟩
       have kept : after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by
         obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok exited
@@ -316,7 +317,7 @@ private theorem ExitRoom.consolidationChurn {owed : Nat} (room : ExitRoom config
     ∃ churn, getConsolidationChurnLimit config state = .ok churn ∧
       churn.toNat ≤ exitChurnCeiling config state := by
   obtain ⟨total, totalOk, -, -⟩ :=
-    getTotalActiveBalance_exists_ok room.within room.summed room.inRange room.held
+    getTotalActiveBalance_exists_ok room.within (room.summed (by decide)) room.inRange room.held
   have gloas : Fork.glamsterdam ≤ Fork.pq := by decide
   have computed : getConsolidationChurnLimit config state = .ok (roundToIncrement preset
       (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)) := by
@@ -340,8 +341,9 @@ private theorem ExitRoom.queueConsolidation_exists_ok {owed : Nat}
     (churnLe : churn.toNat ≤ exitChurnCeiling config state) :
     ∃ after, queueConsolidation config state (by decide) sourceIndex source targetIndex =
       .ok after := by
-  obtain ⟨bound, first, -, queue, -, space⟩ := room.queue
-  have carried := room.carried
+  obtain ⟨bound, first, queues, -, space⟩ := room.queue
+  have queue := (queues (by decide)).2
+  have carried := room.carried (by decide)
   have positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     UInt64.lt_iff_toNat_lt.mp room.increment
   have activation := UInt64.le_iff_toNat_le.mp room.activation

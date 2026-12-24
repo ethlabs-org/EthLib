@@ -120,8 +120,8 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
             have := congrArg UInt64.toNat same
             omega }
       requests :=
-        { exits := holds.exitRoom conditions (Nat.le_refl _) covers (by decide) raised within
-            (partialExitCost_le_limits bounded ((Nat.le_add_right _ _).trans funded))
+        { exits := holds.exitRoom (by decide) conditions (Nat.le_refl _) covers (by decide)
+            raised within (partialExitCost_le_limits bounded ((Nat.le_add_right _ _).trans funded))
           matched := holds.invariant.balancesMatch
           served := by omega
           partials := room.queues.sums (show Fork.pectra ≤ Fork.pq by decide)
@@ -130,8 +130,8 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
           storedBound := holds.shaped.storedBound (by decide)
           capRoom := by decide }
       nodup := holds.sets.nodup
-      slashings := holds.slashingRoom conditions (Nat.le_refl _) covers (by decide) (by decide)
-        (by decide) raised within proposer
+      slashings := holds.slashingRoom (by decide) conditions (Nat.le_refl _) covers (by decide)
+        (by decide) (by decide) raised within proposer
       attesting := fun _ turned => ChainHolds.attestationRoom (start := start.spend spent)
         (step := step.spend spent) conditions (Nat.le_refl _) holds raised within
         bounded (by omega) (by rw [member.orbitSize]; omega) rewards room.stored room.paid turned }

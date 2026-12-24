@@ -33,10 +33,10 @@ namespace EthLib.Consensus
 
 open Base
 
-variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
 
-/-- The room for exits in an Izar state, with `owed` epochs left for the requests still to come. -/
-structure ExitRoom (config : Config) (state : BeaconState preset .pq) (owed : Nat) : Prop where
+/-- The room for exits in a state from Gloas, with `owed` epochs left for the requests still to come. -/
+structure ExitRoom (config : Config) (state : BeaconState preset fork) (owed : Nat) : Prop where
   /-- The churn quotient of exits is not zero. -/
   exitQuotient : config.CHURN_LIMIT_QUOTIENT_GLOAS ≠ 0
   /-- So is that of consolidations. -/
@@ -59,46 +59,50 @@ structure ExitRoom (config : Config) (state : BeaconState preset .pq) (owed : Na
   /-- The attesting set of the current epoch is held. -/
   held : AttestingSetHeld state (getCurrentEpoch state)
   /-- The churn left for exits, or one churn if that is larger, fits with three churns more. -/
-  carried : max (state.exitBalanceToConsume (by decide)).toNat (exitChurnCeiling config state) +
-    3 * exitChurnCeiling config state < 2 ^ 64
+  carried : ∀ electra : .pectra ≤ fork,
+    max (state.exitBalanceToConsume electra).toNat (exitChurnCeiling config state) +
+      3 * exitChurnCeiling config state < 2 ^ 64
   /-- One bound covers the first epoch of a new exit, both queue ends and each exit epoch.
 
   The cost of the exits not yet started and the epochs owed fit above it. -/
   queue : ∃ bound, (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ bound ∧
-    (state.earliestExitEpoch (by decide)).toNat ≤ bound ∧
-    (state.earliestConsolidationEpoch (by decide)).toNat ≤ bound ∧ ExitsBelow state bound ∧
+    (∀ electra : .pectra ≤ fork, (state.earliestExitEpoch electra).toNat ≤ bound ∧
+      (state.earliestConsolidationEpoch electra).toNat ≤ bound) ∧ ExitsBelow state bound ∧
     bound + exitCost preset state + owed + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
       2 ^ 64 - 1
 
 /-- The effective balances of a state with room for exits sum below `2^64`. -/
-theorem ExitRoom.summed {state : BeaconState preset .pq} {owed : Nat}
-    (room : ExitRoom config state owed) : effectiveBalanceSum state < 2 ^ 64 := by
-  have := room.carried
+theorem ExitRoom.summed {state : BeaconState preset fork} {owed : Nat}
+    (room : ExitRoom config state owed) (gloas : .glamsterdam ≤ fork) :
+    effectiveBalanceSum state < 2 ^ 64 := by
+  have := room.carried (Nat.le_trans (by decide) gloas)
   unfold exitChurnCeiling at this
   omega
 
 /-- Starting the exit of a validator of the registry succeeds in a state with room. -/
-theorem ExitRoom.initiateValidatorExit_exists_ok {state : BeaconState preset .pq} {owed : Nat}
-    (room : ExitRoom config state owed) {index : ValidatorIndex}
+theorem ExitRoom.initiateValidatorExit_exists_ok {state : BeaconState preset fork} {owed : Nat}
+    (room : ExitRoom config state owed) (gloas : .glamsterdam ≤ fork) {index : ValidatorIndex}
     (inside : index.toNat < state.validators.data.size) :
     ∃ after, initiateValidatorExit config state index = .ok after := by
-  obtain ⟨bound, first, queue, -, exits, fits⟩ := room.queue
-  have carried := room.carried
-  exact initiateValidatorExit_total_of_electra (by decide)
-    (by rw [ite_eq_left (by decide)]; exact room.exitQuotient)
-    room.within room.summed room.increment room.minimum room.maximum inside first queue exits
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) gloas
+  obtain ⟨bound, first, queues, exits, fits⟩ := room.queue
+  have carried := room.carried electra
+  have queue := (queues electra).1
+  exact initiateValidatorExit_total_of_electra electra
+    (by rw [ite_eq_left gloas]; exact room.exitQuotient)
+    room.within (room.summed gloas) room.increment room.minimum room.maximum inside first queue exits
     (by omega) room.inRange room.held (by omega)
 
 /-- A step that keeps the bounds on the exits keeps the room, less the epochs it spends. -/
-private theorem ExitRoom.of_moves {state after : BeaconState preset .pq} {cost owed : Nat}
+private theorem ExitRoom.of_moves {state after : BeaconState preset fork} {cost owed : Nat}
     (room : ExitRoom config state (cost + owed))
     (moves : ∀ ceiling, Moves config state ceiling cost state after)
     (size : after.validators.data.size = state.validators.data.size)
     (effective : EffectiveKept state after) (sets : SetsKept state after)
     (slot : after.slot = state.slot) : ExitRoom config after owed := by
-  obtain ⟨bound, first, exitQueue, consolidationQueue, exits, fits⟩ := room.queue
+  obtain ⟨bound, first, queues, exits, fits⟩ := room.queue
   obtain ⟨reached, final⟩ := moves bound bound 0
-    (Holds.initial first exits fun _ => ⟨exitQueue, consolidationQueue⟩)
+    (Holds.initial first exits queues)
   have sum := effectiveBalanceSum_eq_of_effectiveKept size effective
   have ceiling : exitChurnCeiling config after = exitChurnCeiling config state := by
     simp only [exitChurnCeiling, sum]
@@ -109,12 +113,10 @@ private theorem ExitRoom.of_moves {state after : BeaconState preset .pq} {cost o
     rw [List.drop_eq_nil_of_le (by simp [size])]
     rfl
   have potential := final.potential
-  have churn := final.churn (by decide)
-  have carried := room.carried
-  rw [ceiling] at churn
   refine ⟨room.exitQuotient, room.consolidationQuotient, room.increment, room.minimum, room.maximum,
     room.activation, room.delay, ?_, room.inRange.of_kept sets (Nat.le_of_eq size.symm), ?_, ?_,
-    reached, final.opens, final.exitQueue _, final.consolidationQueue _,
+    reached, final.opens,
+    fun electra => ⟨final.exitQueue electra, final.consolidationQueue electra⟩,
     fun validator member finite =>
       final.exits _ (List.mem_map_of_mem (Array.mem_toList_iff.mpr member)) finite, by omega⟩
   · unfold BeaconState.RegistryWithinLimit
@@ -123,18 +125,21 @@ private theorem ExitRoom.of_moves {state after : BeaconState preset .pq} {cost o
   · intro pq
     rw [epoch, sets.getAttestingSet_eq]
     exact room.held pq
-  · rw [ceiling]
+  · intro electra
+    have churn := final.churn electra
+    have carried := room.carried electra
+    rw [ceiling] at churn ⊢
     omega
 
 /-- The parameters of the room are those that the steps of a block read. -/
-private theorem ExitRoom.rates {state : BeaconState preset .pq} {owed : Nat}
+private theorem ExitRoom.rates {state : BeaconState preset fork} {owed : Nat}
     (room : ExitRoom config state owed) : Rates preset config :=
   ⟨room.increment, room.minimum, room.maximum, room.activation, room.delay⟩
 
-/-- The room for slashings in an Izar state.
+/-- The room for slashings in a state from Gloas.
 
 A slashing removes its validator from the balances not yet slashed, so slashings keep the room. -/
-structure SlashingRoom (config : Config) (state : BeaconState preset .pq) : Prop where
+structure SlashingRoom (config : Config) (state : BeaconState preset fork) : Prop where
   /-- Each exit succeeds. -/
   exits : ExitRoom config state 0
   /-- Each validator has a balance. -/
@@ -144,7 +149,7 @@ structure SlashingRoom (config : Config) (state : BeaconState preset .pq) : Prop
   /-- The slashings vector has a nonzero length. -/
   vector : preset.EPOCHS_PER_SLASHINGS_VECTOR ≠ 0
   /-- The whistleblower quotient is at least the weight of the proposer. -/
-  reward : PROPOSER_WEIGHT.toNat ≤ (parameters preset .pq).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+  reward : PROPOSER_WEIGHT.toNat ≤ (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
   /-- The slashed balances fit with every effective balance not yet slashed. -/
   slashed : slashedBalanceSum state + unslashedBalanceSum state state.validators.data.size < 2 ^ 64
   /-- So do the balances. -/
@@ -181,7 +186,7 @@ theorem slashValidator_others {fork : Fork} {state after : BeaconState preset fo
     exact Array.getElem?_set_ne inside (Ne.symm apart)
 
 /-- The effective balance of a validator not yet slashed is among those not yet slashed. -/
-private theorem effectiveBalance_le_unslashed {state : BeaconState preset .pq}
+private theorem effectiveBalance_le_unslashed {state : BeaconState preset fork}
     {index : ValidatorIndex} {validator : Validator}
     (found : getValidator state index = .ok validator) (fresh : validator.slashed = false) :
     validator.effectiveBalance.toNat ≤
@@ -192,9 +197,10 @@ private theorem effectiveBalance_le_unslashed {state : BeaconState preset .pq}
   simp [read, fresh]
 
 /-- Slashing a validator that is not yet slashed succeeds in a state with room. -/
-theorem SlashingRoom.slashValidator_exists_ok {state : BeaconState preset .pq}
-    (room : SlashingRoom config state) {index : ValidatorIndex} {validator : Validator}
-    (found : getValidator state index = .ok validator) (fresh : validator.slashed = false) :
+theorem SlashingRoom.slashValidator_exists_ok {state : BeaconState preset fork}
+    (room : SlashingRoom config state) (gloas : .glamsterdam ≤ fork) {index : ValidatorIndex}
+    {validator : Validator} (found : getValidator state index = .ok validator)
+    (fresh : validator.slashed = false) :
     ∃ after, slashValidator config state index = .ok after := by
   have inside := (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)).1
   have counted := effectiveBalance_le_unslashed found fresh
@@ -206,7 +212,7 @@ theorem SlashingRoom.slashValidator_exists_ok {state : BeaconState preset .pq}
   have proposerHeld : proposer.toNat < state.balances.data.size := by omega
   have held : index.toNat < state.balances.data.size := by omega
   refine slashValidator_total_of_room found
-    ⟨room.exits.initiateValidatorExit_exists_ok inside, room.window, room.vector, ?_, fun _ => ?_,
+    ⟨room.exits.initiateValidatorExit_exists_ok gloas inside, room.window, room.vector, ?_, fun _ => ?_,
       ⟨proposer, _, proposerOk, getBalance_eq_ok_iff.mpr (Array.getElem?_eq_getElem proposerHeld),
         ?_⟩, _, getBalance_eq_ok_iff.mpr (Array.getElem?_eq_getElem held)⟩
   · intro amount read
@@ -220,15 +226,15 @@ theorem SlashingRoom.slashValidator_exists_ok {state : BeaconState preset .pq}
     omega
   · rw [UInt64.toNat_div]
     have := Nat.div_mul_le_self validator.effectiveBalance.toNat
-      (parameters preset .pq).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+      (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
     have := Nat.mul_le_mul_left (validator.effectiveBalance.toNat /
-      (parameters preset .pq).WHISTLEBLOWER_REWARD_QUOTIENT.toNat) room.reward
+      (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat) room.reward
     omega
   · have := balance_le_balanceSum state proposerHeld
     omega
 
 /-- Slashing a validator that is not yet slashed keeps the room. -/
-theorem SlashingRoom.slashValidator {state after : BeaconState preset .pq}
+theorem SlashingRoom.slashValidator {state after : BeaconState preset fork}
     (room : SlashingRoom config state) {index : ValidatorIndex} {validator : Validator}
     (found : getValidator state index = .ok validator) (fresh : validator.slashed = false)
     (ok : slashValidator config state index = .ok after) : SlashingRoom config after := by
@@ -253,7 +259,7 @@ theorem SlashingRoom.slashValidator {state after : BeaconState preset .pq}
     split at flagged <;> simp_all [unslashedAt, getValidatorAt_eq_ok_iff]
   simp only [effectiveAt, read, Option.map_some, Option.getD_some] at raised
   have paid := Nat.div_le_self (slashedBalanceSum after - slashedBalanceSum state)
-    (quotient preset .pq)
+    (quotient preset fork)
   have deposits : pendingDepositSum after = pendingDepositSum state := by
     simp only [pendingDepositSum, pending]
   unfold supply at supplied
