@@ -50,8 +50,9 @@ theorem ChainHolds.exitRoom
   -- The ceiling after one more block covers every exit of this one.
   have reached := reached_le_ceilingAt covers.ceiling effectiveLe (RunBounded.size_le bounded)
     (elapsed := (getCurrentEpoch state).toNat - startEpoch) (joined := 0) (withdrawn := owed)
-    (reached := (start.afterChain step blocks ((getCurrentEpoch state).toNat - startEpoch)).ceilingAt
-      preset budget ((getCurrentEpoch state).toNat - startEpoch) + 1)
+    (reached := (start.afterChain step blocks
+      ((getCurrentEpoch state).toNat - startEpoch)).ceilingAt preset budget
+      ((getCurrentEpoch state).toNat - startEpoch) + 1)
     (cost := exitCost preset state + owed) (by omega) (Nat.zero_le _) owedLe 0
   rw [RunStart.spend_zero] at reached
   have ceilingLe : (start.afterChain step (blocks + 1)

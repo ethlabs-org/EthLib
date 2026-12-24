@@ -430,7 +430,8 @@ private theorem nextWithdrawalIndex_processWithdrawals_le {capella : .shapella �
     have swept : ∀ kept : BeaconState preset fork,
         (if gloas : .glamsterdam ≤ fork then
           updateNextWithdrawalBuilderIndex kept gloas expected.processedBuildersSweepCount
-        else pure kept) = .ok finished → finished.nextWithdrawalIndex = kept.nextWithdrawalIndex := by
+        else pure kept) = .ok finished →
+      finished.nextWithdrawalIndex = kept.nextWithdrawalIndex := by
       intro kept ok
       split at ok
       · unfold updateNextWithdrawalBuilderIndex at ok
