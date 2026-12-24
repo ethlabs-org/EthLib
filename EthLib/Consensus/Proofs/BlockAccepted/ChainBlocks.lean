@@ -258,6 +258,8 @@ theorem exists_scenarioChain_of_valid {engine : ExecutionEngine Preset.mainnet .
     (indexFits : index + (count + items.length) *
       Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
     -- The balances of the builders and all builder deposits fit 64 bits together.
+    --
+    -- `anchor` puts the first state at Gloas or later, so this always applies.
     (etherFits : ∀ gloas : .glamsterdam ≤ reached.fork, builderBalanceSum reached.state gloas +
       (items.map fun signed => blockBuilderDeposits signed.message.body).sum < 2 ^ 64)
     -- The blocks are within the allowance and the epochs of the chain, and each is valid.
@@ -336,6 +338,8 @@ theorem processSlotsAcross_exists_ok_of_validBlocks {engine : ExecutionEngine Pr
     (indexFits : index + items.length *
       Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
     -- The balances of the builders and all builder deposits fit 64 bits together.
+    --
+    -- `anchor` puts the first state at Gloas or later, so this always applies.
     (etherFits : ∀ gloas : .glamsterdam ≤ forked.fork, builderBalanceSum forked.state gloas +
       (items.map fun signed => blockBuilderDeposits signed.message.body).sum < 2 ^ 64)
     -- The blocks are within the allowance and the epochs of the chain, and each is valid.
