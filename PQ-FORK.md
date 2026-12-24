@@ -25,9 +25,13 @@ The specification fails an assertion there.
 A slashing is therefore checked against the upgraded head state (`CrossingView.proposerSlashing_accept_iff`, `CrossingView.attesterSlashing_accept_iff`).
 A Heze head is no reason to reject one.
 
+A Heze vote for an epoch from F on silences the Izar vote of its validator (`CrossingView.vote_silenced_by_hezeVote`).
+The family `izar-switch-votes` of `lake exe known-answers` runs a node where the Heze topic accepts such a vote.
+
 The view does not cover bids, envelopes or column sidecars.
 
-A view has no condition that its two stores belong to one node.
+A theorem holds for every view, also one whose two stores belong to no node.
+`CrossingView.isConsistent` says when they could belong to one.
 Their clocks and finalized checkpoints can differ, and a root can have its block in one store and its state in the other.
 A theorem about every view also holds for the views of real nodes.
 A witness that some message is accepted would first need such a condition.

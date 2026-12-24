@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.Store
 public import EthLib.Consensus.Proofs.Gossip.Attestation
 public import EthLib.Consensus.Proofs.Gossip.Block
 public import EthLib.Consensus.Proofs.Gossip.IzarSwitch
+public import EthLib.Consensus.Proofs.Gossip.Message
 public import EthLib.Consensus.Proofs.Gossip.Operations
 public import EthLib.Consensus.Proofs.Gossip.Payload
 public import EthLib.Consensus.Proofs.Gossip.ProposerPreferences
@@ -612,6 +613,55 @@ theorem vote_ignored_of_accepted_hezeVote {hezeSeen : Seen} {hezeTimeMs hezeSubn
       exact ⟨"attestation epoch is before the PQ upgrade", by
         simp [dataIndexOutcome, fresh, index', seenBlock, seenState, clock, sameEpoch, early, bind,
           Except.bind, pure, Except.pure, ignoreUnless, rejectUnless, andThenM, andThen]⟩
+
+/-- **ATT-7 at one moment: the two topics of a node that could exist give accept, then ignore.**
+
+It is `vote_ignored_of_accepted_hezeVote` where both votes meet the same clock.
+
+A consistent view has one genesis time, so the clock passes for the Izar vote as well. -/
+theorem vote_ignored_of_accepted_hezeVote_together {hezeSeen : Seen} {hezeSubnet : UInt64}
+    {old : SingleAttestation} {new : SingleAttestationPq}
+    (consistent : view.isConsistent config = true)
+    (accepted : EthLib.Consensus.validateSingleAttestation config checks hezeSeen view.heze statuses
+      (by decide) old currentTimeMs hezeSubnet = .ok accept)
+    (before : old.data.target.epoch < config.IZAR_FORK_EPOCH) (sameData : new.data = old.data) :
+    ∃ reason, view.validateSingleAttestation config checks seen statuses new currentTimeMs
+      subnetId = .ok (.ignore reason) := by
+  have genesis : view.heze.genesisTimeMs = view.izar.genesisTimeMs := by
+    simp only [isConsistent, Bool.and_eq_true, beq_iff_eq] at consistent
+    exact consistent.1.1.1.1.2
+  obtain ⟨-, -, -, -, time, -⟩ := Proofs.Gossip.IzarSwitch.hezeVote_accept accepted
+  refine vote_ignored_of_accepted_hezeVote (time := accept) accepted before sameData ?_
+  rw [← time]
+  unfold voteTimeOutcome Store.isCurrentOrPreviousEpoch Store.isWithinEpoch
+    Store.isWithinSlotRange Store.isFutureSlot
+  simp only [genesis]
+  rfl
+
+/-- **WIN-3 on a view: an accepted Heze vote silences the Izar vote of its validator.**
+
+The Izar vote is for the same target epoch, with any data, committee and signature.
+
+It holds for every view, so also for each view that a node could hold.
+
+For a target epoch from `F` on, `lake exe known-answers` runs such a view.
+
+There the Heze vote is accepted, and the Izar vote is accepted only without it. -/
+theorem vote_silenced_by_hezeVote {setup : Cryptography.Kzg.TrustedSetup}
+    {blockHashOf : BlockHashOf preset .hegota} {hezeSeen after : Seen}
+    {hezeSubnet hezeTimeMs : UInt64} {old : SingleAttestation} {new : SingleAttestationPq}
+    (accepted : validateGossipMessage config checks setup blockHashOf hezeSeen view.heze statuses
+      hezeTimeMs (.singleAttestation (by decide) old hezeSubnet) = .ok (accept, after))
+    (sameTarget : new.data.target.epoch = old.data.target.epoch)
+    (sameAttester : new.attesterIndex = old.attesterIndex) :
+    view.validateSingleAttestation config checks after statuses new currentTimeMs subnetId =
+      .ok (.ignore "already seen attestation for this epoch and validator") := by
+  have validated := validateGossipMessage_outcome accepted
+  have recorded := validateGossipMessage_of_accept validated
+    (after := hezeSeen.recordAttestation old.data.target.epoch old.attesterIndex) rfl
+  rw [accepted, Except.ok.injEq, Prod.mk.injEq] at recorded
+  unfold validateSingleAttestation
+  simp [recorded.2, Seen.recordAttestation, sameTarget, sameAttester, pure, Except.pure]
 
 /-- **R2: with a Heze head, a vote from `F` on reads the upgraded head state.** -/
 theorem headStateAtEpoch_crosses {head : BeaconState preset .hegota} {target : Epoch}

@@ -7,7 +7,9 @@ import EthLib.Cryptography.Kzg.Polynomials
 import EthLib.Cryptography.Kzg.TrustedSetup
 import EthLib.Consensus.ForkChoice.Handlers
 import EthLib.Consensus.Gossip.Block
+import EthLib.Consensus.Gossip.Crossing
 import EthLib.Consensus.Gossip.Decode
+import EthLib.Consensus.Gossip.Message
 import EthLib.Consensus.Gossip.Operations
 import EthLib.Consensus.Gossip.ProposerPreferences
 import EthLib.Consensus.HonestBuilder
@@ -790,6 +792,134 @@ def izarBlockGossip (root : System.FilePath) : IO Tally :=
   izarGossip root "beacon_block" (Consensus.SignedBeaconBlock .minimal .pq)
     fun store => Consensus.validateGloasBeaconBlock izarTestConfig .bls {} store (by decide)
 
+/-- The Heze store of a transition case after its last Heze block, with the clock at a slot.
+
+The anchor is the genesis block, whose bid is the one that the genesis state holds.
+
+`on_tick` and `on_block` take the seven Heze blocks, with every signature checked. -/
+def hezeStoreBeforeIzar (case : System.FilePath) (slot : Consensus.Slot) :
+    IO (Consensus.Store .minimal .hegota) := do
+  let run {ε α : Type} (what : String) (result : Except ε α) : IO α :=
+    match result with
+    | .ok value => pure value
+    | .error _ => throw (IO.userError s!"{case}: {what}")
+  let read (α : Type) [Serialization.Ssz.SszType α] (name : String) : IO α := do
+    let some bytes ← snappyFile (case / s!"{name}.ssz_snappy")
+      | throw (IO.userError s!"{case} has no {name}")
+    run s!"{name} does not decode" (Serialization.Ssz.SszType.deserialize α bytes)
+  let pre ← read (Consensus.BeaconState .minimal .hegota) "pre"
+  let stateRoot ← run "the state has no root" (Serialization.Ssz.SszType.hashTreeRoot pre)
+  let empty ← run "no genesis block" (Consensus.BeaconBlock.genesis .minimal .hegota stateRoot)
+  let bid := empty.body.signedExecutionPayloadBid (by decide)
+  let anchor : Consensus.BeaconBlock .minimal .hegota :=
+    { empty with body := { empty.body with signedExecutionPayloadBid := fun _ =>
+        { bid with message := pre.latestExecutionPayloadBid (by decide) } } }
+  -- The payload of each block stays empty, so the node asks for nothing.
+  let setup ← run "the trusted setup does not load" Cryptography.Kzg.TrustedSetup.ofHex
+  let sources : Consensus.BlockSources .minimal .hegota :=
+    { engine := .constant true, powBlock := fun _ => none, blobsAndProofs := fun _ => none
+      columns := fun _ => none, setup }
+  let mut store ← run "the anchor gives no store"
+    (Consensus.getForkchoiceStore izarTestConfig pre anchor)
+  let startMs (slot : Consensus.Slot) :=
+    store.genesisTimeMs + slot * izarTestConfig.SLOT_DURATION_MS
+  for number in List.range 7 do
+    let block ← read (Consensus.SignedBeaconBlock .minimal .hegota) s!"blocks_{number}"
+    store ← run "on_tick fails" (store.onTick izarTestConfig (startMs block.message.slot))
+    store ← run s!"the store rejects block {number}"
+      (store.onBlock izarTestConfig .bls sources block)
+  run "on_tick fails" (store.onTick izarTestConfig (startMs slot))
+
+/-- One validator votes on both sides of the switch, for the first Izar epoch.
+
+The clock is at slot 16, the first slot of epoch 2, where Izar starts.
+
+The head is the Heze block of slot 15, and no Izar block is known.
+
+Validator 42 is in committee 0 of slot 16, in the Heze state and in the upgraded state.
+
+- Its BLS vote for epoch 2 under the Heze fork version is accepted on the Heze topic.
+- Its Izar vote for epoch 2 is then ignored on the Izar topic.
+- Without the BLS vote, the same Izar vote is accepted.
+- The BLS vote under the Izar fork version is rejected on the Heze topic.
+
+The specification reads the Heze topic's state with `process_slots`, which runs no upgrade.
+
+A node that upgrades that state finds an XMSS key there and no BLS key.
+
+So it can accept neither BLS vote, and its Izar votes stay heard.
+
+The test validators sign with the BLS secret key of their index plus one.
+
+The XMSS check is replaced by one that accepts, so the Izar vote carries no real signature. -/
+def izarSwitchVotes (root : System.FilePath) : IO Tally := do
+  let case := root / "tests/consensus/pq/minimal/izar/transition/core/pyspec_tests" /
+    "transition_slashing_of_pre_fork_voter"
+  let slot : Consensus.Slot := 16
+  let attester : Consensus.ValidatorIndex := 42
+  let checks := { Consensus.SignatureChecks.bls with xmssVerify := fun _ _ _ => true }
+  let heze ← hezeStoreBeforeIzar case slot
+  let answers : Except String (List (String × Bool)) := do
+    let run {ε α : Type} (what : String) (result : Except ε α) : Except String α :=
+      result.mapError fun _ => what
+    let head ← run "no head" (heze.getHead izarTestConfig)
+    -- The Izar part shares the clock and the finalized checkpoint, and holds no block.
+    let izar : Consensus.Store .minimal .pq :=
+      { timeMs := heze.timeMs, genesisTimeMs := heze.genesisTimeMs
+        justifiedCheckpoint := heze.justifiedCheckpoint
+        finalizedCheckpoint := heze.finalizedCheckpoint
+        unrealizedJustifiedCheckpoint := heze.unrealizedJustifiedCheckpoint
+        unrealizedFinalizedCheckpoint := heze.unrealizedFinalizedCheckpoint
+        proposerBoostRoot := heze.proposerBoostRoot, equivocatingIndices := []
+        blocks := ∅, blockStates := ∅, blockTimeliness := ∅, ptcTimeliness := fun _ => ∅
+        checkpointStates := ∅, latestMessages := ∅, unrealizedJustifications := ∅
+        payloads := fun _ => ∅, payloadTimelinessVote := fun _ => ∅
+        payloadDataAvailabilityVote := fun _ => ∅ }
+    let view : Consensus.CrossingView .minimal := ⟨heze, izar, head.root⟩
+    let forked ← run "no head state" (view.blockState head.root)
+    let upgraded ← run "no upgraded state" (forked.izarStateAt izarTestConfig checks slot)
+    let epoch := izarTestConfig.IZAR_FORK_EPOCH
+    let state ← run "no Heze state"
+      (heze.blockStateAtEpoch izarTestConfig checks head.root epoch)
+    -- The head is before the epoch, so it is also the target.
+    let data : Consensus.AttestationData :=
+      ⟨slot, 0, head.root, state.currentJustifiedCheckpoint, ⟨epoch, head.root⟩⟩
+    let key ← run "no key" (Cryptography.Bls.Signatures.SecretKey.fromBytes
+      (Base.packBytes (Vector.ofFn fun i : Fin 32 => if i = 31 then attester.toUInt8 + 1 else 0)))
+    let vote (signingRoot : Except Consensus.ForkChoiceError Consensus.Root) :
+        Except String Consensus.SingleAttestation := do
+      let message := Base.packBytes (← run "no signing root" signingRoot)
+      let signature ← run "no signature" (Cryptography.Bls.Signatures.sign key message)
+      return ⟨0, attester, data, signature⟩
+    let hezeVote ← vote (Consensus.signingRootAtEpoch izarTestConfig state
+      Consensus.DOMAIN_BEACON_ATTESTER epoch data)
+    let otherVersion ← vote (Consensus.signingRootAtEpoch izarTestConfig upgraded
+      Consensus.DOMAIN_BEACON_ATTESTER epoch data)
+    let hezeTopic (vote : Consensus.SingleAttestation) :=
+      Consensus.validateSingleAttestation izarTestConfig checks {} heze ∅ (by decide) vote
+        heze.timeMs 0
+    let izarTopic (seen : Consensus.Seen) := view.validateSingleAttestation izarTestConfig checks
+      seen ∅ ⟨0, attester, data, Vector.replicate _ 0⟩ heze.timeMs 0
+    let committee (forkState : Except Consensus.AccessorError (Array Consensus.ValidatorIndex)) :=
+      forkState.toOption.any (·.contains attester)
+    return [
+      ("the view is consistent", view.isConsistent izarTestConfig),
+      ("the head is the block of slot 15", (view.header? head.root).any (·.1 == 15)),
+      ("the Heze committee", committee (Consensus.getBeaconCommittee state slot 0)),
+      ("the upgraded committee", committee (Consensus.getBeaconCommittee upgraded slot 0)),
+      ("Heze vote", match hezeTopic hezeVote with | .ok .accept => true | _ => false),
+      ("Izar vote after it",
+        match izarTopic (Consensus.Seen.recordAttestation {} epoch attester) with
+        | .ok (.ignore reason) => reason == "already seen attestation for this epoch and validator"
+        | _ => false),
+      ("Izar vote alone", match izarTopic {} with | .ok .accept => true | _ => false),
+      ("Heze vote under the Izar version", match hezeTopic otherVersion with
+        | .ok (.reject reason) => reason == "invalid attestation signature"
+        | _ => false)]
+  match answers with
+  | .ok answers => return answers.foldl (fun tally (name, ok) => tally.add name ok) {}
+  | .error what => return Tally.add {} what false
+
 /-- A block and its payload envelope under the Izar fork digest decode, as gossip and as chunks.
 
 Each payload must then read as Izar's type of the message.
@@ -1061,6 +1191,7 @@ public def main (args : List String) : IO UInt32 := do
       ("izar-envelope", KnownAnswers.izarEnvelope root),
       ("izar-slashing-gossip", KnownAnswers.izarSlashingGossip root),
       ("izar-block-gossip", KnownAnswers.izarBlockGossip root),
+      ("izar-switch-votes", KnownAnswers.izarSwitchVotes root),
       ("izar-digest", KnownAnswers.izarDigest root),
       ("izar-envelope-signature", KnownAnswers.izarEnvelopeSignature root),
       ("izar-ptc-message-signature", KnownAnswers.izarPtcMessageSignature root),
