@@ -21,13 +21,13 @@ PQ-FORK.md records the premises, the mainnet figures and why the first two epoch
 
 ### Added: an early orbit reserve for runs of empty slots
 
-The `_pq` run theorems give the first two epochs of a run no orbit allowance, which excludes large previous candidate pools (pq-orbit-swarm task 413).
+The `_pq` run theorems give the first two epochs of a run no orbit allowance, which can exclude large previous candidate pools; the candidate count alone does not decide the fit (pq-orbit-swarm task 413).
 Five `…Reserved` forms give each early PQ epoch end the allowance `R = RunStart.earlyOrbitReserve`, the orbit's root bound at the run's orbit scale and zero slack.
 They raise the run's supply budget once by `4R`, a budget and not actual issuance: 348,307,514,720,256 Gwei on mainnet.
 They cover runs of empty slots only, not chains with blocks.
 
-- Added: `RunHolds.advanceSlotAcross_exists_ok_pqReserved` (existence only), `RunHolds.of_advanceSlotAcross_pqReserved`, `advanceSlotsAcross_exists_ok_of_run_pqReserved` and `processSlotsAcross_exists_ok_of_run_pqReserved`. The last three conclude `RunHolds` only at `start.reserved R`, not at the original start.
-- Added: `processSlotsAcross_exists_ok_mainnetIzarReserved`, from a start of 48 million ETH with inactivity scores up to `2^20`, for 300,805 epochs at Izar's cap. Its premises are not yet witnessed.
+- Added: `RunHolds.advanceSlotAcross_exists_ok_pqReserved` (existence only), `RunHolds.of_advanceSlotAcross_pqReserved`, `advanceSlotsAcross_exists_ok_of_run_pqReserved` and `processSlotsAcross_exists_ok_of_run_pqReserved`. The last three conclude `RunHolds` only at `start.reserved R`, not at the original start, which only their input state is required to meet.
+- Added: `processSlotsAcross_exists_ok_mainnetIzarReserved`, from an input state at a start of 48 million ETH with inactivity scores up to `2^20`, for 300,805 epochs at Izar's cap. Like the three above, it concludes `RunHolds` only at the reserved start, not at its input start. Its premises are not yet witnessed.
 - Added: `BlockStep.earlyOrbit`, `RunStart.earlyOrbitReserve`, `RunStart.reserved` and `PqEarlyEpochsOpenReserved`.
 - Moved: `RunHolds.toChainHolds_step` from `Totality/ChainRun` to `Totality/Run`, with the same statement.
 - Unchanged: the `_pq` forms and `processSlotsAcross_exists_ok_mainnetIzar` keep their statements. Use them for a zero early allowance and the original invariant.

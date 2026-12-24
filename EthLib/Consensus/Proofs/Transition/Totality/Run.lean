@@ -1400,7 +1400,9 @@ It concludes the facts of the run only at the reserved start, whose supply budge
 
 That is a budget, not actual issuance, and it does not give the facts at the original start.
 
-The state keeps the facts of the run at the original start.
+Only the input state keeps the facts of the run at the original start (`holds`).
+
+The output state keeps them at the reserved start only.
 
 In the first two epochs a PQ epoch end meets its open inputs at the early step. -/
 theorem advanceSlotsAcross_exists_ok_of_run_pqReserved
@@ -1458,9 +1460,17 @@ That is a budget, not actual issuance, and it does not give the facts at the ori
 
 At Izar's cap of 8,192 ETH the score ceiling is `⌊(2,251,799 - s)/4⌋` for a starting score `s`.
 
-A largest starting score of at most 3 allows 562,949 epochs.
+In these generic conditions a largest starting score of at most 3 allows 562,949 epochs.
 
-A score of 12 allows 562,946 epochs, and 20 allows 562,944. -/
+A score of 12 allows 562,946 epochs, and 20 allows 562,944.
+
+The fixed `RunStart.mainnet` start requires zero starting scores, even for fewer slots.
+
+So positive scores need the generic conditions, or the mainnet form, which sets them to `2^20`.
+
+Only the input state keeps the facts of the run at the original start (`holds`).
+
+The output state keeps them at the reserved start only. -/
 theorem processSlotsAcross_exists_ok_of_run_pqReserved
     [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
@@ -1562,7 +1572,7 @@ private theorem runConditions_mainnetReserved {startEpoch : Nat} (early : startE
 
 The run starts at the reserved 48 million ETH start.
 
-Scores from `2^20` reach 2,251,796 after 300,805 epochs, within the bound of 2,251,799 at the cap.
+From `2^20` the worst-case score bound is 2,251,796 after 300,805 epochs, within 2,251,799.
 
 The supply room is 116,504,991,948,839,936 Gwei, below `2^63`. -/
 private theorem pqRunConditions_mainnetReserved (startEpoch : Nat) :
@@ -1605,7 +1615,11 @@ The supply budget rises once by 4R = 348,307,514,720,256 Gwei, about 348,308 ETH
 
 That is a budget, not actual issuance.
 
-The start bounds the supply by 48 million ETH and every inactivity score by `2^20` = 1,048,576.
+The input state keeps the facts of the run at the start of 48 million ETH and scores up to `2^20`.
+
+The output state keeps them only at that start raised by 4R, not at the input start.
+
+That start overrides the zero scores of `RunStart.mainnet` with `2^20` = 1,048,576.
 
 It keeps the effective field at 36 million ETH.
 
@@ -1613,7 +1627,7 @@ The supply-ratio alternative admits up to 64 million ETH at the start.
 
 At Izar's cap the score ceiling is ⌊(2,251,799 − 1,048,576)/4⌋ = 300,805 epochs.
 
-So the horizon is fixed at 300,805 epochs.
+So the horizon is fixed at 300,805 epochs, with its own score override.
 
 Larger scores or a longer horizon need the generic forms.
 
