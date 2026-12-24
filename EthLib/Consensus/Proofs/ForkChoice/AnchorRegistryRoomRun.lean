@@ -14,7 +14,9 @@ A run to the anchor bounds the anchor's registry by `Run.validators_size_le`.
 
 So the room holds when the start's registry plus the growth up to the horizon fits the limit.
 
-On mainnet and minimal that follows from a genesis registry of at most `2^20` validators.
+The mainnet and minimal forms take a genesis registry of at most `2^20` validators.
+
+They also take an anchor epoch at most the horizon, and a horizon below `2^30` epochs.
 -/
 
 @[expose] public section

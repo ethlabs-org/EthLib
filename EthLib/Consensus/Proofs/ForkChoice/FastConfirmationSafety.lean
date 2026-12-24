@@ -1197,7 +1197,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
 
 It replaces that premise of `confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead`.
 
-The genesis registry has at most `2^20` validators, and the horizon is below `2^30` epochs. -/
+The genesis registry has at most `2^20` validators.
+
+The anchor's epoch is at most the horizon, which is below `2^30` epochs. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead_of_genesisRoom
     [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.mainnet fork}
@@ -1483,7 +1485,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
 
 It replaces that premise of `confirmedWalk_end_on_honest_heads_pq_mainnet`.
 
-The genesis registry has at most `2^20` validators, and the horizon is below `2^30` epochs. -/
+The genesis registry has at most `2^20` validators.
+
+The anchor's epoch is at most the horizon, which is below `2^30` epochs. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_genesisRoom
     [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.mainnet fork}
@@ -1788,7 +1792,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
 
 It replaces that premise of `confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead`.
 
-The genesis registry has at most `2^20` validators, and the horizon is below `2^30` epochs. -/
+The genesis registry has at most `2^20` validators.
+
+The anchor's epoch is at most the horizon, which is below `2^30` epochs. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead_of_genesisRoom
     [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
@@ -2074,7 +2080,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
 
 It replaces that premise of `confirmedWalk_end_on_honest_heads_pq_minimal`.
 
-The genesis registry has at most `2^20` validators, and the horizon is below `2^30` epochs. -/
+The genesis registry has at most `2^20` validators.
+
+The anchor's epoch is at most the horizon, which is below `2^30` epochs. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_genesisRoom
     [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
