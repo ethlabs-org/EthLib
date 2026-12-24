@@ -941,4 +941,29 @@ theorem verdict_exactly_one {checks : SignatureChecks} {seen : Seen}
   intro verdict
   rcases verdict with error | _ | _ | _ <;> simp
 
+/-- **An Izar vote gets an error only when one of the reads of its checks fails.**
+
+The reads are the clock, the head state, its advance and the committee.
+
+They are also the attester, the signing root and the ancestors with the payload. -/
+theorem izarVote_verdict_of_reads {checks : SignatureChecks} {seen : Seen}
+    {statuses : PayloadStatuses} {subnetId : UInt64} {pq : .pq ≤ fork} {vote : SingleAttestationPq}
+    {head state : BeaconState preset fork} {next : Epoch} {time ancestry : ValidationResult}
+    {committee : Array ValidatorIndex} {attester : Validator} {signingRoot : Root}
+    (headOf : gossipHeadState config store = .ok head)
+    (nextOf : addChecked vote.data.target.epoch 1 = .ok next)
+    (advanced : gossipStateAtEpoch config checks head vote.data.target.epoch = .ok state)
+    (clock : voteTimeOutcome config store vote.data.slot currentTimeMs
+      "attestation slot is from a future slot"
+      "attestation epoch is not current or previous epoch" = .ok time)
+    (committeeOf : getBeaconCommittee state vote.data.slot vote.committeeIndex = .ok committee)
+    (found : getValidator state vote.attesterIndex = .ok attester)
+    (rootOf : signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER vote.data.target.epoch
+      vote.data = .ok signingRoot)
+    (ancestryOf : voteOutcome store statuses vote.data = .ok ancestry) :
+    ∃ verdict, validateSingleAttestationPq config checks seen store statuses pq vote currentTimeMs
+      subnetId = .ok verdict :=
+  ⟨_, validateSingleAttestationPq_eq headOf nextOf advanced clock committeeOf found rootOf rfl
+    ancestryOf⟩
+
 end EthLib.Consensus.Proofs.Gossip.IzarSwitch
